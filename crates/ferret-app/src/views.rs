@@ -534,6 +534,18 @@ impl App {
         } else if response.hovered() {
             ui.painter().rect_filled(rect, radius, t.hover);
         }
+        let ui_now = ui.input(|i| i.time);
+        if let Some(alpha) = self.anim.pulse_alpha(&entry.path, ui_now, self.theme.reduced_motion()) {
+            ui.painter()
+                .rect_filled(rect, radius, t.accent.gamma_multiply(0.22 * alpha));
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.5, t.accent.gamma_multiply(0.85 * alpha)),
+                egui::StrokeKind::Inside,
+            );
+            ui.ctx().request_repaint();
+        }
         if self.tab().cursor == Some(row) && ui.memory(|m| m.focused().is_none()) {
             ui.painter().rect_stroke(
                 rect.shrink(0.5),
@@ -885,6 +897,18 @@ impl App {
         } else if response.hovered() {
             ui.painter().rect_filled(rect, radius, t.hover);
         }
+        let ui_now = ui.input(|i| i.time);
+        if let Some(alpha) = self.anim.pulse_alpha(&entry.path, ui_now, self.theme.reduced_motion()) {
+            ui.painter()
+                .rect_filled(rect, radius, t.accent.gamma_multiply(0.22 * alpha));
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.5, t.accent.gamma_multiply(0.85 * alpha)),
+                egui::StrokeKind::Inside,
+            );
+            ui.ctx().request_repaint();
+        }
         if self.tab().cursor == Some(row) {
             ui.painter().rect_stroke(
                 rect.shrink(0.5),
@@ -1012,6 +1036,18 @@ impl App {
             ui.painter().rect_filled(rect, radius, t.selection);
         } else if response.hovered() {
             ui.painter().rect_filled(rect, radius, t.hover);
+        }
+        let ui_now = ui.input(|i| i.time);
+        if let Some(alpha) = self.anim.pulse_alpha(&entry.path, ui_now, self.theme.reduced_motion()) {
+            ui.painter()
+                .rect_filled(rect, radius, t.accent.gamma_multiply(0.22 * alpha));
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.5, t.accent.gamma_multiply(0.85 * alpha)),
+                egui::StrokeKind::Inside,
+            );
+            ui.ctx().request_repaint();
         }
         if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
             let r = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(16.0));
