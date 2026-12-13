@@ -69,7 +69,7 @@ jobs:
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: cargo test -p ferret-app --tests -- --test-threads=1
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-${{ matrix.name }}
