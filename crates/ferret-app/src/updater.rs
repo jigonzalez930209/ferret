@@ -243,7 +243,7 @@ pub fn verify_sha256(bytes: &[u8], expected: &str) -> bool {
     }
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    let actual = format!("{:x}", hasher.finalize());
+    let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     actual.eq_ignore_ascii_case(expected.trim())
 }
 
