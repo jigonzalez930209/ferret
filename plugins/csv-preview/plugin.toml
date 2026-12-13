@@ -1,0 +1,9 @@
+id = "csv-preview"
+name = "CSV table preview"
+version = "0.1.0"
+description = "Shows CSV and TSV files as aligned columns in the previewer."
+api = 1
+command = ["python3", "main.py"]
+
+[[previewers]]
+extensions = ["csv", "tsv"]
