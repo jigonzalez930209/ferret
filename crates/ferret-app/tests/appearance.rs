@@ -182,3 +182,67 @@ fn a_copy_with_failures_stays_open() {
     wait(&mut h, 2.0);
     assert_eq!(h.state().copies.len(), 1, "errors keep the window for reading");
 }
+
+#[test]
+fn all_themes_switch_cleanly_across_views_and_map_modes() {
+    use crisol::{Theme, ThemeId, theme};
+    use ferret_app::map::MapMode;
+    use ferret_core::settings::ViewMode;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    fs::create_dir_all(root.join("alpha/nested")).unwrap();
+    fs::write(root.join("alpha/nested/data.bin"), vec![1u8; 50_000]).unwrap();
+    fs::write(root.join("readme.md"), "# Hello").unwrap();
+
+    let mut h = harness(tmp.path(), root.clone());
+    // Select the "alpha" folder to trigger folder preview.
+    h.state_mut().tab_mut().selected.insert(root.join("alpha"));
+    settle(&mut h);
+
+    // Custom 3-bubble icon rasterizes cleanly.
+    let ctx = h.ctx.clone();
+    assert!(h.state_mut().icons.texture_sized(&ctx, "bubbles", 16.0).is_some());
+
+    // Every built-in ThemeId switches cleanly with is_dark() parity.
+    for id in ThemeId::ALL {
+        h.state_mut().set_builtin_theme(&ctx, id);
+        settle(&mut h);
+        let expected_dark = Theme::for_id(id).is_dark();
+        assert_eq!(h.state().is_dark(), expected_dark, "dark parity for {id:?}");
+        assert_eq!(
+            theme::current(&ctx).is_dark(),
+            expected_dark,
+            "active ctx parity for {id:?}"
+        );
+        assert_eq!(saved(tmp.path()).theme, h.state().theme.theme_setting());
+    }
+
+    // Bundled custom themes ("ferret-dark", "ferret-light") switch cleanly and pass accessibility checks.
+    for custom_id in ["ferret-dark", "ferret-light"] {
+        h.state_mut().set_custom_theme(&ctx, custom_id);
+        settle(&mut h);
+        let loaded = h
+            .state()
+            .custom_themes
+            .iter()
+            .find(|t| t.id == custom_id)
+            .unwrap()
+            .clone();
+        let expected_dark = loaded.file.dark;
+        assert_eq!(h.state().is_dark(), expected_dark, "custom dark parity for {custom_id}");
+        assert!(
+            theme::current(&ctx).accessibility_issues().is_empty(),
+            "accessibility issues for {custom_id}"
+        );
+        assert_eq!(saved(tmp.path()).theme, format!("custom:{custom_id}"));
+
+        // Render across all 4 Map modes in both light & dark custom themes without panics.
+        h.state_mut().handle(&ctx, Command::SetView(ViewMode::Map));
+        for mode in [MapMode::Treemap, MapMode::Rings, MapMode::Icicle, MapMode::Bubbles] {
+            h.state_mut().map_mode = mode;
+            h.step();
+        }
+        h.state_mut().handle(&ctx, Command::SetView(ViewMode::List));
+    }
+}
