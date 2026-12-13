@@ -101,7 +101,9 @@ pub struct App {
     pub map_mode: crate::map::MapMode,
     pub anim: crate::anim::Animations,
     pub last_window_launch: Option<PathBuf>,
-    suppress_window_spawn: bool,
+    pub(crate) suppress_window_spawn: bool,
+    pub update: Option<crate::updater::UpdateState>,
+    pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
 }
 
 impl App {
@@ -181,10 +183,13 @@ impl App {
             anim: crate::anim::Animations::default(),
             last_window_launch: None,
             suppress_window_spawn,
+            update: None,
+            auto_update: None,
         };
         app.apply_appearance(ctx);
         app.reload_current();
         app.refresh_volumes();
+        app.start_auto_update();
         app
     }
 
@@ -652,6 +657,7 @@ impl App {
             Command::ZoomOut => self.set_ui_scale(ctx, step_scale(self.settings.ui_scale, -1)),
             Command::ZoomReset => self.set_ui_scale(ctx, 100),
             Command::Settings => self.settings_open = true,
+            Command::CheckUpdates => self.check_for_updates(),
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
             Command::Quit => apply_window_action(ctx, WindowAction::Close),
         }
@@ -881,6 +887,7 @@ impl App {
         }
         self.thumbs.poll(ctx);
         self.poll_plugins();
+        self.poll_updates(ctx);
         if self.theme_changes.try_recv().is_ok() {
             let dir = self.themes_dir();
             let (themes, errors) = themes::load_all(dir.as_deref());
