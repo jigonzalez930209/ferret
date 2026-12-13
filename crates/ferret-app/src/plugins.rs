@@ -51,13 +51,86 @@ pub enum CatalogMsg {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PluginTab {
+    #[default]
+    Installed,
+    Marketplace,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarketplaceFilter {
+    #[default]
+    All,
+    Available,
+    Installed,
+    Updates,
+}
+
 #[derive(Default)]
 pub struct CatalogState {
     pub entries: Vec<CatalogEntry>,
     pub loading: bool,
     pub error: Option<String>,
     pub installing: Option<String>,
+    pub tab: PluginTab,
+    pub query: String,
+    pub filter: MarketplaceFilter,
+    pub fetched_once: bool,
     job: Option<Job<CatalogMsg>>,
+}
+
+impl CatalogState {
+    pub fn filtered_entries(&self, installed: &[Plugin]) -> Vec<CatalogEntry> {
+        let q = self.query.trim().to_ascii_lowercase();
+        self.entries
+            .iter()
+            .filter(|entry| {
+                let installed_plugin = installed.iter().find(|p| p.manifest.id == entry.id);
+                let filter_ok = match self.filter {
+                    MarketplaceFilter::All => true,
+                    MarketplaceFilter::Available => installed_plugin.is_none(),
+                    MarketplaceFilter::Installed => installed_plugin.is_some(),
+                    MarketplaceFilter::Updates => installed_plugin.is_some_and(|p| p.manifest.version != entry.version),
+                };
+                if !filter_ok {
+                    return false;
+                }
+                if q.is_empty() {
+                    return true;
+                }
+                entry.name.to_ascii_lowercase().contains(&q)
+                    || entry.id.to_ascii_lowercase().contains(&q)
+                    || entry.description.to_ascii_lowercase().contains(&q)
+                    || entry.extensions.iter().any(|ext| ext.to_ascii_lowercase().contains(&q))
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+pub fn user_plugins_dir() -> Option<PathBuf> {
+    ferret_core::settings::data_dir().map(|d| d.join("plugins"))
+}
+
+pub fn is_user_installed(plugin: &Plugin) -> bool {
+    let Some(root) = user_plugins_dir() else {
+        return false;
+    };
+    let canon_root = root.canonicalize().unwrap_or(root);
+    let canon_dir = plugin.dir.canonicalize().unwrap_or_else(|_| plugin.dir.clone());
+    canon_dir.starts_with(canon_root)
+}
+
+fn remove_plugin_dir(id: &str, root: &Path) -> Result<(), String> {
+    if !is_valid_plugin_id(id) {
+        return Err("Invalid plugin id".to_owned());
+    }
+    let target = root.join(id);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| format!("Cannot remove plugin: {e}"))?;
+    }
+    Ok(())
 }
 
 pub fn platform_key() -> &'static str {
@@ -441,7 +514,7 @@ impl App {
             self.plugin_catalog.error = Some(format!("No prebuilt {} binary for {}", platform_key(), entry.name));
             return;
         };
-        let Some(dest_root) = ferret_core::settings::data_dir().map(|d| d.join("plugins")) else {
+        let Some(dest_root) = user_plugins_dir() else {
             self.plugin_catalog.error = Some("No local data directory available".to_owned());
             return;
         };
@@ -468,11 +541,13 @@ impl App {
             match msg {
                 CatalogMsg::Loaded(Ok(entries)) => {
                     self.plugin_catalog.loading = false;
+                    self.plugin_catalog.fetched_once = true;
                     self.plugin_catalog.entries = entries;
                     self.plugin_catalog.error = None;
                 }
                 CatalogMsg::Loaded(Err(err)) => {
                     self.plugin_catalog.loading = false;
+                    self.plugin_catalog.fetched_once = true;
                     self.plugin_catalog.error = Some(err);
                 }
                 CatalogMsg::Installed { id, name, result } => {
@@ -497,6 +572,34 @@ impl App {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    pub fn uninstall_plugin(&mut self, id: &str, name: &str) {
+        let Some(root) = user_plugins_dir() else {
+            self.plugin_catalog.error = Some("No local data directory available".to_owned());
+            return;
+        };
+        match remove_plugin_dir(id, &root) {
+            Ok(()) => {
+                let prev_len = self.settings.enabled_plugins.len();
+                self.settings.enabled_plugins.retain(|p| p != id);
+                if self.settings.enabled_plugins.len() != prev_len {
+                    self.save_settings();
+                }
+                self.rediscover_plugins();
+                self.preview.path = None;
+                self.toasts
+                    .add(Toast::new(ToastKind::Success, name.to_owned()).description("Plugin uninstalled."));
+            }
+            Err(err) => {
+                self.plugin_catalog.error = Some(err.clone());
+                self.toasts.add(
+                    Toast::new(ToastKind::Error, name.to_owned())
+                        .description(err)
+                        .duration(8.0),
+                );
             }
         }
     }
@@ -526,5 +629,64 @@ mod tests {
         assert_eq!(manifest.plugins.len(), 1);
         assert_eq!(manifest.plugins[0].id, "official-pdf");
         assert!(manifest.plugins[0].assets.contains_key("linux-x86_64"));
+    }
+
+    #[test]
+    fn marketplace_filters_by_query_status_and_removes_plugin_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let installed_dir = tmp.path().join("official-pdf");
+        std::fs::create_dir_all(&installed_dir).unwrap();
+        std::fs::write(
+            installed_dir.join("plugin.toml"),
+            "api = 1\nid = \"official-pdf\"\nname = \"PDF Preview\"\nversion = \"0.0.9\"\ncommand = [\"echo\"]\n",
+        )
+        .unwrap();
+        let (installed, errs) = ferret_plugins::discover(&[tmp.path().to_path_buf()]);
+        assert!(errs.is_empty());
+
+        let mut state = CatalogState {
+            entries: vec![
+                CatalogEntry {
+                    id: "official-pdf".into(),
+                    name: "PDF Preview".into(),
+                    version: "0.1.0".into(),
+                    description: "Renders PDFs".into(),
+                    extensions: vec!["pdf".into()],
+                    assets: BTreeMap::new(),
+                },
+                CatalogEntry {
+                    id: "official-svg".into(),
+                    name: "SVG Preview".into(),
+                    version: "0.1.0".into(),
+                    description: "Renders SVGs".into(),
+                    extensions: vec!["svg".into(), "svgz".into()],
+                    assets: BTreeMap::new(),
+                },
+            ],
+            ..CatalogState::default()
+        };
+
+        assert_eq!(state.filtered_entries(&installed).len(), 2);
+
+        state.query = "svgz".into();
+        let by_ext = state.filtered_entries(&installed);
+        assert_eq!(by_ext.len(), 1);
+        assert_eq!(by_ext[0].id, "official-svg");
+
+        state.query.clear();
+        state.filter = MarketplaceFilter::Available;
+        assert_eq!(state.filtered_entries(&installed).len(), 1);
+        assert_eq!(state.filtered_entries(&installed)[0].id, "official-svg");
+
+        state.filter = MarketplaceFilter::Installed;
+        assert_eq!(state.filtered_entries(&installed).len(), 1);
+        assert_eq!(state.filtered_entries(&installed)[0].id, "official-pdf");
+
+        state.filter = MarketplaceFilter::Updates;
+        assert_eq!(state.filtered_entries(&installed).len(), 1);
+        assert_eq!(state.filtered_entries(&installed)[0].id, "official-pdf");
+
+        remove_plugin_dir("official-pdf", tmp.path()).unwrap();
+        assert!(!installed_dir.exists());
     }
 }
