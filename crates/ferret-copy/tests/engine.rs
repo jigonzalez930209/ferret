@@ -1,0 +1,272 @@
+//! Integration tests of the transfer engine in temporary folders.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ferret_copy::{ConflictPolicy, Event, FileState, Handle, HashAlgo, JobSpec, Op, Resolution, Summary, start};
+use ferret_core::worker::noop_waker;
+
+fn tree(root: &Path) -> PathBuf {
+    let src = root.join("src");
+    fs::create_dir_all(src.join("sub/deep")).unwrap();
+    fs::write(src.join("a.txt"), "alpha").unwrap();
+    fs::write(src.join("sub/b.bin"), vec![7u8; 300_000]).unwrap();
+    fs::write(src.join("sub/deep/c"), "c").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("a.txt", src.join("link")).unwrap();
+    src
+}
+
+/// Collects events until `Finished`; answers conflicts with `answer`.
+fn finish(
+    handle: &Handle,
+    mut answer: impl FnMut(&ferret_copy::Conflict) -> (Resolution, bool),
+) -> (Summary, Vec<Event>) {
+    let mut seen = Vec::new();
+    loop {
+        let event = handle
+            .events
+            .recv_timeout(Duration::from_secs(20))
+            .expect("engine stalled");
+        if let Event::Conflict(c) = &event {
+            let (r, all) = answer(c);
+            handle.resolve(r, all);
+        }
+        if let Event::Finished(s) = &event {
+            let s = s.clone();
+            seen.push(event);
+            return (s, seen);
+        }
+        seen.push(event);
+    }
+}
+
+fn no_conflicts(_: &ferret_copy::Conflict) -> (Resolution, bool) {
+    panic!("unexpected conflict")
+}
+
+#[test]
+fn copies_a_tree_with_verification() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = tree(dir.path());
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let mut spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    spec.verify = Some(HashAlgo::Sha256);
+    spec.buffer_size = 4096;
+    let (summary, events) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(summary.failed, 0);
+    assert!(!summary.cancelled);
+    assert_eq!(fs::read(dest.join("src/sub/b.bin")).unwrap(), vec![7u8; 300_000]);
+    assert_eq!(fs::read_to_string(dest.join("src/sub/deep/c")).unwrap(), "c");
+    #[cfg(unix)]
+    assert_eq!(fs::read_link(dest.join("src/link")).unwrap(), Path::new("a.txt"));
+    assert!(events.iter().any(|e| matches!(e, Event::State(_, FileState::Verified))));
+    let last = events
+        .iter()
+        .rev()
+        .find_map(|e| if let Event::Progress(p) = e { Some(*p) } else { None })
+        .unwrap();
+    assert_eq!(last.done_bytes, last.total_bytes);
+    assert_eq!(last.total_bytes, 300_006);
+    assert!(src.join("a.txt").exists(), "copy keeps the source");
+    // No temporary files left behind.
+    assert!(!walk(&dest).iter().any(|p| p.to_string_lossy().contains("ferret-part")));
+}
+
+fn walk(p: &Path) -> Vec<PathBuf> {
+    let mut out = vec![p.to_path_buf()];
+    if p.is_dir() && !p.is_symlink() {
+        for e in fs::read_dir(p).unwrap() {
+            out.extend(walk(&e.unwrap().path()));
+        }
+    }
+    out
+}
+
+#[test]
+fn moves_across_and_within() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = tree(dir.path());
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let (summary, _) = finish(
+        &start(JobSpec::new(Op::Move, vec![src.clone()], dest.clone()), noop_waker()),
+        no_conflicts,
+    );
+    assert_eq!(summary.failed, 0);
+    assert!(!src.exists());
+    assert_eq!(fs::read_to_string(dest.join("src/a.txt")).unwrap(), "alpha");
+}
+
+#[test]
+fn copy_into_same_folder_renames() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("x.txt");
+    fs::write(&f, "1").unwrap();
+    let (s, _) = finish(
+        &start(JobSpec::new(Op::Copy, vec![f], dir.path().into()), noop_waker()),
+        no_conflicts,
+    );
+    assert_eq!(s.done, 1);
+    assert_eq!(fs::read_to_string(dir.path().join("x (2).txt")).unwrap(), "1");
+}
+
+#[test]
+fn refuses_copy_into_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = tree(dir.path());
+    let (s, events) = finish(
+        &start(JobSpec::new(Op::Copy, vec![src.clone()], src.join("sub")), noop_waker()),
+        no_conflicts,
+    );
+    assert_eq!(s, Summary::default());
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.contains("into itself")))
+    );
+}
+
+fn conflict_setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("in");
+    let dest = dir.path().join("out");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dest).unwrap();
+    for n in ["1", "2", "3"] {
+        fs::write(src.join(n), format!("new{n}")).unwrap();
+        fs::write(dest.join(n), "old").unwrap();
+    }
+    (dir, src, dest)
+}
+
+fn sources(src: &Path) -> Vec<PathBuf> {
+    ["1", "2", "3"].iter().map(|n| src.join(n)).collect()
+}
+
+#[test]
+fn conflicts_ask_then_apply_to_all() {
+    let (_d, src, dest) = conflict_setup();
+    let mut asked = 0;
+    let (s, _) = finish(
+        &start(JobSpec::new(Op::Copy, sources(&src), dest.clone()), noop_waker()),
+        |_| {
+            asked += 1;
+            if asked == 1 {
+                (Resolution::Skip, false)
+            } else {
+                (Resolution::Overwrite, true)
+            }
+        },
+    );
+    assert_eq!(asked, 2, "apply to all stops asking");
+    assert_eq!((s.done, s.skipped), (2, 1));
+    assert_eq!(fs::read_to_string(dest.join("1")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(dest.join("2")).unwrap(), "new2");
+    assert_eq!(fs::read_to_string(dest.join("3")).unwrap(), "new3");
+}
+
+#[test]
+fn conflict_policies() {
+    let (_d, src, dest) = conflict_setup();
+    let mut spec = JobSpec::new(Op::Copy, sources(&src), dest.clone());
+    spec.conflict = ConflictPolicy::Rename;
+    finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(fs::read_to_string(dest.join("1")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(dest.join("1 (2)")).unwrap(), "new1");
+
+    // Destination newer than source: "overwrite if newer" keeps it.
+    let (_d, src, dest) = conflict_setup();
+    let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(dest.join("1"))
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
+    for n in ["2", "3"] {
+        fs::File::options()
+            .write(true)
+            .open(dest.join(n))
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+    }
+    let mut spec = JobSpec::new(Op::Copy, sources(&src), dest.clone());
+    spec.conflict = ConflictPolicy::OverwriteIfNewer;
+    let (s, _) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(fs::read_to_string(dest.join("1")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(dest.join("2")).unwrap(), "new2");
+    assert_eq!((s.done, s.skipped), (2, 1));
+}
+
+#[test]
+fn pause_resume_and_cancel() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = tree(dir.path());
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let handle = start(JobSpec::new(Op::Copy, vec![src.clone()], dest.clone()), noop_waker());
+    handle.pause();
+    // Paused before any file: nothing arrives in the destination.
+    let first = handle.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(first, Event::Paused(true));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(fs::read_dir(&dest).unwrap().next().is_none());
+    assert!(handle.events.try_recv().is_err(), "no progress while paused");
+    handle.resume();
+    let (s, events) = finish(&handle, no_conflicts);
+    assert!(events.contains(&Event::Paused(false)));
+    assert!(!s.cancelled);
+    assert!(dest.join("src/sub/b.bin").exists());
+
+    let dest2 = dir.path().join("dest2");
+    fs::create_dir(&dest2).unwrap();
+    let handle = start(JobSpec::new(Op::Copy, vec![src], dest2.clone()), noop_waker());
+    handle.pause();
+    handle.cancel();
+    let (s, _) = finish(&handle, no_conflicts);
+    assert!(s.cancelled);
+    assert!(fs::read_dir(&dest2).unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn failing_file_is_logged_and_the_rest_continues() {
+    if is_root() {
+        return; // root ignores permission bits
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("in");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("ok1"), "1").unwrap();
+    fs::write(src.join("locked"), "secret").unwrap();
+    fs::write(src.join("ok2"), "2").unwrap();
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    let dest = dir.path().join("out");
+    fs::create_dir(&dest).unwrap();
+    let (s, events) = finish(
+        &start(JobSpec::new(Op::Copy, vec![src.clone()], dest.clone()), noop_waker()),
+        no_conflicts,
+    );
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(s.failed, 1);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.contains("locked")))
+    );
+    assert!(dest.join("in/ok1").exists() && dest.join("in/ok2").exists());
+    assert!(!dest.join("in/locked").exists());
+}
+
+#[cfg(unix)]
+fn is_root() -> bool {
+    std::fs::metadata("/proc/self")
+        .map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0)
+        .unwrap_or(false)
+}
