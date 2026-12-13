@@ -6,8 +6,47 @@ use crate::error::{Error, Result};
 
 fn validate_name(name: &str) -> Result<()> {
     let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.contains(':')
+        || name.ends_with('.')
+        || name.chars().any(char::is_control)
+    {
         return Err(Error::Invalid(format!("\"{name}\" is not a valid file name")));
+    }
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.to_ascii_uppercase();
+    let reserved = matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if reserved {
+        return Err(Error::Invalid(format!("\"{name}\" is a reserved file name")));
     }
     Ok(())
 }
@@ -81,6 +120,9 @@ pub fn trash(paths: &[PathBuf]) -> Result<()> {
 /// Deletes for good. Folders recursively; symlinks themselves, never their target.
 pub fn delete_permanently(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
+        if path.parent().is_none() {
+            return Err(Error::Invalid("cannot delete a filesystem root".into()));
+        }
         let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
         if meta.is_dir() {
             fs::remove_dir_all(path).map_err(|e| Error::io(path, e))?;
@@ -126,5 +168,20 @@ mod tests {
         delete_permanently(std::slice::from_ref(&link)).unwrap();
         assert!(target.join("keep").exists());
         assert!(fs::symlink_metadata(&link).is_err());
+    }
+
+    #[test]
+    fn rejects_unsafe_names_and_root_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [
+            "", ".", "..", "a/b", "a\\b", "a\0b", "a\nb", "foo:", "bar.", "CON", "nul.txt", "lpt1",
+        ] {
+            assert!(create_file(dir.path(), bad).is_err(), "expected {bad:?} to be rejected");
+            assert!(
+                create_dir(dir.path(), bad).is_err(),
+                "expected {bad:?} dir to be rejected"
+            );
+        }
+        assert!(delete_permanently(&[PathBuf::from("/")]).is_err());
     }
 }
