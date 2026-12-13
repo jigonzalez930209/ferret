@@ -123,7 +123,11 @@ impl Record {
         let mut subdirs = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
             let len = u32::from_le_bytes(r.array()?) as usize;
-            subdirs.push(std::str::from_utf8(r.take(len)?).ok()?.to_owned());
+            let name = std::str::from_utf8(r.take(len)?).ok()?.to_owned();
+            if name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains('\0') {
+                return None;
+            }
+            subdirs.push(name);
         }
         r.0.is_empty().then_some(Self {
             mtime,
@@ -513,6 +517,11 @@ mod tests {
         let mut other = record.encode();
         other[0] = 9;
         assert_eq!(Record::decode(&other), None, "other format");
+        let bad_sub = Record {
+            subdirs: vec!["../escape".into()],
+            ..record
+        };
+        assert_eq!(Record::decode(&bad_sub.encode()), None, "path traversal subdir");
     }
 
     #[test]
