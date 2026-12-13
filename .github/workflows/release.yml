@@ -1,14 +1,14 @@
 name: Release
 
 # Push a tag `vX.Y.Z` (with a matching `## [X.Y.Z]` section in CHANGELOG.md) to build
-# Ferret for Linux, Windows and macOS and attach the packages to a GitHub release.
+# Ferret installers and archives for Linux, Windows and macOS and attach them to a GitHub release.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to (re)build, e.g. v0.1.0"
+        description: "Tag to (re)build, e.g. v0.1.1"
         required: true
 
 permissions:
@@ -20,30 +20,32 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
-  release:
-    name: GitHub release
+  preflight:
+    name: Validate release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
-      - name: Create the release from the CHANGELOG section
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Validate tag, version and changelog
+        id: meta
         run: |
+          set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid tag format: $TAG"
             exit 1
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG exists; packages will be added to it."
-            exit 0
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
+          if [[ "v${version}" != "$TAG" ]]; then
+            echo "::error::Tag $TAG does not match workspace version $version"
+            exit 1
           fi
-          version="${TAG#v}"
           notes="$(awk -v v="$version" '
             index($0, "## [" v "]") == 1 { found = 1; next }
             found && /^## \[/ { exit }
@@ -53,28 +55,13 @@ jobs:
             echo "::error::CHANGELOG.md has no section for [$version]"
             exit 1
           fi
-          pre=()
-          [[ "$version" == *-* ]] && pre=(--prerelease)
-          printf '%s\n' "$notes" > notes.md
-          gh release create "$TAG" --verify-tag "${pre[@]}" --title "Ferret $version" --notes-file notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  package:
-    name: ${{ matrix.name }}
-    needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest supported Ubuntu: the binary needs the glibc it was linked against.
-          - { os: ubuntu-22.04, name: linux-x86_64 }
-          - { os: windows-latest, name: windows-x86_64 }
-          - { os: macos-latest, name: macos-aarch64 }
-          - { os: macos-13, name: macos-x86_64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
+  linux:
+    name: Linux (.tar.gz, .deb, .rpm, .AppImage)
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -83,76 +70,204 @@ jobs:
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
-      - name: System packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+        with:
+          prefix-key: v0-rust-ubuntu-22.04
+      - name: Install Linux build and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev rpm
+          sudo curl -L --fail --silent --show-error \
+            -o /usr/local/bin/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          sudo chmod +x /usr/local/bin/appimagetool
       - name: Package
-        run: |
-          case "${{ runner.os }}" in
-            Linux)   scripts/package.sh ;;
-            Windows) scripts/package-windows.sh ;;
-            macOS)   scripts/package-macos.sh ;;
-          esac
-          ls -l dist
-      - name: Upload
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          files=(dist/*.tar.gz dist/*.zip)
-          for f in "${files[@]}"; do
-            if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
-          done
-          gh release upload "$TAG" "${files[@]}" dist/*.sha256 --clobber
+        run: scripts/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
 
-  manifest:
-    name: Update manifest (latest.json)
-    needs: [release, package]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  flatpak:
+    name: Linux (.flatpak)
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
-      - name: Build and upload latest.json
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//25.08
+      - name: Build Flatpak bundle
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --state-dir=target/flatpak-state \
+            --repo=target/flatpak-repo target/flatpak-build \
+            packaging/flatpak/io.github.jigonzalez930209.ferret.json
+          mkdir -p dist
+          flatpak build-bundle --arch=x86_64 \
+            target/flatpak-repo "dist/ferret-${VERSION}-linux-x86_64.flatpak" \
+            io.github.jigonzalez930209.ferret
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: dist/*.flatpak
+
+  windows:
+    name: Windows (.exe, .zip, .msi, setup.exe)
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --locked -p ferret-app
+      - name: Package standalone .exe, portable .zip, and .msi
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/ferret.exe "dist/ferret-$env:VERSION-windows-x86_64.exe"
+          $zipStage = "target/zip-stage"
+          New-Item -ItemType Directory -Force $zipStage | Out-Null
+          Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $zipStage
+          Copy-Item -Recurse plugins, themes $zipStage
+          Compress-Archive -Path "$zipStage\*" `
+            -DestinationPath "dist/ferret-$env:VERSION-windows-x86_64.zip" -Force
+          dotnet tool install --global wix --version 4.*
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $wixVer = $env:VERSION.Split('-')[0]
+          wix build -arch x64 -d "Version=$wixVer" packaging/windows/ferret.wxs `
+            -o "dist/ferret-$env:VERSION-windows-x86_64.msi"
+      - name: Package NSIS installer (setup.exe)
+        shell: pwsh
+        run: |
+          $stage = "target/nsis-stage"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
+          Copy-Item -Recurse plugins, themes $stage
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) {
+            $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+            if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
+          }
+          $out = Join-Path (Resolve-Path dist) "ferret-$env:VERSION-windows-x86_64-setup.exe"
+          & $makensis "/DVERSION=$env:VERSION" "/DSTAGE=$(Resolve-Path $stage)" "/DOUTFILE=$out" packaging/windows/ferret.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.msi
+
+  macos:
+    name: macOS (.dmg, .pkg, .zip — aarch64 & x86_64)
+    needs: preflight
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Package Apple Silicon (aarch64) and Intel (x86_64)
+        run: |
+          scripts/package-macos.sh --target aarch64-apple-darwin
+          scripts/package-macos.sh --target x86_64-apple-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            dist/*.dmg
+            dist/*.pkg
+            dist/*.zip
+
+  publish:
+    name: Publish GitHub Release
+    needs: [preflight, linux, flatpak, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS and latest.json
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS latest.json
+          sha256sum * | sort > SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+
+          root = Path('.')
+          version = os.environ['VERSION']
+          tag = os.environ['TAG']
+          channel = 'beta' if '-' in version else 'stable'
+          base = f'https://github.com/jigonzalez930209/ferret/releases/download/{tag}'
+          assets = []
+          for path in sorted(root.iterdir()):
+              if path.is_file() and path.name not in {'SHA256SUMS', 'latest.json'}:
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  assets.append({
+                      'name': path.name,
+                      'url': f'{base}/{path.name}',
+                      'sha256': digest,
+                      'size': path.stat().st_size,
+                  })
+          document = {
+              'version': version,
+              'channel': channel,
+              'notes': 'See CHANGELOG.md',
+              'assets': assets,
+          }
+          Path('latest.json').write_text(json.dumps(document, indent=2) + '\n')
+          PY
+      - name: Create or update GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p sums
-          gh release download "$TAG" --pattern '*.sha256' --dir sums
-          gh release view "$TAG" --json assets,body,isPrerelease > release.json
-          python3 - <<'PY'
-          import glob, json, os
-
-          tag = os.environ["TAG"]
-          version = tag.lstrip("v")
-          with open("release.json", encoding="utf-8") as f:
-              rel = json.load(f)
-
-          sums = {}
-          for path in glob.glob("sums/*.sha256"):
-              with open(path, encoding="utf-8") as f:
-                  parts = f.read().strip().split()
-              if parts:
-                  asset_name = os.path.basename(path)[:-len(".sha256")]
-                  sums[asset_name] = parts[0].lower()
-
-          assets = []
-          for a in rel.get("assets", []):
-              name = a["name"]
-              if name in sums:
-                  assets.append({
-                      "name": name,
-                      "url": a["url"],
-                      "sha256": sums[name],
-                      "size": a.get("size", 0),
-                  })
-
-          manifest = {
-              "version": version,
-              "notes": (rel.get("body") or "").strip(),
-              "channel": "beta" if rel.get("isPrerelease") else "stable",
-              "assets": assets,
-          }
-          with open("latest.json", "w", encoding="utf-8") as f:
-              json.dump(manifest, f, indent=2)
-              f.write("\n")
-          PY
-          gh release upload "$TAG" latest.json --clobber
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          pre=()
+          [[ "$VERSION" == *-* ]] && pre=(--prerelease)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Ferret $VERSION" --notes-file notes.md "${pre[@]}"
+          else
+            gh release create "$TAG" --verify-tag "${pre[@]}" --title "Ferret $VERSION" --notes-file notes.md
+          fi
+          gh release upload "$TAG" release-assets/* --clobber
