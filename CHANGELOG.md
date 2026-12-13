@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Added
+
+- Multi-format installers and packages across all platforms:
+  - **Windows**: WiX `.msi` installer, NSIS `setup.exe` installer, standalone `.exe`, and portable `.zip`.
+  - **Linux**: `.deb`, `.rpm`, `.AppImage`, `.flatpak`, and `.tar.gz`.
+  - **macOS**: `.dmg`, `.pkg`, and `.zip` for both Apple Silicon (`aarch64`) and Intel (`x86_64`).
+- Built-in auto-updater (`File › Check for Updates…`, background check/download in `Settings › General`, SHA-256 verification, and `latest.json` release manifest).
+- Animated new-window launch when double-clicking a folder in the Previewer, plus fast click ripples and row/map micro-animations (respecting `reduced_motion`).
+
+### Fixed
+
+- Fixed `places::space` on Windows when `canonicalize()` returns `\\?\` verbatim prefixes.
+- Updated `toml` (1.2), `dirs` (7.0), `sha2` (0.11), `sysinfo` (0.40), `trash` (5.4.1), and GitHub Actions workflows.
+
 ## [0.1.0] - 2026-12-13
 
 First public version.
@@ -55,5 +71,6 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.0
