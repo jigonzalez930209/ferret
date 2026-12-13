@@ -449,6 +449,22 @@ impl App {
         if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
             ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
+        ui.add_space(10.0);
+        Label::new("Updates").size(Size::Sm).tone(Tone::Muted).show(ui);
+        changed |= Switch::new(&mut self.settings.updates.enabled)
+            .label("Enable update checks")
+            .show(ui);
+        changed |= Switch::new(&mut self.settings.updates.auto)
+            .label("Download updates automatically in the background")
+            .show(ui);
+        if Button::new("Check for Updates")
+            .size(Size::Sm)
+            .variant(ButtonVariant::Secondary)
+            .show(ui)
+            .clicked()
+        {
+            self.check_for_updates();
+        }
         if changed {
             self.save_settings();
         }
