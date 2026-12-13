@@ -69,6 +69,7 @@ impl App {
             .enabled(has_selection)
             .item("info", "Details", "Alt+Enter", Command::Details)
             .separator()
+            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
             .item("x", "Close Tab", "Ctrl+W", Command::CloseCurrentTab)
             .item("log-out", "Quit", "Ctrl+Q", Command::Quit)
     }
