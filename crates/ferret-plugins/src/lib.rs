@@ -1,0 +1,339 @@
+//! Ferret plugins.
+//!
+//! A plugin is a folder holding `plugin.toml` ([`Manifest`]) and a program. For every
+//! call Ferret starts the program (working directory = the plugin folder), writes one
+//! JSON-RPC 2.0 request line to its stdin and reads one response line from stdout.
+//! Calls run on worker threads with a timeout; a plugin that hangs is killed. Output is
+//! capped and shown as plain text. Plugins are off until the user enables them.
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+/// Protocol version spoken by this build.
+pub const API_VERSION: u32 = 1;
+/// Longest response line accepted.
+pub const MAX_RESPONSE: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum When {
+    /// One or more files selected.
+    #[default]
+    File,
+    /// One or more folders selected.
+    Dir,
+    /// Anything selected.
+    Any,
+    /// The folder background (no selection): receives the current folder.
+    Background,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub when: When,
+    /// Only for these extensions (lower case, no dot); empty = all.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Previewer {
+    pub extensions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: String,
+    pub api: u32,
+    /// Program and arguments, e.g. `["python3", "main.py"]`.
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    #[serde(default)]
+    pub previewers: Vec<Previewer>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PluginError {
+    #[error("{0}: {1}")]
+    Manifest(PathBuf, String),
+    #[error("cannot start plugin: {0}")]
+    Spawn(std::io::Error),
+    #[error("plugin did not answer within {0:?}")]
+    Timeout(Duration),
+    #[error("plugin answered nothing")]
+    NoResponse,
+    #[error("invalid response: {0}")]
+    Protocol(String),
+    #[error("plugin error: {0}")]
+    Remote(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plugin {
+    pub manifest: Manifest,
+    pub dir: PathBuf,
+}
+
+impl Plugin {
+    pub fn load(dir: &Path) -> Result<Self, PluginError> {
+        let file = dir.join("plugin.toml");
+        let text = std::fs::read_to_string(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
+        let manifest: Manifest =
+            toml::from_str(&text).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
+        if manifest.api != API_VERSION {
+            return Err(PluginError::Manifest(
+                file,
+                format!("api {} is not supported (need {API_VERSION})", manifest.api),
+            ));
+        }
+        if manifest.command.is_empty() {
+            return Err(PluginError::Manifest(file, "command is empty".into()));
+        }
+        if manifest.id.is_empty()
+            || !manifest
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(PluginError::Manifest(file, "id must be [A-Za-z0-9_-]+".into()));
+        }
+        Ok(Self {
+            manifest,
+            dir: dir.to_path_buf(),
+        })
+    }
+
+    pub fn previews(&self, ext: &str) -> bool {
+        self.manifest
+            .previewers
+            .iter()
+            .any(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+    }
+
+    /// Runs one request and returns the `result` object.
+    pub fn call(&self, method: &str, params: serde_json::Value, timeout: Duration) -> Result<Response, PluginError> {
+        let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
+        let spawn = |program: &str| {
+            Command::new(program)
+                .args(args)
+                .current_dir(&self.dir)
+                .env("FERRET_PLUGIN_API", API_VERSION.to_string())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        };
+        // Windows installs Python as `python` (or the `py` launcher), not `python3`.
+        let mut child = match spawn(program) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && program == "python3" => {
+                spawn("python").or_else(|_| spawn("py"))
+            }
+            other => other,
+        }
+        .map_err(PluginError::Spawn)?;
+        let request = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = writeln!(stdin, "{request}");
+        }
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            if let Some(out) = stdout {
+                let _ = BufReader::new(out.take(MAX_RESPONSE as u64)).read_line(&mut line);
+            }
+            let _ = tx.send(line);
+        });
+        let line = match rx.recv_timeout(timeout) {
+            Ok(line) => line,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(PluginError::Timeout(timeout));
+            }
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        if line.trim().is_empty() {
+            let mut err = String::new();
+            if let Some(mut e) = stderr {
+                let _ = (&mut e).take(4096).read_to_string(&mut err);
+            }
+            return Err(if err.trim().is_empty() {
+                PluginError::NoResponse
+            } else {
+                PluginError::Remote(err.trim().into())
+            });
+        }
+        let reply: RpcReply = serde_json::from_str(line.trim()).map_err(|e| PluginError::Protocol(e.to_string()))?;
+        if let Some(error) = reply.error {
+            return Err(PluginError::Remote(error.message));
+        }
+        reply
+            .result
+            .ok_or_else(|| PluginError::Protocol("missing result".into()))
+    }
+
+    /// `action/run` with the selected paths (or the current folder).
+    pub fn run_action(&self, action: &str, paths: &[PathBuf], timeout: Duration) -> Result<Response, PluginError> {
+        self.call(
+            "action/run",
+            serde_json::json!({"action": action, "paths": paths}),
+            timeout,
+        )
+    }
+
+    /// `preview/render` for one file.
+    pub fn render_preview(&self, path: &Path, timeout: Duration) -> Result<Response, PluginError> {
+        self.call("preview/render", serde_json::json!({"path": path}), timeout)
+    }
+}
+
+#[derive(Deserialize)]
+struct RpcReply {
+    result: Option<Response>,
+    error: Option<RpcError>,
+}
+
+#[derive(Deserialize)]
+struct RpcError {
+    message: String,
+}
+
+/// What a plugin returns.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Response {
+    /// Short message for a toast.
+    pub message: Option<String>,
+    /// Monospace text for the previewer or a result window.
+    pub text: Option<String>,
+    /// The folder changed: reload it.
+    pub refresh: bool,
+}
+
+/// Loads every plugin folder under `roots` (first id wins). Broken ones are reported.
+pub fn discover(roots: &[PathBuf]) -> (Vec<Plugin>, Vec<String>) {
+    let mut plugins: Vec<Plugin> = Vec::new();
+    let mut errors = Vec::new();
+    let mut ids = BTreeSet::new();
+    for root in roots {
+        let Ok(read) = std::fs::read_dir(root) else { continue };
+        let mut dirs: Vec<PathBuf> = read
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("plugin.toml").is_file())
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            match Plugin::load(&dir) {
+                Ok(p) if ids.insert(p.manifest.id.clone()) => plugins.push(p),
+                Ok(p) => log::info!("plugin {} shadowed by an earlier one", p.manifest.id),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+    }
+    (plugins, errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[cfg(unix)]
+    fn write_plugin(root: &Path, id: &str, script: &str) -> PathBuf {
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.toml"),
+            format!(
+                "id = \"{id}\"\nname = \"T\"\nversion = \"1\"\napi = 1\ncommand = [\"sh\", \"main.sh\"]\n\
+                 [[actions]]\nid = \"go\"\ntitle = \"Go\"\nwhen = \"any\"\n[[previewers]]\nextensions = [\"csv\"]\n"
+            ),
+        )
+        .unwrap();
+        fs::write(dir.join("main.sh"), script).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_and_call() {
+        let root = tempfile::tempdir().unwrap();
+        write_plugin(
+            root.path(),
+            "echo",
+            "read line\nprintf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"message\":\"ok\",\"refresh\":true}}\\n'\n",
+        );
+        write_plugin(root.path(), "slow", "sleep 5\n");
+        write_plugin(
+            root.path(),
+            "err",
+            "read line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":1,\"message\":\"boom\"}}'\n",
+        );
+        fs::create_dir_all(root.path().join("bad")).unwrap();
+        fs::write(root.path().join("bad/plugin.toml"), "id = 1").unwrap();
+        let (plugins, errors) = discover(&[root.path().to_path_buf()]);
+        assert_eq!(plugins.len(), 3);
+        assert_eq!(errors.len(), 1);
+        let get = |id: &str| plugins.iter().find(|p| p.manifest.id == id).unwrap();
+        assert!(get("echo").previews("CSV"));
+        let r = get("echo")
+            .run_action("go", &[PathBuf::from("/tmp")], Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(r.message.as_deref(), Some("ok"));
+        assert!(r.refresh);
+        assert!(matches!(
+            get("slow").run_action("go", &[], Duration::from_millis(300)),
+            Err(PluginError::Timeout(_))
+        ));
+        assert!(
+            matches!(get("err").run_action("go", &[], Duration::from_secs(5)), Err(PluginError::Remote(m)) if m == "boom")
+        );
+    }
+
+    #[test]
+    fn bundled_examples_work() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        let (plugins, errors) = discover(&[root]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let has_python = ["python3", "python"]
+            .iter()
+            .any(|p| Command::new(p).arg("--version").output().is_ok());
+        if !has_python {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let txt = dir.path().join("a.txt");
+        fs::write(&txt, "one two\nthree\n").unwrap();
+        let wc = plugins.iter().find(|p| p.manifest.id == "word-count").unwrap();
+        let r = wc
+            .run_action("count", std::slice::from_ref(&txt), Duration::from_secs(10))
+            .unwrap();
+        assert!(r.text.unwrap().contains("3 words"));
+        let csv = dir.path().join("t.csv");
+        fs::write(&csv, "name,qty\napple,3\nkiwi,12\n").unwrap();
+        let cp = plugins.iter().find(|p| p.manifest.id == "csv-preview").unwrap();
+        let r = cp.render_preview(&csv, Duration::from_secs(10)).unwrap();
+        let text = r.text.unwrap();
+        assert!(text.contains("name  | qty"), "{text}");
+        assert!(text.contains("kiwi  | 12"), "{text}");
+    }
+}
