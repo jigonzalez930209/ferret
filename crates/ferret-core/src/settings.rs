@@ -1,0 +1,280 @@
+//! `~/.config/ferret/settings.toml`: loaded once, saved atomically on change.
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::entry::{SortDir, SortKey};
+use crate::props::HashAlgo;
+
+pub const APP: &str = "ferret";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViewMode {
+    #[default]
+    List,
+    Grid,
+    Columns,
+    /// Disk usage map of the folder (a treemap). Never remembered per folder.
+    Map,
+}
+
+/// What to do when a copy target already exists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConflictPolicy {
+    #[default]
+    Ask,
+    Overwrite,
+    OverwriteIfNewer,
+    Skip,
+    Rename,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CopySettings {
+    pub verify: bool,
+    pub hash: HashAlgo,
+    pub conflict: ConflictPolicy,
+    /// Copy buffer in KiB.
+    pub buffer_kib: u32,
+    /// Seconds a copier window stays open after a clean finish; 0 keeps it open.
+    pub auto_close_secs: u32,
+}
+
+impl Default for CopySettings {
+    fn default() -> Self {
+        Self {
+            verify: false,
+            hash: HashAlgo::Blake3,
+            conflict: ConflictPolicy::Ask,
+            buffer_kib: 1024,
+            auto_close_secs: 4,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// crisol theme id ("github-dark") or `custom:<file stem>`.
+    pub theme: String,
+    pub follow_system: bool,
+    pub reduced_motion: bool,
+    pub accent: Option<String>,
+    /// "compact" | "default" | "comfortable".
+    pub density: String,
+    /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
+    pub text_size: u16,
+    /// Widths of the list's Size and Modified columns, in points (the name column
+    /// takes the rest).
+    pub list_columns: [u16; 2],
+    /// Size of the whole interface (text, icons, spacing), in percent (one of
+    /// [`UI_SCALES`]).
+    pub ui_scale: u16,
+    pub show_hidden: bool,
+    pub show_preview: bool,
+    pub sort_key: SortKey,
+    pub sort_dir: SortDir,
+    pub view: ViewMode,
+    /// Per-folder view overrides (absolute path → mode).
+    pub folder_views: BTreeMap<String, ViewMode>,
+    pub favorites: Vec<PathBuf>,
+    pub enabled_plugins: Vec<String>,
+    pub copy: CopySettings,
+}
+
+/// Default widths of the list's Size and Modified columns.
+pub const DEFAULT_LIST_COLUMNS: [u16; 2] = [170, 140];
+/// Limits of a resizable list column, in points.
+pub const MIN_COLUMN: f32 = 64.0;
+pub const MAX_COLUMN: f32 = 480.0;
+
+/// The text sizes offered, in percent. crisol scales text between 75 % and 150 %.
+pub const TEXT_SIZES: [u16; 6] = [75, 90, 100, 110, 125, 150];
+
+/// The interface scales offered, in percent.
+pub const UI_SCALES: [u16; 8] = [75, 90, 100, 110, 125, 150, 175, 200];
+
+impl Settings {
+    /// The text scale factor, held to what crisol supports.
+    pub fn text_scale(&self) -> f32 {
+        (f32::from(self.text_size) / 100.0).clamp(0.75, 1.5)
+    }
+
+    /// The interface zoom factor, held to the offered range.
+    pub fn ui_zoom(&self) -> f32 {
+        (f32::from(self.ui_scale) / 100.0).clamp(0.75, 2.0)
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "github-dark".into(),
+            follow_system: false,
+            reduced_motion: false,
+            accent: None,
+            density: "default".into(),
+            text_size: 100,
+            list_columns: DEFAULT_LIST_COLUMNS,
+            ui_scale: 100,
+            show_hidden: false,
+            show_preview: true,
+            sort_key: SortKey::Name,
+            sort_dir: SortDir::Asc,
+            view: ViewMode::List,
+            folder_views: BTreeMap::new(),
+            favorites: Vec::new(),
+            enabled_plugins: Vec::new(),
+            copy: CopySettings::default(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn view_for(&self, dir: &Path) -> ViewMode {
+        let view = self
+            .folder_views
+            .get(&dir.to_string_lossy().into_owned())
+            .copied()
+            .unwrap_or(self.view);
+        // The map is opened on purpose, in its own tab; folders open as lists.
+        if view == ViewMode::Map { ViewMode::List } else { view }
+    }
+
+    /// Widths of the list's Size and Modified columns, held to their limits.
+    pub fn list_widths(&self) -> [f32; 2] {
+        let [size, modified] = self.list_columns;
+        [
+            f32::from(size).clamp(MIN_COLUMN, MAX_COLUMN),
+            f32::from(modified).clamp(MIN_COLUMN, MAX_COLUMN),
+        ]
+    }
+
+    pub fn is_favorite(&self, path: &Path) -> bool {
+        self.favorites.iter().any(|p| p == path)
+    }
+
+    pub fn toggle_favorite(&mut self, path: &Path) {
+        if let Some(i) = self.favorites.iter().position(|p| p == path) {
+            self.favorites.remove(i);
+        } else {
+            self.favorites.push(path.to_path_buf());
+        }
+    }
+}
+
+pub fn config_dir() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join(APP))
+}
+
+pub fn data_dir() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join(APP))
+}
+
+pub fn settings_path() -> Option<PathBuf> {
+    Some(config_dir()?.join("settings.toml"))
+}
+
+/// Missing or invalid file → defaults (logged).
+pub fn load_from(path: &Path) -> Settings {
+    match fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text).unwrap_or_else(|error| {
+            log::warn!("invalid {}: {error}; using defaults", path.display());
+            Settings::default()
+        }),
+        Err(_) => Settings::default(),
+    }
+}
+
+pub fn load() -> Settings {
+    settings_path().map(|p| load_from(&p)).unwrap_or_default()
+}
+
+/// Writes through a temporary file and a rename.
+pub fn save_to(settings: &Settings, path: &Path) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let text = toml::to_string_pretty(settings).map_err(io::Error::other)?;
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+pub fn save(settings: &Settings) -> io::Result<()> {
+    match settings_path() {
+        Some(path) => save_to(settings, &path),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_fallbacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cfg/settings.toml");
+        assert_eq!(load_from(&path), Settings::default());
+        let mut s = Settings {
+            theme: "dracula".into(),
+            show_hidden: true,
+            ..Settings::default()
+        };
+        s.folder_views.insert("/tmp".into(), ViewMode::Grid);
+        s.toggle_favorite(Path::new("/home"));
+        s.copy.conflict = ConflictPolicy::Rename;
+        save_to(&s, &path).unwrap();
+        let back = load_from(&path);
+        assert_eq!(back, s);
+        assert_eq!(back.view_for(Path::new("/tmp")), ViewMode::Grid);
+        assert!(back.is_favorite(Path::new("/home")));
+        fs::write(&path, "theme = 3\n[[[broken").unwrap();
+        assert_eq!(load_from(&path), Settings::default());
+        fs::write(&path, "show_hidden = true\n").unwrap();
+        assert!(load_from(&path).show_hidden);
+    }
+
+    #[test]
+    fn text_size_and_scale_default_to_100_and_stay_in_range() {
+        let defaults = Settings::default();
+        assert_eq!((defaults.text_size, defaults.ui_scale), (100, 100));
+        assert_eq!((defaults.text_scale(), defaults.ui_zoom()), (1.0, 1.0));
+        let wild = Settings {
+            text_size: 400,
+            ui_scale: 10,
+            ..Settings::default()
+        };
+        assert_eq!(wild.text_scale(), 1.5);
+        assert_eq!(wild.ui_zoom(), 0.75);
+        for size in TEXT_SIZES {
+            let s = Settings {
+                text_size: size,
+                ..Settings::default()
+            };
+            assert_eq!(s.text_scale(), f32::from(size) / 100.0);
+        }
+        // A settings file written before these options existed keeps the defaults.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, "theme = \"dracula\"\n").unwrap();
+        let old = load_from(&path);
+        assert_eq!((old.text_size, old.ui_scale), (100, 100));
+        let saved = Settings {
+            text_size: 125,
+            ui_scale: 150,
+            ..Settings::default()
+        };
+        save_to(&saved, &path).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+}
