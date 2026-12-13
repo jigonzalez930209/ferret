@@ -98,6 +98,7 @@ pub struct App {
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
     pub sizes: crate::sizes::Sizes,
+    pub map_mode: crate::map::MapMode,
 }
 
 impl App {
@@ -122,6 +123,11 @@ impl App {
         let (plugins, plugin_errors) = plugins::discover();
         let mut icons = Icons::new();
         icons.register("logo", include_bytes!("../../../assets/logo.svg").to_vec());
+        icons.register(
+            "bubbles",
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="14" r="5.5"/><circle cx="17.5" cy="7.5" r="3.5"/><circle cx="17.5" cy="17.5" r="2"/></svg>"##
+                .to_vec(),
+        );
         // The folder-size index lives in the user's cache folder; a test's own
         // configuration folder gets its own index.
         let index_path = if config_dir == settings::config_dir() {
@@ -167,6 +173,7 @@ impl App {
             op_jobs: Vec::new(),
             column_load: None,
             settings,
+            map_mode: crate::map::MapMode::Treemap,
         };
         app.apply_appearance(ctx);
         app.reload_current();
@@ -339,6 +346,9 @@ impl App {
 
     /// The remembered view mode of the folder now shown.
     fn restore_view(&mut self) {
+        if self.tab().view == ViewMode::Map {
+            return;
+        }
         if let Some(dir) = self.current_dir() {
             let view = self.settings.view_for(&dir);
             self.tab_mut().view = view;
@@ -624,7 +634,7 @@ impl App {
             }
             Command::Rescan => {
                 if let Some(dir) = self.current_dir() {
-                    let depth = if self.tab().view == ViewMode::Map { 2 } else { 1 };
+                    let depth = if self.tab().view == ViewMode::Map { 4 } else { 1 };
                     self.sizes.measure(&dir, depth, true);
                 }
             }
@@ -788,7 +798,7 @@ impl App {
             && tab.loading.is_none()
             && let Some(dir) = tab.location.dir().map(Path::to_path_buf)
         {
-            self.sizes.measure(&dir, if map { 2 } else { 1 }, false);
+            self.sizes.measure(&dir, if map { 4 } else { 1 }, false);
             self.tabs[self.active].sized = true;
         }
         if self.sizes.busy() {
