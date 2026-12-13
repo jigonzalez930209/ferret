@@ -138,6 +138,9 @@ impl App {
         );
         ui.add_space(6.0);
         let body_height = (ui.available_height() - 150.0).max(120.0);
+        let mut open_target: Option<PathBuf> = None;
+        let light = !self.is_dark();
+        let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
         egui::Frame::new()
             .fill(t.sunken)
             .corner_radius(crisol::style::get(ui.ctx()).container())
@@ -145,23 +148,32 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_height(body_height);
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match &loaded.body {
-                        Err(e) => {
-                            ui.label(RichText::new(e).color(t.text_muted));
-                        }
-                        Ok(Body::Plugin { name, text }) => {
-                            ui.label(
-                                RichText::new(format!("via {name}"))
-                                    .size(crate::fonts::size(ui.ctx(), 11.0))
-                                    .color(t.text_muted),
-                            );
-                            ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
-                        }
-                        Ok(Body::Core(body)) => show_body(ui, body, self.preview.texture.as_ref(), t.text_muted),
-                    });
+                let scroll = if is_folder_preview {
+                    egui::ScrollArea::vertical()
+                } else {
+                    egui::ScrollArea::both()
+                };
+                scroll.auto_shrink([false, false]).show(ui, |ui| match &loaded.body {
+                    Err(e) => {
+                        ui.label(RichText::new(e).color(t.text_muted));
+                    }
+                    Ok(Body::Plugin { name, text }) => {
+                        ui.label(
+                            RichText::new(format!("via {name}"))
+                                .size(crate::fonts::size(ui.ctx(), 11.0))
+                                .color(t.text_muted),
+                        );
+                        ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                    }
+                    Ok(Body::Core(Preview::Folder { items, entries })) => {
+                        open_target = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
+                    }
+                    Ok(Body::Core(body)) => show_body(ui, body, self.preview.texture.as_ref(), t.text_muted),
+                });
             });
+        if let Some(target) = open_target {
+            commands.push(Command::Open(target));
+        }
         ui.add_space(8.0);
         egui::Grid::new("preview-meta")
             .num_columns(2)
@@ -305,14 +317,106 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             ui.label(RichText::new("Binary file").color(muted));
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
-        Preview::Folder { items, sample } => {
-            ui.label(RichText::new(format::items(*items)).color(muted));
-            for name in sample {
-                ui.label(name);
-            }
-            if *items > sample.len() as u64 {
-                ui.label(RichText::new("…").color(muted));
-            }
+        Preview::Folder { .. } => {}
+    }
+}
+
+fn show_folder_preview(
+    ui: &mut egui::Ui,
+    icons: &mut crisol::Icons,
+    sizes: &crate::sizes::Sizes,
+    light: bool,
+    items: u64,
+    entries: &[preview::FolderEntry],
+    t: &crisol::Theme,
+) -> Option<PathBuf> {
+    let mut open_target = None;
+    let width = ui.available_width();
+    let header_h = 18.0f32.max((crate::fonts::size(ui.ctx(), 11.0) * 1.6).round());
+    let (hrect, _) = ui.allocate_exact_size(egui::vec2(width, header_h), egui::Sense::hover());
+    let small_font = crate::fonts::proportional(ui.ctx(), 11.0);
+    let name_hdr = crate::fonts::one_line(ui, "Name", small_font.clone(), t.text_muted, width * 0.5);
+    ui.painter().galley(
+        egui::pos2(hrect.left() + 24.0, hrect.center().y - name_hdr.size().y * 0.5),
+        name_hdr,
+        t.text_muted,
+    );
+    let size_hdr = crate::fonts::one_line(ui, "Size", small_font, t.text_muted, width * 0.4);
+    ui.painter().galley(
+        egui::pos2(
+            hrect.right() - 4.0 - size_hdr.size().x,
+            hrect.center().y - size_hdr.size().y * 0.5,
+        ),
+        size_hdr,
+        t.text_muted,
+    );
+    ui.painter().hline(
+        hrect.left()..=hrect.right(),
+        hrect.bottom(),
+        egui::Stroke::new(1.0, t.border),
+    );
+    ui.add_space(2.0);
+
+    let row_h = 24.0f32.max((crate::fonts::size(ui.ctx(), 12.5) * 1.9).round());
+    let name_font = crate::fonts::proportional(ui.ctx(), 12.5);
+    let mono_font = crate::fonts::monospace(ui.ctx(), 11.5);
+    let radius = crisol::style::get(ui.ctx()).control();
+
+    for entry in entries {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, radius, t.hover);
+        }
+        let icon_id = if entry.is_dir {
+            icons.material.folder_icon(&entry.name, false, false, light)
+        } else {
+            icons.material.file_icon(&entry.path, light)
+        };
+        if let Some(tex) = icons.material.texture_sized(ui.ctx(), &icon_id, light, 16.0) {
+            let icon_rect =
+                egui::Rect::from_center_size(egui::pos2(rect.left() + 10.0, rect.center().y), egui::vec2(16.0, 16.0));
+            ui.painter().image(
+                tex.id(),
+                icon_rect,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        let size_str = if entry.is_dir {
+            sizes
+                .totals(&entry.path)
+                .map(|tot| format::size(tot.bytes))
+                .or_else(|| entry.items.map(format::items))
+                .unwrap_or_default()
+        } else {
+            format::size(entry.size)
+        };
+        let size_g = crate::fonts::one_line(ui, &size_str, mono_font.clone(), t.text_muted, (width * 0.4).max(32.0));
+        let size_w = size_g.size().x;
+        ui.painter().galley(
+            egui::pos2(rect.right() - 4.0 - size_w, rect.center().y - size_g.size().y * 0.5),
+            size_g,
+            t.text_muted,
+        );
+        let name_max = (rect.width() - 32.0 - size_w - 8.0).max(20.0);
+        let name_g = crate::fonts::one_line(ui, &entry.name, name_font.clone(), t.text, name_max);
+        ui.painter().galley(
+            egui::pos2(rect.left() + 24.0, rect.center().y - name_g.size().y * 0.5),
+            name_g,
+            t.text,
+        );
+        if resp.double_clicked() {
+            open_target = Some(entry.path.clone());
         }
     }
+
+    if items > entries.len() as u64 {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("… and {} more", items - entries.len() as u64))
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+    }
+    open_target
 }
