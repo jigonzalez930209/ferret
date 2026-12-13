@@ -6,7 +6,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-12
+## [0.1.0] - 2026-12-13
 
 First public version.
 
@@ -21,13 +21,16 @@ First public version.
 - Folder sizes: "12 items / 3.4 GB", measured in the background with moving dots
   while it works, and remembered between runs in a local database (`redb`) so only
   folders that changed are read again.
-- Disk usage map: a treemap of the folder in its own tab, each folder in its own
-  color with its sub-folders inside, a legend by size, and drill-down by double-click.
+- Disk usage map with four visualization modes (**Treemap**, **Rings chart / Sunburst**,
+  **Icicle cascade**, and **Packed bubbles**), 4-level hierarchy depth, distinct
+  colors for both folders and files, synced legend, responsive compact header with
+  icon-only Rescan, and preserved view/mode when navigating Back or Forward.
 - File operations: new folder and file, inline rename, cut/copy/paste (also with
   files copied in other file managers), move to trash, permanent delete with
   confirmation, open with the default application.
 - Previewer for code with syntax highlighting, Markdown, images, binaries (hex) and
-  folders, loaded on a worker and cancelled when the selection changes.
+  structured folder contents (icons, folders first, name and size), loaded on a worker
+  and cancelled when the selection changes.
 - Details dialog: MIME type, live recursive size, timestamps, owner, editable
   permissions, symlink target, SHA-256 and BLAKE3 on demand.
 - Copier: queue, per-file state, pause/resume/cancel, live and average speed, ETA,
@@ -38,7 +41,19 @@ First public version.
   density, text size (75–150 %) and interface scale (75–200 %, also
   Ctrl++ / Ctrl+- / Ctrl+0).
 - Plugins over JSON-RPC on stdio, with two examples: `word-count` and `csv-preview`.
-- Builds for Linux, Windows and macOS.
+- Original cross-platform Ferret app icon (SVG, hicolor PNGs for Linux, embedded
+  `.ico` for Windows, `.icns` for macOS, and runtime window icon) and builds for
+  Linux, Windows and macOS.
+
+### Security
+
+- Strict filename and path validation (rejecting traversal, control characters,
+  Windows reserved names, and root deletion).
+- Exclusive symlink-safe temporary copy files (`O_CREAT | O_EXCL`), SUID/SGID bit
+  stripping, canonicalized copy-into-self checks, and bounded copy buffers.
+- Image decompression limits, regular-file checks before previewing or hashing,
+  sanitized plugin environments and capped JSON-RPC responses, atomic private
+  settings writes, and validated `redb` cache paths.
 
 [Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.0
