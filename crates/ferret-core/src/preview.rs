@@ -1,7 +1,7 @@
 //! Preview loading. Everything here blocks and must run on a worker thread.
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use syntect::easy::HighlightLines;
@@ -46,6 +46,17 @@ pub struct Image {
     pub source_height: u32,
 }
 
+/// One entry inside a folder preview (folders first, then files).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+    pub size: u64,
+    pub items: Option<u64>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Preview {
     Text {
@@ -61,7 +72,7 @@ pub enum Preview {
     },
     Folder {
         items: u64,
-        sample: Vec<String>,
+        entries: Vec<FolderEntry>,
     },
 }
 
@@ -90,14 +101,49 @@ pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<
     let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
     if meta.is_dir() {
         let read = fs::read_dir(path).map_err(|e| Error::io(path, e))?;
-        let mut names: Vec<String> = read
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort_by(|a, b| crate::entry::natural_cmp(a, b));
-        let items = names.len() as u64;
-        names.truncate(12);
-        return Ok(Preview::Folder { items, sample: names });
+        let mut entries = Vec::new();
+        let mut items = 0u64;
+        for item in read.flatten() {
+            items += 1;
+            let child_path = item.path();
+            let name = item.file_name().to_string_lossy().into_owned();
+            let lmeta = fs::symlink_metadata(&child_path).ok();
+            let is_symlink = lmeta.as_ref().is_some_and(|m| m.file_type().is_symlink());
+            let cmeta = if is_symlink {
+                fs::metadata(&child_path).ok()
+            } else {
+                lmeta
+            };
+            let is_dir = cmeta.as_ref().is_some_and(fs::Metadata::is_dir);
+            let size = if is_dir {
+                0
+            } else {
+                cmeta.as_ref().map_or(0, fs::Metadata::len)
+            };
+            let child_items = if is_dir {
+                fs::read_dir(&child_path).ok().map(|r| r.count() as u64)
+            } else {
+                None
+            };
+            entries.push(FolderEntry {
+                name,
+                path: child_path,
+                is_dir,
+                is_symlink,
+                size,
+                items: child_items,
+            });
+        }
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| crate::entry::natural_cmp(&a.name, &b.name))
+        });
+        entries.truncate(100);
+        return Ok(Preview::Folder { items, entries });
+    }
+    if !meta.is_file() {
+        return Err(Error::Invalid("special file cannot be previewed".into()));
     }
     if is_image(path) {
         if meta.len() > IMAGE_FILE_LIMIT {
@@ -252,8 +298,20 @@ fn take(buf: &mut String) -> String {
 
 /// Decodes and downsizes an image to fit `max` × `max`.
 pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
+    let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
+    if !meta.is_file() {
+        return Err(Error::Invalid("special file cannot be decoded".into()));
+    }
+    if meta.len() > IMAGE_FILE_LIMIT {
+        return Err(Error::Invalid("image too large to preview".into()));
+    }
     let reader = image::ImageReader::open(path).map_err(|e| Error::io(path, e))?;
-    let reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;
+    let mut reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
     let img = reader
         .decode()
         .map_err(|e| Error::Invalid(format!("{}: {e}", path.display())))?;
@@ -327,5 +385,27 @@ mod tests {
         let t = thumbnail(&p, 100).unwrap();
         assert_eq!((t.width, t.height, t.source_width), (100, 50, 400));
         assert_eq!(t.rgba.len(), 100 * 50 * 4);
+    }
+
+    #[test]
+    fn folder_preview_lists_dirs_first_with_sizes() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("z-dir")).unwrap();
+        fs::write(dir.path().join("z-dir/inner.txt"), "1234").unwrap();
+        fs::write(dir.path().join("a-file.txt"), "hello").unwrap();
+        let c = Cancel::new();
+        match load(dir.path(), true, 256, &c).unwrap() {
+            Preview::Folder { items, entries } => {
+                assert_eq!(items, 2);
+                assert_eq!(entries.len(), 2);
+                assert!(entries[0].is_dir);
+                assert_eq!(entries[0].name, "z-dir");
+                assert_eq!(entries[0].items, Some(1));
+                assert!(!entries[1].is_dir);
+                assert_eq!(entries[1].name, "a-file.txt");
+                assert_eq!(entries[1].size, 5);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
