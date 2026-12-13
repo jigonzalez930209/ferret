@@ -246,3 +246,41 @@ fn all_themes_switch_cleanly_across_views_and_map_modes() {
         h.state_mut().handle(&ctx, Command::SetView(ViewMode::List));
     }
 }
+
+#[test]
+fn session_tabs_sidebar_and_map_mode_restore_on_restart() {
+    use ferret_app::map::MapMode;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir_a = tmp.path().join("alpha");
+    let dir_b = tmp.path().join("beta");
+    fs::create_dir_all(&dir_a).unwrap();
+    fs::create_dir_all(&dir_b).unwrap();
+
+    {
+        let mut h = harness(tmp.path(), dir_a.clone());
+        run(&mut h, Command::OpenInNewTab(dir_b.clone()));
+        run(&mut h, Command::ToggleSidebar);
+        h.state_mut().map_mode = MapMode::Rings;
+        h.state_mut().sync_session_state();
+        h.state_mut().save_settings();
+        settle(&mut h);
+    }
+
+    let s = saved(tmp.path());
+    assert_eq!(s.open_tabs.len(), 2);
+    assert_eq!(s.active_tab, 1);
+    assert!(!s.sidebar_open);
+    assert_eq!(s.map_mode, "rings");
+
+    let config = tmp.path().join("config");
+    let mut h2 = Harness::builder()
+        .with_size(egui::vec2(1280.0, 760.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, None, Some(config)));
+    settle(&mut h2);
+    let st = h2.state();
+    assert_eq!(st.tabs.len(), 2);
+    assert_eq!(st.active, 1);
+    assert!(!st.sidebar);
+    assert_eq!(st.map_mode, MapMode::Rings);
+    assert_eq!(st.tab().location.dir(), Some(dir_b.as_path()));
+}
