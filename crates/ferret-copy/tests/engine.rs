@@ -270,3 +270,31 @@ fn is_root() -> bool {
         .map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0)
         .unwrap_or(false)
 }
+
+#[test]
+fn clamps_huge_buffer_size_and_blocks_dotdot_self_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = tree(dir.path());
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+
+    // Oversized buffer_size is clamped rather than OOMing.
+    let mut spec = JobSpec::new(Op::Copy, vec![src.join("a.txt")], dest.clone());
+    spec.buffer_size = usize::MAX;
+    let (s, _) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(s.done, 1);
+    assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "alpha");
+
+    // `..` path traversal into self is still blocked.
+    let dotdot_dest = src.join("sub/../sub");
+    let (s, events) = finish(
+        &start(JobSpec::new(Op::Copy, vec![src], dotdot_dest), noop_waker()),
+        no_conflicts,
+    );
+    assert_eq!(s, Summary::default());
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.contains("into itself")))
+    );
+}
