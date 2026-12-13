@@ -559,6 +559,7 @@ impl App {
                                 self.save_settings();
                             }
                             self.rediscover_plugins();
+                            self.preview.clear_cache();
                             self.preview.path = None;
                             self.toasts.add(
                                 Toast::new(ToastKind::Success, name)
@@ -589,6 +590,7 @@ impl App {
                     self.save_settings();
                 }
                 self.rediscover_plugins();
+                self.preview.clear_cache();
                 self.preview.path = None;
                 self.toasts
                     .add(Toast::new(ToastKind::Success, name.to_owned()).description("Plugin uninstalled."));
