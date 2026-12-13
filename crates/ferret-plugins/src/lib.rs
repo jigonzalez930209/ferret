@@ -181,13 +181,30 @@ impl Plugin {
             .any(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
     }
 
+    fn resolve_program(&self, program: &str) -> std::ffi::OsString {
+        if !Path::new(program).is_absolute() {
+            let local = self.dir.join(program);
+            if local.is_file() {
+                return local.into_os_string();
+            }
+            #[cfg(windows)]
+            if !program.ends_with(".exe") {
+                let local_exe = self.dir.join(format!("{program}.exe"));
+                if local_exe.is_file() {
+                    return local_exe.into_os_string();
+                }
+            }
+        }
+        std::ffi::OsString::from(program)
+    }
+
     /// Runs one request and returns the `result` object.
     pub fn call(&self, method: &str, params: serde_json::Value, timeout: Duration) -> Result<Response, PluginError> {
         let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
         let safe_env: Vec<(std::ffi::OsString, std::ffi::OsString)> =
             std::env::vars_os().filter(|(k, _)| is_safe_env_var(k)).collect();
-        let spawn = |program: &str| {
-            Command::new(program)
+        let spawn = |exe: &std::ffi::OsStr| {
+            Command::new(exe)
                 .args(args)
                 .current_dir(&self.dir)
                 .env_clear()
@@ -198,10 +215,11 @@ impl Plugin {
                 .stderr(Stdio::piped())
                 .spawn()
         };
+        let resolved = self.resolve_program(program);
         // Windows installs Python as `python` (or the `py` launcher), not `python3`.
-        let mut child = match spawn(program) {
+        let mut child = match spawn(&resolved) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && program == "python3" => {
-                spawn("python").or_else(|_| spawn("py"))
+                spawn(std::ffi::OsStr::new("python")).or_else(|_| spawn(std::ffi::OsStr::new("py")))
             }
             other => other,
         }
@@ -613,5 +631,35 @@ mod tests {
         let r = p.run_action("go", &[], Duration::from_secs(5)).unwrap();
         assert_eq!(r.message.as_deref(), Some("ok"));
         assert_eq!(r.text.as_deref(), Some("clean"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawns_bare_executable_from_plugin_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("bare");
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("local-bin");
+        fs::write(
+            &exe,
+            "#!/bin/sh\nread line\nprintf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"text\":\"from-local-bin\"}}\\n'\n",
+        )
+        .unwrap();
+        let mut perms = fs::metadata(&exe).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&exe, perms).unwrap();
+        fs::write(
+            dir.join("plugin.toml"),
+            "api = 1\nid = \"bare\"\nname = \"Bare\"\nversion = \"0.1.0\"\ncommand = [\"local-bin\"]\n[[previewers]]\nextensions = [\"txt\"]\n",
+        )
+        .unwrap();
+
+        let plugin = Plugin::load(&dir).unwrap();
+        let sample = root.path().join("a.txt");
+        fs::write(&sample, "hello").unwrap();
+        let resp = plugin.render_preview(&sample, false, Duration::from_secs(5)).unwrap();
+        assert_eq!(resp.text.as_deref(), Some("from-local-bin"));
     }
 }
