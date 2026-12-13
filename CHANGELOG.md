@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **Session & layout persistence**: restores window size, position, maximized state, open tabs, active tab, sidebar visibility/width, preview width, and active disk usage map mode across restarts on Linux, Windows, and macOS.
+- **Plugin Marketplace** (`Settings › Plugins` & title-bar button): browse official plugins from `ferret-official-plugin`, search by name or file extension, filter (`All`, `Available`, `Installed`, `Updates`), and one-click install, update, or uninstall with SHA-256 verification.
+- **Rich plugin protocol & previewer**:
+  - Structured `PreviewBlock`s (`Heading`, `Paragraph`, `Code` with colored spans & line numbers, scrollable `Table`, `Slide`, `Quote`, `Item` with checkboxes, `Rule`) and validated `ImageFrame`s.
+  - In-memory LRU preview cache (keyed by path, theme, and mtime), image zoom controls (`50%`–`300%`), animated SVG play/pause, multi-page PDF navigation (`Prev` / `Next`), copy-to-clipboard button, and full-screen Lightbox preview (`Shift+Space`).
+- **Command Palette** (`Ctrl+K`) and **Tab productivity**: `Duplicate Tab` (`Ctrl+Shift+D`), `Reopen Closed Tab` (`Ctrl+Shift+T`), and `Next / Previous Tab` (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
+- **Resizable panels**: draggable resize handles on the sidebar and previewer edges (double-click to reset to default width).
+
+### Fixed
+
+- Resolved bare plugin executable names in `plugin.toml` relative to the plugin's own directory before falling back to `$PATH`.
+
 ## [0.1.1] - 2026-12-13
 
 ### Added
@@ -71,6 +87,7 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.0
 [0.1.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.0
