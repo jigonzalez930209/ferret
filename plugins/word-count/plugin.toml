@@ -1,0 +1,11 @@
+id = "word-count"
+name = "Word count"
+version = "0.1.0"
+description = "Counts lines, words and characters of the selected text files."
+api = 1
+command = ["python3", "main.py"]
+
+[[actions]]
+id = "count"
+title = "Count words"
+when = "file"
