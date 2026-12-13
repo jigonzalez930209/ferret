@@ -25,6 +25,7 @@
         "mkdir -p /app/share/ferret",
         "cp -r plugins themes /app/share/ferret/",
         "install -Dm644 packaging/linux/ferret.desktop /app/share/applications/io.github.jigonzalez930209.ferret.desktop",
+        "install -Dm644 packaging/linux/ferret.appdata.xml /app/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml",
         "install -Dm644 packaging/linux/ferret.svg /app/share/icons/hicolor/scalable/apps/ferret.svg",
         "install -Dm644 packaging/linux/icons/512.png /app/share/icons/hicolor/512x512/apps/ferret.png"
       ],
