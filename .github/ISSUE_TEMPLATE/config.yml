@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://jigonzalez930209.github.io/ferret/
+    about: Guides for using Ferret, writing themes and plugins.
