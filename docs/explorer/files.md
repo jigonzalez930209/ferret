@@ -1,0 +1,44 @@
+# Selecting and file operations
+
+## Selecting
+
+| Action | How |
+|---|---|
+| Select one | Click |
+| Add or remove one | <kbd>Ctrl</kbd>+click |
+| Select a range | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd>+arrows |
+| Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| Move the cursor | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Page Up</kbd>, <kbd>Page Down</kbd> |
+| Clear | Click the empty space |
+
+## Operations
+
+| Operation | Shortcut | Notes |
+|---|---|---|
+| New folder | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | Asks for a name |
+| New file | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd> | Empty file |
+| Rename | <kbd>F2</kbd> | In place; <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels |
+| Copy / Cut | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> | |
+| Paste | <kbd>Ctrl</kbd>+<kbd>V</kbd> | Into the current folder, or **Paste Into Folder** from a folder's menu |
+| Copy to… / Move to… | <kbd>F5</kbd> / <kbd>F6</kbd> | Choose a target folder |
+| Move to trash | <kbd>Delete</kbd> | Uses the system trash (recycle bin on Windows) |
+| Delete permanently | <kbd>Shift</kbd>+<kbd>Delete</kbd> | Always asks first |
+| Copy path | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Full paths, one per line |
+| Open with default app | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Files open with <kbd>Enter</kbd> too |
+
+All copies and moves go through [the copier](/explorer/copier), so they never block
+the window. A copy into the same folder gets a free name (`report (2).pdf`).
+
+## The clipboard and other programs
+
+When you copy, Ferret also puts the paths on the system clipboard. Paste in a terminal
+or text editor to get the paths. The other way round works as well: files copied in
+another file manager (GNOME Files, Dolphin, and others that put `file://` URIs or
+paths on the clipboard) paste into Ferret.
+
+## Context menus
+
+Right-click a file or folder for its actions, including **Open in New Tab**,
+**Add to Starred**, plugin actions and **Details**. Right-click the empty space of a
+folder for **New Folder**, **New File**, **Paste**, **Select All**, **Show Hidden
+Files**, **Refresh** and **Folder Details**.
