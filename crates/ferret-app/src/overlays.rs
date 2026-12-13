@@ -13,6 +13,8 @@ impl App {
         self.ui_copies(&ctx);
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
+        self.ui_preview_lightbox(&ctx);
+        commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
@@ -103,5 +105,136 @@ impl App {
         if !open {
             self.plugin_output = None;
         }
+    }
+
+    fn ui_command_palette(&mut self, ctx: &egui::Context) -> Vec<Command> {
+        use crisol::egui::{Key, Sense};
+        use crisol::theme;
+        use ferret_core::settings::ViewMode;
+
+        if !self.palette_open {
+            return Vec::new();
+        }
+        let entries: Vec<(&str, &str, Command)> = vec![
+            ("New Tab", "Ctrl+T", Command::NewTab),
+            ("Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab),
+            ("Reopen Closed Tab", "Ctrl+Shift+T", Command::ReopenClosedTab),
+            ("Next Tab", "Ctrl+Tab", Command::NextTab),
+            ("Previous Tab", "Ctrl+Shift+Tab", Command::PrevTab),
+            ("Close Tab", "Ctrl+W", Command::CloseCurrentTab),
+            ("View as List", "Ctrl+1", Command::SetView(ViewMode::List)),
+            ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
+            ("View as Columns", "Ctrl+3", Command::SetView(ViewMode::Columns)),
+            ("View Disk Usage Map", "Ctrl+4", Command::SetView(ViewMode::Map)),
+            (
+                "Analyze Disk Usage in New Tab",
+                "Ctrl+Shift+U",
+                Command::AnalyzeUsage(None),
+            ),
+            ("Toggle Previewer", "Space", Command::TogglePreview),
+            (
+                "Expand Preview in Lightbox",
+                "Shift+Space",
+                Command::TogglePreviewLightbox,
+            ),
+            ("Toggle Sidebar", "F9", Command::ToggleSidebar),
+            ("Toggle Hidden Files", "Ctrl+H", Command::ToggleHidden),
+            ("Search in Folder", "Ctrl+F", Command::Find),
+            ("Edit Path", "Ctrl+L", Command::EditPath),
+            ("Refresh", "Ctrl+R", Command::Refresh),
+            ("Plugin Marketplace…", "", Command::OpenMarketplace),
+            ("Settings…", "Ctrl+,", Command::Settings),
+            ("Check for Updates…", "", Command::CheckUpdates),
+            ("Zoom In", "Ctrl++", Command::ZoomIn),
+            ("Zoom Out", "Ctrl+-", Command::ZoomOut),
+            ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
+        ];
+
+        let q = self.palette_query.trim().to_ascii_lowercase();
+        let filtered: Vec<_> = entries
+            .into_iter()
+            .filter(|(label, shortcut, _)| {
+                q.is_empty() || label.to_ascii_lowercase().contains(&q) || shortcut.to_ascii_lowercase().contains(&q)
+            })
+            .collect();
+        if !filtered.is_empty() && self.palette_selected >= filtered.len() {
+            self.palette_selected = filtered.len() - 1;
+        }
+
+        let mut out = Vec::new();
+        let mut open = true;
+        let t = theme::current(ctx);
+        Dialog::new("ferret-command-palette", "Command Palette", &mut open)
+            .width(460.0)
+            .show(ctx, |ui| {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.palette_query)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Type a command or shortcut…"),
+                );
+                edit.request_focus();
+                if ui.input(|i| i.key_pressed(Key::ArrowDown)) && !filtered.is_empty() {
+                    self.palette_selected = (self.palette_selected + 1) % filtered.len();
+                }
+                if ui.input(|i| i.key_pressed(Key::ArrowUp)) && !filtered.is_empty() {
+                    self.palette_selected = if self.palette_selected == 0 {
+                        filtered.len() - 1
+                    } else {
+                        self.palette_selected - 1
+                    };
+                }
+                if ui.input(|i| i.key_pressed(Key::Enter))
+                    && let Some((_, _, cmd)) = filtered.get(self.palette_selected)
+                {
+                    out.push(cmd.clone());
+                    self.palette_open = false;
+                }
+                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                    self.palette_open = false;
+                }
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    if filtered.is_empty() {
+                        ui.label(RichText::new("No matching commands.").color(t.text_muted));
+                        return;
+                    }
+                    for (idx, (label, shortcut, cmd)) in filtered.iter().enumerate() {
+                        let selected = idx == self.palette_selected;
+                        let row_w = ui.available_width();
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), Sense::click());
+                        if selected {
+                            ui.painter().rect_filled(rect, 4.0, t.selection);
+                        } else if resp.hovered() {
+                            ui.painter().rect_filled(rect, 4.0, t.hover);
+                        }
+                        let text_pos = egui::pos2(rect.left() + 8.0, rect.center().y - 7.0);
+                        ui.painter().text(
+                            text_pos,
+                            egui::Align2::LEFT_TOP,
+                            *label,
+                            crate::fonts::proportional(ui.ctx(), 13.0),
+                            t.text,
+                        );
+                        if !shortcut.is_empty() {
+                            let sc_pos = egui::pos2(rect.right() - 8.0, rect.center().y - 6.0);
+                            ui.painter().text(
+                                sc_pos,
+                                egui::Align2::RIGHT_TOP,
+                                *shortcut,
+                                crate::fonts::monospace(ui.ctx(), 11.0),
+                                t.text_muted,
+                            );
+                        }
+                        if resp.clicked() {
+                            out.push(cmd.clone());
+                            self.palette_open = false;
+                        }
+                    }
+                });
+            });
+        if !open {
+            self.palette_open = false;
+        }
+        out
     }
 }
