@@ -173,7 +173,11 @@ impl Hasher {
 
 /// Hashes a file; `progress(bytes_read)` is called per 1 MiB block. Checks `cancel`.
 pub fn hash_file(path: &Path, algo: HashAlgo, cancel: &Cancel, mut progress: impl FnMut(u64)) -> Result<String> {
-    let mut file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
+    let file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
+    if !file.metadata().map_err(|e| Error::io(path, e))?.is_file() {
+        return Err(Error::Invalid("only regular files can be hashed".into()));
+    }
+    let mut file = file;
     let mut hasher = Hasher::new(algo);
     let mut buf = vec![0u8; 1 << 20];
     let mut total = 0u64;
