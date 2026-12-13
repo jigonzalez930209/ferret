@@ -105,13 +105,33 @@ pub struct Settings {
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
+    pub window_pos: Option<[i32; 2]>,
+    pub window_size: Option<[u16; 2]>,
+    pub window_maximized: bool,
+    pub sidebar_open: bool,
+    pub sidebar_width: u16,
+    pub preview_width: u16,
+    pub map_mode: String,
+    pub open_tabs: Vec<SavedTab>,
+    pub active_tab: usize,
 }
 
 /// Default widths of the list's Size and Modified columns.
 pub const DEFAULT_LIST_COLUMNS: [u16; 2] = [170, 140];
+pub const DEFAULT_SIDEBAR_WIDTH: u16 = 224;
+pub const DEFAULT_PREVIEW_WIDTH: u16 = 300;
 /// Limits of a resizable list column, in points.
 pub const MIN_COLUMN: f32 = 64.0;
 pub const MAX_COLUMN: f32 = 480.0;
+const MIN_PANEL_WIDTH: f32 = 160.0;
+const MAX_PANEL_WIDTH: f32 = 560.0;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTab {
+    pub location: PathBuf,
+    #[serde(default)]
+    pub view: ViewMode,
+}
 
 /// The text sizes offered, in percent. crisol scales text between 75 % and 150 %.
 pub const TEXT_SIZES: [u16; 6] = [75, 90, 100, 110, 125, 150];
@@ -152,6 +172,15 @@ impl Default for Settings {
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),
+            window_pos: None,
+            window_size: None,
+            window_maximized: false,
+            sidebar_open: true,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            preview_width: DEFAULT_PREVIEW_WIDTH,
+            map_mode: "treemap".into(),
+            open_tabs: Vec::new(),
+            active_tab: 0,
         }
     }
 }
@@ -174,6 +203,16 @@ impl Settings {
             f32::from(size).clamp(MIN_COLUMN, MAX_COLUMN),
             f32::from(modified).clamp(MIN_COLUMN, MAX_COLUMN),
         ]
+    }
+
+    /// Sidebar width clamped to sensible bounds.
+    pub fn sidebar_width_f32(&self) -> f32 {
+        f32::from(self.sidebar_width).clamp(MIN_PANEL_WIDTH, MAX_PANEL_WIDTH)
+    }
+
+    /// Preview panel width clamped to sensible bounds.
+    pub fn preview_width_f32(&self) -> f32 {
+        f32::from(self.preview_width).clamp(MIN_PANEL_WIDTH, MAX_PANEL_WIDTH)
     }
 
     pub fn is_favorite(&self, path: &Path) -> bool {
@@ -303,6 +342,37 @@ mod tests {
             ui_scale: 150,
             ..Settings::default()
         };
+        save_to(&saved, &path).unwrap();
+        assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
+    fn session_fields_round_trip_and_clamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let saved = Settings {
+            window_pos: Some([120, -40]),
+            window_size: Some([1440, 900]),
+            window_maximized: true,
+            sidebar_open: false,
+            sidebar_width: 40,
+            preview_width: 900,
+            map_mode: "rings".into(),
+            open_tabs: vec![
+                SavedTab {
+                    location: PathBuf::from("/tmp"),
+                    view: ViewMode::Grid,
+                },
+                SavedTab {
+                    location: PathBuf::from("/var"),
+                    view: ViewMode::Map,
+                },
+            ],
+            active_tab: 1,
+            ..Settings::default()
+        };
+        assert_eq!(saved.sidebar_width_f32(), MIN_PANEL_WIDTH);
+        assert_eq!(saved.preview_width_f32(), MAX_PANEL_WIDTH);
         save_to(&saved, &path).unwrap();
         assert_eq!(load_from(&path), saved);
     }
