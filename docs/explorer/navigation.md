@@ -1,0 +1,40 @@
+# Navigation, tabs and history
+
+## Moving around
+
+| Action | How |
+|---|---|
+| Open a folder | Double-click, or <kbd>Enter</kbd> on the selection |
+| Parent folder | <kbd>Alt</kbd>+<kbd>↑</kbd>, <kbd>Backspace</kbd>, or the ↑ toolbar button |
+| Back / forward | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>, the toolbar arrows, or the **mouse side buttons** |
+| Home folder | <kbd>Alt</kbd>+<kbd>Home</kbd> |
+| Type a path | <kbd>Ctrl</kbd>+<kbd>L</kbd>, then <kbd>Enter</kbd>. `~` means your home folder. <kbd>Esc</kbd> cancels. |
+| Jump to a parent | Click a part of the breadcrumbs |
+
+Each tab has its own history. Going to a folder after going back clears the forward
+history, as in a web browser.
+
+## Tabs
+
+- <kbd>Ctrl</kbd>+<kbd>T</kbd> opens a tab on the current folder.
+- Middle-click a folder, or choose **Open in New Tab** from its menu, to open it in a
+  new tab.
+- <kbd>Alt</kbd>+<kbd>1</kbd> … <kbd>Alt</kbd>+<kbd>9</kbd> switch to a tab by
+  position; <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the current one.
+
+## The sidebar
+
+- **Home, Recent, Starred, Trash.** *Recent* lists recently used files (on Linux, from
+  the desktop's recent files list). *Starred* lists the files and folders you starred
+  with **Add to Starred** in their right-click menu.
+- **User folders**: Documents, Downloads, Music, Pictures, Videos and Desktop, when
+  they exist.
+- **Devices**: every mounted disk with a usage bar and its free space (drives on
+  Windows, volumes on macOS, mounted file systems on Linux).
+
+Right-click a sidebar entry to open it in a new tab or remove it from Starred.
+
+## Refreshing
+
+Ferret reloads a folder after its own operations (copy, move, rename, delete).
+Press <kbd>Ctrl</kbd>+<kbd>R</kbd> to pick up changes made by other programs.
