@@ -20,8 +20,12 @@ listing, search, previews, hashing and copies run in the background.
   tabs, back/forward history, breadcrumbs with an editable path (Ctrl+L), instant filter
   and recursive search (Enter), list / grid (cached thumbnails) / Miller-column views
   remembered per folder, inline rename, context menus, trash and permanent delete.
+- **Disk usage map**: interactive 4-mode visualizer (**Treemap**, **Rings chart / Sunburst**,
+  **Icicle cascade**, and **Packed bubbles**) with 4-level depth, distinct colors for
+  folders and files, synced legend, and drill-down navigation.
 - **Previewer**: syntax-highlighted code, Markdown, images, hex dump for binaries,
-  folder contents, metadata. Loaded on a worker and cancelled when the selection moves.
+  structured folder contents (icons, folders first, name and size), metadata. Loaded on
+  a worker and cancelled when the selection moves.
 - **Details**: MIME type, live recursive size, timestamps, owner, editable permissions
   (chmod), symlink target, SHA-256 / BLAKE3 on demand.
 - **Copier**: own copy/move engine with a queue, per-file state, pause/resume/cancel,
@@ -56,8 +60,6 @@ Runnable command-line examples of the crates are in [`examples/`](examples).
 
 ## Files
 
-| Path | Content |
-|---|---|
 | Linux | Windows | macOS | Content |
 |---|---|---|---|
 | `~/.config/ferret/settings.toml` | `%APPDATA%\ferret\settings.toml` | `~/Library/Application Support/ferret/settings.toml` | Settings |
