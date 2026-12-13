@@ -117,7 +117,7 @@ impl App {
     fn page_appearance(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t = theme::current(&ctx);
-        Label::new("Appearance, Themes and Plugins").strong().show(ui);
+        Label::new("Themes & Appearance").strong().show(ui);
         ui.add_space(6.0);
         let mut follow = self.theme.follow_system();
         if Switch::new(&mut follow)
