@@ -1,0 +1,48 @@
+[package]
+name = "ferret-examples"
+description = "Runnable examples of the Ferret crates (no GUI): listing, search, properties, previews, the copier and plugins."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+# Only examples: the package has no library or binary of its own.
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+ferret-core.workspace = true
+ferret-copy.workspace = true
+ferret-plugins.workspace = true
+
+[[example]]
+name = "list"
+path = "list.rs"
+
+[[example]]
+name = "search"
+path = "search.rs"
+
+[[example]]
+name = "properties"
+path = "properties.rs"
+
+[[example]]
+name = "preview"
+path = "preview.rs"
+
+[[example]]
+name = "copy"
+path = "copy.rs"
+
+[[example]]
+name = "plugins"
+path = "plugins.rs"
+
+[lints]
+workspace = true
