@@ -115,15 +115,26 @@ pub fn volumes() -> Vec<Volume> {
     out
 }
 
+fn strip_verbatim(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// (total, available) bytes of the file system holding `path`: the disk with the
 /// longest mount point that contains it.
 pub fn space(path: &Path) -> Option<(u64, u64)> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let path = strip_verbatim(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
     let disks = sysinfo::Disks::new_with_refreshed_list();
     disks
         .list()
         .iter()
-        .filter(|d| path.starts_with(d.mount_point()))
+        .filter(|d| path.starts_with(strip_verbatim(d.mount_point())))
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map(|d| (d.total_space(), d.available_space()))
 }
@@ -192,5 +203,18 @@ mod tests {
     fn root_has_space() {
         let (total, free) = space(&std::env::temp_dir()).unwrap();
         assert!(total >= free && total > 0);
+    }
+
+    #[test]
+    fn strip_verbatim_handles_windows_prefix() {
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\C:\Users\Temp")),
+            PathBuf::from(r"C:\Users\Temp")
+        );
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\UNC\server\share\dir")),
+            PathBuf::from(r"\\server\share\dir")
+        );
+        assert_eq!(strip_verbatim(Path::new("/tmp/test")), PathBuf::from("/tmp/test"));
     }
 }
