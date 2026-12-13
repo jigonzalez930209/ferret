@@ -106,6 +106,10 @@ pub struct App {
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
     last_window_sync: f64,
+    pub closed_tabs: Vec<(Location, ViewMode)>,
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_selected: usize,
 }
 
 impl App {
@@ -210,6 +214,10 @@ impl App {
             update: None,
             auto_update: None,
             last_window_sync: 0.0,
+            closed_tabs: Vec::new(),
+            palette_open: false,
+            palette_query: String::new(),
+            palette_selected: 0,
         };
         app.apply_appearance(ctx);
         app.reload_current();
@@ -545,6 +553,40 @@ impl App {
                 let location = self.tab().location.clone();
                 self.open_tab(location);
             }
+            Command::DuplicateTab => {
+                let location = self.tab().location.clone();
+                let view = self.tab().view;
+                self.tabs.push(Tab::new(location, view));
+                self.active = self.tabs.len() - 1;
+                self.reload_current();
+                self.sync_session_state();
+                self.save_settings();
+            }
+            Command::ReopenClosedTab => {
+                if let Some((location, view)) = self.closed_tabs.pop() {
+                    self.tabs.push(Tab::new(location, view));
+                    self.active = self.tabs.len() - 1;
+                    self.reload_current();
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::NextTab => {
+                if self.tabs.len() > 1 {
+                    let next = (self.active + 1) % self.tabs.len();
+                    self.handle(ctx, Command::SelectTab(next));
+                }
+            }
+            Command::PrevTab => {
+                if self.tabs.len() > 1 {
+                    let prev = if self.active == 0 {
+                        self.tabs.len() - 1
+                    } else {
+                        self.active - 1
+                    };
+                    self.handle(ctx, Command::SelectTab(prev));
+                }
+            }
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
             Command::OpenInNewWindow(path) => self.open_in_new_window(path),
             Command::CloseTab(i) => self.close_tab(ctx, i),
@@ -723,6 +765,11 @@ impl App {
                 self.settings.show_preview = !self.settings.show_preview;
                 self.save_settings();
             }
+            Command::TogglePreviewLightbox => {
+                if self.preview.loaded.is_some() {
+                    self.preview.lightbox_open = !self.preview.lightbox_open;
+                }
+            }
             Command::ToggleSidebar => {
                 self.sidebar = !self.sidebar;
                 self.sync_session_state();
@@ -752,6 +799,21 @@ impl App {
             Command::ZoomIn => self.set_ui_scale(ctx, step_scale(self.settings.ui_scale, 1)),
             Command::ZoomOut => self.set_ui_scale(ctx, step_scale(self.settings.ui_scale, -1)),
             Command::ZoomReset => self.set_ui_scale(ctx, 100),
+            Command::CommandPalette => {
+                self.palette_open = !self.palette_open;
+                if self.palette_open {
+                    self.palette_query.clear();
+                    self.palette_selected = 0;
+                }
+            }
+            Command::OpenMarketplace => {
+                self.settings_open = true;
+                self.settings_page = SettingsPage::Plugins;
+                self.plugin_catalog.tab = plugins::PluginTab::Marketplace;
+                if !self.plugin_catalog.fetched_once && !self.plugin_catalog.loading && !self.suppress_window_spawn {
+                    self.refresh_plugin_catalog();
+                }
+            }
             Command::Settings => self.settings_open = true,
             Command::CheckUpdates => self.check_for_updates(),
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
@@ -783,7 +845,11 @@ impl App {
             return;
         }
         if i < self.tabs.len() {
-            self.tabs.remove(i);
+            let removed = self.tabs.remove(i);
+            self.closed_tabs.push((removed.location, removed.view));
+            if self.closed_tabs.len() > 16 {
+                self.closed_tabs.remove(0);
+            }
             if self.active >= self.tabs.len() || self.active > i {
                 self.active = self.active.saturating_sub(1);
             }
