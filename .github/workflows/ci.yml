@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: fmt · clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: clippy (every target, warnings are errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux }
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      # The example plugins are Python scripts; their test is skipped without Python.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: System packages (software Vulkan for the headless UI tests)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers
+      - name: Core, copier, plugins, examples
+        run: cargo test --workspace --exclude ferret-app --no-fail-fast
+      - name: App unit tests
+        run: cargo test -p ferret-app --lib
+      # Drives the real app headlessly (clicks, keys, menus, clipboard, copies) and
+      # renders every screen. Rendering needs a GPU adapter: software Vulkan on Linux,
+      # WARP on Windows, Metal on macOS.
+      - name: UI end-to-end tests
+        env:
+          FERRET_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: cargo test -p ferret-app --tests -- --test-threads=1
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Release build
+        run: cargo build --release -p ferret-app
