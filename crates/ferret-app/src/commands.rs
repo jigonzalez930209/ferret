@@ -25,6 +25,7 @@ pub enum Command {
     // Tabs
     NewTab,
     OpenInNewTab(PathBuf),
+    OpenInNewWindow(PathBuf),
     CloseTab(usize),
     CloseCurrentTab,
     SelectTab(usize),
