@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to Ferret are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+First public version.
+
+### Added
+
+- Explorer: sidebar with places, starred folders and disks with free space; tabs;
+  back/forward history (also the mouse side buttons); breadcrumbs with an editable
+  path; instant filter and recursive search that never blocks the window.
+- List, grid (cached thumbnails) and Miller-column views, remembered per folder. The
+  list has resizable columns (drag the line between titles, double-click to reset),
+  names cut with "…" at the column line and sort arrows as icons.
+- Folder sizes: "12 items / 3.4 GB", measured in the background with moving dots
+  while it works, and remembered between runs in a local database (`redb`) so only
+  folders that changed are read again.
+- Disk usage map: a treemap of the folder in its own tab, each folder in its own
+  color with its sub-folders inside, a legend by size, and drill-down by double-click.
+- File operations: new folder and file, inline rename, cut/copy/paste (also with
+  files copied in other file managers), move to trash, permanent delete with
+  confirmation, open with the default application.
+- Previewer for code with syntax highlighting, Markdown, images, binaries (hex) and
+  folders, loaded on a worker and cancelled when the selection changes.
+- Details dialog: MIME type, live recursive size, timestamps, owner, editable
+  permissions, symlink target, SHA-256 and BLAKE3 on demand.
+- Copier: queue, per-file state, pause/resume/cancel, live and average speed, ETA,
+  speed history, checksum verification, conflict resolution with "apply to all", and
+  an error log that never stops the batch; a window that finishes cleanly closes
+  itself after a few seconds (configurable, or never).
+- Settings window, nine built-in themes plus TOML themes reloaded live, accent,
+  density, text size (75–150 %) and interface scale (75–200 %, also
+  Ctrl++ / Ctrl+- / Ctrl+0).
+- Plugins over JSON-RPC on stdio, with two examples: `word-count` and `csv-preview`.
+- Builds for Linux, Windows and macOS.
+
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.0
