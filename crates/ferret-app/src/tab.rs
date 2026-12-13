@@ -1,0 +1,410 @@
+//! One explorer tab: location, history, listing, selection, filter and search.
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use ferret_core::entry::{self, Entry, SortDir, SortKey};
+use ferret_core::search::{self, SearchMsg};
+use ferret_core::settings::ViewMode;
+use ferret_core::worker::{self, Job, Waker};
+
+/// What the tab shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Location {
+    Dir(PathBuf),
+    /// Recently used files (no real folder).
+    Recent,
+    /// Favourite paths.
+    Starred,
+}
+
+impl Location {
+    pub fn dir(&self) -> Option<&Path> {
+        match self {
+            Self::Dir(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Dir(p) => {
+                if dirs::home_dir().as_deref() == Some(p.as_path()) {
+                    "Home".into()
+                } else {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "/".into())
+                }
+            }
+            Self::Recent => "Recent".into(),
+            Self::Starred => "Starred".into(),
+        }
+    }
+}
+
+pub enum ListMsg {
+    Loaded(Result<Vec<Entry>, String>),
+}
+
+pub struct Search {
+    pub query: String,
+    pub job: Option<Job<SearchMsg>>,
+    pub results: Vec<Entry>,
+    pub visited: u64,
+    pub done: bool,
+}
+
+/// Inline rename state.
+pub struct Rename {
+    pub path: PathBuf,
+    pub text: String,
+    pub focus: bool,
+}
+
+pub struct Tab {
+    pub location: Location,
+    pub back: Vec<Location>,
+    pub forward: Vec<Location>,
+    pub entries: Vec<Entry>,
+    /// Indices into `entries` after the filter (or into `search.results`).
+    pub visible: Vec<usize>,
+    pub selected: BTreeSet<PathBuf>,
+    pub anchor: Option<usize>,
+    /// Keyboard cursor, an index into `visible`.
+    pub cursor: Option<usize>,
+    pub filter: String,
+    pub search: Option<Search>,
+    pub error: Option<String>,
+    pub loading: Option<Job<ListMsg>>,
+    pub rename: Option<Rename>,
+    pub view: ViewMode,
+    pub scroll_to_cursor: bool,
+    /// Miller columns: the folder chain shown to the right of the current folder.
+    pub columns: Vec<(PathBuf, Vec<Entry>)>,
+    /// Select this path once the next listing arrives.
+    pub select_after_load: Option<PathBuf>,
+    /// The folder sizes of this listing were asked for.
+    pub sized: bool,
+}
+
+impl Tab {
+    pub fn new(location: Location, view: ViewMode) -> Self {
+        Self {
+            location,
+            back: Vec::new(),
+            forward: Vec::new(),
+            entries: Vec::new(),
+            visible: Vec::new(),
+            selected: BTreeSet::new(),
+            anchor: None,
+            cursor: None,
+            filter: String::new(),
+            search: None,
+            error: None,
+            loading: None,
+            rename: None,
+            view,
+            scroll_to_cursor: false,
+            columns: Vec::new(),
+            select_after_load: None,
+            sized: false,
+        }
+    }
+
+    /// The list currently displayed (search results or the folder).
+    pub fn shown(&self) -> &[Entry] {
+        match &self.search {
+            Some(s) => &s.results,
+            None => &self.entries,
+        }
+    }
+
+    pub fn visible_entry(&self, row: usize) -> Option<&Entry> {
+        self.visible.get(row).and_then(|&i| self.shown().get(i))
+    }
+
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        self.selected.iter().cloned().collect()
+    }
+
+    pub fn selected_entries(&self) -> Vec<&Entry> {
+        self.shown()
+            .iter()
+            .filter(|e| self.selected.contains(&e.path))
+            .collect()
+    }
+
+    /// Starts listing the current location on a worker.
+    /// `favorites` is listed for [`Location::Starred`].
+    pub fn reload(&mut self, show_hidden: bool, favorites: &[PathBuf], waker: &Waker) {
+        let location = self.location.clone();
+        let favorites = favorites.to_vec();
+        self.sized = false;
+        self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
+            let result = match &location {
+                Location::Dir(dir) => entry::list_dir(dir, show_hidden).map_err(|e| e.to_string()),
+                Location::Recent => Ok(ferret_core::places::recent_files(200)
+                    .iter()
+                    .filter_map(|p| Entry::from_path(p, true).ok())
+                    .collect()),
+                Location::Starred => Ok(favorites
+                    .iter()
+                    .filter_map(|p| Entry::from_path(p, true).ok())
+                    .collect()),
+            };
+            out.send(ListMsg::Loaded(result));
+        }));
+    }
+
+    /// Applies finished worker results. Returns true when something changed.
+    pub fn poll(&mut self, sort: (SortKey, SortDir)) -> bool {
+        let mut changed = false;
+        if let Some(job) = &self.loading
+            && let Some(ListMsg::Loaded(result)) = job.drain().pop()
+        {
+            {
+                match result {
+                    Ok(mut entries) => {
+                        if !matches!(self.location, Location::Recent) {
+                            entry::sort_entries(&mut entries, sort.0, sort.1);
+                        }
+                        self.entries = entries;
+                        self.error = None;
+                    }
+                    Err(e) => {
+                        self.entries.clear();
+                        self.error = Some(e);
+                    }
+                }
+                self.loading = None;
+                // Keep the selection that still exists.
+                let existing: BTreeSet<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
+                self.selected.retain(|p| existing.contains(p));
+                if let Some(path) = self.select_after_load.take()
+                    && existing.contains(&path)
+                {
+                    self.selected = BTreeSet::from([path]);
+                }
+                self.refilter();
+                if let Some(path) = self.selected.iter().next().cloned() {
+                    self.cursor = self.row_of(&path);
+                    self.scroll_to_cursor = true;
+                }
+                changed = true;
+            }
+        }
+        if let Some(search) = &mut self.search
+            && let Some(job) = &search.job
+        {
+            let mut done = false;
+            for msg in job.drain() {
+                match msg {
+                    SearchMsg::Found(found) => search.results.extend(found),
+                    SearchMsg::Progress(n) => search.visited = n,
+                    SearchMsg::Done => done = true,
+                }
+                changed = true;
+            }
+            if done {
+                search.done = true;
+                search.job = None;
+            }
+            if changed {
+                self.refilter();
+            }
+        }
+        changed
+    }
+
+    pub fn row_of(&self, path: &Path) -> Option<usize> {
+        self.visible
+            .iter()
+            .position(|&i| self.shown().get(i).is_some_and(|e| e.path == path))
+    }
+
+    pub fn refilter(&mut self) {
+        self.visible = match &self.search {
+            Some(_) => (0..self.shown().len()).collect(),
+            None => entry::filter_entries(&self.entries, &self.filter),
+        };
+        if let Some(c) = self.cursor
+            && c >= self.visible.len()
+        {
+            self.cursor = self.visible.len().checked_sub(1);
+        }
+    }
+
+    pub fn resort(&mut self, sort: (SortKey, SortDir)) {
+        entry::sort_entries(&mut self.entries, sort.0, sort.1);
+        if let Some(s) = &mut self.search {
+            entry::sort_entries(&mut s.results, sort.0, sort.1);
+        }
+        self.refilter();
+    }
+
+    /// Navigates; records history unless `record` is false.
+    pub fn go(&mut self, location: Location, record: bool) {
+        if location == self.location {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.location, location);
+        if record {
+            self.back.push(previous.clone());
+            self.forward.clear();
+        }
+        // Coming back up: select the folder we came from.
+        if let (Location::Dir(prev), Location::Dir(now)) = (&previous, &self.location)
+            && prev.parent() == Some(now.as_path())
+        {
+            self.select_after_load = Some(prev.clone());
+        }
+        self.entries.clear();
+        self.visible.clear();
+        self.selected.clear();
+        self.cursor = None;
+        self.anchor = None;
+        self.filter.clear();
+        self.search = None;
+        self.rename = None;
+        self.columns.clear();
+    }
+
+    pub fn start_search(&mut self, query: String, show_hidden: bool, waker: &Waker) {
+        let Some(root) = self.location.dir().map(Path::to_path_buf) else {
+            return;
+        };
+        if query.trim().is_empty() {
+            self.search = None;
+            self.refilter();
+            return;
+        }
+        let q = query.clone();
+        let job = worker::spawn("search", waker.clone(), move |out, cancel| {
+            search::search(root, &q, show_hidden, 5000, out, cancel);
+        });
+        self.search = Some(Search {
+            query,
+            job: Some(job),
+            results: Vec::new(),
+            visited: 0,
+            done: false,
+        });
+        self.selected.clear();
+        self.cursor = None;
+        self.refilter();
+    }
+
+    /// Click selection with Ctrl/Shift semantics.
+    pub fn click(&mut self, row: usize, ctrl: bool, shift: bool) {
+        let Some(path) = self.visible_entry(row).map(|e| e.path.clone()) else {
+            return;
+        };
+        if shift && let Some(anchor) = self.anchor {
+            let (a, b) = if anchor <= row { (anchor, row) } else { (row, anchor) };
+            if !ctrl {
+                self.selected.clear();
+            }
+            for r in a..=b {
+                if let Some(e) = self.visible_entry(r) {
+                    self.selected.insert(e.path.clone());
+                }
+            }
+        } else if ctrl {
+            if !self.selected.remove(&path) {
+                self.selected.insert(path);
+            }
+            self.anchor = Some(row);
+        } else {
+            self.selected = BTreeSet::from([path]);
+            self.anchor = Some(row);
+        }
+        self.cursor = Some(row);
+    }
+
+    /// Keyboard move of the cursor by `delta` rows (clamped).
+    pub fn move_cursor(&mut self, delta: isize, shift: bool) {
+        if self.visible.is_empty() {
+            return;
+        }
+        let last = self.visible.len() as isize - 1;
+        let current = self
+            .cursor
+            .map(|c| c as isize)
+            .unwrap_or(if delta > 0 { -1 } else { last + 1 });
+        let next = (current + delta).clamp(0, last) as usize;
+        if shift {
+            if self.anchor.is_none() {
+                self.anchor = self.cursor.or(Some(next));
+            }
+            self.click(next, false, true);
+        } else {
+            self.click(next, false, false);
+        }
+        self.scroll_to_cursor = true;
+    }
+
+    pub fn select_all(&mut self) {
+        let paths: Vec<PathBuf> = self
+            .visible
+            .iter()
+            .filter_map(|&i| self.shown().get(i))
+            .map(|e| e.path.clone())
+            .collect();
+        self.selected = paths.into_iter().collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::Duration;
+
+    fn wait(tab: &mut Tab) {
+        for _ in 0..200 {
+            if tab.poll((SortKey::Name, SortDir::Asc)) && tab.loading.is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("listing did not finish");
+    }
+
+    #[test]
+    fn navigation_selection_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.rs", "c.txt"] {
+            fs::write(dir.path().join(n), n).unwrap();
+        }
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        let waker = worker::noop_waker();
+        let mut tab = Tab::new(Location::Dir(dir.path().into()), ViewMode::List);
+        tab.reload(false, &[], &waker);
+        wait(&mut tab);
+        assert_eq!(tab.visible.len(), 4);
+        assert_eq!(tab.visible_entry(0).unwrap().name, "sub");
+        tab.click(1, false, false);
+        tab.click(3, false, true);
+        assert_eq!(tab.selected.len(), 3);
+        tab.click(2, true, false);
+        assert_eq!(tab.selected.len(), 2);
+        tab.filter = "TXT".into();
+        tab.refilter();
+        assert_eq!(tab.visible.len(), 2);
+        tab.move_cursor(1, false);
+        assert_eq!(tab.selected.len(), 1);
+
+        tab.go(Location::Dir(dir.path().join("sub")), true);
+        tab.reload(false, &[], &waker);
+        wait(&mut tab);
+        assert!(tab.visible.is_empty());
+        let back = tab.back.pop().unwrap();
+        tab.forward.push(tab.location.clone());
+        tab.go(back, false);
+        tab.reload(false, &[], &waker);
+        wait(&mut tab);
+        // Returning to the parent selects the folder we left.
+        assert!(tab.selected.contains(&dir.path().join("sub")));
+        assert_eq!(tab.forward.len(), 1);
+    }
+}
