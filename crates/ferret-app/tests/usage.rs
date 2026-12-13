@@ -374,6 +374,37 @@ fn file_only_folder_renders_distinct_colors_in_all_map_modes() {
     }
 }
 
+#[test]
+fn double_clicking_folder_in_preview_animates_and_launches_new_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = fixture(tmp.path());
+    let mut h = harness(tmp.path(), data.clone());
+    measured(&mut h);
+
+    // Select "big" folder and wait for its folder preview showing "inner".
+    h.state_mut().tab_mut().selected.insert(data.join("big"));
+    for _ in 0..100 {
+        h.step();
+        if h.state().preview.loaded.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let inner_rect = h.get_by_label("inner (preview)").rect();
+    double_click(&mut h, inner_rect.center());
+
+    // Animation runs for 0.22s; step frames until the launch completes.
+    for _ in 0..40 {
+        h.step();
+        if h.state().last_window_launch.is_some() {
+            break;
+        }
+    }
+    assert_eq!(h.state().last_window_launch, Some(data.join("big/inner")));
+    assert!(!h.state().anim.is_launching());
+}
+
 /// Screenshots of the list and the map (only with FERRET_SCREENSHOTS=<folder>).
 #[test]
 fn screenshots_of_sizes_and_the_map() {
