@@ -36,6 +36,24 @@ pub enum ConflictPolicy {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct UpdateSettings {
+    pub enabled: bool,
+    pub auto: bool,
+    pub manifest_url: String,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto: true,
+            manifest_url: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CopySettings {
     pub verify: bool,
     pub hash: HashAlgo,
@@ -86,6 +104,7 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
+    pub updates: UpdateSettings,
 }
 
 /// Default widths of the list's Size and Modified columns.
@@ -132,6 +151,7 @@ impl Default for Settings {
             favorites: Vec::new(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -240,6 +260,8 @@ mod tests {
         s.folder_views.insert("/tmp".into(), ViewMode::Grid);
         s.toggle_favorite(Path::new("/home"));
         s.copy.conflict = ConflictPolicy::Rename;
+        s.updates.auto = false;
+        s.updates.manifest_url = "https://example.test/latest.json".into();
         save_to(&s, &path).unwrap();
         let back = load_from(&path);
         assert_eq!(back, s);
