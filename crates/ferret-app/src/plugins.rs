@@ -1,13 +1,273 @@
 //! Plugin discovery and calls from the UI (always on workers).
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use crisol::components::prelude::*;
 use ferret_core::entry::Entry;
-use ferret_core::worker;
+use ferret_core::worker::{self, Job};
 use ferret_plugins::{Plugin, When};
+use serde::Deserialize;
 
 use crate::app::App;
+
+pub const CATALOG_URL: &str =
+    "https://github.com/jigonzalez930209/ferret-official-plugin/releases/latest/download/plugins.json";
+const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CatalogAsset {
+    pub url: String,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct CatalogEntry {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub assets: BTreeMap<String, CatalogAsset>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct CatalogManifest {
+    #[serde(default)]
+    pub plugins: Vec<CatalogEntry>,
+}
+
+pub enum CatalogMsg {
+    Loaded(Result<Vec<CatalogEntry>, String>),
+    Installed {
+        id: String,
+        name: String,
+        result: Result<(), String>,
+    },
+}
+
+#[derive(Default)]
+pub struct CatalogState {
+    pub entries: Vec<CatalogEntry>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub installing: Option<String>,
+    job: Option<Job<CatalogMsg>>,
+}
+
+pub fn platform_key() -> &'static str {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "aarch64") => "linux-aarch64",
+        ("linux", _) => "linux-x86_64",
+        ("windows", "aarch64") => "windows-aarch64",
+        ("windows", _) => "windows-x86_64",
+        ("macos", "aarch64") => "macos-aarch64",
+        ("macos", _) => "macos-x86_64",
+        _ => "linux-x86_64",
+    }
+}
+
+fn catalog_url() -> String {
+    std::env::var("FERRET_PLUGIN_CATALOG")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| CATALOG_URL.to_owned())
+}
+
+fn is_allowed_catalog_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with("https://")
+        || trimmed.starts_with("http://127.0.0.1")
+        || trimmed.starts_with("http://localhost")
+}
+
+fn is_valid_plugin_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
+    let url = catalog_url();
+    if !is_allowed_catalog_url(&url) {
+        return Err("Catalog URL must use HTTPS".to_owned());
+    }
+    let agent = ureq::Agent::new_with_config(
+        ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build(),
+    );
+    let mut response = agent
+        .get(&url)
+        .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
+        .call()
+        .map_err(|e| format!("Catalog request failed: {e}"))?;
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("Could not read catalog: {e}"))?;
+    let manifest: CatalogManifest =
+        serde_json::from_str(&body).map_err(|e| format!("Invalid plugin catalog JSON: {e}"))?;
+    Ok(manifest.plugins)
+}
+
+fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Result<(), String> {
+    if !is_valid_plugin_id(id) {
+        return Err("Invalid plugin id".to_owned());
+    }
+    if !is_allowed_catalog_url(&asset.url) {
+        return Err("Plugin archive URL must use HTTPS".to_owned());
+    }
+    let agent = ureq::Agent::new_with_config(
+        ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build(),
+    );
+    let response = agent
+        .get(&asset.url)
+        .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
+        .call()
+        .map_err(|e| format!("Download failed: {e}"))?;
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take((MAX_ARCHIVE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Download read failed: {e}"))?;
+    if bytes.len() > MAX_ARCHIVE_BYTES {
+        return Err("Plugin archive exceeds 64 MiB limit".to_owned());
+    }
+    if !crate::updater::verify_sha256(&bytes, &asset.sha256) {
+        return Err("Plugin archive SHA-256 verification failed".to_owned());
+    }
+
+    std::fs::create_dir_all(dest_root).map_err(|e| format!("Cannot create plugins folder: {e}"))?;
+    let stage_dir = dest_root.join(format!(".stage-{id}"));
+    if stage_dir.exists() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    std::fs::create_dir_all(&stage_dir).map_err(|e| format!("Cannot create staging dir: {e}"))?;
+    let is_zip = asset.url.ends_with(".zip");
+    let archive_path = stage_dir.join(if is_zip { "plugin.zip" } else { "plugin.tar.gz" });
+    std::fs::write(&archive_path, &bytes).map_err(|e| format!("Write archive failed: {e}"))?;
+
+    let unpack_dir = stage_dir.join("unpack");
+    std::fs::create_dir_all(&unpack_dir).map_err(|e| format!("Cannot create unpack dir: {e}"))?;
+    let install_result = (|| -> Result<(), String> {
+        extract_archive(&archive_path, &unpack_dir, is_zip)?;
+        let source_dir = locate_manifest_dir(&unpack_dir)?;
+        let target_dir = dest_root.join(id);
+        if target_dir.exists() {
+            std::fs::remove_dir_all(&target_dir).map_err(|e| format!("Cannot replace existing plugin: {e}"))?;
+        }
+        copy_dir_recursive(&source_dir, &target_dir)?;
+        ensure_executable(&target_dir);
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    install_result
+}
+
+fn extract_archive(archive: &Path, dest: &Path, is_zip: bool) -> Result<(), String> {
+    if is_zip && cfg!(target_os = "windows") {
+        let status = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
+                &archive.to_string_lossy(),
+                &dest.to_string_lossy(),
+            ])
+            .status()
+            .map_err(|e| format!("Could not run PowerShell: {e}"))?;
+        if !status.success() {
+            return Err(format!("Expand-Archive exited with {status}"));
+        }
+        return Ok(());
+    }
+    if is_zip {
+        let status = Command::new("unzip")
+            .args(["-q", "-o"])
+            .arg(archive)
+            .arg("-d")
+            .arg(dest)
+            .status()
+            .map_err(|e| format!("Could not run unzip: {e}"))?;
+        if !status.success() {
+            return Err(format!("unzip exited with {status}"));
+        }
+        return Ok(());
+    }
+    let status = Command::new("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dest)
+        .status()
+        .map_err(|e| format!("Could not run tar: {e}"))?;
+    if !status.success() {
+        return Err(format!("tar exited with {status}"));
+    }
+    Ok(())
+}
+
+fn locate_manifest_dir(root: &Path) -> Result<PathBuf, String> {
+    if root.join("plugin.toml").is_file() {
+        return Ok(root.to_path_buf());
+    }
+    let entries = std::fs::read_dir(root).map_err(|e| format!("Cannot read unpacked archive: {e}"))?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() && p.join("plugin.toml").is_file() {
+            return Ok(p);
+        }
+    }
+    Err("Downloaded archive does not contain plugin.toml".to_owned())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
+    for entry in std::fs::read_dir(src).map_err(|e| format!("Cannot read {}: {e}", src.display()))? {
+        let entry = entry.map_err(|e| format!("Directory entry error: {e}"))?;
+        let file_type = entry.file_type().map_err(|e| format!("File type error: {e}"))?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let target = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &target).map_err(|e| format!("Cannot copy {}: {e}", target.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn ensure_executable(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file()
+                    && p.file_name().and_then(|n| n.to_str()) != Some("plugin.toml")
+                    && let Ok(meta) = std::fs::metadata(&p)
+                {
+                    let mut perms = meta.permissions();
+                    perms.set_mode(perms.mode() | 0o755);
+                    let _ = std::fs::set_permissions(&p, perms);
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
 
 pub struct PluginDone {
     pub plugin: String,
@@ -160,5 +420,111 @@ impl App {
         let (plugins, errors) = discover();
         self.plugins = plugins;
         self.plugin_errors = errors;
+    }
+
+    pub fn refresh_plugin_catalog(&mut self) {
+        if self.plugin_catalog.loading {
+            return;
+        }
+        self.plugin_catalog.loading = true;
+        self.plugin_catalog.error = None;
+        self.plugin_catalog.job = Some(worker::spawn("plugin-catalog", self.waker.clone(), |out, _| {
+            out.send(CatalogMsg::Loaded(fetch_catalog()));
+        }));
+    }
+
+    pub fn install_official_plugin(&mut self, entry: CatalogEntry) {
+        if self.plugin_catalog.installing.is_some() {
+            return;
+        }
+        let Some(asset) = entry.assets.get(platform_key()).cloned() else {
+            self.plugin_catalog.error = Some(format!("No prebuilt {} binary for {}", platform_key(), entry.name));
+            return;
+        };
+        let Some(dest_root) = ferret_core::settings::data_dir().map(|d| d.join("plugins")) else {
+            self.plugin_catalog.error = Some("No local data directory available".to_owned());
+            return;
+        };
+        let id = entry.id.clone();
+        let name = entry.name.clone();
+        self.plugin_catalog.installing = Some(id.clone());
+        self.plugin_catalog.error = None;
+        self.plugin_catalog.job = Some(worker::spawn("plugin-install", self.waker.clone(), move |out, _| {
+            let result = install_from_asset(&id, &asset, &dest_root);
+            out.send(CatalogMsg::Installed { id, name, result });
+        }));
+    }
+
+    pub fn poll_plugin_catalog(&mut self) {
+        let Some(job) = &self.plugin_catalog.job else {
+            return;
+        };
+        let msgs = job.drain();
+        if msgs.is_empty() {
+            return;
+        }
+        self.plugin_catalog.job = None;
+        for msg in msgs {
+            match msg {
+                CatalogMsg::Loaded(Ok(entries)) => {
+                    self.plugin_catalog.loading = false;
+                    self.plugin_catalog.entries = entries;
+                    self.plugin_catalog.error = None;
+                }
+                CatalogMsg::Loaded(Err(err)) => {
+                    self.plugin_catalog.loading = false;
+                    self.plugin_catalog.error = Some(err);
+                }
+                CatalogMsg::Installed { id, name, result } => {
+                    self.plugin_catalog.installing = None;
+                    match result {
+                        Ok(()) => {
+                            if !self.settings.enabled_plugins.contains(&id) {
+                                self.settings.enabled_plugins.push(id);
+                                self.save_settings();
+                            }
+                            self.rediscover_plugins();
+                            self.preview.path = None;
+                            self.toasts.add(
+                                Toast::new(ToastKind::Success, name)
+                                    .description("Official plugin installed and enabled."),
+                            );
+                        }
+                        Err(err) => {
+                            self.plugin_catalog.error = Some(err.clone());
+                            self.toasts
+                                .add(Toast::new(ToastKind::Error, name).description(err).duration(8.0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_manifest_deserializes_and_selects_platform() {
+        let json = r#"{
+            "plugins": [
+                {
+                    "id": "official-pdf",
+                    "name": "PDF Preview",
+                    "version": "0.1.0",
+                    "description": "Renders PDF pages",
+                    "extensions": ["pdf"],
+                    "assets": {
+                        "linux-x86_64": {"url": "https://example.com/pdf.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}
+                    }
+                }
+            ]
+        }"#;
+        let manifest: CatalogManifest = serde_json::from_str(json).unwrap();
+        assert_eq!(manifest.plugins.len(), 1);
+        assert_eq!(manifest.plugins[0].id, "official-pdf");
+        assert!(manifest.plugins[0].assets.contains_key("linux-x86_64"));
     }
 }
