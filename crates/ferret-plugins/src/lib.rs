@@ -17,6 +17,56 @@ use serde::{Deserialize, Serialize};
 pub const API_VERSION: u32 = 1;
 /// Longest response line accepted.
 pub const MAX_RESPONSE: usize = 1 << 20;
+/// Maximum `plugin.toml` manifest size.
+const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+const MAX_MESSAGE_BYTES: usize = 4 * 1024;
+const MAX_TEXT_BYTES: usize = 256 * 1024;
+
+fn is_valid_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn is_safe_env_var(key: &std::ffi::OsStr) -> bool {
+    let Some(k) = key.to_str() else {
+        return false;
+    };
+    k.starts_with("LC_")
+        || k.starts_with("XDG_")
+        || matches!(
+            k,
+            "PATH"
+                | "HOME"
+                | "USER"
+                | "USERNAME"
+                | "USERPROFILE"
+                | "LANG"
+                | "TMPDIR"
+                | "TEMP"
+                | "TMP"
+                | "SYSTEMROOT"
+                | "WINDIR"
+                | "PATHEXT"
+                | "COMSPEC"
+                | "LOCALAPPDATA"
+                | "APPDATA"
+                | "PYTHONPATH"
+                | "PYTHONUTF8"
+        )
+}
+
+fn sanitize_text(s: String, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(s.len().min(max_bytes));
+    for c in s.chars() {
+        if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+            continue;
+        }
+        if out.len() + c.len_utf8() > max_bytes {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -92,6 +142,10 @@ pub struct Plugin {
 impl Plugin {
     pub fn load(dir: &Path) -> Result<Self, PluginError> {
         let file = dir.join("plugin.toml");
+        let meta = std::fs::metadata(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
+        if meta.len() > MAX_MANIFEST_BYTES {
+            return Err(PluginError::Manifest(file, "plugin.toml is too large".into()));
+        }
         let text = std::fs::read_to_string(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
         let manifest: Manifest =
             toml::from_str(&text).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
@@ -101,16 +155,16 @@ impl Plugin {
                 format!("api {} is not supported (need {API_VERSION})", manifest.api),
             ));
         }
-        if manifest.command.is_empty() {
-            return Err(PluginError::Manifest(file, "command is empty".into()));
+        if manifest.command.is_empty() || manifest.command[0].trim().is_empty() || manifest.command[0].contains('\0') {
+            return Err(PluginError::Manifest(file, "command is empty or invalid".into()));
         }
-        if manifest.id.is_empty()
-            || !manifest
-                .id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
+        if !is_valid_id(&manifest.id) {
             return Err(PluginError::Manifest(file, "id must be [A-Za-z0-9_-]+".into()));
+        }
+        for action in &manifest.actions {
+            if !is_valid_id(&action.id) {
+                return Err(PluginError::Manifest(file, "action id must be [A-Za-z0-9_-]+".into()));
+            }
         }
         Ok(Self {
             manifest,
@@ -128,10 +182,14 @@ impl Plugin {
     /// Runs one request and returns the `result` object.
     pub fn call(&self, method: &str, params: serde_json::Value, timeout: Duration) -> Result<Response, PluginError> {
         let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
+        let safe_env: Vec<(std::ffi::OsString, std::ffi::OsString)> =
+            std::env::vars_os().filter(|(k, _)| is_safe_env_var(k)).collect();
         let spawn = |program: &str| {
             Command::new(program)
                 .args(args)
                 .current_dir(&self.dir)
+                .env_clear()
+                .envs(safe_env.iter().map(|(k, v)| (k, v)))
                 .env("FERRET_PLUGIN_API", API_VERSION.to_string())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -182,12 +240,20 @@ impl Plugin {
             });
         }
         let reply: RpcReply = serde_json::from_str(line.trim()).map_err(|e| PluginError::Protocol(e.to_string()))?;
-        if let Some(error) = reply.error {
-            return Err(PluginError::Remote(error.message));
+        if let Some(version) = reply.jsonrpc.as_deref()
+            && version != "2.0"
+        {
+            return Err(PluginError::Protocol(format!("unexpected jsonrpc version: {version}")));
         }
-        reply
+        if let Some(error) = reply.error {
+            return Err(PluginError::Remote(sanitize_text(error.message, MAX_MESSAGE_BYTES)));
+        }
+        let mut response = reply
             .result
-            .ok_or_else(|| PluginError::Protocol("missing result".into()))
+            .ok_or_else(|| PluginError::Protocol("missing result".into()))?;
+        response.message = response.message.map(|m| sanitize_text(m, MAX_MESSAGE_BYTES));
+        response.text = response.text.map(|t| sanitize_text(t, MAX_TEXT_BYTES));
+        Ok(response)
     }
 
     /// `action/run` with the selected paths (or the current folder).
@@ -207,6 +273,7 @@ impl Plugin {
 
 #[derive(Deserialize)]
 struct RpcReply {
+    jsonrpc: Option<String>,
     result: Option<Response>,
     error: Option<RpcError>,
 }
@@ -335,5 +402,22 @@ mod tests {
         let text = r.text.unwrap();
         assert!(text.contains("name  | qty"), "{text}");
         assert!(text.contains("kiwi  | 12"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sanitizes_env_and_response() {
+        let root = tempfile::tempdir().unwrap();
+        write_plugin(
+            root.path(),
+            "envcheck",
+            "read line\nprintf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"message\":\"ok\\u0007\",\"text\":\"%s\"}}\\n' \"${FERRET_TEST_SECRET:-clean}\"\n",
+        );
+        let (plugins, errors) = discover(&[root.path().to_path_buf()]);
+        assert!(errors.is_empty());
+        let p = &plugins[0];
+        let r = p.run_action("go", &[], Duration::from_secs(5)).unwrap();
+        assert_eq!(r.message.as_deref(), Some("ok"));
+        assert_eq!(r.text.as_deref(), Some("clean"));
     }
 }
