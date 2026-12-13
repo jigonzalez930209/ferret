@@ -89,6 +89,8 @@ pub fn themes_dir() -> Option<PathBuf> {
     Some(crate::settings::config_dir()?.join("themes"))
 }
 
+const MAX_THEME_BYTES: u64 = 256 * 1024;
+
 /// Loads every `*.toml` in `dir`; broken files are reported, not fatal.
 pub fn load_dir(dir: &Path) -> (Vec<LoadedTheme>, Vec<String>) {
     let mut themes = Vec::new();
@@ -107,6 +109,10 @@ pub fn load_dir(dir: &Path) -> (Vec<LoadedTheme>, Vec<String>) {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_THEME_BYTES) {
+            errors.push(format!("{}: theme file is too large", path.display()));
+            continue;
+        }
         match fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|t| parse(&id, &t))
