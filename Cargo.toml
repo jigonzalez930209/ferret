@@ -50,6 +50,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["disk"] }
 jiff = { version = "1", features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 tempfile = "3"
 redb = "5"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 # Disk-friendly profiles: no incremental state, no debug info (backtraces still show
 # function names), symbols stripped from every binary, tests and examples included.
