@@ -5,7 +5,7 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, Align, Layout, RichText, Sense, Vec2};
 use crisol::{StatusItem, TitleBar, apply_window_action, is_maximized, show_title_bar, theme, title_menu};
 use ferret_core::format;
-use ferret_core::settings::ViewMode;
+use ferret_core::settings::{DEFAULT_SIDEBAR_WIDTH, ViewMode};
 
 use crate::app::App;
 use crate::commands::Command;
@@ -55,6 +55,14 @@ impl App {
         let has_selection = !self.tab().selected.is_empty();
         Menu::new()
             .item("square-plus", "New Tab", "Ctrl+T", Command::NewTab)
+            .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
+            .item(
+                "rotate-ccw",
+                "Reopen Closed Tab",
+                "Ctrl+Shift+T",
+                Command::ReopenClosedTab,
+            )
+            .enabled(!self.closed_tabs.is_empty())
             .item("folder-plus", "New Folder…", "Ctrl+Shift+N", Command::NewFolder)
             .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
             .separator()
@@ -155,6 +163,8 @@ impl App {
             .item("zoom-out", "Zoom Out", "Ctrl+-", Command::ZoomOut)
             .item("scan", "Actual Size", "Ctrl+0", Command::ZoomReset)
             .separator()
+            .item("search", "Command Palette…", "Ctrl+K", Command::CommandPalette)
+            .item("puzzle", "Plugin Marketplace…", "", Command::OpenMarketplace)
             .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh)
     }
 
@@ -186,6 +196,7 @@ impl App {
             ("View", self.view_menu()),
             ("Go", self.go_menu()),
         ];
+        let mut open_marketplace = false;
         let output = show_title_bar(
             ui,
             &mut self.icons,
@@ -199,8 +210,18 @@ impl App {
                     });
                 }
             },
-            |_ui, _icons| {},
+            |ui, icons| {
+                if IconButton::new("puzzle", "Plugin Marketplace")
+                    .show(ui, icons)
+                    .clicked()
+                {
+                    open_marketplace = true;
+                }
+            },
         );
+        if open_marketplace {
+            commands.push(Command::OpenMarketplace);
+        }
         if let Some(action) = output.window {
             apply_window_action(ui.ctx(), action);
         }
@@ -209,6 +230,29 @@ impl App {
 
     pub fn ui_sidebar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
+        let panel_rect = ui.max_rect();
+        let drag_rect = egui::Rect::from_min_max(egui::pos2(panel_rect.max.x - 6.0, panel_rect.min.y), panel_rect.max);
+        let drag_resp = ui.interact(
+            drag_rect,
+            ui.scope_id().with("sidebar-resize-handle"),
+            Sense::drag() | Sense::click(),
+        );
+        if drag_resp.hovered() || drag_resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if drag_resp.dragged() {
+            let new_w = (f32::from(self.settings.sidebar_width) + drag_resp.drag_delta().x)
+                .round()
+                .clamp(160.0, 560.0) as u16;
+            self.settings.sidebar_width = new_w;
+        }
+        if drag_resp.double_clicked() {
+            self.settings.sidebar_width = DEFAULT_SIDEBAR_WIDTH;
+            self.save_settings();
+        } else if drag_resp.drag_stopped() {
+            self.save_settings();
+        }
+
         let location = self.tab().location.clone();
         let current = location.dir().map(Path::to_path_buf);
         let home = dirs::home_dir();
