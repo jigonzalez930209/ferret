@@ -15,6 +15,7 @@ pub mod search;
 pub mod settings;
 pub mod theme_file;
 pub mod treemap;
+pub mod usage_chart;
 pub mod worker;
 
 pub use entry::{Entry, EntryKind, SortDir, SortKey, filter_entries, list_dir, sort_entries};
