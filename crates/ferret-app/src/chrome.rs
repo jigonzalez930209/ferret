@@ -321,9 +321,30 @@ impl App {
                 ui.add_space(2.0);
                 let volumes = self.volumes.clone();
                 for v in &volumes {
-                    if self.volume_card(ui, v, current.as_deref()).clicked() {
+                    let resp = self.volume_card(ui, v, current.as_deref());
+                    if resp.clicked() {
                         commands.push(Command::Go(Location::Dir(v.mount.clone())));
                     }
+                    let icons = &mut self.icons;
+                    resp.context_menu(|ui| {
+                        let menu = Menu::new()
+                            .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
+                            .item(
+                                "square-plus",
+                                "Open in New Tab",
+                                "",
+                                Command::OpenInNewTab(v.mount.clone()),
+                            )
+                            .separator()
+                            .item(
+                                "chart-pie",
+                                "Analyze Disk Usage",
+                                "",
+                                Command::AnalyzeUsage(Some(v.mount.clone())),
+                            );
+                        commands.extend(menu.show(ui, icons));
+                    });
+                    ui.add_space(4.0);
                 }
             }
         });
@@ -344,7 +365,7 @@ impl App {
             v.fs_type
         ));
         let used = if v.total > 0 {
-            v.used() as f32 / v.total as f32
+            (v.used() as f32 / v.total as f32).clamp(0.0, 1.0)
         } else {
             0.0
         };
