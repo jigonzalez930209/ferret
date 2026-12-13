@@ -1,0 +1,32 @@
+# Releasing
+
+1. Move the `[Unreleased]` notes in `CHANGELOG.md` into a new `## [x.y.z] - date`
+   section and bump `version` in the root `Cargo.toml`.
+2. Merge to `main`.
+3. Tag and push:
+
+   ```bash
+   git tag vx.y.z
+   git push origin vx.y.z
+   ```
+
+The **Release** workflow then:
+
+- creates the GitHub release with the changelog section as notes (a pre-release for
+  versions like `1.0.0-rc.1`);
+- builds and uploads `ferret-x.y.z-linux-x86_64.tar.gz`,
+  `ferret-x.y.z-windows-x86_64.zip`, `ferret-x.y.z-macos-aarch64.zip` and
+  `ferret-x.y.z-macos-x86_64.zip`, each with a `.sha256`.
+
+It can also be run by hand from the Actions tab to rebuild an existing tag.
+
+## Workflows
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux, Windows and macOS; screenshots as artifacts |
+| `release.yml` | Tags `v*` | Release and packages |
+| `docs.yml` | Changes in `docs/` on `main` | Builds this site and publishes it to GitHub Pages |
+
+crisol is checked out next to Ferret in every workflow. The repository variable
+`CRISOL_REF` picks its branch or tag (default `main`).
