@@ -32,6 +32,9 @@ fn main() {
             img.source_width, img.source_height, img.width, img.height
         ),
         Preview::Binary { head } => println!("{head}"),
-        Preview::Folder { items, sample } => println!("{items} items: {}", sample.join(", ")),
+        Preview::Folder { items, entries } => {
+            let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+            println!("{items} items: {}", names.join(", "));
+        }
     }
 }
