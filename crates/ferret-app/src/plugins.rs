@@ -32,6 +32,7 @@ pub fn roots() -> Vec<PathBuf> {
         // macOS: Ferret.app/Contents/MacOS/ferret → Contents/Resources/plugins.
         roots.push(dir.join("../Resources/plugins"));
     }
+    #[cfg(debug_assertions)]
     roots.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins")));
     roots.into_iter().map(|r| r.canonicalize().unwrap_or(r)).collect()
 }
