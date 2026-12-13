@@ -201,6 +201,179 @@ fn ctrl_4_switches_the_current_tab_to_the_map_and_back() {
     assert_eq!(h.state().tab().view, ViewMode::List);
 }
 
+#[test]
+fn disk_usage_map_switches_between_treemap_rings_icicle_and_bubbles() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = fixture(tmp.path());
+    let mut h = harness(tmp.path(), data);
+    measured(&mut h);
+    run(&mut h, Command::AnalyzeUsage(None));
+    measured(&mut h);
+    assert_eq!(h.state().map_mode, ferret_app::map::MapMode::Treemap);
+
+    for (tip, expected_mode, check_big) in [
+        ("Rings chart (sunburst)", ferret_app::map::MapMode::Rings, false),
+        ("Icicle cascade", ferret_app::map::MapMode::Icicle, true),
+        ("Packed bubbles", ferret_app::map::MapMode::Bubbles, true),
+        ("Treemap", ferret_app::map::MapMode::Treemap, true),
+    ] {
+        h.get_by_label(tip).click();
+        settle(&mut h);
+        assert_eq!(h.state().map_mode, expected_mode);
+        if check_big {
+            h.get_by_label("big 94 %");
+        }
+    }
+}
+
+#[test]
+fn map_header_controls_do_not_overlap_at_narrow_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = fixture(tmp.path());
+    let config = tmp.path().join("config");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(720.0, 540.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(data), Some(config)));
+    measured(&mut h);
+    run(&mut h, Command::AnalyzeUsage(None));
+    measured(&mut h);
+
+    let labels = [
+        "Rescan folder sizes",
+        "Treemap",
+        "Rings chart (sunburst)",
+        "Icicle cascade",
+        "Packed bubbles",
+    ];
+    let rects: Vec<egui::Rect> = labels.iter().map(|l| h.get_by_label(l).rect()).collect();
+    for (i, r) in rects.iter().enumerate() {
+        assert!(
+            r.left() >= 0.0 && r.right() <= 720.0,
+            "button {} out of bounds: {r:?}",
+            labels[i]
+        );
+        for (j, other) in rects.iter().enumerate().skip(i + 1) {
+            assert!(
+                !r.intersects(*other),
+                "buttons {} and {} overlap: {r:?} vs {other:?}",
+                labels[i],
+                labels[j]
+            );
+        }
+    }
+}
+
+#[test]
+fn folder_preview_shows_folders_and_files_with_sizes() {
+    use ferret_core::preview::Preview;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data = fixture(tmp.path());
+    let mut h = harness(tmp.path(), data.clone());
+    measured(&mut h);
+
+    // Select "big" folder and wait for its folder preview to load.
+    h.state_mut().tab_mut().selected.insert(data.join("big"));
+    for _ in 0..100 {
+        h.step();
+        if h.state().preview.loaded.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let loaded = h.state().preview.loaded.as_ref().expect("folder preview loaded");
+    let Ok(ferret_app::preview::Body::Core(Preview::Folder { items, entries })) = &loaded.body else {
+        panic!("expected Core(Preview::Folder)");
+    };
+    assert_eq!(*items, 1);
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].is_dir);
+    assert_eq!(entries[0].name, "inner");
+    assert_eq!(entries[0].items, Some(2));
+}
+
+#[test]
+fn back_and_forward_in_map_keep_view_and_mode() {
+    use ferret_app::map::MapMode;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data = fixture(tmp.path());
+    let mut h = harness(tmp.path(), data.clone());
+    measured(&mut h);
+
+    run(&mut h, Command::AnalyzeUsage(None));
+    measured(&mut h);
+    h.get_by_label("Rings chart (sunburst)").click();
+    settle(&mut h);
+    assert_eq!(h.state().map_mode, MapMode::Rings);
+
+    run(&mut h, Command::Go(ferret_app::tab::Location::Dir(data.join("big"))));
+    measured(&mut h);
+    assert_eq!(h.state().tab().view, ViewMode::Map);
+    assert_eq!(h.state().map_mode, MapMode::Rings);
+
+    run(&mut h, Command::Back);
+    measured(&mut h);
+    assert_eq!(h.state().tab().location.dir(), Some(data.as_path()));
+    assert_eq!(h.state().tab().view, ViewMode::Map);
+    assert_eq!(h.state().map_mode, MapMode::Rings);
+
+    run(&mut h, Command::Forward);
+    measured(&mut h);
+    assert_eq!(h.state().tab().location.dir(), Some(data.join("big").as_path()));
+    assert_eq!(h.state().tab().view, ViewMode::Map);
+    assert_eq!(h.state().map_mode, MapMode::Rings);
+}
+
+#[test]
+fn file_only_folder_renders_distinct_colors_in_all_map_modes() {
+    use ferret_app::map::MapMode;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let deps = tmp.path().join("deps");
+    fs::create_dir_all(&deps).unwrap();
+    // Create a flat folder with only files (including many small ones).
+    fs::write(deps.join("alpha.rlib"), vec![1u8; 400_000]).unwrap();
+    fs::write(deps.join("beta.rmeta"), vec![2u8; 250_000]).unwrap();
+    fs::write(deps.join("gamma.so"), vec![3u8; 150_000]).unwrap();
+    for i in 0..30 {
+        fs::write(deps.join(format!("mod_{i}.o")), vec![4u8; 5_000]).unwrap();
+    }
+
+    let mut h = harness(tmp.path(), deps);
+    measured(&mut h);
+    run(&mut h, Command::AnalyzeUsage(None));
+    measured(&mut h);
+
+    for (tip, mode) in [
+        ("Treemap", MapMode::Treemap),
+        ("Rings chart (sunburst)", MapMode::Rings),
+        ("Icicle cascade", MapMode::Icicle),
+        ("Packed bubbles", MapMode::Bubbles),
+    ] {
+        h.get_by_label(tip).click();
+        settle(&mut h);
+        assert_eq!(h.state().map_mode, mode);
+
+        // Verify the rendered frame has multiple distinct chromatic colors (not flat gray).
+        let img = h.render().unwrap();
+        let mut chromatic = std::collections::HashSet::new();
+        for px in img.pixels() {
+            let max_c = px[0].max(px[1]).max(px[2]);
+            let min_c = px[0].min(px[1]).min(px[2]);
+            if max_c - min_c > 25 {
+                // Quantize slightly so anti-aliased edges don't inflate count.
+                chromatic.insert((px[0] / 16, px[1] / 16, px[2] / 16));
+            }
+        }
+        assert!(
+            chromatic.len() >= 3,
+            "mode {mode:?} rendered too few chromatic colors ({})",
+            chromatic.len()
+        );
+    }
+}
+
 /// Screenshots of the list and the map (only with FERRET_SCREENSHOTS=<folder>).
 #[test]
 fn screenshots_of_sizes_and_the_map() {
