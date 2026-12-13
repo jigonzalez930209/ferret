@@ -24,6 +24,10 @@ pub enum Command {
     Find,
     // Tabs
     NewTab,
+    DuplicateTab,
+    ReopenClosedTab,
+    NextTab,
+    PrevTab,
     OpenInNewTab(PathBuf),
     OpenInNewWindow(PathBuf),
     CloseTab(usize),
@@ -51,6 +55,7 @@ pub enum Command {
     SortBy(SortKey),
     ToggleHidden,
     TogglePreview,
+    TogglePreviewLightbox,
     ToggleSidebar,
     /// Opens a disk usage map tab of this folder (`None`: the selected folder, or the
     /// current one).
@@ -61,6 +66,8 @@ pub enum Command {
     ZoomOut,
     ZoomReset,
     // App
+    CommandPalette,
+    OpenMarketplace,
     Settings,
     CheckUpdates,
     RunPluginAction {
@@ -73,7 +80,11 @@ pub enum Command {
 /// The shortcut table, shown in Settings › Shortcuts. Longer chords come first: the
 /// first match consumes the key.
 pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("Ctrl+K", "Command palette"),
     ("Ctrl+T", "New tab"),
+    ("Ctrl+Shift+D", "Duplicate tab"),
+    ("Ctrl+Shift+T", "Reopen closed tab"),
+    ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"),
     ("Ctrl+W", "Close tab"),
     ("Alt+1..9", "Go to tab"),
     ("Alt+Left / Alt+Right", "Back / Forward"),
@@ -98,6 +109,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+Shift+U", "Analyze disk usage in a new tab"),
     ("Ctrl+H", "Show hidden files"),
     ("Space", "Toggle previewer"),
+    ("Shift+Space", "Expand preview in lightbox"),
     ("F9", "Toggle sidebar"),
     ("Ctrl++ / Ctrl+- / Ctrl+0", "Zoom in / out / reset"),
     ("Ctrl+,", "Settings"),
@@ -109,6 +121,12 @@ pub fn global_keymap() -> Keymap<Command> {
     let ctrl = Modifiers::COMMAND;
     let cs = Modifiers::COMMAND | Modifiers::SHIFT;
     let mut map = Keymap::new()
+        .bind(cs, Key::T, Command::ReopenClosedTab)
+        .bind(cs, Key::D, Command::DuplicateTab)
+        .bind(cs, Key::Tab, Command::PrevTab)
+        .bind(ctrl, Key::Tab, Command::NextTab)
+        .bind(ctrl, Key::K, Command::CommandPalette)
+        .bind(Modifiers::SHIFT, Key::Space, Command::TogglePreviewLightbox)
         .bind(ctrl, Key::T, Command::NewTab)
         .bind(ctrl, Key::W, Command::CloseCurrentTab)
         .bind(ctrl, Key::L, Command::EditPath)
