@@ -1,0 +1,1140 @@
+//! The central area: toolbar (history, breadcrumbs, filter, view switch) and the
+//! list, grid and column views. Painting reads only the listing already in memory.
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, TextureHandle, Vec2, pos2, vec2};
+use crisol::{Icons, theme};
+use ferret_core::entry::{Entry, SortDir, SortKey};
+use ferret_core::format;
+use ferret_core::settings::ViewMode;
+
+use crate::app::App;
+use crate::commands::Command;
+use crate::menu::Menu;
+use crate::tab::Location;
+
+const LIST_ROW: f32 = 28.0;
+const TILE: Vec2 = Vec2::new(112.0, 118.0);
+
+/// Height of a list row: 28 points, taller when the text is larger.
+fn list_row(ctx: &egui::Context) -> f32 {
+    LIST_ROW.max((crate::fonts::size(ctx, 13.0) * 2.15).round())
+}
+
+/// Size of a grid tile: grows with larger text so two lines of name still fit.
+fn tile(ctx: &egui::Context) -> Vec2 {
+    let scale = crisol::style::get(ctx).text_scale().max(1.0);
+    vec2((TILE.x * scale).round(), (TILE.y * scale).round())
+}
+const COLUMN_WIDTH: f32 = 230.0;
+/// Space between a cell's text and the column lines.
+const CELL_PAD: f32 = 8.0;
+/// Width of the moving dots shown while a size is measured.
+pub const LOADING_DOTS_WIDTH: f32 = 18.0;
+/// The star toggle at the end of a list row.
+const STAR_WIDTH: f32 = 28.0;
+/// The name column never gets narrower than this.
+const MIN_NAME: f32 = 120.0;
+
+/// Where the list's columns are: Name grows with the window, Size and Modified have
+/// the widths the user set (shrunk proportionally when the window is too narrow).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ListColumns {
+    pub left: f32,
+    pub name_end: f32,
+    pub size_end: f32,
+    pub date_end: f32,
+}
+
+impl ListColumns {
+    pub fn fit(left: f32, width: f32, [size, modified]: [f32; 2]) -> Self {
+        // Leave the star and the scroll bar their room.
+        let room = (width - STAR_WIDTH - 12.0).max(0.0);
+        let fixed = size + modified;
+        let (size, modified) = if room - fixed >= MIN_NAME {
+            (size, modified)
+        } else {
+            let k = ((room - MIN_NAME) / fixed).clamp(0.0, 1.0);
+            let min = ferret_core::settings::MIN_COLUMN.min(room / 4.0);
+            ((size * k).max(min), (modified * k).max(min))
+        };
+        let date_end = left + room;
+        let size_end = date_end - modified;
+        let name_end = size_end - size;
+        Self {
+            left,
+            name_end,
+            size_end,
+            date_end,
+        }
+    }
+
+    /// The name cell (after the icon) of a row or header `rect`.
+    pub fn name(&self, rect: Rect) -> Rect {
+        Rect::from_x_y_ranges(
+            rect.left() + 32.0..=(self.name_end).max(rect.left() + 33.0),
+            rect.y_range(),
+        )
+    }
+
+    pub fn size(&self, rect: Rect) -> Rect {
+        Rect::from_x_y_ranges(self.name_end..=self.size_end, rect.y_range())
+    }
+
+    pub fn modified(&self, rect: Rect) -> Rect {
+        Rect::from_x_y_ranges(self.size_end..=self.date_end, rect.y_range())
+    }
+}
+
+/// Three dots that pulse one after the other, centred on `center`: something is
+/// being worked out. The caller keeps the window repainting while it shows them.
+pub fn loading_dots(ui: &egui::Ui, center: egui::Pos2, color: Color32) {
+    let time = ui.input(|i| i.time) as f32;
+    for k in 0..3 {
+        let phase = (time * 5.0 - k as f32 * 0.9).sin() * 0.5 + 0.5;
+        let alpha = 0.25 + 0.75 * phase;
+        let pos = pos2(center.x + (k as f32 - 1.0) * 5.0, center.y + 3.0 - phase * 2.0);
+        ui.painter().circle_filled(pos, 1.7, color.gamma_multiply(alpha));
+    }
+}
+
+/// Tiles per row in the grid view, for keyboard navigation.
+pub fn grid_columns(ctx: &egui::Context) -> usize {
+    ctx.memory(|m| m.data.get_temp::<usize>(egui::Id::unique("ferret-grid-columns")))
+        .unwrap_or(1)
+}
+
+pub fn file_icon(
+    icons: &mut Icons,
+    ctx: &egui::Context,
+    entry: &Entry,
+    light: bool,
+    size: f32,
+) -> Option<TextureHandle> {
+    let id = if entry.is_dir() {
+        icons.material.folder_icon(&entry.name, false, false, light)
+    } else {
+        icons.material.file_icon(&entry.path, light)
+    };
+    icons.material.texture_sized(ctx, &id, light, size)
+}
+
+fn size_text(entry: &Entry) -> String {
+    if entry.is_dir() {
+        entry.items.map(format::items).unwrap_or_default()
+    } else {
+        format::size(entry.size)
+    }
+}
+
+impl App {
+    pub fn ui_central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        let mut commands = Vec::new();
+        self.toolbar(ui, &mut commands);
+        ui.add_space(4.0);
+        let tab = self.tab();
+        if let Some(error) = tab.error.clone() {
+            Banner::new(&error).tone(Tone::Danger).show(ui, |_| {});
+            return commands;
+        }
+        let view = tab.view;
+        let empty = tab.visible.is_empty() && tab.loading.is_none() && tab.search.as_ref().is_none_or(|s| s.done);
+        if empty {
+            let msg = if tab.search.is_some() || !tab.filter.is_empty() {
+                "No matches"
+            } else {
+                "Folder is empty"
+            };
+            let response = ui.allocate_response(ui.available_size(), Sense::click());
+            ui.painter().text(
+                response.rect.center(),
+                egui::Align2::CENTER_CENTER,
+                msg,
+                crate::fonts::proportional(ui.ctx(), 14.0),
+                theme::current(ui.ctx()).text_muted,
+            );
+            self.background_menu(&response, &mut commands);
+            return commands;
+        }
+        match view {
+            ViewMode::List => self.list_view(ui, &mut commands),
+            ViewMode::Grid => self.grid_view(ui, &mut commands),
+            ViewMode::Columns => self.columns_view(ui, &mut commands),
+            ViewMode::Map => self.map_view(ui, &mut commands),
+        }
+        commands
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
+        let can_up = self.tab().location.dir().and_then(Path::parent).is_some();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if IconButton::new("chevron-left", "Back (Alt+Left)")
+                .enabled(can_back)
+                .show(ui, &mut self.icons)
+                .clicked()
+            {
+                commands.push(Command::Back);
+            }
+            if IconButton::new("chevron-right", "Forward (Alt+Right)")
+                .enabled(can_fwd)
+                .show(ui, &mut self.icons)
+                .clicked()
+            {
+                commands.push(Command::Forward);
+            }
+            if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
+                .enabled(can_up)
+                .show(ui, &mut self.icons)
+                .clicked()
+            {
+                commands.push(Command::Up);
+            }
+            ui.add_space(4.0);
+            // Right-hand controls first so the path takes the remaining width.
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if IconButton::new("settings", "Settings (Ctrl+,)")
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Settings);
+                }
+                let preview = self.settings.show_preview;
+                if IconButton::new("panel-right", "Previewer (Space)")
+                    .active(preview)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::TogglePreview);
+                }
+                let view = self.tab().view;
+                for (mode, icon, tip) in [
+                    (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
+                    (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
+                    (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
+                    (ViewMode::List, "list", "List (Ctrl+1)"),
+                ] {
+                    if IconButton::new(icon, tip)
+                        .active(view == mode)
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                    {
+                        commands.push(Command::SetView(mode));
+                    }
+                }
+                ui.add_space(6.0);
+                self.filter_field(ui);
+                ui.add_space(6.0);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
+            });
+        });
+    }
+
+    /// Typing filters this folder; Enter searches recursively below it.
+    fn filter_field(&mut self, ui: &mut egui::Ui) {
+        let id = egui::Id::unique("ferret-filter");
+        let hidden = self.settings.show_hidden;
+        let waker = self.waker.clone();
+        let focus = std::mem::take(&mut self.focus_filter);
+        let tab = self.tab_mut();
+        let searching = tab.search.is_some();
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut tab.filter)
+                .id(id)
+                .hint_text("Filter · Enter searches subfolders")
+                // Grows with the text, but leaves the path bar at least half the room.
+                .desired_width(crate::fonts::size(ui.ctx(), 220.0).min(ui.available_width() * 0.45)),
+        );
+        if focus {
+            response.request_focus();
+        }
+        if response.changed() {
+            if searching {
+                tab.search = None;
+            }
+            tab.refilter();
+        }
+        if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            let q = tab.filter.clone();
+            tab.start_search(q, hidden, &waker);
+        }
+        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            tab.filter.clear();
+            tab.search = None;
+            tab.refilter();
+        }
+    }
+
+    fn path_bar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        if let Some(text) = &mut self.path_edit {
+            let response = ui.add(
+                egui::TextEdit::singleline(text)
+                    .font(crate::fonts::monospace(ui.ctx(), 12.0))
+                    .desired_width(f32::INFINITY),
+            );
+            if std::mem::take(&mut self.focus_path_edit) {
+                response.request_focus();
+            }
+            if response.lost_focus() {
+                if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let raw = text.trim();
+                    let path = if let Some(rest) = raw.strip_prefix('~') {
+                        dirs::home_dir()
+                            .map(|h| h.join(rest.trim_start_matches('/')))
+                            .unwrap_or_else(|| PathBuf::from(raw))
+                    } else {
+                        PathBuf::from(raw)
+                    };
+                    commands.push(Command::Go(Location::Dir(path)));
+                }
+                self.path_edit = None;
+            }
+            return;
+        }
+        let location = self.tab().location.clone();
+        let frame = egui::Frame::new()
+            .fill(t.sunken)
+            .corner_radius(crisol::style::get(ui.ctx()).control())
+            .inner_margin(egui::Margin::symmetric(6, 3));
+        let response = frame
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    match &location {
+                        Location::Dir(dir) => {
+                            // Clip to the bar, and drop leading crumbs that do not fit:
+                            // a "…" before the rest opens the nearest hidden folder.
+                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                            let crumbs = breadcrumbs(dir);
+                            let n = crumbs.len();
+                            let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
+                            if first > 0 {
+                                let hidden = crumbs[first - 1].1.clone();
+                                if ui
+                                    .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
+                                    .on_hover_text(hidden.to_string_lossy())
+                                    .clicked()
+                                {
+                                    commands.push(Command::Go(Location::Dir(hidden)));
+                                }
+                                ui.label(RichText::new("/").color(t.text_muted));
+                            }
+                            for (i, (label, path)) in crumbs.into_iter().enumerate().skip(first) {
+                                let last = i + 1 == n;
+                                let text = RichText::new(label).color(if last { t.text } else { t.text_muted });
+                                let text = if last { text.strong() } else { text };
+                                if ui.add(egui::Button::new(text).frame(false)).clicked() && !last {
+                                    commands.push(Command::Go(Location::Dir(path.clone())));
+                                }
+                                if !last && path.parent().is_some() {
+                                    ui.label(RichText::new("/").color(t.text_muted));
+                                }
+                            }
+                        }
+                        other => {
+                            ui.label(RichText::new(other.label()).strong());
+                        }
+                    }
+                });
+            })
+            .response
+            .interact(Sense::click())
+            .on_hover_text("Double-click or Ctrl+L to type a path");
+        if response.double_clicked() && location.dir().is_some() {
+            commands.push(Command::EditPath);
+        }
+    }
+
+    /// Column titles laid out with the same geometry as `list_row`: click a title to
+    /// sort (the arrow icon right of it shows the direction), drag the line between
+    /// two titles to resize, double-click it to restore the default widths.
+    fn header(&mut self, ui: &mut egui::Ui, cols: ListColumns, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        let (key, dir) = (self.settings.sort_key, self.settings.sort_dir);
+        let height = 22f32.max((crate::fonts::size(ui.ctx(), 12.0) * 1.9).round());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let font = crate::fonts::proportional(ui.ctx(), 12.0);
+        let icon = crate::fonts::size(ui.ctx(), 12.0);
+        let titles = [
+            (SortKey::Name, "Name", cols.name(rect), false),
+            (SortKey::Size, "Size", cols.size(rect), true),
+            (SortKey::Modified, "Modified", cols.modified(rect), true),
+        ];
+        for (k, label, r, right) in titles {
+            let response = ui.interact(r, egui::Id::unique(("ferret-sort", label)), Sense::click());
+            let active = k == key;
+            let color = if active || response.hovered() {
+                t.text
+            } else {
+                t.text_muted
+            };
+            let arrow = if active {
+                Some(if dir == SortDir::Asc { "arrow-up" } else { "arrow-down" })
+            } else if response.hovered() {
+                Some("arrow-up-down")
+            } else {
+                None
+            };
+            // Room for the label, the icon after it and the cell padding.
+            let room = r.width() - icon - 3.0 * CELL_PAD;
+            let galley = crate::fonts::one_line(ui, label, font.clone(), color, room);
+            let text_left = if right {
+                r.right() - CELL_PAD - icon - CELL_PAD / 2.0 - galley.size().x
+            } else {
+                r.left()
+            };
+            let text_pos = pos2(text_left, r.center().y - galley.size().y / 2.0);
+            let icon_center = pos2(text_left + galley.size().x + CELL_PAD / 2.0 + icon / 2.0, r.center().y);
+            ui.painter().with_clip_rect(r).galley(text_pos, galley, color);
+            if let Some(name) = arrow {
+                let tint = if active { t.accent } else { t.text_muted };
+                self.icons.paint(ui, name, icon_center, icon, tint);
+            }
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, label));
+            if response.clicked() {
+                commands.push(Command::SortBy(k));
+            }
+        }
+        // The column dividers: a line each, draggable.
+        let defaults = ferret_core::settings::DEFAULT_LIST_COLUMNS;
+        for (i, x) in [cols.name_end, cols.size_end].into_iter().enumerate() {
+            let hit = Rect::from_center_size(pos2(x, rect.center().y), vec2(9.0, rect.height()));
+            let response = ui
+                .interact(
+                    hit,
+                    egui::Id::unique(("ferret-col-divider", i)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+            let strong = response.hovered() || response.dragged();
+            let stroke = if strong {
+                egui::Stroke::new(2.0, t.accent)
+            } else {
+                egui::Stroke::new(1.0, t.border)
+            };
+            ui.painter().vline(x, rect.y_range().shrink(3.0), stroke);
+            let mut widths = self.settings.list_widths();
+            if response.dragged() {
+                let dx = response.drag_delta().x;
+                if i == 0 {
+                    // Name | Size: the name takes what the size gives up.
+                    widths[0] -= dx;
+                } else {
+                    widths[0] += dx;
+                    widths[1] -= dx;
+                }
+                self.settings.list_columns = widths.map(|w| {
+                    w.clamp(ferret_core::settings::MIN_COLUMN, ferret_core::settings::MAX_COLUMN)
+                        .round() as u16
+                });
+            }
+            if response.drag_stopped() {
+                self.save_settings();
+            }
+            if response.double_clicked() {
+                self.settings.list_columns = defaults;
+                self.save_settings();
+            }
+        }
+        ui.separator();
+    }
+
+    fn list_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let left = ui.available_rect_before_wrap().left();
+        let cols = ListColumns::fit(left, ui.available_width(), self.settings.list_widths());
+        self.header(ui, cols, commands);
+        let lines_top = ui.cursor().top();
+        let rows = self.tab().visible.len();
+        let now = SystemTime::now();
+        let light = !self.is_dark();
+        // Background first, so rows painted later win the hit test; it covers the empty
+        // space below the last row. show_rows adds item_spacing to the row height, so it
+        // must be zero here or the content gets taller than the rows (blank tail).
+        let bg = self.background_area(ui, "ferret-list-bg");
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if std::mem::take(&mut self.tab_mut().scroll_to_cursor)
+            && let Some(c) = self.tab().cursor
+        {
+            let viewport = ui.available_height();
+            let current: f32 = ui
+                .ctx()
+                .memory(|m| m.data.get_temp(egui::Id::unique("ferret-list-offset")))
+                .unwrap_or(0.0);
+            let top = c as f32 * list_row(ui.ctx());
+            let offset = if top < current {
+                top
+            } else if top + list_row(ui.ctx()) > current + viewport {
+                top + list_row(ui.ctx()) - viewport
+            } else {
+                current
+            };
+            scroll = scroll.vertical_scroll_offset(offset.max(0.0));
+        }
+        let output = scroll.show_rows(ui, list_row(ui.ctx()), rows, |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for row in range {
+                let Some(entry) = self.tab().visible_entry(row).cloned() else {
+                    continue;
+                };
+                self.list_row(ui, row, &entry, cols, now, light, commands);
+            }
+        });
+        ui.ctx().memory_mut(|m| {
+            m.data
+                .insert_temp(egui::Id::unique("ferret-list-offset"), output.state.clamped_offset().y)
+        });
+        // Faint column lines down the list, where the titles' dividers are.
+        let t = theme::current(ui.ctx());
+        let bottom = output.inner_rect.bottom();
+        let faint = egui::Stroke::new(1.0, t.border.gamma_multiply(0.45));
+        for x in [cols.name_end, cols.size_end] {
+            ui.painter().vline(x, lines_top..=bottom, faint);
+        }
+        self.background_menu(&bg, commands);
+    }
+
+    /// The click/right-click target behind a view's rows: the whole remaining area.
+    fn background_area(&mut self, ui: &mut egui::Ui, id: &str) -> egui::Response {
+        let rect = ui.available_rect_before_wrap();
+        let bg = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        if bg.clicked() {
+            self.tab_mut().selected.clear();
+        }
+        bg
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn list_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: usize,
+        entry: &Entry,
+        cols: ListColumns,
+        now: SystemTime,
+        light: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let t = theme::current(ui.ctx());
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), list_row(ui.ctx())), Sense::click_and_drag());
+        let selected = self.tab().selected.contains(&entry.path);
+        let cut = self
+            .clipboard
+            .as_ref()
+            .is_some_and(|c| c.cut && c.paths.contains(&entry.path));
+        let radius = crisol::style::get(ui.ctx()).control();
+        if selected {
+            ui.painter().rect_filled(rect, radius, t.selection);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, radius, t.hover);
+        }
+        if self.tab().cursor == Some(row) && ui.memory(|m| m.focused().is_none()) {
+            ui.painter().rect_stroke(
+                rect.shrink(0.5),
+                radius,
+                egui::Stroke::new(1.0, t.focus),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
+            let r = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(18.0));
+            let tint = if cut || entry.hidden {
+                Color32::from_white_alpha(140)
+            } else {
+                Color32::WHITE
+            };
+            ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
+        }
+        let text_color = if entry.hidden || cut { t.text_muted } else { t.text };
+        let name_rect = cols.name(rect);
+        let renaming = self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path);
+        if renaming {
+            self.inline_rename(ui, name_rect.shrink2(vec2(0.0, 3.0)));
+        } else {
+            let mut name = entry.name.clone();
+            if entry.is_symlink {
+                name.push_str("  ->");
+            }
+            // Cut with "…" where the column ends.
+            let galley = crate::fonts::one_line(
+                ui,
+                &name,
+                crate::fonts::proportional(ui.ctx(), 13.0),
+                text_color,
+                name_rect.width() - CELL_PAD,
+            );
+            ui.painter().galley(
+                pos2(name_rect.left(), rect.center().y - galley.size().y / 2.0),
+                galley,
+                text_color,
+            );
+        }
+        // Size: bytes for files; "items / size" for folders, with moving dots while
+        // the folder is being measured.
+        let size_cell = cols.size(rect).shrink2(vec2(CELL_PAD, 0.0));
+        let measuring = entry.is_dir() && entry.total.is_none() && self.sizes.is_measuring(&entry.path);
+        let dots = if measuring { LOADING_DOTS_WIDTH } else { 0.0 };
+        let text = if entry.is_dir() {
+            let items = format::folder(entry.items, entry.total);
+            if measuring && !items.is_empty() {
+                format!("{items} /")
+            } else {
+                items
+            }
+        } else {
+            size_text(entry)
+        };
+        let font = crate::fonts::monospace(ui.ctx(), 12.0);
+        let galley = crate::fonts::one_line(ui, &text, font, t.text_muted, size_cell.width() - dots);
+        let text_right = size_cell.right() - dots;
+        ui.painter().galley(
+            pos2(text_right - galley.size().x, rect.center().y - galley.size().y / 2.0),
+            galley,
+            t.text_muted,
+        );
+        if measuring {
+            loading_dots(ui, pos2(size_cell.right() - dots / 2.0, rect.center().y), t.text_muted);
+        }
+        let date = entry.modified.map(|m| format::relative(m, now)).unwrap_or_default();
+        let date_cell = cols.modified(rect).shrink2(vec2(CELL_PAD, 0.0));
+        let galley = crate::fonts::one_line(
+            ui,
+            &date,
+            crate::fonts::proportional(ui.ctx(), 12.5),
+            t.text_muted,
+            date_cell.width(),
+        );
+        ui.painter().galley(
+            pos2(
+                date_cell.right() - galley.size().x,
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            t.text_muted,
+        );
+        // Star toggle at the end of the row.
+        let star_rect = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(20.0));
+        let starred = self.settings.is_favorite(&entry.path);
+        let star_resp = ui.interact(star_rect, egui::Id::unique(("star", &entry.path)), Sense::click());
+        let star_color = if starred {
+            t.warning
+        } else if star_resp.hovered() {
+            t.text
+        } else {
+            t.text_muted
+        };
+        if starred || response.hovered() || star_resp.hovered() {
+            self.icons.paint(ui, "star", star_rect.center(), 14.0, star_color);
+        }
+        let star_resp = star_resp.on_hover_text(if starred {
+            "Remove from Starred"
+        } else {
+            "Add to Starred"
+        });
+        if star_resp.clicked() {
+            commands.push(Command::ToggleFavorite(entry.path.clone()));
+            return;
+        }
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    fn inline_rename(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let mut commit = false;
+        let mut cancel = false;
+        if let Some(rename) = &mut self.tab_mut().rename {
+            let edit = egui::TextEdit::singleline(&mut rename.text).id(egui::Id::unique("ferret-rename"));
+            let response = ui.put(rect, edit);
+            if std::mem::take(&mut rename.focus) {
+                response.request_focus();
+                // Select the stem, not the extension.
+                let stem = Path::new(&rename.text)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().chars().count())
+                    .unwrap_or(0);
+                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), response.id) {
+                    let range =
+                        egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(stem));
+                    state.cursor.set_char_range(Some(range));
+                    state.store(ui.ctx(), response.id);
+                }
+            }
+            if response.lost_focus() {
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    cancel = true;
+                } else {
+                    commit = true;
+                }
+            }
+        }
+        if commit {
+            self.commit_rename();
+        } else if cancel {
+            self.tab_mut().rename = None;
+        }
+    }
+
+    pub(crate) fn row_interaction(
+        &mut self,
+        ui: &egui::Ui,
+        row: usize,
+        entry: &Entry,
+        response: &egui::Response,
+        commands: &mut Vec<Command>,
+    ) {
+        let mods = ui.input(|i| i.modifiers);
+        if response.clicked() {
+            self.tab_mut().click(row, mods.command, mods.shift);
+        }
+        if response.secondary_clicked() && !self.tab().selected.contains(&entry.path) {
+            self.tab_mut().click(row, false, false);
+        }
+        if response.double_clicked() {
+            if entry.is_dir() {
+                commands.push(Command::Go(Location::Dir(entry.path.clone())));
+            } else {
+                commands.push(Command::Open(entry.path.clone()));
+            }
+        }
+        if response.middle_clicked() && entry.is_dir() {
+            commands.push(Command::OpenInNewTab(entry.path.clone()));
+        }
+        self.item_menu(response, entry, commands);
+    }
+
+    /// Context menu for one or more selected items.
+    pub fn item_menu_def(&self, entry: &Entry) -> Menu {
+        let selection = self.tab().selected_entries().into_iter().cloned().collect::<Vec<_>>();
+        let actions = self.plugin_actions_for(&selection);
+        let starred = self.settings.is_favorite(&entry.path);
+        let single = selection.len() <= 1;
+        let mut m = if entry.is_dir() {
+            Menu::new()
+                .item(
+                    "folder-open",
+                    "Open",
+                    "Enter",
+                    Command::Go(Location::Dir(entry.path.clone())),
+                )
+                .item(
+                    "square-plus",
+                    "Open in New Tab",
+                    "Middle click",
+                    Command::OpenInNewTab(entry.path.clone()),
+                )
+        } else {
+            Menu::new().item(
+                "external-link",
+                "Open with Default App",
+                "Enter",
+                Command::OpenWithDefault,
+            )
+        };
+        m = m
+            .separator()
+            .item("scissors", "Cut", "Ctrl+X", Command::Cut)
+            .item("copy", "Copy", "Ctrl+C", Command::Copy);
+        if entry.is_dir() && single {
+            m = m
+                .item(
+                    "clipboard-paste",
+                    "Paste Into Folder",
+                    "",
+                    Command::PasteInto(entry.path.clone()),
+                )
+                .enabled(self.clipboard.is_some());
+        }
+        m = m
+            .item("zap", "Copy to…", "F5", Command::CopyTo)
+            .item("folder-input", "Move to…", "F6", Command::MoveTo)
+            .separator()
+            .item("pencil", "Rename", "F2", Command::Rename)
+            .enabled(single)
+            .item(
+                if starred { "star-off" } else { "star" },
+                if starred {
+                    "Remove from Starred"
+                } else {
+                    "Add to Starred"
+                },
+                "",
+                Command::ToggleFavorite(entry.path.clone()),
+            )
+            .item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
+        if !actions.is_empty() {
+            m = m.separator();
+            for (plugin, action, title) in actions {
+                m = m.item("puzzle", title, "", Command::RunPluginAction { plugin, action });
+            }
+        }
+        m.separator()
+            .item("trash-2", "Move to Trash", "Delete", Command::Trash)
+            .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
+            .danger()
+            .separator()
+            .item("info", "Details…", "Alt+Enter", Command::Details)
+            .item(
+                "chart-pie",
+                "Analyze Disk Usage",
+                "",
+                Command::AnalyzeUsage(Some(if entry.is_dir() {
+                    entry.path.clone()
+                } else {
+                    entry.path.parent().map(Path::to_path_buf).unwrap_or_default()
+                })),
+            )
+    }
+
+    fn item_menu(&mut self, response: &egui::Response, entry: &Entry, commands: &mut Vec<Command>) {
+        if !response.secondary_clicked()
+            && !egui::Popup::is_id_open(&response.ctx, egui::Popup::default_response_id(response))
+        {
+            return;
+        }
+        let menu = self.item_menu_def(entry);
+        let icons = &mut self.icons;
+        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+    }
+
+    pub fn background_menu_def(&self) -> Menu {
+        let hidden = self.settings.show_hidden;
+        let mut m = Menu::new()
+            .item("folder-plus", "New Folder…", "Ctrl+Shift+N", Command::NewFolder)
+            .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
+            .separator()
+            .item("clipboard-paste", "Paste", "Ctrl+V", Command::Paste)
+            .enabled(self.clipboard.is_some())
+            .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
+            .separator()
+            .toggle("eye", "Show Hidden Files", "Ctrl+H", hidden, Command::ToggleHidden)
+            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
+        let actions = self.plugin_actions_background();
+        if !actions.is_empty() {
+            m = m.separator();
+            for (plugin, action, title) in actions {
+                m = m.item("puzzle", title, "", Command::RunPluginAction { plugin, action });
+            }
+        }
+        m.separator()
+            .item("info", "Folder Details…", "Alt+Enter", Command::Details)
+            .item(
+                "chart-pie",
+                "Analyze Disk Usage",
+                "Ctrl+Shift+U",
+                Command::AnalyzeUsage(None),
+            )
+    }
+
+    fn background_menu(&mut self, response: &egui::Response, commands: &mut Vec<Command>) {
+        if self.tab().location.dir().is_none() {
+            return;
+        }
+        let menu = self.background_menu_def();
+        let icons = &mut self.icons;
+        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+    }
+
+    fn grid_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let width = ui.available_width();
+        let per_row = ((width / (tile(ui.ctx()).x + 8.0)).floor() as usize).max(1);
+        ui.ctx()
+            .memory_mut(|m| m.data.insert_temp(egui::Id::unique("ferret-grid-columns"), per_row));
+        let count = self.tab().visible.len();
+        let rows = count.div_ceil(per_row);
+        let light = !self.is_dark();
+        let bg = self.background_area(ui, "ferret-grid-bg");
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if std::mem::take(&mut self.tab_mut().scroll_to_cursor)
+            && let Some(c) = self.tab().cursor
+        {
+            scroll = scroll.vertical_scroll_offset(((c / per_row) as f32 * (tile(ui.ctx()).y + 8.0) - 40.0).max(0.0));
+        }
+        let output = scroll.show_rows(ui, tile(ui.ctx()).y + 8.0, rows, |ui, range| {
+            for r in range {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for c in 0..per_row {
+                        let index = r * per_row + c;
+                        let Some(entry) = self.tab().visible_entry(index).cloned() else {
+                            break;
+                        };
+                        self.tile(ui, index, &entry, light, commands);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+        let _ = output;
+        self.background_menu(&bg, commands);
+    }
+
+    fn tile(&mut self, ui: &mut egui::Ui, row: usize, entry: &Entry, light: bool, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(tile(ui.ctx()), Sense::click());
+        let selected = self.tab().selected.contains(&entry.path);
+        let radius = crisol::style::get(ui.ctx()).container();
+        if selected {
+            ui.painter().rect_filled(rect, radius, t.selection);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, radius, t.hover);
+        }
+        if self.tab().cursor == Some(row) {
+            ui.painter().rect_stroke(
+                rect.shrink(0.5),
+                radius,
+                egui::Stroke::new(1.0, t.focus),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0));
+        let thumb = if ferret_core::preview::is_image(&entry.path) {
+            self.thumbs.get(&entry.path)
+        } else {
+            None
+        };
+        if let Some(tex) = thumb {
+            let size = tex.size_vec2();
+            let scale = (64.0 / size.x).min(64.0 / size.y);
+            let r = Rect::from_center_size(icon_rect.center(), size * scale);
+            ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
+        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 48.0) {
+            ui.painter().image(
+                tex.id(),
+                Rect::from_center_size(icon_rect.center(), Vec2::splat(48.0)),
+                crisol::FULL_UV,
+                Color32::WHITE,
+            );
+        }
+        let name_rect = Rect::from_min_max(
+            pos2(rect.left() + 4.0, rect.top() + 80.0),
+            pos2(rect.right() - 4.0, rect.bottom() - 2.0),
+        );
+        if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
+            self.inline_rename(ui, Rect::from_min_size(name_rect.min, vec2(name_rect.width(), 22.0)));
+        } else {
+            let mut job = egui::text::LayoutJob::simple(
+                entry.name.clone(),
+                crate::fonts::proportional(ui.ctx(), 12.5),
+                t.text,
+                name_rect.width(),
+            );
+            job.halign = Align::Center;
+            job.wrap.max_rows = 2;
+            job.wrap.break_anywhere = true;
+            let galley = ui.painter().layout_job(job);
+            ui.painter()
+                .galley(pos2(name_rect.center().x, name_rect.top()), galley, t.text);
+        }
+        let response = response.on_hover_text(format!("{}\n{}", entry.name, size_text(entry)));
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    /// Miller columns: the current folder, then one column per selected subfolder.
+    fn columns_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        self.sync_columns();
+        let light = !self.is_dark();
+        let t = theme::current(ui.ctx());
+        egui::ScrollArea::horizontal()
+            .auto_shrink([false, false])
+            .stick_to_right(true)
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.set_min_height(ui.available_height());
+                    // First column: the folder itself, with full selection behaviour.
+                    ui.allocate_ui_with_layout(
+                        vec2(COLUMN_WIDTH, ui.available_height()),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("col-0")
+                                .auto_shrink([false, false])
+                                .show_rows(ui, list_row(ui.ctx()), self.tab().visible.len(), |ui, range| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    for row in range {
+                                        let Some(entry) = self.tab().visible_entry(row).cloned() else {
+                                            continue;
+                                        };
+                                        self.column_row(ui, Some(row), &entry, light, commands);
+                                    }
+                                });
+                        },
+                    );
+                    let columns = self.tab().columns.clone();
+                    for (i, (dir, entries)) in columns.iter().enumerate() {
+                        let (sep, _) = ui.allocate_exact_size(vec2(1.0, ui.available_height()), Sense::hover());
+                        ui.painter().rect_filled(sep, 0.0, t.border);
+                        ui.allocate_ui_with_layout(
+                            vec2(COLUMN_WIDTH, ui.available_height()),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                egui::ScrollArea::vertical()
+                                    .id_salt(("col", i + 1))
+                                    .auto_shrink([false, false])
+                                    .show_rows(ui, list_row(ui.ctx()), entries.len(), |ui, range| {
+                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                        for e in range.filter_map(|r| entries.get(r)) {
+                                            self.column_row(ui, None, e, light, commands);
+                                        }
+                                    });
+                                if entries.is_empty() {
+                                    ui.label(RichText::new("Empty").color(t.text_muted));
+                                }
+                            },
+                        );
+                        let _ = dir;
+                    }
+                });
+            });
+    }
+
+    fn column_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: Option<usize>,
+        entry: &Entry,
+        light: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let t = theme::current(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(vec2(COLUMN_WIDTH - 8.0, list_row(ui.ctx())), Sense::click());
+        let in_chain = self.tab().columns.iter().any(|(d, _)| d == &entry.path);
+        let selected = self.tab().selected.contains(&entry.path) || in_chain;
+        let radius = crisol::style::get(ui.ctx()).control();
+        if selected {
+            ui.painter().rect_filled(rect, radius, t.selection);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, radius, t.hover);
+        }
+        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
+            let r = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(16.0));
+            ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
+        }
+        let name_rect = Rect::from_min_max(
+            pos2(rect.left() + 28.0, rect.top()),
+            pos2(rect.right() - 18.0, rect.bottom()),
+        );
+        let galley = ui.painter().layout(
+            entry.name.clone(),
+            crate::fonts::proportional(ui.ctx(), 13.0),
+            t.text,
+            f32::INFINITY,
+        );
+        ui.painter().with_clip_rect(name_rect).galley(
+            pos2(name_rect.left(), rect.center().y - galley.size().y / 2.0),
+            galley,
+            t.text,
+        );
+        if entry.is_dir() {
+            self.icons.paint(
+                ui,
+                "chevron-right",
+                pos2(rect.right() - 10.0, rect.center().y),
+                12.0,
+                t.text_muted,
+            );
+        }
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        match row {
+            Some(row) => {
+                if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
+                    self.inline_rename(ui, name_rect.shrink2(vec2(0.0, 3.0)));
+                }
+                self.row_interaction(ui, row, entry, &response, commands);
+            }
+            None => {
+                // Deeper columns: a click extends the chain; double click navigates.
+                if response.clicked() {
+                    self.extend_columns(entry);
+                }
+                if response.double_clicked() {
+                    commands.push(if entry.is_dir() {
+                        Command::Go(Location::Dir(entry.path.clone()))
+                    } else {
+                        Command::Open(entry.path.clone())
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// `/home/u/src` → [("/", "/"), ("home", "/home"), ("u", "/home/u"), ("src", …)], with the
+/// home folder collapsed into a single "Home" crumb.
+/// Index of the first crumb to show so the rest fits in `width` (0: all fit). The last
+/// crumb always shows.
+fn first_fitting_crumb(ui: &egui::Ui, crumbs: &[(String, PathBuf)], width: f32) -> usize {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = |t: &str| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(t.to_owned(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+    };
+    let gap = ui.spacing().item_spacing.x;
+    // A crumb is a frameless button (text + padding); a "/" label follows it.
+    let button = |t: &str| text(t) + ui.spacing().button_padding.x * 2.0 + gap;
+    let slash = text("/") + gap;
+    // The current folder is painted strong: leave it a little extra room.
+    let width = width - 8.0;
+    let widths: Vec<f32> = crumbs.iter().map(|(label, _)| button(label) + slash).collect();
+    if widths.iter().sum::<f32>() <= width {
+        return 0;
+    }
+    let mut used = button("…") + slash;
+    let mut first = crumbs.len();
+    for (i, w) in widths.iter().enumerate().rev() {
+        if used + w > width && first < crumbs.len() {
+            break;
+        }
+        used += w;
+        first = i;
+    }
+    first.max(1).min(crumbs.len().saturating_sub(1))
+}
+
+pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let home = dirs::home_dir();
+    let mut out = Vec::new();
+    let mut acc = PathBuf::new();
+    for comp in dir.components() {
+        acc.push(comp);
+        if home.as_deref() == Some(acc.as_path()) {
+            out.clear();
+            out.push(("Home".to_owned(), acc.clone()));
+            continue;
+        }
+        let label = match comp {
+            std::path::Component::RootDir => "/".to_owned(),
+            other => other.as_os_str().to_string_lossy().into_owned(),
+        };
+        out.push((label, acc.clone()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crumbs() {
+        let c = breadcrumbs(Path::new("/usr/share/doc"));
+        let labels: Vec<_> = c.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["/", "usr", "share", "doc"]);
+        assert_eq!(c[2].1, PathBuf::from("/usr/share"));
+        if let Some(home) = dirs::home_dir() {
+            let c = breadcrumbs(&home.join("x"));
+            assert_eq!(c[0].0, "Home");
+            assert_eq!(c.len(), 2);
+        }
+    }
+}
