@@ -8,6 +8,7 @@ use crate::commands::Command;
 
 impl App {
     pub fn ui_overlays(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        let mut commands = Vec::new();
         let ctx = ui.ctx().clone();
         self.ui_copies(&ctx);
         self.ui_details(&ctx);
@@ -16,7 +17,10 @@ impl App {
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
         let _ = self.toasts.show(&ctx, &mut self.icons);
-        Vec::new()
+        if let Some(path) = self.anim.paint_overlays(&ctx, self.theme.reduced_motion()) {
+            commands.push(Command::OpenInNewWindow(path));
+        }
+        commands
     }
 
     fn ui_prompt(&mut self, ctx: &egui::Context) {
