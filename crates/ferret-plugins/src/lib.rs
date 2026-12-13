@@ -16,11 +16,13 @@ use serde::{Deserialize, Serialize};
 /// Protocol version spoken by this build.
 pub const API_VERSION: u32 = 1;
 /// Longest response line accepted.
-pub const MAX_RESPONSE: usize = 1 << 20;
+pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 /// Maximum `plugin.toml` manifest size.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 const MAX_MESSAGE_BYTES: usize = 4 * 1024;
 const MAX_TEXT_BYTES: usize = 256 * 1024;
+const MAX_BLOCK_BYTES: usize = 64 * 1024;
+const MAX_FRAME_BYTES: u64 = 20 * 1024 * 1024;
 
 fn is_valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -253,6 +255,8 @@ impl Plugin {
             .ok_or_else(|| PluginError::Protocol("missing result".into()))?;
         response.message = response.message.map(|m| sanitize_text(m, MAX_MESSAGE_BYTES));
         response.text = response.text.map(|t| sanitize_text(t, MAX_TEXT_BYTES));
+        sanitize_blocks(&mut response.blocks);
+        response.frames = validate_frames(response.frames, &self.dir);
         Ok(response)
     }
 
@@ -266,9 +270,83 @@ impl Plugin {
     }
 
     /// `preview/render` for one file.
-    pub fn render_preview(&self, path: &Path, timeout: Duration) -> Result<Response, PluginError> {
-        self.call("preview/render", serde_json::json!({"path": path}), timeout)
+    pub fn render_preview(&self, path: &Path, dark: bool, timeout: Duration) -> Result<Response, PluginError> {
+        self.call(
+            "preview/render",
+            serde_json::json!({"path": path, "dark": dark}),
+            timeout,
+        )
     }
+}
+
+fn sanitize_spans(spans: &mut [StyledSpan]) {
+    for span in spans {
+        span.text = sanitize_text(std::mem::take(&mut span.text), MAX_BLOCK_BYTES);
+        span.color = span.color.take().map(|c| sanitize_text(c, 32));
+    }
+}
+
+fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
+    for block in blocks {
+        match block {
+            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => {
+                *text = sanitize_text(std::mem::take(text), MAX_BLOCK_BYTES);
+            }
+            PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => {
+                sanitize_spans(spans);
+            }
+            PreviewBlock::Code { language, lines } => {
+                *language = language.take().map(|l| sanitize_text(l, 64));
+                for line in lines {
+                    sanitize_spans(line);
+                }
+            }
+            PreviewBlock::Table { title, headers, rows } => {
+                *title = title.take().map(|t| sanitize_text(t, MAX_MESSAGE_BYTES));
+                for h in headers {
+                    *h = sanitize_text(std::mem::take(h), MAX_MESSAGE_BYTES);
+                }
+                for row in rows {
+                    for cell in row {
+                        *cell = sanitize_text(std::mem::take(cell), MAX_BLOCK_BYTES);
+                    }
+                }
+            }
+            PreviewBlock::Slide {
+                title, lines, notes, ..
+            } => {
+                *title = title.take().map(|t| sanitize_text(t, MAX_MESSAGE_BYTES));
+                for l in lines {
+                    *l = sanitize_text(std::mem::take(l), MAX_BLOCK_BYTES);
+                }
+                *notes = notes.take().map(|n| sanitize_text(n, MAX_BLOCK_BYTES));
+            }
+            PreviewBlock::Rule => {}
+        }
+    }
+}
+
+fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
+    let temp_root = std::env::temp_dir().canonicalize().ok();
+    let plugin_root = plugin_dir.canonicalize().ok();
+    frames
+        .into_iter()
+        .filter_map(|mut frame| {
+            let canon = frame.path.canonicalize().ok()?;
+            let in_temp = temp_root.as_ref().is_some_and(|r| canon.starts_with(r));
+            let in_plugin = plugin_root.as_ref().is_some_and(|r| canon.starts_with(r));
+            if !in_temp && !in_plugin {
+                return None;
+            }
+            let meta = std::fs::metadata(&canon).ok()?;
+            if !meta.is_file() || meta.len() > MAX_FRAME_BYTES {
+                return None;
+            }
+            frame.path = canon;
+            frame.label = frame.label.map(|l| sanitize_text(l, MAX_MESSAGE_BYTES));
+            Some(frame)
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -283,6 +361,66 @@ struct RpcError {
     message: String,
 }
 
+/// One styled text run inside a rich preview block.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StyledSpan {
+    pub text: String,
+    /// Optional `#RRGGBB` color override.
+    pub color: Option<String>,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// A structured content block returned by a rich preview plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PreviewBlock {
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        spans: Vec<StyledSpan>,
+    },
+    Code {
+        language: Option<String>,
+        lines: Vec<Vec<StyledSpan>>,
+    },
+    Table {
+        title: Option<String>,
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Slide {
+        number: u32,
+        title: Option<String>,
+        lines: Vec<String>,
+        notes: Option<String>,
+    },
+    Quote {
+        text: String,
+    },
+    Item {
+        ordered: bool,
+        index: Option<u32>,
+        checked: Option<bool>,
+        spans: Vec<StyledSpan>,
+    },
+    Rule,
+}
+
+/// An image frame (static, animated, or paginated) rendered by a plugin.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageFrame {
+    pub path: PathBuf,
+    pub delay_ms: u32,
+    pub width: u32,
+    pub height: u32,
+    pub label: Option<String>,
+}
+
 /// What a plugin returns.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -293,6 +431,12 @@ pub struct Response {
     pub text: Option<String>,
     /// The folder changed: reload it.
     pub refresh: bool,
+    /// Rich structured document blocks for the previewer.
+    pub blocks: Vec<PreviewBlock>,
+    /// Rendered image frames (static, animated, or multi-page).
+    pub frames: Vec<ImageFrame>,
+    /// Total pages when the plugin returns a paginated preview.
+    pub total_pages: Option<u32>,
 }
 
 /// Loads every plugin folder under `roots` (first id wins). Broken ones are reported.
@@ -398,10 +542,60 @@ mod tests {
         let csv = dir.path().join("t.csv");
         fs::write(&csv, "name,qty\napple,3\nkiwi,12\n").unwrap();
         let cp = plugins.iter().find(|p| p.manifest.id == "csv-preview").unwrap();
-        let r = cp.render_preview(&csv, Duration::from_secs(10)).unwrap();
+        let r = cp.render_preview(&csv, false, Duration::from_secs(10)).unwrap();
         let text = r.text.unwrap();
         assert!(text.contains("name  | qty"), "{text}");
         assert!(text.contains("kiwi  | 12"), "{text}");
+    }
+
+    #[test]
+    fn validates_image_frames_and_deserializes_blocks() {
+        let plugin_dir = tempfile::tempdir().unwrap();
+        let inside = plugin_dir.path().join("frame.png");
+        fs::write(&inside, b"pngdata").unwrap();
+        let temp_file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(temp_file.path(), b"tempdata").unwrap();
+
+        let kept = validate_frames(
+            vec![
+                ImageFrame {
+                    path: inside,
+                    delay_ms: 0,
+                    width: 10,
+                    height: 10,
+                    label: Some("Page 1\x07".into()),
+                },
+                ImageFrame {
+                    path: temp_file.path().to_path_buf(),
+                    delay_ms: 80,
+                    width: 20,
+                    height: 20,
+                    label: None,
+                },
+                ImageFrame {
+                    path: PathBuf::from("/etc/passwd"),
+                    delay_ms: 0,
+                    width: 0,
+                    height: 0,
+                    label: None,
+                },
+            ],
+            plugin_dir.path(),
+        );
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].label.as_deref(), Some("Page 1"));
+
+        let json = r##"{
+            "blocks": [
+                {"type": "heading", "level": 1, "text": "Title"},
+                {"type": "code", "language": "rust", "lines": [[{"text": "fn", "color": "#ff7b72", "bold": true}]]},
+                {"type": "rule"}
+            ],
+            "total_pages": 3
+        }"##;
+        let parsed: Response = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.blocks.len(), 3);
+        assert_eq!(parsed.total_pages, Some(3));
     }
 
     #[cfg(unix)]
