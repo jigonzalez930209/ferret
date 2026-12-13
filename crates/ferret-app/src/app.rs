@@ -90,6 +90,7 @@ pub struct App {
     pub plugin_errors: Vec<String>,
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
     pub plugin_output: Option<(String, String)>,
+    pub plugin_catalog: plugins::CatalogState,
     pub toasts: Toasts,
     pub path_edit: Option<String>,
     pub focus_path_edit: bool,
@@ -104,6 +105,7 @@ pub struct App {
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
+    last_window_sync: f64,
 }
 
 impl App {
@@ -121,8 +123,29 @@ impl App {
         let ctx2 = ctx.clone();
         let waker: Waker = Arc::new(move || ctx2.request_repaint());
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let dir = start.filter(|p| p.is_dir()).unwrap_or(home);
-        let view = settings.view_for(&dir);
+        let (tabs, active) = if let Some(dir) = start.filter(|p| p.is_dir()) {
+            let view = settings.view_for(&dir);
+            (vec![Tab::new(Location::Dir(dir), view)], 0)
+        } else if !settings.open_tabs.is_empty() {
+            let restored: Vec<Tab> = settings
+                .open_tabs
+                .iter()
+                .filter(|t| t.location.is_dir())
+                .map(|t| Tab::new(Location::Dir(t.location.clone()), t.view))
+                .collect();
+            if restored.is_empty() {
+                let view = settings.view_for(&home);
+                (vec![Tab::new(Location::Dir(home), view)], 0)
+            } else {
+                let active = settings.active_tab.min(restored.len() - 1);
+                (restored, active)
+            }
+        } else {
+            let view = settings.view_for(&home);
+            (vec![Tab::new(Location::Dir(home), view)], 0)
+        };
+        let sidebar = settings.sidebar_open;
+        let map_mode = crate::map::MapMode::from_name(&settings.map_mode);
         let themes_dir = config_dir.as_ref().map(|d| d.join("themes"));
         let (custom_themes, theme_errors) = themes::load_all(themes_dir.as_deref());
         let (plugins, plugin_errors) = plugins::discover();
@@ -149,9 +172,9 @@ impl App {
             theme_changes: themes::watch(themes_dir.clone(), waker.clone()),
             config_dir,
             waker: waker.clone(),
-            tabs: vec![Tab::new(Location::Dir(dir), view)],
-            active: 0,
-            sidebar: true,
+            tabs,
+            active,
+            sidebar,
             global_keys: commands::global_keymap(),
             list_keys: commands::list_keymap(),
             user_places: places::user_places(),
@@ -172,6 +195,7 @@ impl App {
             plugin_errors,
             plugin_jobs: Vec::new(),
             plugin_output: None,
+            plugin_catalog: plugins::CatalogState::default(),
             toasts: Toasts::new(),
             path_edit: None,
             focus_path_edit: false,
@@ -179,12 +203,13 @@ impl App {
             op_jobs: Vec::new(),
             column_load: None,
             settings,
-            map_mode: crate::map::MapMode::Treemap,
+            map_mode,
             anim: crate::anim::Animations::default(),
             last_window_launch: None,
             suppress_window_spawn,
             update: None,
             auto_update: None,
+            last_window_sync: 0.0,
         };
         app.apply_appearance(ctx);
         app.reload_current();
@@ -378,6 +403,66 @@ impl App {
         self.tab_mut().go(location, true);
         self.path_edit = None;
         self.reload_current();
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    pub fn sync_session_state(&mut self) {
+        self.settings.open_tabs = self
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                t.location.dir().map(|d| settings::SavedTab {
+                    location: d.to_path_buf(),
+                    view: t.view,
+                })
+            })
+            .collect();
+        self.settings.active_tab = self.active.min(self.settings.open_tabs.len().saturating_sub(1));
+        self.settings.sidebar_open = self.sidebar;
+        self.settings.map_mode = self.map_mode.as_str().to_string();
+    }
+
+    fn sync_window_geometry(&mut self, ctx: &egui::Context) {
+        let (outer, inner, maximized, close_requested, now) = ctx.input(|i| {
+            (
+                i.viewport().outer_rect,
+                i.viewport().inner_rect,
+                i.viewport().maximized.unwrap_or(false),
+                i.viewport().close_requested(),
+                i.time,
+            )
+        });
+        if !close_requested && now - self.last_window_sync < 0.5 {
+            return;
+        }
+        self.last_window_sync = now;
+        let mut changed = false;
+        if self.settings.window_maximized != maximized {
+            self.settings.window_maximized = maximized;
+            changed = true;
+        }
+        if !maximized {
+            if let Some(rect) = outer {
+                let pos = [rect.min.x.round() as i32, rect.min.y.round() as i32];
+                if self.settings.window_pos != Some(pos) {
+                    self.settings.window_pos = Some(pos);
+                    changed = true;
+                }
+            }
+            if let Some(rect) = inner {
+                let w = rect.width().round().clamp(720.0, u16::MAX as f32) as u16;
+                let h = rect.height().round().clamp(480.0, u16::MAX as f32) as u16;
+                if self.settings.window_size != Some([w, h]) {
+                    self.settings.window_size = Some([w, h]);
+                    changed = true;
+                }
+            }
+        }
+        if changed || close_requested {
+            self.sync_session_state();
+            self.save_settings();
+        }
     }
 
     pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {
@@ -467,6 +552,11 @@ impl App {
             Command::SelectTab(i) => {
                 if i < self.tabs.len() {
                     self.active = i;
+                    if self.tab().entries.is_empty() && self.tab().loading.is_none() {
+                        self.reload_current();
+                    }
+                    self.sync_session_state();
+                    self.save_settings();
                 }
             }
             Command::SelectAll => self.tab_mut().select_all(),
@@ -633,7 +723,11 @@ impl App {
                 self.settings.show_preview = !self.settings.show_preview;
                 self.save_settings();
             }
-            Command::ToggleSidebar => self.sidebar = !self.sidebar,
+            Command::ToggleSidebar => {
+                self.sidebar = !self.sidebar;
+                self.sync_session_state();
+                self.save_settings();
+            }
             Command::AnalyzeUsage(path) => {
                 let selected_dir = self
                     .tab()
@@ -644,6 +738,8 @@ impl App {
                 if let Some(dir) = path.or(selected_dir).or_else(|| self.current_dir()) {
                     self.open_tab(Location::Dir(dir));
                     self.tab_mut().view = ViewMode::Map;
+                    self.sync_session_state();
+                    self.save_settings();
                     self.anim.trigger_map_enter(ctx.input(|i| i.time));
                 }
             }
@@ -659,7 +755,11 @@ impl App {
             Command::Settings => self.settings_open = true,
             Command::CheckUpdates => self.check_for_updates(),
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
-            Command::Quit => apply_window_action(ctx, WindowAction::Close),
+            Command::Quit => {
+                self.sync_session_state();
+                self.save_settings();
+                apply_window_action(ctx, WindowAction::Close);
+            }
         }
     }
 
@@ -671,10 +771,14 @@ impl App {
         self.tabs.push(Tab::new(location, view));
         self.active = self.tabs.len() - 1;
         self.reload_current();
+        self.sync_session_state();
+        self.save_settings();
     }
 
     fn close_tab(&mut self, ctx: &egui::Context, i: usize) {
         if self.tabs.len() <= 1 {
+            self.sync_session_state();
+            self.save_settings();
             apply_window_action(ctx, WindowAction::Close);
             return;
         }
@@ -683,6 +787,8 @@ impl App {
             if self.active >= self.tabs.len() || self.active > i {
                 self.active = self.active.saturating_sub(1);
             }
+            self.sync_session_state();
+            self.save_settings();
         }
     }
 
@@ -887,6 +993,7 @@ impl App {
         }
         self.thumbs.poll(ctx);
         self.poll_plugins();
+        self.poll_plugin_catalog();
         self.poll_updates(ctx);
         if self.theme_changes.try_recv().is_ok() {
             let dir = self.themes_dir();
@@ -1043,6 +1150,7 @@ impl eframe::App for App {
         self.poll_workers(ctx);
         self.keyboard(ctx);
         self.preview_follow_selection();
+        self.sync_window_geometry(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1064,7 +1172,7 @@ impl WorkbenchApp for App {
         self.sidebar
     }
     fn sidebar_width(&self) -> f32 {
-        224.0
+        self.settings.sidebar_width_f32()
     }
     fn tab_strip_visible(&self) -> bool {
         true
@@ -1076,7 +1184,7 @@ impl WorkbenchApp for App {
         self.settings.show_preview
     }
     fn right_panel_width(&self) -> f32 {
-        300.0
+        self.settings.preview_width_f32()
     }
     fn title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         self.ui_title_bar(ui)
