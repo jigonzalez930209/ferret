@@ -16,6 +16,7 @@ impl App {
         self.ui_prompt(&ctx);
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
+        self.ui_update_dialog(&ctx);
         let _ = self.toasts.show(&ctx, &mut self.icons);
         if let Some(path) = self.anim.paint_overlays(&ctx, self.theme.reduced_motion()) {
             commands.push(Command::OpenInNewWindow(path));
