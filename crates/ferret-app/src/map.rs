@@ -1,15 +1,17 @@
-//! The disk usage map: the folder's content as rectangles whose areas are their sizes
-//! (a squarified treemap), each folder in its own color with its biggest sub-folders
-//! drawn inside it, and a legend listing everything by size.
+//! The disk usage visualizer: Treemap, Concentric Rings (Baobab-style sunburst),
+//! Icicle / Flame cascade, and Packed Proportional Bubbles, paired with a synced legend.
 //!
 //! The sizes come from [`crate::sizes`]; folders appear as soon as they are measured.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, Rect, Sense, pos2, vec2};
 use crisol::theme;
 use ferret_core::format;
 use ferret_core::treemap::{Cell, squarify};
+use ferret_core::usage_chart::{
+    TreeNode, arc_polygon_points, hit_test_arc, icicle_layout, pack_bubbles, sunburst_layout,
+};
 
 use crate::app::App;
 use crate::commands::Command;
@@ -17,11 +19,25 @@ use crate::tab::Location;
 
 /// Items smaller than this share of the folder are grouped into one "smaller items" cell.
 const MIN_SHARE: f64 = 0.002;
+/// Always keep at least this many top items individual so large flat folders never
+/// collapse 100% into a single "smaller items" block.
+const MIN_KEEP: usize = 24;
 /// At most this many cells; the rest go into the "smaller items" cell.
 const MAX_CELLS: usize = 160;
 /// Sub-folders drawn inside a folder's cell.
 const MAX_INNER: usize = 40;
+/// Maximum ring / icicle hierarchy depth.
+const MAX_HIER_DEPTH: usize = 4;
 const GAP: f32 = 1.5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MapMode {
+    #[default]
+    Treemap,
+    Rings,
+    Icicle,
+    Bubbles,
+}
 
 #[derive(Clone, Debug)]
 struct Item {
@@ -35,12 +51,30 @@ struct Item {
     hue: Option<usize>,
 }
 
+/// Flattened metadata for every node in a multi-level hierarchy (`Rings` / `Icicle`).
+#[derive(Clone, Debug)]
+struct HierNode {
+    label: String,
+    path: Option<PathBuf>,
+    row: Option<usize>,
+    bytes: u64,
+    is_dir: bool,
+    color: Color32,
+}
+
 /// A distinct, theme-friendly color for the `i`th folder (golden-angle hues, so
 /// neighbours never look alike).
 pub fn folder_color(i: usize, dark: bool) -> Color32 {
     let hue = (0.58 + i as f32 * 0.618_034) % 1.0;
     // Gamma space: even steps of value look even.
     let (s, v) = if dark { (0.58, 0.58) } else { (0.50, 0.86) };
+    egui::ecolor::HsvaGamma { h: hue, s, v, a: 1.0 }.into()
+}
+
+/// A distinct, theme-friendly color for the `i`th file.
+pub fn file_color(i: usize, dark: bool) -> Color32 {
+    let hue = (0.58 + i as f32 * 0.618_034) % 1.0;
+    let (s, v) = if dark { (0.48, 0.54) } else { (0.44, 0.82) };
     egui::ecolor::HsvaGamma { h: hue, s, v, a: 1.0 }.into()
 }
 
@@ -76,11 +110,18 @@ fn to_cell(r: Rect) -> Cell {
     }
 }
 
+fn item_fill(item: &Item, dark: bool, t: &crisol::Theme) -> Color32 {
+    match item.hue {
+        Some(i) if item.is_dir => folder_color(i, dark),
+        Some(i) => file_color(i, dark),
+        None => t.sunken,
+    }
+}
+
 impl App {
     pub fn map_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
-        let dark = self.is_dark();
-        let Some(dir) = self.tab().location.dir().map(std::path::Path::to_path_buf) else {
+        let Some(dir) = self.tab().location.dir().map(Path::to_path_buf) else {
             ui.label("The disk usage map shows folders.");
             return;
         };
@@ -110,7 +151,8 @@ impl App {
             .iter()
             .take(MAX_CELLS)
             .take_while(|i| whole == 0 || i.bytes as f64 / whole as f64 >= MIN_SHARE)
-            .count();
+            .count()
+            .max(MIN_KEEP.min(items.len()));
         let rest: Vec<Item> = items.split_off(keep);
         if !rest.is_empty() {
             items.push(Item {
@@ -122,54 +164,150 @@ impl App {
                 hue: None,
             });
         }
-        for (folder_index, item) in items.iter_mut().filter(|i| i.is_dir).enumerate() {
-            item.hue = Some(folder_index);
+        for (idx, item) in items.iter_mut().filter(|i| i.path.is_some()).enumerate() {
+            item.hue = Some(idx);
         }
 
-        // Title: the folder, its size and what is being done.
+        // Title: responsive bar — right-hand icon group first so left text never overlaps it.
+        let totals = self.sizes.totals(&dir);
+        let bar_width = ui.available_width();
+        let compact = bar_width < 600.0;
+        let folder_label = self.tab().location.label();
+        let stats_text = totals.map(|tot| {
+            format!(
+                "{} · {} files · {} folders",
+                format::size(tot.bytes),
+                tot.files,
+                tot.dirs
+            )
+        });
+        let unreadable = totals.map_or(0, |tot| tot.errors);
+        let persistent = self.sizes.is_persistent();
+
         ui.horizontal(|ui| {
-            let totals = self.sizes.totals(&dir);
-            ui.label(
-                egui::RichText::new(self.tab().location.label())
-                    .strong()
-                    .size(crate::fonts::size(ui.ctx(), 15.0)),
-            );
-            if let Some(totals) = totals {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} · {} files · {} folders",
-                        format::size(totals.bytes),
-                        totals.files,
-                        totals.dirs
-                    ))
-                    .color(t.text_muted),
-                );
-                if totals.errors > 0 {
-                    ui.label(egui::RichText::new(format!("{} unreadable", totals.errors)).color(t.warning))
-                        .on_hover_text("Entries Ferret could not read are not counted.");
-                }
-            }
-            if measuring {
-                ui.label(egui::RichText::new("Measuring").color(t.text_muted));
-                let (r, _) = ui.allocate_exact_size(vec2(crate::views::LOADING_DOTS_WIDTH, 12.0), Sense::hover());
-                crate::views::loading_dots(ui, r.center(), t.text_muted);
-            }
+            ui.spacing_mut().item_spacing.x = 4.0;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Button::new("Rescan")
-                    .size(Size::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
-                    .on_hover_text("Read every folder again (sizes are normally reused while folders are unchanged)")
+                ui.spacing_mut().item_spacing.x = 2.0;
+                if IconButton::new("refresh-cw", "Rescan folder sizes")
+                    .show(ui, &mut self.icons)
                     .clicked()
                 {
                     commands.push(Command::Rescan);
                 }
-                if !self.sizes.is_persistent() {
-                    ui.label(egui::RichText::new("Sizes not remembered").color(t.text_muted))
-                        .on_hover_text("Another Ferret window holds the size index: this one measures without it.");
+                ui.add_space(4.0);
+                let (div, _) = ui.allocate_exact_size(vec2(1.0, 16.0), Sense::hover());
+                ui.painter()
+                    .vline(div.center().x, div.y_range(), egui::Stroke::new(1.0, t.border));
+                ui.add_space(4.0);
+                for (mode, icon, tip) in [
+                    (MapMode::Bubbles, "bubbles", "Packed bubbles"),
+                    (MapMode::Icicle, "bar-chart-horizontal", "Icicle cascade"),
+                    (MapMode::Rings, "disc", "Rings chart (sunburst)"),
+                    (MapMode::Treemap, "layout-dashboard", "Treemap"),
+                ] {
+                    if IconButton::new(icon, tip)
+                        .active(self.map_mode == mode)
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                    {
+                        self.map_mode = mode;
+                    }
                 }
+                if !compact && !persistent {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("Not remembered")
+                            .size(crate::fonts::size(ui.ctx(), 11.5))
+                            .color(t.text_muted),
+                    )
+                    .on_hover_text("Another Ferret window holds the size index: this one measures without it.");
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if dir.parent().is_some()
+                        && IconButton::new("arrow-up", "Parent folder")
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                    {
+                        commands.push(Command::Up);
+                    }
+                    let avail = ui.available_width();
+                    let title_max = if compact {
+                        avail
+                    } else {
+                        (avail * 0.45).max(80.0).min(avail)
+                    };
+                    let title_font = crate::fonts::proportional(ui.ctx(), 15.0);
+                    let title_g = crate::fonts::one_line(ui, &folder_label, title_font, t.text, title_max);
+                    let (trect, _) = ui.allocate_exact_size(title_g.size(), Sense::hover());
+                    ui.painter().galley(trect.min, title_g, t.text);
+
+                    if !compact {
+                        if let Some(stats) = &stats_text {
+                            let dots_w = if measuring {
+                                crate::views::LOADING_DOTS_WIDTH + 6.0
+                            } else {
+                                0.0
+                            };
+                            let stats_max = (ui.available_width() - dots_w - 4.0).max(0.0);
+                            if stats_max > 40.0 {
+                                let sg = crate::fonts::one_line(
+                                    ui,
+                                    stats,
+                                    crate::fonts::proportional(ui.ctx(), 12.5),
+                                    t.text_muted,
+                                    stats_max,
+                                );
+                                let (srect, _) = ui.allocate_exact_size(sg.size(), Sense::hover());
+                                ui.painter().galley(srect.min, sg, t.text_muted);
+                            }
+                        }
+                        if measuring && ui.available_width() >= crate::views::LOADING_DOTS_WIDTH {
+                            let (r, _) =
+                                ui.allocate_exact_size(vec2(crate::views::LOADING_DOTS_WIDTH, 12.0), Sense::hover());
+                            crate::views::loading_dots(ui, r.center(), t.text_muted);
+                        }
+                    }
+                });
             });
         });
+        if compact && (stats_text.is_some() || measuring || unreadable > 0 || !persistent) {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if let Some(stats) = &stats_text {
+                    ui.label(
+                        egui::RichText::new(stats)
+                            .size(crate::fonts::size(ui.ctx(), 12.0))
+                            .color(t.text_muted),
+                    );
+                }
+                if unreadable > 0 {
+                    ui.label(
+                        egui::RichText::new(format!("{unreadable} unreadable"))
+                            .size(crate::fonts::size(ui.ctx(), 12.0))
+                            .color(t.warning),
+                    )
+                    .on_hover_text("Entries Ferret could not read are not counted.");
+                }
+                if measuring {
+                    ui.label(
+                        egui::RichText::new("Measuring")
+                            .size(crate::fonts::size(ui.ctx(), 12.0))
+                            .color(t.text_muted),
+                    );
+                    let (r, _) = ui.allocate_exact_size(vec2(crate::views::LOADING_DOTS_WIDTH, 12.0), Sense::hover());
+                    crate::views::loading_dots(ui, r.center(), t.text_muted);
+                }
+                if !persistent {
+                    ui.label(
+                        egui::RichText::new("Sizes not remembered")
+                            .size(crate::fonts::size(ui.ctx(), 11.5))
+                            .color(t.text_muted),
+                    )
+                    .on_hover_text("Another Ferret window holds the size index: this one measures without it.");
+                }
+            });
+        }
         ui.add_space(6.0);
 
         let body = ui.available_rect_before_wrap();
@@ -199,6 +337,46 @@ impl App {
 
         let hovered_id = egui::Id::unique("ferret-map-hovered");
         let previous: Option<PathBuf> = ui.ctx().data(|d| d.get_temp(hovered_id));
+        let mut hovered = match self.map_mode {
+            MapMode::Treemap => self.draw_treemap(ui, map_rect, &items, whole, previous.as_ref(), commands),
+            MapMode::Rings => self.draw_rings(ui, map_rect, &dir, &items, whole, previous.as_ref(), commands),
+            MapMode::Icicle => self.draw_icicle(ui, map_rect, &dir, &items, whole, previous.as_ref(), commands),
+            MapMode::Bubbles => self.draw_bubbles(ui, map_rect, &items, whole, previous.as_ref(), commands),
+        };
+
+        if legend_width > 0.0 {
+            let divider_x = map_rect.right() + 5.0;
+            ui.painter().line_segment(
+                [pos2(divider_x, body.top()), pos2(divider_x, body.bottom())],
+                egui::Stroke::new(1.0, t.border),
+            );
+            let legend = Rect::from_min_max(pos2(map_rect.right() + 10.0, body.top()), body.max);
+            if let Some(leg_hovered) = self.legend(ui, legend, &items, whole, waiting, previous.as_ref(), commands)
+                && hovered.is_none()
+            {
+                hovered = Some(leg_hovered);
+            }
+        }
+
+        ui.ctx().data_mut(|d| match &hovered {
+            Some(p) => {
+                d.insert_temp(hovered_id, p.clone());
+            }
+            None => d.remove::<PathBuf>(hovered_id),
+        });
+    }
+
+    fn draw_treemap(
+        &mut self,
+        ui: &mut egui::Ui,
+        map_rect: Rect,
+        items: &[Item],
+        whole: u64,
+        previous: Option<&PathBuf>,
+        commands: &mut Vec<Command>,
+    ) -> Option<PathBuf> {
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
         let mut hovered: Option<PathBuf> = None;
         let values: Vec<f64> = items.iter().map(|i| i.bytes as f64).collect();
         let cells = squarify(&values, to_cell(map_rect.shrink(1.0)));
@@ -212,11 +390,7 @@ impl App {
             if rect.width() < 1.0 || rect.height() < 1.0 {
                 continue;
             }
-            let fill = match item.hue {
-                Some(i) => folder_color(i, dark),
-                None if item.path.is_some() => t.surface,
-                None => t.sunken,
-            };
+            let fill = item_fill(item, dark, &t);
             ui.painter().rect_filled(rect, 3.0, fill);
             let id = egui::Id::unique((
                 "ferret-map",
@@ -226,7 +400,6 @@ impl App {
             let share = format::percent(item.bytes, whole);
             let ink = ink(fill);
 
-            // A folder big enough shows its name in a band and its content below.
             let band = item.is_dir && rect.width() >= 56.0 && rect.height() >= line * 2.2;
             if band {
                 let title = format!("{}  {} · {}", item.label, format::size(item.bytes), share);
@@ -263,7 +436,7 @@ impl App {
             }
 
             let is_selected = item.path.as_ref().is_some_and(|p| selected.contains(p));
-            let lit = response.hovered() || (previous.is_some() && previous == item.path);
+            let lit = response.hovered() || (previous.is_some() && previous == item.path.as_ref());
             if is_selected || lit {
                 let stroke = egui::Stroke::new(
                     if is_selected { 2.5 } else { 1.5 },
@@ -294,16 +467,517 @@ impl App {
                 self.row_interaction(ui, row, &entry, &response, commands);
             }
         }
-        ui.ctx().data_mut(|d| match &hovered {
-            Some(p) => {
-                d.insert_temp(hovered_id, p.clone());
+        hovered
+    }
+
+    fn build_sub_nodes(
+        &self,
+        path: &Path,
+        parent_bytes: u64,
+        base: Color32,
+        dark: bool,
+        depth: usize,
+        meta: &mut Vec<HierNode>,
+    ) -> Vec<TreeNode> {
+        if depth >= MAX_HIER_DEPTH {
+            return Vec::new();
+        }
+        let mut subs = self.sizes.subfolders(path);
+        if subs.is_empty() {
+            return Vec::new();
+        }
+        subs.sort_by_key(|s| std::cmp::Reverse(s.1.bytes));
+        subs.truncate(MAX_INNER);
+        let mut nodes = Vec::new();
+        let mut in_subs = 0u64;
+        for (k, (sub_path, totals)) in subs.into_iter().enumerate() {
+            if totals.bytes == 0 {
+                continue;
             }
-            None => d.remove::<PathBuf>(hovered_id),
+            in_subs = in_subs.saturating_add(totals.bytes);
+            let fill = shade(base, k, dark);
+            let name = sub_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let id = meta.len();
+            meta.push(HierNode {
+                label: name,
+                path: Some(sub_path.clone()),
+                row: None,
+                bytes: totals.bytes,
+                is_dir: true,
+                color: fill,
+            });
+            let children = self.build_sub_nodes(&sub_path, totals.bytes, fill, dark, depth + 1, meta);
+            nodes.push(TreeNode {
+                id,
+                value: totals.bytes,
+                children,
+            });
+        }
+        let own_files = parent_bytes.saturating_sub(in_subs);
+        if own_files > 0 && !nodes.is_empty() {
+            let id = meta.len();
+            meta.push(HierNode {
+                label: "Files in folder".into(),
+                path: None,
+                row: None,
+                bytes: own_files,
+                is_dir: false,
+                color: base.gamma_multiply(0.55),
+            });
+            nodes.push(TreeNode {
+                id,
+                value: own_files,
+                children: Vec::new(),
+            });
+        }
+        nodes
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_rings(
+        &mut self,
+        ui: &mut egui::Ui,
+        map_rect: Rect,
+        dir: &Path,
+        items: &[Item],
+        whole: u64,
+        previous: Option<&PathBuf>,
+        commands: &mut Vec<Command>,
+    ) -> Option<PathBuf> {
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
+        let mut meta = Vec::new();
+        let roots = items
+            .iter()
+            .filter(|i| i.bytes > 0)
+            .map(|item| {
+                let color = item_fill(item, dark, &t);
+                let id = meta.len();
+                meta.push(HierNode {
+                    label: item.label.clone(),
+                    path: item.path.clone(),
+                    row: item.row,
+                    bytes: item.bytes,
+                    is_dir: item.is_dir,
+                    color,
+                });
+                let children = item
+                    .path
+                    .as_ref()
+                    .filter(|_| item.is_dir)
+                    .map(|p| self.build_sub_nodes(p, item.bytes, color, dark, 1, &mut meta))
+                    .unwrap_or_default();
+                TreeNode {
+                    id,
+                    value: item.bytes,
+                    children,
+                }
+            })
+            .collect::<Vec<_>>();
+
+        let radius = (map_rect.width().min(map_rect.height()) * 0.46).max(40.0);
+        let inner_r = (radius * 0.25).clamp(32.0, 74.0);
+        let ring_w = ((radius - inner_r) / 4.0).max(14.0);
+        let center = map_rect.center();
+        let sectors = sunburst_layout(&roots, whole, inner_r, ring_w, 4, 0.025);
+
+        let response = ui.interact(map_rect, egui::Id::unique("ferret-rings-canvas"), Sense::click());
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let hit_idx = pointer.and_then(|pos| {
+            sectors
+                .iter()
+                .position(|s| hit_test_arc(pos.x, pos.y, center.x, center.y, s))
         });
 
-        if legend_width > 0.0 {
-            let legend = Rect::from_min_max(pos2(map_rect.right() + 10.0, body.top()), body.max);
-            self.legend(ui, legend, &items, whole, waiting, previous.as_ref(), commands);
+        let selected = self.tab().selected.clone();
+        let bg_stroke = egui::Stroke::new(1.5, t.background);
+        let mut hovered_path: Option<PathBuf> = None;
+        let mut hovered_node: Option<&HierNode> = None;
+
+        for (idx, sector) in sectors.iter().enumerate() {
+            let Some(node) = meta.get(sector.id) else {
+                continue;
+            };
+            let is_hit = hit_idx == Some(idx);
+            let is_synced = previous.is_some() && previous == node.path.as_ref();
+            let is_selected = node.path.as_ref().is_some_and(|p| selected.contains(p));
+            if is_hit {
+                hovered_path = node.path.clone();
+                hovered_node = Some(node);
+            }
+            let fill = if is_hit || is_synced {
+                node.color.gamma_multiply(1.12)
+            } else {
+                node.color
+            };
+            let pts: Vec<egui::Pos2> = arc_polygon_points(center.x, center.y, sector, 0.08)
+                .into_iter()
+                .map(|[x, y]| pos2(x, y))
+                .collect();
+            let stroke = if is_selected {
+                egui::Stroke::new(2.2, t.focus)
+            } else if is_hit || is_synced {
+                egui::Stroke::new(1.8, ink(fill))
+            } else {
+                bg_stroke
+            };
+            ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+
+            // Label on sectors wide enough along the arc.
+            let mid_r = (sector.inner_r + sector.outer_r) * 0.5;
+            let arc_len = (sector.end_angle - sector.start_angle) * mid_r;
+            if arc_len >= 46.0 && ring_w >= 20.0 {
+                let mid_a = (sector.start_angle + sector.end_angle) * 0.5;
+                let (sin, cos) = mid_a.sin_cos();
+                let pos = pos2(center.x + mid_r * cos, center.y + mid_r * sin);
+                let text_ink = ink(fill);
+                let galley = crate::fonts::one_line(
+                    ui,
+                    &node.label,
+                    crate::fonts::proportional(ui.ctx(), 11.0),
+                    text_ink,
+                    (arc_len - 10.0).min(ring_w * 2.2),
+                );
+                ui.painter().galley(pos - galley.size() * 0.5, galley, text_ink);
+            }
+        }
+
+        // Center hub: displays current folder or hovered slice; clicking goes Up.
+        let hub_rect = Rect::from_center_size(center, vec2(inner_r * 1.9, inner_r * 1.9));
+        let hub_hovered = pointer.is_some_and(|p| (p - center).length() <= inner_r);
+        ui.painter().circle_filled(
+            center,
+            inner_r - 2.0,
+            if hub_hovered { t.hover } else { t.surface_raised },
+        );
+        ui.painter()
+            .circle_stroke(center, inner_r - 2.0, egui::Stroke::new(1.2, t.border));
+
+        let (hub_title, hub_sub) = if let Some(node) = hovered_node {
+            (
+                node.label.clone(),
+                format!("{} · {}", format::size(node.bytes), format::percent(node.bytes, whole)),
+            )
+        } else {
+            (
+                dir.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "/".into()),
+                format::size(whole),
+            )
+        };
+        let t_galley = crate::fonts::one_line(
+            ui,
+            &hub_title,
+            crate::fonts::proportional(ui.ctx(), 12.0),
+            t.text,
+            inner_r * 1.6,
+        );
+        let s_galley = crate::fonts::one_line(
+            ui,
+            &hub_sub,
+            crate::fonts::monospace(ui.ctx(), 10.5),
+            t.text_muted,
+            inner_r * 1.6,
+        );
+        ui.painter().galley(
+            pos2(center.x - t_galley.size().x * 0.5, center.y - t_galley.size().y - 1.0),
+            t_galley,
+            t.text,
+        );
+        ui.painter().galley(
+            pos2(center.x - s_galley.size().x * 0.5, center.y + 2.0),
+            s_galley,
+            t.text_muted,
+        );
+
+        if hub_hovered && response.clicked() && dir.parent().is_some() {
+            commands.push(Command::Up);
+        } else if let Some(idx) = hit_idx
+            && let Some(sector) = sectors.get(idx)
+            && let Some(node) = meta.get(sector.id)
+        {
+            self.handle_hier_interaction(ui, node, whole, &response, commands);
+        } else {
+            let _ = hub_rect;
+        }
+        hovered_path
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_icicle(
+        &mut self,
+        ui: &mut egui::Ui,
+        map_rect: Rect,
+        dir: &Path,
+        items: &[Item],
+        whole: u64,
+        previous: Option<&PathBuf>,
+        commands: &mut Vec<Command>,
+    ) -> Option<PathBuf> {
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
+        let mut meta = Vec::new();
+        let roots = items
+            .iter()
+            .filter(|i| i.bytes > 0)
+            .map(|item| {
+                let color = item_fill(item, dark, &t);
+                let id = meta.len();
+                meta.push(HierNode {
+                    label: item.label.clone(),
+                    path: item.path.clone(),
+                    row: item.row,
+                    bytes: item.bytes,
+                    is_dir: item.is_dir,
+                    color,
+                });
+                let children = item
+                    .path
+                    .as_ref()
+                    .filter(|_| item.is_dir)
+                    .map(|p| self.build_sub_nodes(p, item.bytes, color, dark, 1, &mut meta))
+                    .unwrap_or_default();
+                TreeNode {
+                    id,
+                    value: item.bytes,
+                    children,
+                }
+            })
+            .collect::<Vec<_>>();
+
+        let inner = map_rect.shrink(2.0);
+        let row_h = ((inner.height() / 5.0).clamp(28.0, 68.0)).floor();
+        // Root summary bar at row 0.
+        let root_rect = Rect::from_min_size(inner.min, vec2(inner.width(), row_h - 2.0));
+        ui.painter().rect_filled(root_rect, 3.0, t.surface_raised);
+        ui.painter().rect_stroke(
+            root_rect,
+            3.0,
+            egui::Stroke::new(1.0, t.border),
+            egui::StrokeKind::Inside,
+        );
+        let root_name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/".into());
+        let root_label = format!("{root_name}  ·  {} (100%)", format::size(whole));
+        let root_galley = crate::fonts::one_line(
+            ui,
+            &root_label,
+            crate::fonts::proportional(ui.ctx(), 12.5),
+            t.text,
+            root_rect.width() - 16.0,
+        );
+        ui.painter().galley(
+            pos2(
+                root_rect.left() + 8.0,
+                root_rect.center().y - root_galley.size().y * 0.5,
+            ),
+            root_galley,
+            t.text,
+        );
+        if dir.parent().is_some()
+            && ui
+                .interact(root_rect, egui::Id::unique("ferret-icicle-root"), Sense::click())
+                .on_hover_text("Click to go to parent folder")
+                .clicked()
+        {
+            commands.push(Command::Up);
+        }
+
+        let child_area = Rect::from_min_max(pos2(inner.left(), inner.top() + row_h), inner.max);
+        let bars = icicle_layout(&roots, whole, to_cell(child_area), row_h, 4, 2.0);
+        let selected = self.tab().selected.clone();
+        let font = crate::fonts::proportional(ui.ctx(), 11.5);
+        let mut hovered: Option<PathBuf> = None;
+
+        for bar in &bars {
+            let Some(node) = meta.get(bar.id) else {
+                continue;
+            };
+            let rect = to_rect(bar.cell).shrink(1.0);
+            if rect.width() < 1.5 || rect.height() < 4.0 {
+                continue;
+            }
+            ui.painter().rect_filled(rect, 3.0, node.color);
+            let resp = ui.interact(
+                rect,
+                egui::Id::unique(("ferret-icicle", bar.id, bar.depth)),
+                Sense::click(),
+            );
+            let is_selected = node.path.as_ref().is_some_and(|p| selected.contains(p));
+            let is_lit = resp.hovered() || (previous.is_some() && previous == node.path.as_ref());
+            let text_ink = ink(node.color);
+            if is_selected || is_lit {
+                ui.painter().rect_stroke(
+                    rect,
+                    3.0,
+                    egui::Stroke::new(
+                        if is_selected { 2.2 } else { 1.5 },
+                        if is_selected { t.focus } else { text_ink },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if rect.width() >= 48.0 {
+                let text = format!(
+                    "{} · {} ({})",
+                    node.label,
+                    format::size(node.bytes),
+                    format::percent(node.bytes, whole)
+                );
+                let galley = crate::fonts::one_line(ui, &text, font.clone(), text_ink, rect.width() - 10.0);
+                ui.painter().galley(
+                    pos2(rect.left() + 5.0, rect.center().y - galley.size().y * 0.5),
+                    galley,
+                    text_ink,
+                );
+            }
+            if resp.hovered() && hovered.is_none() {
+                hovered = node.path.clone();
+            }
+            let acc_label = format!("{} {}", node.label, format::percent(node.bytes, whole));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &acc_label));
+            self.handle_hier_interaction(ui, node, whole, &resp, commands);
+        }
+        hovered
+    }
+
+    fn draw_bubbles(
+        &mut self,
+        ui: &mut egui::Ui,
+        map_rect: Rect,
+        items: &[Item],
+        whole: u64,
+        previous: Option<&PathBuf>,
+        commands: &mut Vec<Command>,
+    ) -> Option<PathBuf> {
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
+        let values: Vec<f64> = items.iter().map(|i| i.bytes as f64).collect();
+        let bubbles = pack_bubbles(&values, to_cell(map_rect), 12.0);
+        let selected = self.tab().selected.clone();
+        let font = crate::fonts::proportional(ui.ctx(), 12.0);
+        let small = crate::fonts::monospace(ui.ctx(), 10.5);
+        let mut hovered: Option<PathBuf> = None;
+
+        for (item, b) in items.iter().zip(bubbles) {
+            if b.r < 2.0 {
+                continue;
+            }
+            let center = pos2(b.x, b.y);
+            let fill = item_fill(item, dark, &t);
+            let rect = Rect::from_center_size(center, vec2(b.r * 2.0, b.r * 2.0));
+            let resp = ui.interact(
+                rect,
+                egui::Id::unique(("ferret-bubble", b.id, item.label.as_str())),
+                Sense::click(),
+            );
+            let pointer_inside = resp.hovered()
+                && ui
+                    .input(|i| i.pointer.hover_pos())
+                    .is_some_and(|p| (p - center).length() <= b.r);
+
+            ui.painter().circle_filled(center, b.r, fill);
+            let text_ink = ink(fill);
+            let is_selected = item.path.as_ref().is_some_and(|p| selected.contains(p));
+            let is_lit = pointer_inside || (previous.is_some() && previous == item.path.as_ref());
+            let stroke = if is_selected {
+                egui::Stroke::new(2.5, t.focus)
+            } else if is_lit {
+                egui::Stroke::new(2.0, text_ink)
+            } else {
+                egui::Stroke::new(1.0, t.background.gamma_multiply(0.45))
+            };
+            ui.painter().circle_stroke(center, b.r, stroke);
+
+            if b.r >= 24.0 {
+                let max_w = (b.r * 1.65).max(16.0);
+                let g = crate::fonts::one_line(ui, &item.label, font.clone(), text_ink, max_w);
+                if b.r >= 38.0 {
+                    let sub = crate::fonts::one_line(
+                        ui,
+                        &format!("{} · {}", format::size(item.bytes), format::percent(item.bytes, whole)),
+                        small.clone(),
+                        text_ink.gamma_multiply(0.85),
+                        max_w,
+                    );
+                    ui.painter()
+                        .galley(pos2(center.x - g.size().x * 0.5, center.y - g.size().y), g, text_ink);
+                    ui.painter()
+                        .galley(pos2(center.x - sub.size().x * 0.5, center.y + 2.0), sub, text_ink);
+                } else {
+                    ui.painter().galley(
+                        pos2(center.x - g.size().x * 0.5, center.y - g.size().y * 0.5),
+                        g,
+                        text_ink,
+                    );
+                }
+            }
+
+            if pointer_inside && hovered.is_none() {
+                hovered = item.path.clone();
+            }
+            let share = format::percent(item.bytes, whole);
+            let tip = format!(
+                "{}\n{} · {} of this folder{}",
+                item.label,
+                format::size(item.bytes),
+                share,
+                if item.is_dir {
+                    "\nDouble-click to open the map of this folder"
+                } else {
+                    ""
+                }
+            );
+            let label = format!("{} {}", item.label, share);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &label));
+            let resp = resp.on_hover_text(tip);
+            if let (Some(row), Some(path)) = (item.row, &item.path)
+                && let Some(entry) = self.tab().shown().iter().find(|e| &e.path == path).cloned()
+            {
+                self.row_interaction(ui, row, &entry, &resp, commands);
+            }
+        }
+        hovered
+    }
+
+    fn handle_hier_interaction(
+        &mut self,
+        ui: &mut egui::Ui,
+        node: &HierNode,
+        whole: u64,
+        response: &egui::Response,
+        commands: &mut Vec<Command>,
+    ) {
+        let share = format::percent(node.bytes, whole);
+        let tip = format!(
+            "{}\n{} · {} of folder{}",
+            node.label,
+            format::size(node.bytes),
+            share,
+            if node.is_dir {
+                "\nDouble-click to open its map"
+            } else {
+                ""
+            }
+        );
+        let response = response.clone().on_hover_text(tip);
+        if let (Some(row), Some(path)) = (node.row, &node.path)
+            && let Some(entry) = self.tab().shown().iter().find(|e| &e.path == path).cloned()
+        {
+            self.row_interaction(ui, row, &entry, &response, commands);
+            return;
+        }
+        if response.double_clicked()
+            && node.is_dir
+            && let Some(path) = &node.path
+        {
+            commands.push(Command::Go(Location::Dir(path.clone())));
         }
     }
 
@@ -313,7 +987,7 @@ impl App {
     fn inner_cells(
         &mut self,
         ui: &mut egui::Ui,
-        path: &std::path::Path,
+        path: &Path,
         bytes: u64,
         area: Rect,
         base: Color32,
@@ -342,7 +1016,6 @@ impl App {
                 continue;
             }
             let Some((sub, totals)) = subs.get(k) else {
-                // The files block: a lighter wash of the folder color.
                 ui.painter().rect_filled(rect, 2.0, base.gamma_multiply(0.55));
                 continue;
             };
@@ -389,11 +1062,12 @@ impl App {
         waiting: usize,
         lit: Option<&PathBuf>,
         commands: &mut Vec<Command>,
-    ) {
+    ) -> Option<PathBuf> {
         let t = theme::current(ui.ctx());
         let dark = self.is_dark();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let row_h = (crate::fonts::size(child.ctx(), 12.5) * 2.6).round().max(32.0);
+        let mut hovered = None;
         egui::ScrollArea::vertical()
             .id_salt("ferret-map-legend")
             .auto_shrink([false, false])
@@ -409,16 +1083,15 @@ impl App {
                 for item in items {
                     let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                     let selected = item.path.as_ref().is_some_and(|p| self.tab().selected.contains(p));
+                    if response.hovered() && hovered.is_none() {
+                        hovered = item.path.clone();
+                    }
                     if selected {
                         ui.painter().rect_filled(row, 4.0, t.selection);
                     } else if response.hovered() || lit.is_some() && lit == item.path.as_ref() {
                         ui.painter().rect_filled(row, 4.0, t.hover);
                     }
-                    let swatch = match item.hue {
-                        Some(i) => folder_color(i, dark),
-                        None if item.path.is_some() => t.surface,
-                        None => t.sunken,
-                    };
+                    let swatch = item_fill(item, dark, &t);
                     let top = row.top() + 4.0;
                     ui.painter().rect_filled(
                         Rect::from_min_size(pos2(row.left() + 6.0, top + 3.0), vec2(10.0, 10.0)),
@@ -466,7 +1139,48 @@ impl App {
                     {
                         self.row_interaction(ui, row_index, &entry, &response, commands);
                     }
+                    let acc_label = format!("{} {} (legend)", item.label, format::percent(item.bytes, whole));
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &acc_label));
                 }
             });
+        hovered
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_colors_are_chromatic_and_distinct() {
+        for dark in [false, true] {
+            let c0 = file_color(0, dark);
+            let c1 = file_color(1, dark);
+            let c2 = file_color(2, dark);
+            for c in [c0, c1, c2] {
+                let spread = c.r().max(c.g()).max(c.b()) - c.r().min(c.g()).min(c.b());
+                assert!(spread > 20, "expected chromatic color, got {c:?}");
+            }
+            assert_ne!(c0, c1);
+            assert_ne!(c1, c2);
+        }
+    }
+
+    #[test]
+    fn large_flat_folder_keeps_top_items_instead_of_collapsing_all() {
+        // 1000 equal-sized files: each is 0.1% (< MIN_SHARE = 0.2%), yet MIN_KEEP must preserve top items.
+        let total = 1000u64;
+        let bytes = 1000u64;
+        let mut items: Vec<u64> = vec![bytes; total as usize];
+        let whole: u64 = items.iter().sum();
+        let keep = items
+            .iter()
+            .take(MAX_CELLS)
+            .take_while(|&&b| whole == 0 || b as f64 / whole as f64 >= MIN_SHARE)
+            .count()
+            .max(MIN_KEEP.min(items.len()));
+        let rest = items.split_off(keep);
+        assert_eq!(items.len(), MIN_KEEP);
+        assert_eq!(rest.len(), total as usize - MIN_KEEP);
     }
 }
