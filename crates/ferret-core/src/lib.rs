@@ -1,0 +1,21 @@
+//! Ferret's file-system core. Nothing here knows about the UI: every function is either
+//! cheap and pure (sorting, filtering, formatting) or meant to run on a worker thread
+//! (listing, search, sizes, hashes, previews), reporting through channels.
+
+pub mod dirsize;
+pub mod entry;
+pub mod error;
+pub mod format;
+pub mod ops;
+pub mod places;
+pub mod platform;
+pub mod preview;
+pub mod props;
+pub mod search;
+pub mod settings;
+pub mod theme_file;
+pub mod treemap;
+pub mod worker;
+
+pub use entry::{Entry, EntryKind, SortDir, SortKey, filter_entries, list_dir, sort_entries};
+pub use error::{Error, Result};
