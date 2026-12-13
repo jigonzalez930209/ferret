@@ -59,16 +59,24 @@ worker.
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>, **Analyze Disk Usage** in a folder's
 context menu or **View › Disk Usage Map** (<kbd>Ctrl</kbd>+<kbd>4</kbd> in the current
-tab) shows where the space goes. Each item of the folder is a rectangle whose area is
-its share of the folder, every folder in its own color with its biggest sub-folders
-drawn inside it. Items too small to see are grouped into one "smaller items" block.
+tab) shows where the space goes in four visualization modes:
 
-- Point at a rectangle for its size and percentage; click to select it, right-click for
+- **Treemap**: proportional rectangles with nested sub-folders, every folder and file
+  colored distinctly.
+- **Rings chart (Sunburst)**: concentric rings up to 4 levels deep with an interactive
+  center hub (click the hub to go Up).
+- **Icicle cascade**: top-down horizontal bars showing size and share across up to 4
+  levels.
+- **Packed bubbles**: proportional circles clustered by size for quick visual comparison.
+
+Common interactions across all modes:
+
+- Point at any item for its size and percentage; click to select it, right-click for
   the usual menu.
-- Double-click a folder (or a sub-folder inside it) to open its map; Back, Up and the
-  breadcrumbs move through the maps.
-- In a wide window a legend lists everything by size, with a bar for each share.
-- **Rescan** reads every folder again.
+- Double-click a folder (or a sub-folder inside it) to open its map; Back, Forward, Up
+  and the breadcrumbs move through the maps while keeping your chosen view and mode.
+- In a wide window a synced legend lists everything by size, with a bar for each share.
+- The refresh icon button (**Rescan folder sizes**) reads every folder again.
 
 The map opens in its own tab (with a chart icon) and is never remembered as a folder's
 view.
