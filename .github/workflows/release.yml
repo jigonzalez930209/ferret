@@ -75,7 +75,7 @@ jobs:
       - name: Install Linux build and packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev rpm
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev rpm appstream
           sudo curl -L --fail --silent --show-error \
             -o /usr/local/bin/appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
