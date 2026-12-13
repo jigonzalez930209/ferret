@@ -62,6 +62,7 @@ pub enum Command {
     ZoomReset,
     // App
     Settings,
+    CheckUpdates,
     RunPluginAction {
         plugin: String,
         action: String,
