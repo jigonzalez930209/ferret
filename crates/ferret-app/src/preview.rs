@@ -10,14 +10,30 @@ use ferret_core::format;
 use ferret_core::preview::{self, MdBlock, Preview};
 use ferret_core::props::{self, Properties};
 use ferret_core::worker::{self, Job};
-use ferret_plugins::Plugin;
+use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
 
 use crate::app::App;
 use crate::commands::Command;
 
+const MAX_PLUGIN_FRAMES: usize = 60;
+
+pub struct DecodedFrame {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub delay_ms: u32,
+    pub label: Option<String>,
+}
+
 pub enum Body {
     Core(Preview),
-    Plugin { name: String, text: String },
+    Plugin {
+        name: String,
+        text: String,
+        blocks: Vec<PreviewBlock>,
+        frames: Vec<DecodedFrame>,
+        total_pages: Option<u32>,
+    },
 }
 
 pub struct Loaded {
@@ -32,16 +48,40 @@ pub struct PreviewState {
     job: Option<Job<Loaded>>,
     pub loaded: Option<Loaded>,
     texture: Option<TextureHandle>,
+    plugin_textures: Vec<(TextureHandle, u32, Option<String>)>,
+    frame_index: usize,
+    anim_started: f64,
+}
+
+fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
+    frames
+        .into_iter()
+        .take(MAX_PLUGIN_FRAMES)
+        .filter_map(|frame| {
+            let img = image::open(&frame.path).ok()?.to_rgba8();
+            let (width, height) = img.dimensions();
+            Some(DecodedFrame {
+                rgba: img.into_raw(),
+                width,
+                height,
+                delay_ms: frame.delay_ms,
+                label: frame.label,
+            })
+        })
+        .collect()
 }
 
 fn load(path: PathBuf, dark: bool, plugin: Option<Plugin>, cancel: &worker::Cancel) -> Option<Loaded> {
     let props = props::properties(&path).ok()?;
     let body = match plugin {
         Some(p) if !props.is_dir => p
-            .render_preview(&path, Duration::from_secs(10))
+            .render_preview(&path, dark, Duration::from_secs(15))
             .map(|r| Body::Plugin {
                 name: p.manifest.name.clone(),
                 text: r.text.unwrap_or_default(),
+                blocks: r.blocks,
+                frames: decode_frames(r.frames),
+                total_pages: r.total_pages,
             })
             .map_err(|e| e.to_string()),
         _ => preview::load(&path, dark, 600, cancel)
@@ -69,6 +109,9 @@ impl App {
         self.preview.dark = dark;
         self.preview.loaded = None;
         self.preview.texture = None;
+        self.preview.plugin_textures.clear();
+        self.preview.frame_index = 0;
+        self.preview.anim_started = 0.0;
         self.preview.job = target.map(|path| {
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
             let plugin = self.enabled_plugins().find(|p| p.previews(&ext)).cloned();
@@ -86,9 +129,25 @@ impl App {
         let Some(job) = &self.preview.job else { return };
         let Some(loaded) = job.drain().pop() else { return };
         self.preview.job = None;
-        if let Ok(Body::Core(Preview::Image(img))) = &loaded.body {
-            let color = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
-            self.preview.texture = Some(ctx.load_texture("ferret-preview", color, TextureOptions::LINEAR));
+        self.preview.plugin_textures.clear();
+        self.preview.frame_index = 0;
+        match &loaded.body {
+            Ok(Body::Core(Preview::Image(img))) => {
+                let color = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
+                self.preview.texture = Some(ctx.load_texture("ferret-preview", color, TextureOptions::LINEAR));
+            }
+            Ok(Body::Plugin { frames, .. }) => {
+                for (i, frame) in frames.iter().enumerate() {
+                    let color =
+                        ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.rgba);
+                    let tex = ctx.load_texture(format!("ferret-plugin-frame-{i}"), color, TextureOptions::LINEAR);
+                    self.preview
+                        .plugin_textures
+                        .push((tex, frame.delay_ms, frame.label.clone()));
+                }
+                self.preview.anim_started = ctx.input(|i| i.time);
+            }
+            _ => {}
         }
         self.preview.loaded = Some(loaded);
     }
@@ -157,13 +216,33 @@ impl App {
                     Err(e) => {
                         ui.label(RichText::new(e).color(t.text_muted));
                     }
-                    Ok(Body::Plugin { name, text }) => {
+                    Ok(Body::Plugin {
+                        name,
+                        text,
+                        blocks,
+                        total_pages,
+                        ..
+                    }) => {
                         ui.label(
                             RichText::new(format!("via {name}"))
                                 .size(crate::fonts::size(ui.ctx(), 11.0))
                                 .color(t.text_muted),
                         );
-                        ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                        ui.add_space(4.0);
+                        show_plugin_frames(
+                            ui,
+                            &self.preview.plugin_textures,
+                            &mut self.preview.frame_index,
+                            self.preview.anim_started,
+                            *total_pages,
+                            self.settings.reduced_motion,
+                            t.text_muted,
+                        );
+                        if !blocks.is_empty() {
+                            show_plugin_blocks(ui, blocks, t.text, t.text_muted, t.surface);
+                        } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
+                            ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                        }
                     }
                     Ok(Body::Core(Preview::Folder { items, entries })) => {
                         action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
@@ -324,6 +403,231 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
         Preview::Folder { .. } => {}
+    }
+}
+
+fn parse_hex_color(hex: &str) -> Option<Color32> {
+    let hex = hex.strip_prefix('#')?;
+    if hex.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+    Some(Color32::from_rgb(r, g, b))
+}
+
+fn append_styled_spans(
+    job: &mut egui::text::LayoutJob,
+    spans: &[StyledSpan],
+    font: egui::FontId,
+    default_color: Color32,
+) {
+    for span in spans {
+        let color = span.color.as_deref().and_then(parse_hex_color).unwrap_or(default_color);
+        let mut format = egui::TextFormat::simple(font.clone(), color);
+        format.italics = span.italic;
+        if span.bold {
+            format.color = color;
+        }
+        job.append(&span.text, 0.0, format);
+    }
+}
+
+fn show_plugin_frames(
+    ui: &mut egui::Ui,
+    textures: &[(TextureHandle, u32, Option<String>)],
+    frame_index: &mut usize,
+    anim_started: f64,
+    total_pages: Option<u32>,
+    reduced_motion: bool,
+    muted: Color32,
+) {
+    if textures.is_empty() {
+        return;
+    }
+    let is_animated = textures.len() > 1 && textures.iter().any(|(_, d, _)| *d > 0);
+    if is_animated && !reduced_motion {
+        let total_ms: u64 = textures.iter().map(|(_, d, _)| u64::from((*d).max(16))).sum();
+        if total_ms > 0 {
+            let elapsed_ms = ((ui.input(|i| i.time) - anim_started).max(0.0) * 1000.0) as u64 % total_ms;
+            let mut acc = 0u64;
+            for (idx, (_, d, _)) in textures.iter().enumerate() {
+                acc += u64::from((*d).max(16));
+                if elapsed_ms < acc {
+                    *frame_index = idx;
+                    break;
+                }
+            }
+            let current_delay = textures[*frame_index].1.max(16);
+            ui.ctx()
+                .request_repaint_after(Duration::from_millis(u64::from(current_delay)));
+        }
+    } else if textures.len() > 1 {
+        let total = total_pages.unwrap_or(textures.len() as u32);
+        ui.horizontal(|ui| {
+            if Button::new("Prev").show(ui).clicked() && *frame_index > 0 {
+                *frame_index -= 1;
+            }
+            ui.label(
+                RichText::new(format!("Page {} of {total}", *frame_index + 1))
+                    .size(crate::fonts::size(ui.ctx(), 11.0))
+                    .color(muted),
+            );
+            if Button::new("Next").show(ui).clicked() && *frame_index + 1 < textures.len() {
+                *frame_index += 1;
+            }
+        });
+        ui.add_space(4.0);
+    }
+
+    let idx = (*frame_index).min(textures.len() - 1);
+    let (tex, _, label) = &textures[idx];
+    let size = tex.size_vec2();
+    if size.x > 0.0 && size.y > 0.0 {
+        let scale = (ui.available_width() / size.x).min(1.0);
+        ui.image((tex.id(), size * scale));
+    }
+    if let Some(label) = label {
+        ui.label(
+            RichText::new(label)
+                .size(crate::fonts::size(ui.ctx(), 11.0))
+                .color(muted),
+        );
+    }
+    ui.add_space(6.0);
+}
+
+fn show_plugin_blocks(
+    ui: &mut egui::Ui,
+    blocks: &[PreviewBlock],
+    text_color: Color32,
+    muted: Color32,
+    surface: Color32,
+) {
+    for (idx, block) in blocks.iter().enumerate() {
+        match block {
+            PreviewBlock::Heading { level, text } => {
+                let size = match level {
+                    1 => 20.0,
+                    2 => 17.0,
+                    _ => 15.0,
+                };
+                ui.label(RichText::new(text).strong().size(crate::fonts::size(ui.ctx(), size)));
+            }
+            PreviewBlock::Paragraph { spans } => {
+                let mut job = egui::text::LayoutJob::default();
+                let font = egui::FontId::proportional(crate::fonts::size(ui.ctx(), 13.0));
+                append_styled_spans(&mut job, spans, font, text_color);
+                ui.add(egui::Label::new(job).selectable(true));
+            }
+            PreviewBlock::Code { language, lines } => {
+                if let Some(lang) = language {
+                    ui.label(
+                        RichText::new(lang)
+                            .size(crate::fonts::size(ui.ctx(), 11.0))
+                            .color(muted),
+                    );
+                }
+                let mut job = egui::text::LayoutJob::default();
+                let font = crate::fonts::monospace(ui.ctx(), 12.0);
+                for (i, line) in lines.iter().enumerate() {
+                    if i > 0 {
+                        job.append("\n", 0.0, egui::TextFormat::simple(font.clone(), muted));
+                    }
+                    append_styled_spans(&mut job, line, font.clone(), text_color);
+                }
+                ui.add(
+                    egui::Label::new(job)
+                        .wrap_mode(egui::TextWrapMode::Extend)
+                        .selectable(true),
+                );
+            }
+            PreviewBlock::Table { title, headers, rows } => {
+                if let Some(title) = title {
+                    ui.label(RichText::new(title).strong());
+                }
+                egui::Grid::new(("plugin-table", idx))
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        if !headers.is_empty() {
+                            for h in headers {
+                                ui.label(RichText::new(h).strong());
+                            }
+                            ui.end_row();
+                        }
+                        for row in rows {
+                            for cell in row {
+                                ui.label(cell);
+                            }
+                            ui.end_row();
+                        }
+                    });
+            }
+            PreviewBlock::Slide {
+                number,
+                title,
+                lines,
+                notes,
+            } => {
+                egui::Frame::new()
+                    .fill(surface)
+                    .corner_radius(4.0)
+                    .inner_margin(8)
+                    .show(ui, |ui| {
+                        let heading = match title {
+                            Some(t) if !t.is_empty() => format!("Slide {number}: {t}"),
+                            _ => format!("Slide {number}"),
+                        };
+                        ui.label(RichText::new(heading).strong());
+                        for line in lines {
+                            ui.label(format!("• {line}"));
+                        }
+                        if let Some(notes) = notes
+                            && !notes.is_empty()
+                        {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(notes)
+                                    .italics()
+                                    .size(crate::fonts::size(ui.ctx(), 11.0))
+                                    .color(muted),
+                            );
+                        }
+                    });
+            }
+            PreviewBlock::Quote { text } => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(text).italics().color(muted));
+                });
+            }
+            PreviewBlock::Item {
+                ordered,
+                index,
+                checked,
+                spans,
+            } => {
+                ui.horizontal_wrapped(|ui| {
+                    let prefix = match checked {
+                        Some(true) => "☑ ".to_string(),
+                        Some(false) => "☐ ".to_string(),
+                        None if *ordered => format!("{}. ", index.unwrap_or(1)),
+                        None => "• ".to_string(),
+                    };
+                    ui.label(prefix);
+                    let mut job = egui::text::LayoutJob::default();
+                    let font = egui::FontId::proportional(crate::fonts::size(ui.ctx(), 13.0));
+                    append_styled_spans(&mut job, spans, font, text_color);
+                    ui.add(egui::Label::new(job).selectable(true));
+                });
+            }
+            PreviewBlock::Rule => {
+                ui.separator();
+            }
+        }
+        ui.add_space(4.0);
     }
 }
 
