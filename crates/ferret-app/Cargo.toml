@@ -28,11 +28,11 @@ log.workspace = true
 env_logger.workspace = true
 dirs.workspace = true
 open.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
-image.workspace = true
 
 [lints]
 workspace = true
