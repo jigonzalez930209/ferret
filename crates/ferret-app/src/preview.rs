@@ -1,14 +1,15 @@
 //! The right-hand previewer. Loading runs on a worker per selection; changing the
 //! selection drops (and so cancels) the previous job.
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use crisol::components::prelude::*;
-use crisol::egui::{self, Color32, ColorImage, RichText, TextureHandle, TextureOptions};
+use crisol::egui::{self, Color32, ColorImage, RichText, Sense, TextureHandle, TextureOptions};
 use crisol::theme;
 use ferret_core::format;
 use ferret_core::preview::{self, MdBlock, Preview};
 use ferret_core::props::{self, Properties};
+use ferret_core::settings::DEFAULT_PREVIEW_WIDTH;
 use ferret_core::worker::{self, Job};
 use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
 
@@ -16,7 +17,9 @@ use crate::app::App;
 use crate::commands::Command;
 
 const MAX_PLUGIN_FRAMES: usize = 60;
+const MAX_CACHE_ENTRIES: usize = 16;
 
+#[derive(Clone)]
 pub struct DecodedFrame {
     pub rgba: Vec<u8>,
     pub width: u32,
@@ -25,6 +28,7 @@ pub struct DecodedFrame {
     pub label: Option<String>,
 }
 
+#[derive(Clone)]
 pub enum Body {
     Core(Preview),
     Plugin {
@@ -36,12 +40,19 @@ pub enum Body {
     },
 }
 
+#[derive(Clone)]
 pub struct Loaded {
     pub props: Properties,
     pub body: Result<Body, String>,
 }
 
-#[derive(Default)]
+struct CachedPreview {
+    path: PathBuf,
+    dark: bool,
+    modified: Option<SystemTime>,
+    loaded: Loaded,
+}
+
 pub struct PreviewState {
     pub path: Option<PathBuf>,
     pub dark: bool,
@@ -51,6 +62,63 @@ pub struct PreviewState {
     plugin_textures: Vec<(TextureHandle, u32, Option<String>)>,
     frame_index: usize,
     anim_started: f64,
+    pub zoom: f32,
+    pub anim_paused: bool,
+    pub lightbox_open: bool,
+    cache: Vec<CachedPreview>,
+}
+
+impl Default for PreviewState {
+    fn default() -> Self {
+        Self {
+            path: None,
+            dark: false,
+            job: None,
+            loaded: None,
+            texture: None,
+            plugin_textures: Vec::new(),
+            frame_index: 0,
+            anim_started: 0.0,
+            zoom: 1.0,
+            anim_paused: false,
+            lightbox_open: false,
+            cache: Vec::new(),
+        }
+    }
+}
+
+impl PreviewState {
+    pub fn clear_cache(&mut self) {
+        self.cache.clear();
+    }
+
+    pub fn set_zoom(&mut self, z: f32) {
+        self.zoom = z.clamp(0.5, 3.0);
+    }
+
+    fn take_cached(&mut self, path: &Path, dark: bool, modified: Option<SystemTime>) -> Option<Loaded> {
+        let pos = self
+            .cache
+            .iter()
+            .position(|c| c.path == path && c.dark == dark && c.modified == modified)?;
+        let entry = self.cache.remove(pos);
+        let cloned = entry.loaded.clone();
+        self.cache.push(entry);
+        Some(cloned)
+    }
+
+    fn insert_cache(&mut self, path: PathBuf, dark: bool, modified: Option<SystemTime>, loaded: Loaded) {
+        self.cache.retain(|c| !(c.path == path && c.dark == dark));
+        if self.cache.len() >= MAX_CACHE_ENTRIES {
+            self.cache.remove(0);
+        }
+        self.cache.push(CachedPreview {
+            path,
+            dark,
+            modified,
+            loaded,
+        });
+    }
 }
 
 fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
@@ -112,31 +180,37 @@ impl App {
         self.preview.plugin_textures.clear();
         self.preview.frame_index = 0;
         self.preview.anim_started = 0.0;
-        self.preview.job = target.map(|path| {
+        self.preview.zoom = 1.0;
+        self.preview.anim_paused = false;
+        self.preview.job = None;
+        if let Some(path) = target {
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            if let Some(cached) = self.preview.take_cached(&path, dark, modified) {
+                self.preview.loaded = Some(cached);
+                return;
+            }
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
             let plugin = self.enabled_plugins().find(|p| p.previews(&ext)).cloned();
-            worker::spawn("preview", self.waker.clone(), move |out, cancel| {
+            self.preview.job = Some(worker::spawn("preview", self.waker.clone(), move |out, cancel| {
                 if let Some(loaded) = load(path, dark, plugin, cancel)
                     && !cancel.is_cancelled()
                 {
                     out.send(loaded);
                 }
-            })
-        });
+            }));
+        }
     }
 
-    pub fn preview_poll(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.preview.job else { return };
-        let Some(loaded) = job.drain().pop() else { return };
-        self.preview.job = None;
-        self.preview.plugin_textures.clear();
-        self.preview.frame_index = 0;
+    fn upload_preview_textures(&mut self, ctx: &egui::Context) {
+        let Some(loaded) = &self.preview.loaded else {
+            return;
+        };
         match &loaded.body {
-            Ok(Body::Core(Preview::Image(img))) => {
+            Ok(Body::Core(Preview::Image(img))) if self.preview.texture.is_none() => {
                 let color = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
                 self.preview.texture = Some(ctx.load_texture("ferret-preview", color, TextureOptions::LINEAR));
             }
-            Ok(Body::Plugin { frames, .. }) => {
+            Ok(Body::Plugin { frames, .. }) if self.preview.plugin_textures.is_empty() && !frames.is_empty() => {
                 for (i, frame) in frames.iter().enumerate() {
                     let color =
                         ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.rgba);
@@ -149,20 +223,129 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    pub fn preview_poll(&mut self, ctx: &egui::Context) {
+        if self.preview.loaded.is_some() {
+            self.upload_preview_textures(ctx);
+            return;
+        }
+        let Some(job) = &self.preview.job else { return };
+        let Some(loaded) = job.drain().pop() else { return };
+        self.preview.job = None;
+        self.preview.plugin_textures.clear();
+        self.preview.frame_index = 0;
+        if let Some(path) = self.preview.path.clone() {
+            let modified = loaded.props.modified;
+            self.preview
+                .insert_cache(path, self.preview.dark, modified, loaded.clone());
+        }
         self.preview.loaded = Some(loaded);
+        self.upload_preview_textures(ctx);
     }
 
     pub fn ui_preview(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
         let t = theme::current(ui.ctx());
+        let panel_rect = ui.max_rect();
+        let drag_rect = egui::Rect::from_min_max(panel_rect.min, egui::pos2(panel_rect.min.x + 6.0, panel_rect.max.y));
+        let drag_resp = ui.interact(
+            drag_rect,
+            ui.scope_id().with("preview-resize-handle"),
+            Sense::drag() | Sense::click(),
+        );
+        if drag_resp.hovered() || drag_resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if drag_resp.dragged() {
+            let new_w = (f32::from(self.settings.preview_width) - drag_resp.drag_delta().x)
+                .round()
+                .clamp(160.0, 560.0) as u16;
+            self.settings.preview_width = new_w;
+        }
+        if drag_resp.double_clicked() {
+            self.settings.preview_width = DEFAULT_PREVIEW_WIDTH;
+            self.save_settings();
+        } else if drag_resp.drag_stopped() {
+            self.save_settings();
+        }
+
+        let has_image = matches!(
+            self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()),
+            Some(Body::Core(Preview::Image(_)))
+        ) || !self.preview.plugin_textures.is_empty();
+        let is_animated =
+            self.preview.plugin_textures.len() > 1 && self.preview.plugin_textures.iter().any(|(_, d, _)| *d > 0);
+        let copyable_text = self
+            .preview
+            .loaded
+            .as_ref()
+            .and_then(|l| l.body.as_ref().ok())
+            .and_then(extract_copyable_text);
+
         ui.horizontal(|ui| {
             Label::new("Previewer").strong().show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new("Space")
-                        .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                        .color(t.text_muted),
-                );
+                if self.preview.loaded.is_some()
+                    && IconButton::new("maximize-2", "Expand preview (Shift+Space)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::TogglePreviewLightbox);
+                }
+                if self.preview.loaded.is_some()
+                    && IconButton::new("external-link", "Open with default app (Ctrl+Enter)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::OpenWithDefault);
+                }
+                if let Some(txt) = copyable_text
+                    && IconButton::new("copy", "Copy preview text")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    ui.ctx().copy_text(txt);
+                    self.toasts.add(Toast::new(ToastKind::Success, "Copied preview text"));
+                }
+                if has_image {
+                    if Button::new("+")
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.preview.set_zoom(self.preview.zoom + 0.25);
+                    }
+                    let pct = format!("{}%", (self.preview.zoom * 100.0).round() as u32);
+                    if Button::new(&pct)
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.preview.set_zoom(1.0);
+                    }
+                    if Button::new("-")
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.preview.set_zoom(self.preview.zoom - 0.25);
+                    }
+                }
+                if is_animated {
+                    let label = if self.preview.anim_paused { "Play" } else { "Pause" };
+                    if Button::new(label)
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.preview.anim_paused = !self.preview.anim_paused;
+                    }
+                }
             });
         });
         ui.separator();
@@ -233,13 +416,16 @@ impl App {
                             ui,
                             &self.preview.plugin_textures,
                             &mut self.preview.frame_index,
-                            self.preview.anim_started,
-                            *total_pages,
-                            self.settings.reduced_motion,
-                            t.text_muted,
+                            FrameDisplayOpts {
+                                anim_started: self.preview.anim_started,
+                                total_pages: *total_pages,
+                                paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
+                                zoom: self.preview.zoom,
+                                muted: t.text_muted,
+                            },
                         );
                         if !blocks.is_empty() {
-                            show_plugin_blocks(ui, blocks, t.text, t.text_muted, t.surface);
+                            show_plugin_blocks(ui, blocks, &t);
                         } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
                             ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                         }
@@ -247,7 +433,9 @@ impl App {
                     Ok(Body::Core(Preview::Folder { items, entries })) => {
                         action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
                     }
-                    Ok(Body::Core(body)) => show_body(ui, body, self.preview.texture.as_ref(), t.text_muted),
+                    Ok(Body::Core(body)) => {
+                        show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
+                    }
                 });
             });
         match action {
@@ -310,7 +498,7 @@ impl App {
     }
 }
 
-fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>, muted: Color32) {
+fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>, zoom: f32, muted: Color32) {
     match body {
         Preview::Text {
             language,
@@ -389,8 +577,8 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
         Preview::Image(img) => {
             if let Some(tex) = texture {
                 let size = tex.size_vec2();
-                let scale = (ui.available_width() / size.x).min(1.0);
-                ui.image((tex.id(), size * scale));
+                let base_scale = (ui.available_width() / size.x).min(1.0);
+                ui.image((tex.id(), size * base_scale * zoom));
             }
             ui.label(
                 RichText::new(format!("{} × {} px", img.source_width, img.source_height))
@@ -434,20 +622,32 @@ fn append_styled_spans(
     }
 }
 
+struct FrameDisplayOpts {
+    anim_started: f64,
+    total_pages: Option<u32>,
+    paused_or_reduced: bool,
+    zoom: f32,
+    muted: Color32,
+}
+
 fn show_plugin_frames(
     ui: &mut egui::Ui,
     textures: &[(TextureHandle, u32, Option<String>)],
     frame_index: &mut usize,
-    anim_started: f64,
-    total_pages: Option<u32>,
-    reduced_motion: bool,
-    muted: Color32,
+    opts: FrameDisplayOpts,
 ) {
+    let FrameDisplayOpts {
+        anim_started,
+        total_pages,
+        paused_or_reduced,
+        zoom,
+        muted,
+    } = opts;
     if textures.is_empty() {
         return;
     }
     let is_animated = textures.len() > 1 && textures.iter().any(|(_, d, _)| *d > 0);
-    if is_animated && !reduced_motion {
+    if is_animated && !paused_or_reduced {
         let total_ms: u64 = textures.iter().map(|(_, d, _)| u64::from((*d).max(16))).sum();
         if total_ms > 0 {
             let elapsed_ms = ((ui.input(|i| i.time) - anim_started).max(0.0) * 1000.0) as u64 % total_ms;
@@ -485,7 +685,7 @@ fn show_plugin_frames(
     let (tex, _, label) = &textures[idx];
     let size = tex.size_vec2();
     if size.x > 0.0 && size.y > 0.0 {
-        let scale = (ui.available_width() / size.x).min(1.0);
+        let scale = (ui.available_width() / size.x).min(1.0) * zoom;
         ui.image((tex.id(), size * scale));
     }
     if let Some(label) = label {
@@ -498,13 +698,9 @@ fn show_plugin_frames(
     ui.add_space(6.0);
 }
 
-fn show_plugin_blocks(
-    ui: &mut egui::Ui,
-    blocks: &[PreviewBlock],
-    text_color: Color32,
-    muted: Color32,
-    surface: Color32,
-) {
+fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Theme) {
+    let text_color = t.text;
+    let muted = t.text_muted;
     for (idx, block) in blocks.iter().enumerate() {
         match block {
             PreviewBlock::Heading { level, text } => {
@@ -514,6 +710,9 @@ fn show_plugin_blocks(
                     _ => 15.0,
                 };
                 ui.label(RichText::new(text).strong().size(crate::fonts::size(ui.ctx(), size)));
+                if *level == 1 {
+                    ui.separator();
+                }
             }
             PreviewBlock::Paragraph { spans } => {
                 let mut job = egui::text::LayoutJob::default();
@@ -522,47 +721,66 @@ fn show_plugin_blocks(
                 ui.add(egui::Label::new(job).selectable(true));
             }
             PreviewBlock::Code { language, lines } => {
-                if let Some(lang) = language {
-                    ui.label(
-                        RichText::new(lang)
-                            .size(crate::fonts::size(ui.ctx(), 11.0))
-                            .color(muted),
-                    );
-                }
-                let mut job = egui::text::LayoutJob::default();
-                let font = crate::fonts::monospace(ui.ctx(), 12.0);
-                for (i, line) in lines.iter().enumerate() {
-                    if i > 0 {
-                        job.append("\n", 0.0, egui::TextFormat::simple(font.clone(), muted));
-                    }
-                    append_styled_spans(&mut job, line, font.clone(), text_color);
-                }
-                ui.add(
-                    egui::Label::new(job)
-                        .wrap_mode(egui::TextWrapMode::Extend)
-                        .selectable(true),
-                );
+                egui::Frame::new()
+                    .fill(t.surface)
+                    .stroke(egui::Stroke::new(1.0, t.border))
+                    .corner_radius(6.0)
+                    .inner_margin(8)
+                    .show(ui, |ui| {
+                        if let Some(lang) = language {
+                            ui.label(
+                                RichText::new(lang)
+                                    .size(crate::fonts::size(ui.ctx(), 11.0))
+                                    .color(muted),
+                            );
+                            ui.add_space(2.0);
+                        }
+                        let mut job = egui::text::LayoutJob::default();
+                        let font = crate::fonts::monospace(ui.ctx(), 12.0);
+                        let num_width = lines.len().max(1).to_string().len();
+                        for (i, line) in lines.iter().enumerate() {
+                            if i > 0 {
+                                job.append("\n", 0.0, egui::TextFormat::simple(font.clone(), muted));
+                            }
+                            let gutter = format!("{:>width$}  ", i + 1, width = num_width);
+                            job.append(&gutter, 0.0, egui::TextFormat::simple(font.clone(), muted));
+                            append_styled_spans(&mut job, line, font.clone(), text_color);
+                        }
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("plugin-code-scroll", idx))
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(job)
+                                        .wrap_mode(egui::TextWrapMode::Extend)
+                                        .selectable(true),
+                                );
+                            });
+                    });
             }
             PreviewBlock::Table { title, headers, rows } => {
                 if let Some(title) = title {
                     ui.label(RichText::new(title).strong());
                 }
-                egui::Grid::new(("plugin-table", idx))
-                    .striped(true)
-                    .spacing([12.0, 4.0])
+                egui::ScrollArea::horizontal()
+                    .id_salt(("plugin-table-scroll", idx))
                     .show(ui, |ui| {
-                        if !headers.is_empty() {
-                            for h in headers {
-                                ui.label(RichText::new(h).strong());
-                            }
-                            ui.end_row();
-                        }
-                        for row in rows {
-                            for cell in row {
-                                ui.label(cell);
-                            }
-                            ui.end_row();
-                        }
+                        egui::Grid::new(("plugin-table", idx))
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                if !headers.is_empty() {
+                                    for h in headers {
+                                        ui.label(RichText::new(h).strong());
+                                    }
+                                    ui.end_row();
+                                }
+                                for row in rows {
+                                    for cell in row {
+                                        ui.label(cell);
+                                    }
+                                    ui.end_row();
+                                }
+                            });
                     });
             }
             PreviewBlock::Slide {
@@ -572,12 +790,13 @@ fn show_plugin_blocks(
                 notes,
             } => {
                 egui::Frame::new()
-                    .fill(surface)
-                    .corner_radius(4.0)
+                    .fill(t.surface)
+                    .stroke(egui::Stroke::new(1.0, t.border))
+                    .corner_radius(6.0)
                     .inner_margin(8)
                     .show(ui, |ui| {
                         let heading = match title {
-                            Some(t) if !t.is_empty() => format!("Slide {number}: {t}"),
+                            Some(title) if !title.is_empty() => format!("Slide {number}: {title}"),
                             _ => format!("Slide {number}"),
                         };
                         ui.label(RichText::new(heading).strong());
@@ -598,10 +817,15 @@ fn show_plugin_blocks(
                     });
             }
             PreviewBlock::Quote { text } => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(8.0);
+                let resp = ui.horizontal_wrapped(|ui| {
+                    ui.add_space(10.0);
                     ui.label(RichText::new(text).italics().color(muted));
                 });
+                let bar = egui::Rect::from_min_max(
+                    resp.response.rect.min,
+                    egui::pos2(resp.response.rect.min.x + 3.0, resp.response.rect.max.y),
+                );
+                ui.painter().rect_filled(bar, 1.5, t.accent);
             }
             PreviewBlock::Item {
                 ordered,
@@ -628,6 +852,124 @@ fn show_plugin_blocks(
             }
         }
         ui.add_space(4.0);
+    }
+}
+
+fn extract_copyable_text(body: &Body) -> Option<String> {
+    match body {
+        Body::Core(Preview::Text { lines, .. }) => Some(
+            lines
+                .iter()
+                .map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        Body::Plugin { text, blocks, .. } => {
+            if !text.is_empty() {
+                return Some(text.clone());
+            }
+            if blocks.is_empty() {
+                return None;
+            }
+            let mut out = Vec::new();
+            for block in blocks {
+                match block {
+                    PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => out.push(text.clone()),
+                    PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => {
+                        out.push(spans.iter().map(|s| s.text.as_str()).collect::<String>());
+                    }
+                    PreviewBlock::Code { lines, .. } => {
+                        for line in lines {
+                            out.push(line.iter().map(|s| s.text.as_str()).collect::<String>());
+                        }
+                    }
+                    PreviewBlock::Table { headers, rows, .. } => {
+                        if !headers.is_empty() {
+                            out.push(headers.join("\t"));
+                        }
+                        for row in rows {
+                            out.push(row.join("\t"));
+                        }
+                    }
+                    PreviewBlock::Slide { title, lines, .. } => {
+                        if let Some(t) = title {
+                            out.push(t.clone());
+                        }
+                        out.extend(lines.iter().cloned());
+                    }
+                    PreviewBlock::Rule => out.push("---".to_owned()),
+                }
+            }
+            Some(out.join("\n"))
+        }
+        _ => None,
+    }
+}
+
+impl App {
+    pub fn ui_preview_lightbox(&mut self, ctx: &egui::Context) {
+        if !self.preview.lightbox_open {
+            return;
+        }
+        let Some(loaded) = &self.preview.loaded else {
+            self.preview.lightbox_open = false;
+            return;
+        };
+        let t = theme::current(ctx);
+        let mut open = true;
+        let width = (ctx.content_rect().width() - 80.0).clamp(480.0, 1040.0);
+        let height = (ctx.content_rect().height() - 140.0).clamp(320.0, 720.0);
+        let title = loaded.props.name.clone();
+        Dialog::new("ferret-preview-lightbox", &title, &mut open)
+            .width(width)
+            .show(ctx, |ui| {
+                ui.set_max_height(height);
+                egui::ScrollArea::both()
+                    .max_height(height - 16.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match &loaded.body {
+                        Err(e) => {
+                            ui.label(RichText::new(e).color(t.text_muted));
+                        }
+                        Ok(Body::Plugin {
+                            name,
+                            text,
+                            blocks,
+                            total_pages,
+                            ..
+                        }) => {
+                            ui.label(
+                                RichText::new(format!("via {name}"))
+                                    .size(crate::fonts::size(ui.ctx(), 11.0))
+                                    .color(t.text_muted),
+                            );
+                            ui.add_space(4.0);
+                            show_plugin_frames(
+                                ui,
+                                &self.preview.plugin_textures,
+                                &mut self.preview.frame_index,
+                                FrameDisplayOpts {
+                                    anim_started: self.preview.anim_started,
+                                    total_pages: *total_pages,
+                                    paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
+                                    zoom: self.preview.zoom,
+                                    muted: t.text_muted,
+                                },
+                            );
+                            if !blocks.is_empty() {
+                                show_plugin_blocks(ui, blocks, &t);
+                            } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
+                                ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                            }
+                        }
+                        Ok(Body::Core(body)) => {
+                            show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted);
+                        }
+                    });
+            });
+        if !open {
+            self.preview.lightbox_open = false;
+        }
     }
 }
 
@@ -773,4 +1115,37 @@ fn show_folder_preview(
         );
     }
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_cache_hits_and_zoom_clamps() {
+        let mut state = PreviewState::default();
+        state.set_zoom(10.0);
+        assert_eq!(state.zoom, 3.0);
+        state.set_zoom(0.1);
+        assert_eq!(state.zoom, 0.5);
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        std::fs::write(&file, "hello").unwrap();
+        let props = props::properties(&file).unwrap();
+        let loaded = Loaded {
+            props: props.clone(),
+            body: Ok(Body::Core(Preview::Text {
+                language: "Plain Text".into(),
+                lines: Vec::new(),
+                truncated: false,
+            })),
+        };
+        state.insert_cache(file.clone(), true, props.modified, loaded);
+        assert!(state.take_cached(&file, true, props.modified).is_some());
+        assert!(state.take_cached(&file, false, props.modified).is_none());
+        assert!(state.take_cached(&file, true, None).is_none());
+        state.clear_cache();
+        assert!(state.take_cached(&file, true, props.modified).is_none());
+    }
 }
