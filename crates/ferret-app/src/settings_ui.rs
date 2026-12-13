@@ -349,6 +349,107 @@ impl App {
             // A previewer may now apply to the selection.
             self.preview.path = None;
         }
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            Label::new("Official Plugins").strong().show(ui);
+            let label = if self.plugin_catalog.loading {
+                "Refreshing…"
+            } else {
+                "Refresh catalog"
+            };
+            if Button::new(label)
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+                && !self.plugin_catalog.loading
+            {
+                self.refresh_plugin_catalog();
+            }
+        });
+        ui.label(
+            RichText::new("Download and install official preview plugins from ferret-official-plugin.")
+                .size(crate::fonts::size(ui.ctx(), 11.5))
+                .color(t.text_muted),
+        );
+        if let Some(err) = &self.plugin_catalog.error {
+            ui.label(
+                RichText::new(err)
+                    .color(t.danger)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
+            );
+        }
+        ui.add_space(6.0);
+        let catalog_entries = self.plugin_catalog.entries.clone();
+        let installing_id = self.plugin_catalog.installing.clone();
+        if catalog_entries.is_empty() && !self.plugin_catalog.loading {
+            ui.label(
+                RichText::new("Click \"Refresh catalog\" to load available official plugins.")
+                    .color(t.text_muted)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
+            );
+        }
+        for entry in catalog_entries {
+            let installed_version = self
+                .plugins
+                .iter()
+                .find(|p| p.manifest.id == entry.id)
+                .map(|p| p.manifest.version.clone());
+            let is_installing = installing_id.as_deref() == Some(entry.id.as_str());
+            Card::new().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(format!("{}  {}", entry.name, entry.version)).strong());
+                        if !entry.description.is_empty() {
+                            ui.label(
+                                RichText::new(&entry.description)
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        if !entry.extensions.is_empty() {
+                            ui.label(
+                                RichText::new(format!("previews: {}", entry.extensions.join(", ")))
+                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let btn_text = if is_installing {
+                            "Installing…"
+                        } else if installed_version.as_deref() == Some(entry.version.as_str()) {
+                            "Reinstall"
+                        } else if installed_version.is_some() {
+                            "Update"
+                        } else {
+                            "Install"
+                        };
+                        if Button::new(btn_text)
+                            .size(Size::Sm)
+                            .variant(if installed_version.is_some() {
+                                ButtonVariant::Ghost
+                            } else {
+                                ButtonVariant::Primary
+                            })
+                            .show(ui)
+                            .clicked()
+                            && installing_id.is_none()
+                        {
+                            self.install_official_plugin(entry);
+                        }
+                        if let Some(ver) = installed_version {
+                            let badge = format!("Installed {ver}");
+                            Badge::new(&badge).tone(Tone::Accent).show(ui);
+                        }
+                    });
+                });
+            });
+            ui.add_space(4.0);
+        }
     }
 
     fn page_copy(&mut self, ui: &mut egui::Ui) {
