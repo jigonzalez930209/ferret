@@ -39,6 +39,26 @@ pub enum MapMode {
     Bubbles,
 }
 
+impl MapMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Treemap => "treemap",
+            Self::Rings => "rings",
+            Self::Icicle => "icicle",
+            Self::Bubbles => "bubbles",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Self {
+        match s {
+            "rings" => Self::Rings,
+            "icicle" => Self::Icicle,
+            "bubbles" => Self::Bubbles,
+            _ => Self::Treemap,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Item {
     label: String,
@@ -210,6 +230,8 @@ impl App {
                     if mode_btn.clicked() {
                         let now = ui.input(|i| i.time);
                         self.map_mode = mode;
+                        self.sync_session_state();
+                        self.save_settings();
                         self.anim.ripple(mode_btn.rect.center(), t.accent, now);
                         self.anim.trigger_map_enter(now);
                     }
