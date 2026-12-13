@@ -1,6 +1,7 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
@@ -175,7 +176,9 @@ impl Engine {
                 continue;
             };
             let mut dst = self.spec.dest_dir.join(name);
-            if src.is_dir() && !src.is_symlink() && self.spec.dest_dir.starts_with(&src) {
+            let canon_src = fs::canonicalize(&src).unwrap_or_else(|_| src.clone());
+            let canon_dest = fs::canonicalize(&self.spec.dest_dir).unwrap_or_else(|_| self.spec.dest_dir.clone());
+            if src.is_dir() && !src.is_symlink() && canon_dest.starts_with(&canon_src) {
                 self.log(format!("{}: cannot copy a folder into itself", src.display()));
                 continue;
             }
@@ -290,7 +293,7 @@ impl Engine {
                     Err(_) => fs::create_dir(&item.dst).map_err(TransferError::io)?,
                 }
                 if let Ok(m) = fs::metadata(&item.src) {
-                    let _ = fs::set_permissions(&item.dst, m.permissions());
+                    let _ = fs::set_permissions(&item.dst, strip_special_bits(m.permissions()));
                 }
                 Ok(Outcome::Done)
             }
@@ -399,8 +402,8 @@ impl Engine {
     }
 
     fn copy_file(&mut self, src: &Path, dst: &Path) -> Result<(), TransferError> {
-        let part = part_path(dst);
-        let result = self.copy_into(src, &part);
+        let (part, output) = create_part_file(dst).map_err(TransferError::io)?;
+        let result = self.copy_into(src, output);
         match result {
             Ok(()) => fs::rename(&part, dst).map_err(|e| {
                 let _ = fs::remove_file(&part);
@@ -413,11 +416,10 @@ impl Engine {
         }
     }
 
-    fn copy_into(&mut self, src: &Path, part: &Path) -> Result<(), TransferError> {
+    fn copy_into(&mut self, src: &Path, mut output: fs::File) -> Result<(), TransferError> {
         let mut input = fs::File::open(src).map_err(TransferError::io)?;
         let meta = input.metadata().map_err(TransferError::io)?;
-        let mut output = fs::File::create(part).map_err(TransferError::io)?;
-        let mut buf = vec![0u8; self.spec.buffer_size.max(4096)];
+        let mut buf = vec![0u8; self.spec.buffer_size.clamp(4096, 64 * 1024 * 1024)];
         loop {
             self.poll().map_err(|_| TransferError::Cancelled)?;
             let n = match input.read(&mut buf) {
@@ -432,7 +434,7 @@ impl Engine {
             self.account(n as u64);
         }
         output.sync_all().map_err(TransferError::io)?;
-        let _ = output.set_permissions(meta.permissions());
+        let _ = output.set_permissions(strip_special_bits(meta.permissions()));
         if let Ok(modified) = meta.modified() {
             let _ = output.set_modified(modified);
         }
@@ -440,12 +442,39 @@ impl Engine {
     }
 }
 
-fn part_path(dst: &Path) -> PathBuf {
+static PART_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn create_part_file(dst: &Path) -> io::Result<(PathBuf, fs::File)> {
+    let pid = std::process::id();
     let name = dst
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    dst.with_file_name(format!(".{name}.ferret-part"))
+    for _ in 0..64 {
+        let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        let part = dst.with_file_name(format!(".{name}.{pid}.{seq}.ferret-part"));
+        match OpenOptions::new().write(true).create_new(true).open(&part) {
+            Ok(file) => return Ok((part, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate unique temporary file",
+    ))
+}
+
+fn strip_special_bits(perms: fs::Permissions) -> fs::Permissions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::Permissions::from_mode(perms.mode() & !0o6000)
+    }
+    #[cfg(not(unix))]
+    {
+        perms
+    }
 }
 
 enum TransferError {
