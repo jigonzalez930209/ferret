@@ -1,0 +1,22 @@
+[package]
+name = "ferret-copy"
+description = "Ferret transfer engine: copy/move queue with pause, resume, cancel, verification and conflicts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferret-core.workspace = true
+crossbeam-channel.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+ferret-core.workspace = true
+
+[lints]
+workspace = true
