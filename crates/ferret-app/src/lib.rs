@@ -1,5 +1,6 @@
 //! Ferret: a native file explorer on crisol. The UI layer only; the file system,
 //! copier and plugins live in `ferret-core`, `ferret-copy` and `ferret-plugins`.
+pub mod anim;
 pub mod app;
 pub mod chrome;
 pub mod columns;
