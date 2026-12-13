@@ -1,0 +1,1085 @@
+//! Application state and the single command handler.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crisol::app::{Keymap, ThemeState, WorkbenchApp, show_workbench};
+use crisol::components::prelude::*;
+use crisol::egui::{self, Color32};
+use crisol::{Icons, ThemeId, WindowAction, apply_window_action, eframe, style};
+use crossbeam_channel::Receiver;
+use ferret_core::entry::{SortDir, SortKey};
+use ferret_core::places::{self, Place, Volume};
+use ferret_core::settings::{self, Settings, ViewMode};
+use ferret_core::theme_file::LoadedTheme;
+use ferret_core::worker::{self, Job, Waker};
+use ferret_core::{format, ops};
+use ferret_plugins::Plugin;
+
+use crate::commands::{self, Command};
+use crate::copier::CopyUi;
+use crate::details::Details;
+use crate::preview::PreviewState;
+use crate::tab::{Location, Rename, Tab};
+use crate::thumbs::Thumbs;
+use crate::{plugins, themes};
+
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub paths: Vec<PathBuf>,
+    pub cut: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptKind {
+    NewFolder,
+    NewFile,
+    CopyTo,
+    MoveTo,
+}
+
+pub struct Prompt {
+    pub kind: PromptKind,
+    pub text: String,
+    pub error: Option<String>,
+}
+
+/// Result of a file operation run on a worker.
+pub struct OpDone {
+    pub result: Result<String, String>,
+    /// Select this path after reloading.
+    pub select: Option<PathBuf>,
+    /// Start renaming it (new folder / file).
+    pub rename: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPage {
+    Appearance,
+    Plugins,
+    Shortcuts,
+    Copy,
+    General,
+}
+
+pub struct App {
+    pub icons: Icons,
+    pub theme: ThemeState,
+    pub settings: Settings,
+    pub waker: Waker,
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    pub sidebar: bool,
+    global_keys: Keymap<Command>,
+    list_keys: Keymap<Command>,
+    pub user_places: Vec<Place>,
+    pub volumes: Vec<Volume>,
+    volumes_job: Option<Job<Vec<Volume>>>,
+    pub clipboard: Option<Clip>,
+    pub preview: PreviewState,
+    pub thumbs: Thumbs,
+    pub details: Option<Details>,
+    pub copies: Vec<CopyUi>,
+    pub prompt: Option<Prompt>,
+    pub confirm_delete: Option<Vec<PathBuf>>,
+    pub settings_open: bool,
+    pub settings_page: SettingsPage,
+    pub custom_themes: Vec<LoadedTheme>,
+    pub theme_errors: Vec<String>,
+    theme_changes: Receiver<()>,
+    pub plugins: Vec<Plugin>,
+    pub plugin_errors: Vec<String>,
+    pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
+    pub plugin_output: Option<(String, String)>,
+    pub toasts: Toasts,
+    pub path_edit: Option<String>,
+    pub focus_path_edit: bool,
+    pub focus_filter: bool,
+    op_jobs: Vec<Job<OpDone>>,
+    pub config_dir: Option<PathBuf>,
+    pub column_load: Option<crate::columns::ColumnLoad>,
+    pub sizes: crate::sizes::Sizes,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
+        Self::with_config_dir(ctx, start, settings::config_dir())
+    }
+
+    /// `config_dir` holds `settings.toml` and `themes/` (tests pass a temporary folder).
+    pub fn with_config_dir(ctx: &egui::Context, start: Option<PathBuf>, config_dir: Option<PathBuf>) -> Self {
+        let settings = config_dir
+            .as_ref()
+            .map(|d| settings::load_from(&d.join("settings.toml")))
+            .unwrap_or_default();
+        let theme = ThemeState::from_settings(ctx, &settings.theme, settings.follow_system, settings.reduced_motion);
+        let ctx2 = ctx.clone();
+        let waker: Waker = Arc::new(move || ctx2.request_repaint());
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let dir = start.filter(|p| p.is_dir()).unwrap_or(home);
+        let view = settings.view_for(&dir);
+        let themes_dir = config_dir.as_ref().map(|d| d.join("themes"));
+        let (custom_themes, theme_errors) = themes::load_all(themes_dir.as_deref());
+        let (plugins, plugin_errors) = plugins::discover();
+        let mut icons = Icons::new();
+        icons.register("logo", include_bytes!("../../../assets/logo.svg").to_vec());
+        // The folder-size index lives in the user's cache folder; a test's own
+        // configuration folder gets its own index.
+        let index_path = if config_dir == settings::config_dir() {
+            ferret_core::dirsize::default_path()
+        } else {
+            config_dir.as_ref().map(|d| d.join("folder-sizes.redb"))
+        };
+        let sizes = crate::sizes::Sizes::start(index_path, waker.clone());
+        let mut app = Self {
+            sizes,
+            icons,
+            theme,
+            theme_changes: themes::watch(themes_dir.clone(), waker.clone()),
+            config_dir,
+            waker: waker.clone(),
+            tabs: vec![Tab::new(Location::Dir(dir), view)],
+            active: 0,
+            sidebar: true,
+            global_keys: commands::global_keymap(),
+            list_keys: commands::list_keymap(),
+            user_places: places::user_places(),
+            volumes: Vec::new(),
+            volumes_job: None,
+            clipboard: None,
+            preview: PreviewState::default(),
+            thumbs: Thumbs::new(waker),
+            details: None,
+            copies: Vec::new(),
+            prompt: None,
+            confirm_delete: None,
+            settings_open: false,
+            settings_page: SettingsPage::Appearance,
+            custom_themes,
+            theme_errors,
+            plugins,
+            plugin_errors,
+            plugin_jobs: Vec::new(),
+            plugin_output: None,
+            toasts: Toasts::new(),
+            path_edit: None,
+            focus_path_edit: false,
+            focus_filter: false,
+            op_jobs: Vec::new(),
+            column_load: None,
+            settings,
+        };
+        app.apply_appearance(ctx);
+        app.reload_current();
+        app.refresh_volumes();
+        app
+    }
+
+    pub fn themes_dir(&self) -> Option<PathBuf> {
+        self.config_dir.as_ref().map(|d| d.join("themes"))
+    }
+
+    pub fn tab(&self) -> &Tab {
+        let i = self.active.min(self.tabs.len().saturating_sub(1));
+        &self.tabs[i]
+    }
+
+    pub fn tab_mut(&mut self) -> &mut Tab {
+        let i = self.active.min(self.tabs.len().saturating_sub(1));
+        &mut self.tabs[i]
+    }
+
+    pub fn sort(&self) -> (SortKey, SortDir) {
+        (self.settings.sort_key, self.settings.sort_dir)
+    }
+
+    pub fn reload_current(&mut self) {
+        let hidden = self.settings.show_hidden;
+        let favorites = self.settings.favorites.clone();
+        let waker = self.waker.clone();
+        self.tab_mut().reload(hidden, &favorites, &waker);
+    }
+
+    fn reload_all(&mut self) {
+        let hidden = self.settings.show_hidden;
+        let favorites = self.settings.favorites.clone();
+        for tab in &mut self.tabs {
+            tab.reload(hidden, &favorites, &self.waker);
+        }
+    }
+
+    fn refresh_volumes(&mut self) {
+        self.volumes_job = Some(worker::spawn("volumes", self.waker.clone(), |out, _| {
+            out.send(places::volumes());
+        }));
+    }
+
+    pub fn save_settings(&mut self) {
+        self.settings.theme = self.theme_setting();
+        self.settings.follow_system = self.theme.follow_system();
+        self.settings.reduced_motion = self.theme.reduced_motion();
+        let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) else {
+            return;
+        };
+        if let Err(e) = settings::save_to(&self.settings, &path) {
+            self.toasts.error(format!("Cannot save settings: {e}"));
+        }
+    }
+
+    fn theme_setting(&self) -> String {
+        if self.settings.theme.starts_with("custom:") && self.theme.custom().is_some() {
+            self.settings.theme.clone()
+        } else {
+            self.theme.theme_setting().to_owned()
+        }
+    }
+
+    /// Installs density, text size, interface scale, accent and the custom theme from
+    /// the settings.
+    pub fn apply_appearance(&mut self, ctx: &egui::Context) {
+        let density = style::Density::from_setting(&self.settings.density);
+        let mut workbench = style::get(ctx).with_density(density);
+        workbench.text_scale = self.settings.text_scale();
+        style::set(ctx, workbench);
+        // The interface scale is the app's own setting: eframe's Ctrl+/- zoom would
+        // change it behind the settings' back, so the app's commands handle those keys.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        let zoom = self.settings.ui_zoom();
+        if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(zoom);
+        }
+        let accent = self
+            .settings
+            .accent
+            .as_deref()
+            .and_then(ferret_core::theme_file::parse_hex);
+        self.theme
+            .set_accent(ctx, accent.map(|[r, g, b]| Color32::from_rgb(r, g, b)));
+        let custom = self
+            .settings
+            .theme
+            .strip_prefix("custom:")
+            .and_then(|id| self.custom_themes.iter().find(|t| t.id == id))
+            .map(themes::to_crisol);
+        self.theme.set_custom(ctx, custom);
+    }
+
+    /// Sets the interface scale (percent), applies and saves it.
+    pub fn set_ui_scale(&mut self, ctx: &egui::Context, percent: u16) {
+        if self.settings.ui_scale == percent {
+            return;
+        }
+        self.settings.ui_scale = percent;
+        self.apply_appearance(ctx);
+        self.save_settings();
+    }
+
+    /// Sets the text size (percent), applies and saves it.
+    pub fn set_text_size(&mut self, ctx: &egui::Context, percent: u16) {
+        if self.settings.text_size == percent {
+            return;
+        }
+        self.settings.text_size = percent;
+        self.apply_appearance(ctx);
+        self.save_settings();
+    }
+
+    pub fn set_builtin_theme(&mut self, ctx: &egui::Context, id: ThemeId) {
+        self.settings.theme = id.as_setting().to_owned();
+        self.theme.set_custom(ctx, None);
+        self.theme.set_requested(ctx, id);
+        self.save_settings();
+    }
+
+    pub fn set_custom_theme(&mut self, ctx: &egui::Context, id: &str) {
+        self.settings.theme = format!("custom:{id}");
+        self.apply_appearance(ctx);
+        self.save_settings();
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.theme.is_dark()
+    }
+
+    pub fn toast_result(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(message) if !message.is_empty() => {
+                self.toasts.success(message);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                self.toasts.add(
+                    Toast::new(ToastKind::Error, "Operation failed")
+                        .description(error)
+                        .duration(8.0),
+                );
+            }
+        }
+    }
+
+    /// Runs a blocking file operation on a worker.
+    fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
+        self.op_jobs
+            .push(worker::spawn("op", self.waker.clone(), move |out, _| {
+                out.send(f());
+            }));
+    }
+
+    fn current_dir(&self) -> Option<PathBuf> {
+        self.tab().location.dir().map(Path::to_path_buf)
+    }
+
+    /// The folder of another tab, as the default "copy to" target.
+    fn other_dir(&self) -> Option<PathBuf> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .find(|(i, _)| *i != self.active)
+            .and_then(|(_, t)| t.location.dir().map(Path::to_path_buf))
+    }
+
+    /// The remembered view mode of the folder now shown.
+    fn restore_view(&mut self) {
+        if let Some(dir) = self.current_dir() {
+            let view = self.settings.view_for(&dir);
+            self.tab_mut().view = view;
+        }
+    }
+
+    pub fn navigate(&mut self, location: Location) {
+        // A map tab stays a map while you move through folders.
+        if let Location::Dir(dir) = &location
+            && self.tab().view != ViewMode::Map
+        {
+            let view = self.settings.view_for(dir);
+            self.tab_mut().view = view;
+        }
+        self.tab_mut().go(location, true);
+        self.path_edit = None;
+        self.reload_current();
+    }
+
+    pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {
+        if sources.is_empty() {
+            return;
+        }
+        let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
+        let c = &self.settings.copy;
+        spec.verify = c.verify.then_some(c.hash);
+        spec.conflict = c.conflict;
+        spec.buffer_size = (c.buffer_kib.clamp(64, 64 * 1024) as usize) * 1024;
+        self.copies
+            .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
+    }
+
+    pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
+        match command {
+            Command::Go(location) => self.navigate(location),
+            Command::Open(path) => self.open(path),
+            Command::OpenSelection => {
+                let selected = self.tab().selected_paths();
+                if let [one] = selected.as_slice() {
+                    self.open(one.clone());
+                } else {
+                    for p in selected {
+                        self.open_default(&p);
+                    }
+                }
+            }
+            Command::OpenWithDefault => {
+                for p in self.tab().selected_paths() {
+                    self.open_default(&p);
+                }
+            }
+            Command::Back => {
+                let tab = self.tab_mut();
+                if let Some(prev) = tab.back.pop() {
+                    let here = tab.location.clone();
+                    tab.forward.push(here);
+                    tab.go(prev, false);
+                    self.restore_view();
+                    self.reload_current();
+                }
+            }
+            Command::Forward => {
+                let tab = self.tab_mut();
+                if let Some(next) = tab.forward.pop() {
+                    let here = tab.location.clone();
+                    tab.back.push(here);
+                    tab.go(next, false);
+                    self.restore_view();
+                    self.reload_current();
+                }
+            }
+            Command::Up => {
+                if let Some(parent) = self.current_dir().and_then(|d| d.parent().map(Path::to_path_buf)) {
+                    self.navigate(Location::Dir(parent));
+                }
+            }
+            Command::Home => {
+                if let Some(home) = dirs::home_dir() {
+                    self.navigate(Location::Dir(home));
+                }
+            }
+            Command::Refresh => {
+                self.sizes.forget();
+                self.reload_current();
+                self.refresh_volumes();
+            }
+            Command::EditPath => {
+                self.path_edit = Some(
+                    self.current_dir()
+                        .map(|d| d.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                );
+                self.focus_path_edit = true;
+            }
+            Command::Find => self.focus_filter = true,
+            Command::NewTab => {
+                let location = self.tab().location.clone();
+                self.open_tab(location);
+            }
+            Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
+            Command::CloseTab(i) => self.close_tab(ctx, i),
+            Command::CloseCurrentTab => self.close_tab(ctx, self.active),
+            Command::SelectTab(i) => {
+                if i < self.tabs.len() {
+                    self.active = i;
+                }
+            }
+            Command::SelectAll => self.tab_mut().select_all(),
+            Command::NewFolder | Command::NewFile => {
+                if self.current_dir().is_some() {
+                    let folder = command == Command::NewFolder;
+                    self.prompt = Some(Prompt {
+                        kind: if folder {
+                            PromptKind::NewFolder
+                        } else {
+                            PromptKind::NewFile
+                        },
+                        text: if folder {
+                            "New Folder".into()
+                        } else {
+                            "New File.txt".into()
+                        },
+                        error: None,
+                    });
+                }
+            }
+            Command::Rename => {
+                if let [entry] = self.tab().selected_entries().as_slice() {
+                    let rename = Rename {
+                        path: entry.path.clone(),
+                        text: entry.name.clone(),
+                        focus: true,
+                    };
+                    self.tab_mut().rename = Some(rename);
+                }
+            }
+            Command::Copy | Command::Cut => {
+                let paths = self.tab().selected_paths();
+                if !paths.is_empty() {
+                    let n = paths.len();
+                    let cut = command == Command::Cut;
+                    ctx.copy_text(paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"));
+                    self.clipboard = Some(Clip { paths, cut });
+                    self.toasts.info(format!(
+                        "{} {}",
+                        if cut { "Cut" } else { "Copied" },
+                        format::items(n as u64)
+                    ));
+                }
+            }
+            Command::Paste | Command::PasteInto(_) => {
+                let target = match command {
+                    Command::PasteInto(dir) => Some(dir),
+                    _ => self.current_dir(),
+                };
+                if let (Some(clip), Some(dest)) = (self.clipboard.clone(), target) {
+                    let op = if clip.cut {
+                        ferret_copy::Op::Move
+                    } else {
+                        ferret_copy::Op::Copy
+                    };
+                    if clip.cut {
+                        self.clipboard = None;
+                    }
+                    self.start_copy(op, clip.paths, dest);
+                }
+            }
+            Command::CopyTo | Command::MoveTo => {
+                if !self.tab().selected.is_empty() {
+                    let target = self.other_dir().or_else(|| self.current_dir()).unwrap_or_default();
+                    self.prompt = Some(Prompt {
+                        kind: if command == Command::CopyTo {
+                            PromptKind::CopyTo
+                        } else {
+                            PromptKind::MoveTo
+                        },
+                        text: target.to_string_lossy().into_owned(),
+                        error: None,
+                    });
+                }
+            }
+            Command::Trash => {
+                let paths = self.tab().selected_paths();
+                if !paths.is_empty() {
+                    self.run_op(move || OpDone {
+                        result: ops::trash(&paths)
+                            .map(|()| format!("Moved {} to the trash", format::items(paths.len() as u64)))
+                            .map_err(|e| e.to_string()),
+                        select: None,
+                        rename: false,
+                    });
+                }
+            }
+            Command::DeletePermanently => {
+                let paths = self.tab().selected_paths();
+                if !paths.is_empty() {
+                    self.confirm_delete = Some(paths);
+                }
+            }
+            Command::CopyPath => {
+                let text = self
+                    .tab()
+                    .selected_paths()
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                if !text.is_empty() {
+                    ctx.copy_text(text.join("\n"));
+                    self.toasts.info("Path copied");
+                }
+            }
+            Command::ToggleFavorite(path) => {
+                self.settings.toggle_favorite(&path);
+                self.save_settings();
+                if self.tab().location == Location::Starred {
+                    self.reload_current();
+                }
+            }
+            Command::Details => {
+                let target = self
+                    .tab()
+                    .selected_paths()
+                    .first()
+                    .cloned()
+                    .or_else(|| self.current_dir());
+                if let Some(path) = target {
+                    self.details = Some(Details::open(path, self.waker.clone()));
+                }
+            }
+            Command::SetView(mode) => {
+                self.tab_mut().view = mode;
+                // The map needs one level deeper of sizes.
+                self.tab_mut().sized = false;
+                if mode == ViewMode::Map {
+                    return;
+                }
+                if let Some(dir) = self.current_dir() {
+                    self.settings
+                        .folder_views
+                        .insert(dir.to_string_lossy().into_owned(), mode);
+                }
+                self.settings.view = mode;
+                self.save_settings();
+            }
+            Command::SortBy(key) => {
+                if self.settings.sort_key == key {
+                    self.settings.sort_dir = if self.settings.sort_dir == SortDir::Asc {
+                        SortDir::Desc
+                    } else {
+                        SortDir::Asc
+                    };
+                } else {
+                    self.settings.sort_key = key;
+                    self.settings.sort_dir = SortDir::Asc;
+                }
+                let sort = self.sort();
+                for tab in &mut self.tabs {
+                    tab.resort(sort);
+                }
+                self.save_settings();
+            }
+            Command::ToggleHidden => {
+                self.settings.show_hidden = !self.settings.show_hidden;
+                self.save_settings();
+                self.reload_all();
+            }
+            Command::TogglePreview => {
+                self.settings.show_preview = !self.settings.show_preview;
+                self.save_settings();
+            }
+            Command::ToggleSidebar => self.sidebar = !self.sidebar,
+            Command::AnalyzeUsage(path) => {
+                let selected_dir = self
+                    .tab()
+                    .selected_entries()
+                    .first()
+                    .filter(|e| e.is_dir())
+                    .map(|e| e.path.clone());
+                if let Some(dir) = path.or(selected_dir).or_else(|| self.current_dir()) {
+                    self.open_tab(Location::Dir(dir));
+                    self.tab_mut().view = ViewMode::Map;
+                }
+            }
+            Command::Rescan => {
+                if let Some(dir) = self.current_dir() {
+                    let depth = if self.tab().view == ViewMode::Map { 2 } else { 1 };
+                    self.sizes.measure(&dir, depth, true);
+                }
+            }
+            Command::ZoomIn => self.set_ui_scale(ctx, step_scale(self.settings.ui_scale, 1)),
+            Command::ZoomOut => self.set_ui_scale(ctx, step_scale(self.settings.ui_scale, -1)),
+            Command::ZoomReset => self.set_ui_scale(ctx, 100),
+            Command::Settings => self.settings_open = true,
+            Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
+            Command::Quit => apply_window_action(ctx, WindowAction::Close),
+        }
+    }
+
+    fn open_tab(&mut self, location: Location) {
+        let view = location
+            .dir()
+            .map(|d| self.settings.view_for(d))
+            .unwrap_or(self.settings.view);
+        self.tabs.push(Tab::new(location, view));
+        self.active = self.tabs.len() - 1;
+        self.reload_current();
+    }
+
+    fn close_tab(&mut self, ctx: &egui::Context, i: usize) {
+        if self.tabs.len() <= 1 {
+            apply_window_action(ctx, WindowAction::Close);
+            return;
+        }
+        if i < self.tabs.len() {
+            self.tabs.remove(i);
+            if self.active >= self.tabs.len() || self.active > i {
+                self.active = self.active.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Opens a folder in place or a file with its default application. The kind comes
+    /// from the listing, so no file-system call happens here.
+    pub fn open(&mut self, path: PathBuf) {
+        let is_dir = self.tab().shown().iter().find(|e| e.path == path).map(|e| e.is_dir());
+        if is_dir == Some(true) {
+            self.navigate(Location::Dir(path));
+        } else {
+            self.open_default(&path);
+        }
+    }
+
+    pub fn open_default(&mut self, path: &Path) {
+        let path = path.to_path_buf();
+        self.run_op(move || OpDone {
+            result: open::that_detached(&path)
+                .map(|()| String::new())
+                .map_err(|e| format!("{}: {e}", path.display())),
+            select: None,
+            rename: false,
+        });
+    }
+
+    pub fn submit_prompt(&mut self) {
+        let Some(prompt) = self.prompt.take() else { return };
+        let Some(dir) = self.current_dir() else { return };
+        let text = prompt.text.trim().to_owned();
+        match prompt.kind {
+            PromptKind::NewFolder | PromptKind::NewFile => {
+                let folder = prompt.kind == PromptKind::NewFolder;
+                self.run_op(move || {
+                    let made = if folder {
+                        ops::create_dir(&dir, &text)
+                    } else {
+                        ops::create_file(&dir, &text)
+                    };
+                    match made {
+                        Ok(path) => OpDone {
+                            result: Ok(String::new()),
+                            select: Some(path),
+                            rename: false,
+                        },
+                        Err(e) => OpDone {
+                            result: Err(e.to_string()),
+                            select: None,
+                            rename: false,
+                        },
+                    }
+                });
+            }
+            PromptKind::CopyTo | PromptKind::MoveTo => {
+                let dest = PathBuf::from(&text);
+                if !dest.is_dir() {
+                    self.prompt = Some(Prompt {
+                        error: Some("Not a folder".into()),
+                        ..prompt
+                    });
+                    return;
+                }
+                let op = if prompt.kind == PromptKind::CopyTo {
+                    ferret_copy::Op::Copy
+                } else {
+                    ferret_copy::Op::Move
+                };
+                let sources = self.tab().selected_paths();
+                self.start_copy(op, sources, dest);
+            }
+        }
+    }
+
+    pub fn commit_rename(&mut self) {
+        let Some(rename) = self.tab_mut().rename.take() else {
+            return;
+        };
+        let current = rename
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if rename.text.trim() == current || rename.text.trim().is_empty() {
+            return;
+        }
+        self.run_op(move || match ops::rename(&rename.path, &rename.text) {
+            Ok(path) => OpDone {
+                result: Ok(String::new()),
+                select: Some(path),
+                rename: false,
+            },
+            Err(e) => OpDone {
+                result: Err(e.to_string()),
+                select: None,
+                rename: false,
+            },
+        });
+    }
+
+    pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
+        self.run_op(move || OpDone {
+            result: ops::delete_permanently(&paths)
+                .map(|()| format!("Deleted {}", format::items(paths.len() as u64)))
+                .map_err(|e| e.to_string()),
+            select: None,
+            rename: false,
+        });
+    }
+
+    /// Drains every worker. Called once per frame from `logic`.
+    fn poll_workers(&mut self, ctx: &egui::Context) {
+        let sort = self.sort();
+        let (sizes_changed, measured) = self.sizes.poll();
+        for tab in &mut self.tabs {
+            let loaded = tab.poll(sort);
+            if loaded || sizes_changed {
+                fill_totals(tab, &self.sizes);
+            }
+            // Re-sort by size once the sizes are in (not while they arrive: rows
+            // jumping around under the pointer would be worse than a late order).
+            let finished = tab.location.dir().is_some_and(|d| measured.iter().any(|m| m == d));
+            if sort.0 == SortKey::Size && (finished || (loaded && !self.sizes.is_measuring_dir(tab))) {
+                tab.resort(sort);
+            }
+        }
+        // Measure the folders of the tab in front once its listing is in.
+        let map = self.tab().view == ViewMode::Map;
+        let tab = &self.tabs[self.active];
+        if !tab.sized
+            && tab.loading.is_none()
+            && let Some(dir) = tab.location.dir().map(Path::to_path_buf)
+        {
+            self.sizes.measure(&dir, if map { 2 } else { 1 }, false);
+            self.tabs[self.active].sized = true;
+        }
+        if self.sizes.busy() {
+            // The loading dots move.
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        }
+        if let Some(job) = &self.volumes_job
+            && let Some(v) = job.drain().pop()
+        {
+            self.volumes = v;
+            self.volumes_job = None;
+        }
+        let mut finished = Vec::new();
+        self.op_jobs.retain(|job| {
+            let msgs = job.drain();
+            let done = !msgs.is_empty();
+            finished.extend(msgs);
+            !done
+        });
+        let any_op = !finished.is_empty();
+        for done in finished {
+            if let Some(path) = done.select {
+                let tab = self.tab_mut();
+                tab.select_after_load = Some(path.clone());
+                if done.rename {
+                    let text = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    tab.rename = Some(Rename {
+                        path,
+                        text,
+                        focus: true,
+                    });
+                }
+            }
+            self.toast_result(done.result);
+        }
+        if any_op {
+            self.sizes.forget();
+            self.reload_all();
+        }
+        // Copy jobs: reload the folders when one finishes.
+        let mut copy_finished = false;
+        for copy in &mut self.copies {
+            copy_finished |= copy.poll();
+        }
+        if copy_finished {
+            self.sizes.forget();
+            self.reload_all();
+            self.refresh_volumes();
+        }
+        self.preview_poll(ctx);
+        if let Some(details) = &mut self.details {
+            details.poll();
+        }
+        self.thumbs.poll(ctx);
+        self.poll_plugins();
+        if self.theme_changes.try_recv().is_ok() {
+            let dir = self.themes_dir();
+            let (themes, errors) = themes::load_all(dir.as_deref());
+            self.custom_themes = themes;
+            for e in &errors {
+                self.toasts.warning(format!("Theme: {e}"));
+            }
+            self.theme_errors = errors;
+            self.apply_appearance(ctx);
+        }
+    }
+
+    /// Ctrl+V: our own clipboard when the system text is what we put there; otherwise
+    /// paths copied by another file manager (`x-special/gnome-copied-files`, `file://`
+    /// URIs, or plain absolute paths, one per line).
+    pub fn paste_text(&mut self, ctx: &egui::Context, text: &str) {
+        let ours = self.clipboard.as_ref().map(|c| {
+            c.paths
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        if self.clipboard.is_some() && (ours.as_deref() == Some(text.trim()) || text.trim().is_empty()) {
+            self.handle(ctx, Command::Paste);
+            return;
+        }
+        if let Some(clip) = parse_clipboard_paths(text) {
+            self.clipboard = Some(clip);
+            self.handle(ctx, Command::Paste);
+        } else if self.clipboard.is_some() {
+            self.handle(ctx, Command::Paste);
+        }
+    }
+
+    fn keyboard(&mut self, ctx: &egui::Context) {
+        let modal =
+            self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
+        if modal {
+            return;
+        }
+        if let Some(command) = self.global_keys.command_cloned(ctx) {
+            self.handle(ctx, command);
+            return;
+        }
+        // Mouse side buttons: back / forward, like every file manager.
+        let (back, forward) = ctx.input(|i| {
+            (
+                i.pointer.button_pressed(egui::PointerButton::Extra1),
+                i.pointer.button_pressed(egui::PointerButton::Extra2),
+            )
+        });
+        if back {
+            self.handle(ctx, Command::Back);
+        }
+        if forward {
+            self.handle(ctx, Command::Forward);
+        }
+        if ctx.egui_wants_keyboard_input() || self.tab().rename.is_some() {
+            return;
+        }
+        // egui-winit turns Ctrl+C / Ctrl+X / Ctrl+V into clipboard events, not key presses.
+        let clip_events: Vec<egui::Event> = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter(|e| matches!(e, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_)))
+                .cloned()
+                .collect()
+        });
+        for event in clip_events {
+            match event {
+                egui::Event::Copy => self.handle(ctx, Command::Copy),
+                egui::Event::Cut => self.handle(ctx, Command::Cut),
+                egui::Event::Paste(text) => self.paste_text(ctx, &text),
+                _ => {}
+            }
+        }
+        if let Some(command) = self.list_keys.command_cloned(ctx) {
+            self.handle(ctx, command);
+            return;
+        }
+        let (up, down, home, end, pgup, pgdn, shift) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::Home),
+                i.key_pressed(egui::Key::End),
+                i.key_pressed(egui::Key::PageUp),
+                i.key_pressed(egui::Key::PageDown),
+                i.modifiers.shift,
+            )
+        });
+        let grid = self.tab().view == ViewMode::Grid;
+        let (left, right) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft),
+                i.key_pressed(egui::Key::ArrowRight),
+            )
+        });
+        let step: isize = if grid {
+            crate::views::grid_columns(ctx).max(1) as isize
+        } else {
+            1
+        };
+        let tab = self.tab_mut();
+        if up {
+            tab.move_cursor(-step, shift);
+        } else if down {
+            tab.move_cursor(step, shift);
+        } else if grid && left {
+            tab.move_cursor(-1, shift);
+        } else if grid && right {
+            tab.move_cursor(1, shift);
+        } else if home {
+            tab.move_cursor(-isize::MAX / 2, shift);
+        } else if end {
+            tab.move_cursor(isize::MAX / 2, shift);
+        } else if pgup {
+            tab.move_cursor(-20, shift);
+        } else if pgdn {
+            tab.move_cursor(20, shift);
+        }
+    }
+}
+
+/// Parses file paths from clipboard text. `None` when it holds no absolute path.
+pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
+    let mut cut = false;
+    let mut paths = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match line {
+            "x-special/gnome-copied-files" | "copy" => {}
+            "cut" => cut = true,
+            _ => {
+                let raw = match line.strip_prefix("file://") {
+                    Some(rest) => ferret_core::places::percent_decode(rest),
+                    None => line.to_owned(),
+                };
+                let path = PathBuf::from(raw);
+                if !path.is_absolute() {
+                    return None;
+                }
+                paths.push(path);
+            }
+        }
+    }
+    (!paths.is_empty()).then_some(Clip { paths, cut })
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.theme.sync_system(ctx);
+        self.poll_workers(ctx);
+        self.keyboard(ctx);
+        self.preview_follow_selection();
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        for command in show_workbench(ui, self) {
+            self.handle(&ctx, command);
+        }
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.theme.clear_color()
+    }
+}
+
+impl WorkbenchApp for App {
+    type Command = Command;
+
+    fn sidebar_visible(&self) -> bool {
+        self.sidebar
+    }
+    fn sidebar_width(&self) -> f32 {
+        224.0
+    }
+    fn tab_strip_visible(&self) -> bool {
+        true
+    }
+    fn status_bar_visible(&self) -> bool {
+        true
+    }
+    fn right_panel_visible(&self) -> bool {
+        self.settings.show_preview
+    }
+    fn right_panel_width(&self) -> f32 {
+        300.0
+    }
+    fn title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_title_bar(ui)
+    }
+    fn sidebar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_sidebar(ui)
+    }
+    fn tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_tab_strip(ui)
+    }
+    fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_central(ui)
+    }
+    fn right_panel(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_preview(ui)
+    }
+    fn status_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_status_bar(ui)
+    }
+    fn overlays(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.ui_overlays(ui)
+    }
+}
+
+/// The offered interface scale `direction` steps away from `current` (which need not be
+/// one of the offered ones), held at both ends.
+pub fn step_scale(current: u16, direction: i8) -> u16 {
+    let scales = ferret_core::settings::UI_SCALES;
+    if direction > 0 {
+        scales
+            .iter()
+            .copied()
+            .find(|&s| s > current)
+            .unwrap_or(scales[scales.len() - 1])
+    } else {
+        scales.iter().rev().copied().find(|&s| s < current).unwrap_or(scales[0])
+    }
+}
+
+/// Puts the known folder sizes into a tab's entries (for the size column and sorting).
+fn fill_totals(tab: &mut Tab, sizes: &crate::sizes::Sizes) {
+    for entry in &mut tab.entries {
+        if entry.is_dir() {
+            entry.total = sizes.totals(&entry.path).map(|t| t.bytes);
+        }
+    }
+}
