@@ -1,0 +1,6 @@
+# Keep target/ small: no incremental caches, no debug info.
+[build]
+incremental = false
+
+[term]
+progress.when = "auto"
