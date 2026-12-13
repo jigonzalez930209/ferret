@@ -13,6 +13,7 @@ app="dist/${name}/Ferret.app"
 rm -rf "dist/${name}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/ferret "$app/Contents/MacOS/"
+cp packaging/macos/ferret.icns "$app/Contents/Resources/"
 cp -r plugins themes "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,6 +26,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${version}</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleExecutable</key><string>ferret</string>
+  <key>CFBundleIconFile</key><string>ferret.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
