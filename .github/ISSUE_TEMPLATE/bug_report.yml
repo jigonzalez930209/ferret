@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in Ferret does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open a folder with …\n2. Press …"
+  - type: input
+    id: version
+    attributes:
+      label: Ferret version
+      placeholder: "0.1.0 (Help › About, or the release you downloaded)"
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux (Wayland), Linux (X11), Windows, macOS]
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run with `RUST_LOG=debug ferret` and paste the relevant lines.
+      render: text
