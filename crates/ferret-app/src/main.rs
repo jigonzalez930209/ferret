@@ -23,11 +23,24 @@ fn main() -> eframe::Result {
         .nth(1)
         .map(PathBuf::from)
         .and_then(|p| p.canonicalize().ok());
+    let initial_settings = ferret_core::settings::load();
     let mut options = crisol::native_options("Ferret");
     let mut viewport = options
         .viewport
         .with_app_id("ferret")
         .with_min_inner_size([720.0, 480.0]);
+    if let Some([w, h]) = initial_settings.window_size {
+        viewport = viewport.with_inner_size([f32::from(w.max(720)), f32::from(h.max(480))]);
+    }
+    if let Some([x, y]) = initial_settings.window_pos
+        && (-10_000..=20_000).contains(&x)
+        && (-10_000..=20_000).contains(&y)
+    {
+        viewport = viewport.with_position([x as f32, y as f32]);
+    }
+    if initial_settings.window_maximized {
+        viewport = viewport.with_maximized(true);
+    }
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
