@@ -9,7 +9,7 @@ toolbar button or **View › Previewer**.
 | Markdown | Headings, paragraphs, lists, quotes and code blocks |
 | Images | A scaled preview (files up to 80 MB) and the original size |
 | Binary files | A hex and ASCII dump of the first bytes |
-| Folders | The number of items and the first names |
+| Folders | Structured list of folders and files with icons and sizes (or item counts); double-click to open |
 | Plugin formats | Whatever an enabled [previewer plugin](/plugins/) renders, such as CSV tables |
 
 Below the preview: size, permissions and modification time, plus **Details** and
