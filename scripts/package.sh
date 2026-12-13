@@ -16,6 +16,10 @@ cp -r themes "$out/share/ferret/themes"
 cp packaging/linux/ferret.desktop "$out/share/applications/"
 mkdir -p "$out/share/icons/hicolor/scalable/apps"
 cp packaging/linux/ferret.svg "$out/share/icons/hicolor/scalable/apps/"
+for sz in 32 64 128 256 512; do
+  mkdir -p "$out/share/icons/hicolor/${sz}x${sz}/apps"
+  cp "packaging/linux/icons/${sz}.png" "$out/share/icons/hicolor/${sz}x${sz}/apps/ferret.png"
+done
 cp LICENSE-MIT LICENSE-APACHE README.md "$out/"
 if [[ "${1:-}" == "install" ]]; then
   prefix="${PREFIX:-$HOME/.local}"
