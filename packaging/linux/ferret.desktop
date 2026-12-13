@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ferret
+GenericName=File Explorer
+Comment=Fast native file explorer with a built-in copier
+Exec=ferret %U
+Icon=ferret
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+StartupWMClass=ferret
