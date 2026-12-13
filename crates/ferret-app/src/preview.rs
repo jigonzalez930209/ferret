@@ -138,7 +138,7 @@ impl App {
         );
         ui.add_space(6.0);
         let body_height = (ui.available_height() - 150.0).max(120.0);
-        let mut open_target: Option<PathBuf> = None;
+        let mut action: Option<PreviewAction> = None;
         let light = !self.is_dark();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
         egui::Frame::new()
@@ -166,13 +166,19 @@ impl App {
                         ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                     }
                     Ok(Body::Core(Preview::Folder { items, entries })) => {
-                        open_target = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
+                        action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
                     }
                     Ok(Body::Core(body)) => show_body(ui, body, self.preview.texture.as_ref(), t.text_muted),
                 });
             });
-        if let Some(target) = open_target {
-            commands.push(Command::Open(target));
+        match action {
+            Some(PreviewAction::OpenFile(target)) => commands.push(Command::Open(target)),
+            Some(PreviewAction::LaunchFolder { path, label, rect }) => {
+                let now = ui.input(|i| i.time);
+                self.anim.ripple(rect.center(), t.accent, now);
+                self.anim.start_window_launch(path, label, rect, now);
+            }
+            None => {}
         }
         ui.add_space(8.0);
         egui::Grid::new("preview-meta")
@@ -321,6 +327,15 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
     }
 }
 
+enum PreviewAction {
+    OpenFile(PathBuf),
+    LaunchFolder {
+        path: PathBuf,
+        label: String,
+        rect: egui::Rect,
+    },
+}
+
 fn show_folder_preview(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
@@ -329,8 +344,8 @@ fn show_folder_preview(
     items: u64,
     entries: &[preview::FolderEntry],
     t: &crisol::Theme,
-) -> Option<PathBuf> {
-    let mut open_target = None;
+) -> Option<PreviewAction> {
+    let mut action = None;
     let width = ui.available_width();
     let header_h = 18.0f32.max((crate::fonts::size(ui.ctx(), 11.0) * 1.6).round());
     let (hrect, _) = ui.allocate_exact_size(egui::vec2(width, header_h), egui::Sense::hover());
@@ -366,6 +381,13 @@ fn show_folder_preview(
         let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::click());
         if resp.hovered() {
             ui.painter().rect_filled(rect, radius, t.hover);
+            if entry.is_dir {
+                let bar = egui::Rect::from_min_size(
+                    egui::pos2(rect.left() + 1.0, rect.top() + 4.0),
+                    egui::vec2(2.5, rect.height() - 8.0),
+                );
+                ui.painter().rect_filled(bar, 1.5, t.accent);
+            }
         }
         let icon_id = if entry.is_dir {
             icons.material.folder_icon(&entry.name, false, false, light)
@@ -374,12 +396,22 @@ fn show_folder_preview(
         };
         if let Some(tex) = icons.material.texture_sized(ui.ctx(), &icon_id, light, 16.0) {
             let icon_rect =
-                egui::Rect::from_center_size(egui::pos2(rect.left() + 10.0, rect.center().y), egui::vec2(16.0, 16.0));
+                egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(16.0, 16.0));
             ui.painter().image(
                 tex.id(),
                 icon_rect,
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 Color32::WHITE,
+            );
+        }
+        let hint_w = if resp.hovered() && entry.is_dir { 16.0 } else { 0.0 };
+        if hint_w > 0.0 {
+            icons.paint(
+                ui,
+                "external-link",
+                egui::pos2(rect.right() - 10.0, rect.center().y),
+                12.0,
+                t.accent,
             );
         }
         let size_str = if entry.is_dir {
@@ -394,19 +426,37 @@ fn show_folder_preview(
         let size_g = crate::fonts::one_line(ui, &size_str, mono_font.clone(), t.text_muted, (width * 0.4).max(32.0));
         let size_w = size_g.size().x;
         ui.painter().galley(
-            egui::pos2(rect.right() - 4.0 - size_w, rect.center().y - size_g.size().y * 0.5),
+            egui::pos2(
+                rect.right() - 4.0 - hint_w - size_w,
+                rect.center().y - size_g.size().y * 0.5,
+            ),
             size_g,
             t.text_muted,
         );
-        let name_max = (rect.width() - 32.0 - size_w - 8.0).max(20.0);
+        let name_max = (rect.width() - 34.0 - hint_w - size_w - 8.0).max(20.0);
         let name_g = crate::fonts::one_line(ui, &entry.name, name_font.clone(), t.text, name_max);
         ui.painter().galley(
-            egui::pos2(rect.left() + 24.0, rect.center().y - name_g.size().y * 0.5),
+            egui::pos2(rect.left() + 25.0, rect.center().y - name_g.size().y * 0.5),
             name_g,
             t.text,
         );
+        let acc_name = format!("{} (preview)", entry.name);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &acc_name));
+        let resp = if entry.is_dir {
+            resp.on_hover_text("Double-click to open in a new window")
+        } else {
+            resp
+        };
         if resp.double_clicked() {
-            open_target = Some(entry.path.clone());
+            action = Some(if entry.is_dir {
+                PreviewAction::LaunchFolder {
+                    path: entry.path.clone(),
+                    label: entry.name.clone(),
+                    rect,
+                }
+            } else {
+                PreviewAction::OpenFile(entry.path.clone())
+            });
         }
     }
 
@@ -418,5 +468,5 @@ fn show_folder_preview(
                 .size(crate::fonts::size(ui.ctx(), 11.5)),
         );
     }
-    open_target
+    action
 }
