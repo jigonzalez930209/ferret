@@ -1,0 +1,38 @@
+[package]
+name = "ferret-app"
+description = "Ferret: a fast native file explorer built on crisol."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ferret"
+path = "src/main.rs"
+
+[lib]
+name = "ferret_app"
+path = "src/lib.rs"
+
+[dependencies]
+crisol.workspace = true
+ferret-core.workspace = true
+ferret-copy.workspace = true
+ferret-plugins.workspace = true
+crossbeam-channel.workspace = true
+serde_json.workspace = true
+log.workspace = true
+env_logger.workspace = true
+dirs.workspace = true
+open.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+image.workspace = true
+
+[lints]
+workspace = true
