@@ -35,7 +35,7 @@ serde.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
 
 [lints]
 workspace = true
