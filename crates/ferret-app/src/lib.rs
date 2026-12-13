@@ -18,6 +18,8 @@ pub mod sizes;
 pub mod tab;
 pub mod themes;
 pub mod thumbs;
+pub mod update_ui;
+pub mod updater;
 pub mod views;
 
 pub use app::App;
