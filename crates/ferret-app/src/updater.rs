@@ -275,15 +275,33 @@ pub fn select_asset(manifest: &UpdateManifest) -> Option<&UpdateAsset> {
 }
 
 pub fn select_asset_for_target<'a>(manifest: &'a UpdateManifest, os: &str, arch: &str) -> Option<&'a UpdateAsset> {
-    let suffix = match (os, arch) {
-        ("linux", "x86_64") => "linux-x86_64.tar.gz",
-        ("linux", "aarch64") => "linux-aarch64.tar.gz",
-        ("windows", _) => "windows-x86_64.zip",
-        ("macos", "aarch64") => "macos-aarch64.zip",
-        ("macos", "x86_64") => "macos-x86_64.zip",
+    let suffixes: &[&str] = match (os, arch) {
+        ("linux", "x86_64") => &[
+            "linux-x86_64.tar.gz",
+            "linux-x86_64.AppImage",
+            "_amd64.deb",
+            ".x86_64.rpm",
+            "linux-x86_64.flatpak",
+        ],
+        ("linux", "aarch64") => &[
+            "linux-aarch64.tar.gz",
+            "linux-aarch64.AppImage",
+            "_arm64.deb",
+            ".aarch64.rpm",
+        ],
+        ("windows", _) => &[
+            "windows-x86_64.zip",
+            "windows-x86_64.msi",
+            "windows-x86_64-setup.exe",
+            "windows-x86_64.exe",
+        ],
+        ("macos", "aarch64") => &["macos-aarch64.zip", "macos-aarch64.dmg", "macos-aarch64.pkg"],
+        ("macos", "x86_64") => &["macos-x86_64.zip", "macos-x86_64.dmg", "macos-x86_64.pkg"],
         _ => return None,
     };
-    manifest.assets.iter().find(|asset| asset.name.ends_with(suffix))
+    suffixes
+        .iter()
+        .find_map(|suffix| manifest.assets.iter().find(|asset| asset.name.ends_with(suffix)))
 }
 
 /// Whether the downloaded archive can be installed automatically on this OS.
