@@ -1,0 +1,23 @@
+# Ferret Light: the design-system light palette (GitHub family).
+name = "Ferret Light"
+dark = false
+
+[colors]
+background = "#ffffff"
+surface = "#f6f8fa"
+surface_raised = "#ffffff"
+sunken = "#f6f8fa"
+text = "#1f2328"
+text_muted = "#656d76"
+accent = "#0969da"
+accent_text = "#ffffff"
+border = "#d0d7de"
+selection = "#ddf4ff"
+hover = "#eaeef2"
+danger = "#cf222e"
+warning = "#9a6700"
+success = "#1a7f37"
+done = "#8250df"
+link = "#0969da"
+scrollbar = "#8c959f"
+focus = "#0969da"
