@@ -32,7 +32,7 @@ fn main() {
             }
         }
         if p.previews(ext) {
-            match p.render_preview(&file, Duration::from_secs(10)) {
+            match p.render_preview(&file, false, Duration::from_secs(10)) {
                 Ok(r) => println!("{}", r.text.unwrap_or_default()),
                 Err(e) => println!("preview: {e}"),
             }
