@@ -104,3 +104,55 @@ jobs:
             if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
           done
           gh release upload "$TAG" "${files[@]}" dist/*.sha256 --clobber
+
+  manifest:
+    name: Update manifest (latest.json)
+    needs: [release, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Build and upload latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p sums
+          gh release download "$TAG" --pattern '*.sha256' --dir sums
+          gh release view "$TAG" --json assets,body,isPrerelease > release.json
+          python3 - <<'PY'
+          import glob, json, os
+
+          tag = os.environ["TAG"]
+          version = tag.lstrip("v")
+          with open("release.json", encoding="utf-8") as f:
+              rel = json.load(f)
+
+          sums = {}
+          for path in glob.glob("sums/*.sha256"):
+              with open(path, encoding="utf-8") as f:
+                  parts = f.read().strip().split()
+              if parts:
+                  asset_name = os.path.basename(path)[:-len(".sha256")]
+                  sums[asset_name] = parts[0].lower()
+
+          assets = []
+          for a in rel.get("assets", []):
+              name = a["name"]
+              if name in sums:
+                  assets.append({
+                      "name": name,
+                      "url": a["url"],
+                      "sha256": sums[name],
+                      "size": a.get("size", 0),
+                  })
+
+          manifest = {
+              "version": version,
+              "notes": (rel.get("body") or "").strip(),
+              "channel": "beta" if rel.get("isPrerelease") else "stable",
+              "assets": assets,
+          }
+          with open("latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          gh release upload "$TAG" latest.json --clobber
