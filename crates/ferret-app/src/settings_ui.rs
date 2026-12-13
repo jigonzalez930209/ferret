@@ -1,0 +1,506 @@
+//! Settings dialog: appearance and themes, plugins, shortcuts, copy engine, general.
+use crisol::components::prelude::*;
+use crisol::egui::{self, Color32, RichText, Sense, vec2};
+use crisol::{Theme, ThemeId, theme};
+use ferret_core::props::HashAlgo;
+use ferret_core::settings::{ConflictPolicy, TEXT_SIZES, UI_SCALES, ViewMode};
+
+use crate::app::{App, SettingsPage};
+use crate::commands::SHORTCUTS;
+use crate::themes;
+
+const PAGES: [(SettingsPage, &str, &str); 5] = [
+    (SettingsPage::Appearance, "palette", "Themes & Mode"),
+    (SettingsPage::Plugins, "puzzle", "Plugins"),
+    (SettingsPage::Shortcuts, "keyboard", "Shortcuts"),
+    (SettingsPage::Copy, "zap", "Copy Engine"),
+    (SettingsPage::General, "settings", "General"),
+];
+
+/// A theme card: a swatch strip of the theme's own colors, name and family.
+fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, active: bool) -> bool {
+    let t = theme::current(ui.ctx());
+    let scale = crisol::style::get(ui.ctx()).text_scale().max(1.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(160.0 * scale, 92.0 * scale), Sense::click());
+    let radius = crisol::style::get(ui.ctx()).container();
+    ui.painter().rect_filled(rect, radius, tokens.background);
+    let stroke = if active {
+        egui::Stroke::new(2.0, t.focus)
+    } else {
+        egui::Stroke::new(1.0, t.border)
+    };
+    ui.painter().rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
+    let side = egui::Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(36.0, 40.0));
+    ui.painter().rect_filled(side, 3.0, tokens.surface);
+    for (i, c) in [tokens.accent, tokens.text, tokens.text_muted, tokens.success]
+        .into_iter()
+        .enumerate()
+    {
+        let bar = egui::Rect::from_min_size(
+            rect.min + vec2(52.0, 10.0 + i as f32 * 9.0),
+            vec2(80.0 - i as f32 * 14.0, 5.0),
+        );
+        ui.painter().rect_filled(bar, 2.0, c);
+    }
+    let text_width = rect.width() - 16.0;
+    let title = crate::fonts::one_line(
+        ui,
+        name,
+        crate::fonts::proportional(ui.ctx(), 13.0),
+        tokens.text,
+        text_width,
+    );
+    let title_pos = rect.left_bottom() + vec2(8.0, -28.0 * scale - title.size().y / 2.0);
+    ui.painter().galley(title_pos, title, tokens.text);
+    let sub = if active {
+        format!("{family} · Active")
+    } else {
+        family.to_owned()
+    };
+    let sub = crate::fonts::one_line(
+        ui,
+        &sub,
+        crate::fonts::proportional(ui.ctx(), 11.0),
+        tokens.text_muted,
+        text_width,
+    );
+    let sub_pos = rect.left_bottom() + vec2(8.0, -12.0 * scale - sub.size().y / 2.0);
+    ui.painter().galley(sub_pos, sub, tokens.text_muted);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, active, name));
+    response.clicked()
+}
+
+impl App {
+    pub fn ui_settings(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = true;
+        // Wider with larger text, but never wider than the window.
+        let scale = crisol::style::get(ctx).text_scale().max(1.0);
+        let width = (780.0 * scale).min(ctx.content_rect().width() - 32.0);
+        Dialog::new("ferret-settings", "Settings", &mut open)
+            .width(width)
+            .show(ctx, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(170.0 * scale);
+                        for (page, icon, label) in PAGES {
+                            if crate::chrome::place_row(ui, &mut self.icons, icon, label, self.settings_page == page)
+                                .clicked()
+                            {
+                                self.settings_page = page;
+                            }
+                        }
+                    });
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.set_min_height(440.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(520.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| match self.settings_page {
+                                SettingsPage::Appearance => self.page_appearance(ui),
+                                SettingsPage::Plugins => self.page_plugins(ui),
+                                SettingsPage::Shortcuts => page_shortcuts(ui),
+                                SettingsPage::Copy => self.page_copy(ui),
+                                SettingsPage::General => self.page_general(ui),
+                            });
+                    });
+                });
+            });
+        if !open {
+            self.settings_open = false;
+        }
+    }
+
+    fn page_appearance(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let t = theme::current(&ctx);
+        Label::new("Appearance, Themes and Plugins").strong().show(ui);
+        ui.add_space(6.0);
+        let mut follow = self.theme.follow_system();
+        if Switch::new(&mut follow)
+            .label("Follow the system light / dark mode")
+            .show(ui)
+        {
+            self.theme.set_follow_system(&ctx, follow);
+            self.save_settings();
+        }
+        let mut reduced = self.theme.reduced_motion();
+        if Switch::new(&mut reduced).label("Reduce motion").show(ui) {
+            self.theme.set_reduced_motion(&ctx, reduced);
+            self.save_settings();
+        }
+        ui.add_space(8.0);
+        Label::new("Built-in themes").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let custom_active = self.settings.theme.strip_prefix("custom:").map(str::to_owned);
+        ui.horizontal_wrapped(|ui| {
+            for id in ThemeId::ALL {
+                let active = custom_active.is_none() && self.theme.requested() == id;
+                if theme_card(ui, &Theme::for_id(id), id.label(), id.family(), active) {
+                    self.set_builtin_theme(&ctx, id);
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            Label::new("Custom themes").size(Size::Sm).tone(Tone::Muted).show(ui);
+            if let Some(dir) = self.themes_dir()
+                && Button::new("Open themes folder")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+            {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open::that_detached(&dir);
+            }
+        });
+        ui.label(
+            RichText::new("Drop a .toml theme in the themes folder; it is loaded without restarting.")
+                .size(crate::fonts::size(ui.ctx(), 11.5))
+                .color(t.text_muted),
+        );
+        let customs = self.custom_themes.clone();
+        ui.horizontal_wrapped(|ui| {
+            for theme in &customs {
+                let active = custom_active.as_deref() == Some(theme.id.as_str());
+                let family = if theme.file.dark {
+                    "Custom · Dark"
+                } else {
+                    "Custom · Light"
+                };
+                if theme_card(ui, &themes::to_crisol(theme), &theme.file.name, family, active) {
+                    self.set_custom_theme(&ctx, &theme.id);
+                }
+            }
+        });
+        for e in &self.theme_errors {
+            ui.label(
+                RichText::new(e)
+                    .color(t.danger)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
+            );
+        }
+        ui.add_space(8.0);
+        Label::new("Accent and density")
+            .size(Size::Sm)
+            .tone(Tone::Muted)
+            .show(ui);
+        ui.horizontal_wrapped(|ui| {
+            let accents: [(Option<&str>, &str); 6] = [
+                (None, "Theme"),
+                (Some("#58a6ff"), "Blue"),
+                (Some("#8250df"), "Purple"),
+                (Some("#1a7f37"), "Green"),
+                (Some("#e06c2b"), "Orange"),
+                (Some("#cf222e"), "Red"),
+            ];
+            for (hex, name) in accents {
+                let selected = self.settings.accent.as_deref() == hex;
+                let color = hex
+                    .and_then(ferret_core::theme_file::parse_hex)
+                    .map(|[r, g, b]| Color32::from_rgb(r, g, b));
+                let (rect, r) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                ui.painter()
+                    .circle_filled(rect.center(), 9.0, color.unwrap_or(t.accent));
+                if selected {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 11.0, egui::Stroke::new(2.0, t.text));
+                }
+                if r.on_hover_text(name).clicked() {
+                    self.settings.accent = hex.map(str::to_owned);
+                    self.apply_appearance(&ctx);
+                    self.save_settings();
+                }
+            }
+            ui.add_space(16.0);
+            let options = [
+                ("compact".to_owned(), "Compact".to_owned()),
+                ("default".to_owned(), "Default".to_owned()),
+                ("comfortable".to_owned(), "Comfortable".to_owned()),
+            ];
+            let mut density = self.settings.density.clone();
+            let labels: Vec<(usize, String)> = options.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
+            let mut index = options.iter().position(|(k, _)| *k == density).unwrap_or(1);
+            if Select::new("Density", &mut index, &labels).width(140.0).show(ui) {
+                density = options.get(index).map(|o| o.0.clone()).unwrap_or_default();
+                self.settings.density = density;
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+        });
+        ui.add_space(8.0);
+        Label::new("Size").size(Size::Sm).tone(Tone::Muted).show(ui);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(percent) = percent_select(ui, "Text size", &TEXT_SIZES, self.settings.text_size) {
+                self.set_text_size(&ctx, percent);
+            }
+            ui.add_space(16.0);
+            if let Some(percent) = percent_select(ui, "Interface scale", &UI_SCALES, self.settings.ui_scale) {
+                self.set_ui_scale(&ctx, percent);
+            }
+        });
+        ui.label(
+            RichText::new(
+                "Text size changes only the letters; interface scale enlarges everything (Ctrl++ / Ctrl+- / Ctrl+0).",
+            )
+            .color(t.text_muted)
+            .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+    }
+
+    fn page_plugins(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        ui.horizontal(|ui| {
+            Label::new("Plugins").strong().show(ui);
+            if Button::new("Rescan")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.rediscover_plugins();
+            }
+            if let Some(dir) = ferret_core::settings::data_dir().map(|d| d.join("plugins"))
+                && Button::new("Open plugins folder")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+            {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open::that_detached(&dir);
+            }
+        });
+        ui.label(
+            RichText::new(
+                "Plugins are external programs described by plugin.toml. They run only when enabled, \
+                 one request at a time, with a timeout.",
+            )
+            .size(crate::fonts::size(ui.ctx(), 11.5))
+            .color(t.text_muted),
+        );
+        ui.add_space(6.0);
+        if self.plugins.is_empty() {
+            ui.label(RichText::new("No plugins found.").color(t.text_muted));
+        }
+        let plugins = self.plugins.clone();
+        let mut changed = false;
+        for p in &plugins {
+            let m = &p.manifest;
+            Card::new().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(format!("{}  {}", m.name, m.version)).strong());
+                        if !m.description.is_empty() {
+                            ui.label(
+                                RichText::new(&m.description)
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        let mut points = Vec::new();
+                        for a in &m.actions {
+                            points.push(format!("menu: {}", a.title));
+                        }
+                        for pv in &m.previewers {
+                            points.push(format!("previews: {}", pv.extensions.join(", ")));
+                        }
+                        ui.label(
+                            RichText::new(points.join(" · "))
+                                .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                .color(t.text_muted),
+                        );
+                        ui.label(
+                            RichText::new(p.dir.display().to_string())
+                                .font(crate::fonts::monospace(ui.ctx(), 10.5))
+                                .color(t.text_muted),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let mut on = self.settings.enabled_plugins.contains(&m.id);
+                        if Switch::new(&mut on).show(ui) {
+                            if on {
+                                self.settings.enabled_plugins.push(m.id.clone());
+                            } else {
+                                self.settings.enabled_plugins.retain(|id| id != &m.id);
+                            }
+                            changed = true;
+                        }
+                        Badge::new(if on { "Active" } else { "Disabled" })
+                            .tone(if on { Tone::Accent } else { Tone::Muted })
+                            .show(ui);
+                    });
+                });
+            });
+            ui.add_space(4.0);
+        }
+        for e in &self.plugin_errors {
+            ui.label(
+                RichText::new(e)
+                    .color(t.danger)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
+            );
+        }
+        if changed {
+            self.save_settings();
+            // A previewer may now apply to the selection.
+            self.preview.path = None;
+        }
+    }
+
+    fn page_copy(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        Label::new("Copy Engine").strong().show(ui);
+        ui.add_space(6.0);
+        let mut changed = Switch::new(&mut self.settings.copy.verify)
+            .label("Verify every file with a checksum after copying")
+            .show(ui);
+        let algos = [
+            (HashAlgo::Blake3, "BLAKE3 (fast)".to_owned()),
+            (HashAlgo::Sha256, "SHA-256".to_owned()),
+        ];
+        changed |= Select::new("Checksum", &mut self.settings.copy.hash, &algos)
+            .width(200.0)
+            .show(ui);
+        let policies = [
+            (ConflictPolicy::Ask, "Ask".to_owned()),
+            (ConflictPolicy::Overwrite, "Overwrite".to_owned()),
+            (ConflictPolicy::OverwriteIfNewer, "Overwrite if newer".to_owned()),
+            (ConflictPolicy::Skip, "Skip".to_owned()),
+            (ConflictPolicy::Rename, "Keep both (rename)".to_owned()),
+        ];
+        changed |= Select::new("When a file exists", &mut self.settings.copy.conflict, &policies)
+            .width(200.0)
+            .show(ui);
+        let buffers = [
+            (256u32, "256 KiB".to_owned()),
+            (1024, "1 MiB".to_owned()),
+            (4096, "4 MiB".to_owned()),
+            (16384, "16 MiB".to_owned()),
+        ];
+        changed |= Select::new("Buffer", &mut self.settings.copy.buffer_kib, &buffers)
+            .width(200.0)
+            .show(ui);
+        let mut closes = vec![
+            (0u32, "Never".to_owned()),
+            (2, "After 2 s".to_owned()),
+            (4, "After 4 s".to_owned()),
+            (8, "After 8 s".to_owned()),
+            (15, "After 15 s".to_owned()),
+        ];
+        let current = self.settings.copy.auto_close_secs;
+        if !closes.iter().any(|(secs, _)| *secs == current) {
+            closes.push((current, format!("After {current} s")));
+        }
+        changed |= Select::new("Close when done", &mut self.settings.copy.auto_close_secs, &closes)
+            .width(200.0)
+            .show(ui);
+        ui.label(
+            RichText::new(
+                "Files are written to a temporary .ferret-part file and renamed when complete. \
+                 Failed files are logged and the rest of the batch continues. A window that \
+                 finished without errors closes by itself; pointing at it keeps it open.",
+            )
+            .size(crate::fonts::size(ui.ctx(), 11.5))
+            .color(t.text_muted),
+        );
+        if changed {
+            self.save_settings();
+        }
+    }
+
+    fn page_general(&mut self, ui: &mut egui::Ui) {
+        Label::new("General").strong().show(ui);
+        ui.add_space(6.0);
+        let mut changed = false;
+        let mut hidden = self.settings.show_hidden;
+        if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
+            self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
+        }
+        changed |= Switch::new(&mut self.settings.show_preview)
+            .label("Show the previewer")
+            .show(ui);
+        let views = [
+            (ViewMode::List, "List".to_owned()),
+            (ViewMode::Grid, "Grid".to_owned()),
+            (ViewMode::Columns, "Columns".to_owned()),
+        ];
+        changed |= Select::new("Default view", &mut self.settings.view, &views)
+            .width(200.0)
+            .show(ui);
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "{} folders remember their own view.",
+                self.settings.folder_views.len()
+            ));
+            if Button::new("Forget")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings.folder_views.clear();
+                changed = true;
+            }
+        });
+        if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
+            ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
+        }
+        if changed {
+            self.save_settings();
+        }
+    }
+}
+
+fn page_shortcuts(ui: &mut egui::Ui) {
+    let t = theme::current(ui.ctx());
+    Label::new("Keyboard Shortcuts").strong().show(ui);
+    ui.add_space(6.0);
+    egui::Grid::new("shortcuts")
+        .num_columns(2)
+        .striped(true)
+        .spacing([24.0, 6.0])
+        .show(ui, |ui| {
+            for (keys, what) in SHORTCUTS {
+                ui.label(
+                    RichText::new(*keys)
+                        .font(crate::fonts::monospace(ui.ctx(), 12.0))
+                        .color(t.accent),
+                );
+                ui.label(*what);
+                ui.end_row();
+            }
+        });
+}
+
+/// A select of percentages; returns the one picked this frame. A value that is not
+/// offered (edited by hand in the settings file) shows as its own entry.
+fn percent_select(ui: &mut egui::Ui, label: &str, offered: &[u16], current: u16) -> Option<u16> {
+    let mut values = offered.to_vec();
+    if !values.contains(&current) {
+        values.push(current);
+        values.sort_unstable();
+    }
+    let labels: Vec<(usize, String)> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            (
+                i,
+                if *v == 100 {
+                    "100 % (default)".to_owned()
+                } else {
+                    format!("{v} %")
+                },
+            )
+        })
+        .collect();
+    let mut index = values.iter().position(|v| *v == current).unwrap_or(0);
+    if Select::new(label, &mut index, &labels).width(150.0).show(ui) {
+        return values.get(index).copied();
+    }
+    None
+}
