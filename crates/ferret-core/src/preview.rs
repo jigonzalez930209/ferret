@@ -1,0 +1,331 @@
+//! Preview loading. Everything here blocks and must run on a worker thread.
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+use std::sync::OnceLock;
+
+use syntect::easy::HighlightLines;
+use syntect::highlighting::{Theme, ThemeSet};
+use syntect::parsing::SyntaxSet;
+
+use crate::error::{Error, Result};
+use crate::worker::Cancel;
+
+/// Bytes read for a text preview.
+pub const TEXT_LIMIT: usize = 256 * 1024;
+/// Lines highlighted for a text preview.
+pub const LINE_LIMIT: usize = 2000;
+/// Images larger than this are not decoded for preview.
+pub const IMAGE_FILE_LIMIT: u64 = 80 * 1024 * 1024;
+
+/// A run of text with an sRGB color.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub color: [u8; 3],
+    pub bold: bool,
+    pub italic: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MdBlock {
+    Heading(u8, String),
+    Paragraph(String),
+    Code(String),
+    Item(u8, String),
+    Quote(String),
+    Rule,
+}
+
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub source_width: u32,
+    pub source_height: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum Preview {
+    Text {
+        language: String,
+        lines: Vec<Vec<Span>>,
+        truncated: bool,
+    },
+    Markdown(Vec<MdBlock>),
+    Image(Image),
+    /// No visual preview: the first bytes as a hex dump.
+    Binary {
+        head: String,
+    },
+    Folder {
+        items: u64,
+        sample: Vec<String>,
+    },
+}
+
+fn syntaxes() -> &'static SyntaxSet {
+    static SET: OnceLock<SyntaxSet> = OnceLock::new();
+    SET.get_or_init(SyntaxSet::load_defaults_newlines)
+}
+
+fn theme(dark: bool) -> Option<&'static Theme> {
+    static SET: OnceLock<ThemeSet> = OnceLock::new();
+    let set = SET.get_or_init(ThemeSet::load_defaults);
+    set.themes
+        .get(if dark { "base16-ocean.dark" } else { "InspiredGitHub" })
+}
+
+const IMAGE_EXT: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff"];
+
+pub fn is_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| IMAGE_EXT.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Loads the preview of `path`. `dark` picks the highlighting theme.
+pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<Preview> {
+    let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
+    if meta.is_dir() {
+        let read = fs::read_dir(path).map_err(|e| Error::io(path, e))?;
+        let mut names: Vec<String> = read
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort_by(|a, b| crate::entry::natural_cmp(a, b));
+        let items = names.len() as u64;
+        names.truncate(12);
+        return Ok(Preview::Folder { items, sample: names });
+    }
+    if is_image(path) {
+        if meta.len() > IMAGE_FILE_LIMIT {
+            return Err(Error::Invalid("image too large to preview".into()));
+        }
+        return thumbnail(path, max_image).map(Preview::Image);
+    }
+    let mut file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
+    let mut bytes = Vec::with_capacity(TEXT_LIMIT.min(meta.len() as usize));
+    (&mut file)
+        .take(TEXT_LIMIT as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::io(path, e))?;
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
+    let truncated = meta.len() as usize > bytes.len();
+    if looks_binary(&bytes) {
+        return Ok(Preview::Binary {
+            head: hex_dump(bytes.get(..256).unwrap_or(&bytes)),
+        });
+    }
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if truncated {
+        // Drop a partial last line (and a possibly split UTF-8 char).
+        if let Some(cut) = text.rfind('\n') {
+            text.truncate(cut + 1);
+        }
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "md" || ext == "markdown" {
+        return Ok(Preview::Markdown(markdown(&text)));
+    }
+    highlight(path, &text, dark, truncated, cancel)
+}
+
+fn looks_binary(bytes: &[u8]) -> bool {
+    let head = bytes.get(..8192).unwrap_or(bytes);
+    head.contains(&0)
+        || std::str::from_utf8(head).is_err() && String::from_utf8_lossy(head).matches('\u{FFFD}').count() > 8
+}
+
+fn hex_dump(bytes: &[u8]) -> String {
+    bytes
+        .chunks(16)
+        .enumerate()
+        .map(|(i, row)| {
+            let hex: Vec<String> = row.iter().map(|b| format!("{b:02x}")).collect();
+            let ascii: String = row
+                .iter()
+                .map(|&b| if b.is_ascii_graphic() { b as char } else { '.' })
+                .collect();
+            format!("{:08x}  {:<47}  {ascii}", i * 16, hex.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn highlight(path: &Path, text: &str, dark: bool, truncated: bool, cancel: &Cancel) -> Result<Preview> {
+    let set = syntaxes();
+    let syntax = set
+        .find_syntax_for_file(path)
+        .ok()
+        .flatten()
+        .or_else(|| text.lines().next().and_then(|l| set.find_syntax_by_first_line(l)))
+        .unwrap_or_else(|| set.find_syntax_plain_text());
+    let plain = [
+        if dark { 0xe6 } else { 0x1f },
+        if dark { 0xed } else { 0x23 },
+        if dark { 0xf3 } else { 0x28 },
+    ];
+    let mut lines = Vec::new();
+    let mut highlighter = theme(dark).map(|t| HighlightLines::new(syntax, t));
+    let mut more = truncated;
+    for (i, line) in syntect::util::LinesWithEndings::from(text).enumerate() {
+        if i >= LINE_LIMIT {
+            more = true;
+            break;
+        }
+        if i % 256 == 0 && cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let spans = match highlighter.as_mut().and_then(|h| h.highlight_line(line, set).ok()) {
+            Some(ranges) => ranges
+                .into_iter()
+                .map(|(style, s)| Span {
+                    text: s.trim_end_matches(['\n', '\r']).to_owned(),
+                    color: [style.foreground.r, style.foreground.g, style.foreground.b],
+                    bold: style.font_style.contains(syntect::highlighting::FontStyle::BOLD),
+                    italic: style.font_style.contains(syntect::highlighting::FontStyle::ITALIC),
+                })
+                .filter(|s| !s.text.is_empty())
+                .collect(),
+            None => vec![Span {
+                text: line.trim_end().to_owned(),
+                color: plain,
+                bold: false,
+                italic: false,
+            }],
+        };
+        lines.push(spans);
+    }
+    Ok(Preview::Text {
+        language: syntax.name.clone(),
+        lines,
+        truncated: more,
+    })
+}
+
+/// Flattens Markdown into display blocks.
+pub fn markdown(text: &str) -> Vec<MdBlock> {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0u8;
+    let mut heading = None;
+    let mut in_code = false;
+    let mut in_quote = false;
+    for event in Parser::new(text) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => heading = Some(level as u8),
+            Event::Start(Tag::CodeBlock(_)) => in_code = true,
+            Event::Start(Tag::List(_)) => depth = depth.saturating_add(1),
+            Event::End(TagEnd::List(_)) => depth = depth.saturating_sub(1),
+            Event::Start(Tag::BlockQuote(_)) => in_quote = true,
+            Event::End(TagEnd::BlockQuote(_)) => in_quote = false,
+            Event::Text(t) | Event::Code(t) => buf.push_str(&t),
+            Event::SoftBreak | Event::HardBreak => buf.push(if in_code { '\n' } else { ' ' }),
+            Event::Rule => out.push(MdBlock::Rule),
+            Event::End(TagEnd::Heading(_)) => out.push(MdBlock::Heading(heading.take().unwrap_or(1), take(&mut buf))),
+            Event::End(TagEnd::CodeBlock) => {
+                in_code = false;
+                out.push(MdBlock::Code(take(&mut buf).trim_end().to_owned()));
+            }
+            Event::End(TagEnd::Item) if !buf.trim().is_empty() => out.push(MdBlock::Item(depth, take(&mut buf))),
+            Event::End(TagEnd::Paragraph) if depth > 0 => out.push(MdBlock::Item(depth, take(&mut buf))),
+            Event::End(TagEnd::Paragraph) if in_quote => out.push(MdBlock::Quote(take(&mut buf))),
+            Event::End(TagEnd::Paragraph) => out.push(MdBlock::Paragraph(take(&mut buf))),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn take(buf: &mut String) -> String {
+    std::mem::take(buf).trim().to_owned()
+}
+
+/// Decodes and downsizes an image to fit `max` × `max`.
+pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
+    let reader = image::ImageReader::open(path).map_err(|e| Error::io(path, e))?;
+    let reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;
+    let img = reader
+        .decode()
+        .map_err(|e| Error::Invalid(format!("{}: {e}", path.display())))?;
+    let (sw, sh) = (img.width(), img.height());
+    let img = if sw > max || sh > max {
+        img.thumbnail(max, max)
+    } else {
+        img
+    };
+    let rgba = img.into_rgba8();
+    Ok(Image {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+        source_width: sw,
+        source_height: sh,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_and_binary_and_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let rs = dir.path().join("a.rs");
+        fs::write(&rs, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+        let c = Cancel::new();
+        match load(&rs, true, 256, &c).unwrap() {
+            Preview::Text {
+                language,
+                lines,
+                truncated,
+            } => {
+                assert_eq!(language, "Rust");
+                assert_eq!(lines.len(), 3);
+                assert!(!truncated);
+                let first: String = lines[0].iter().map(|s| s.text.as_str()).collect();
+                assert_eq!(first, "fn main() {");
+            }
+            other => panic!("{other:?}"),
+        }
+        let bin = dir.path().join("b.bin");
+        fs::write(&bin, [0u8, 1, 2, 3, 255]).unwrap();
+        assert!(matches!(load(&bin, true, 256, &c).unwrap(), Preview::Binary { .. }));
+        let md = dir.path().join("r.md");
+        fs::write(&md, "# Title\n\nSome *text*.\n\n- one\n- two\n\n```\ncode\n```\n").unwrap();
+        match load(&md, true, 256, &c).unwrap() {
+            Preview::Markdown(blocks) => assert_eq!(
+                blocks,
+                vec![
+                    MdBlock::Heading(1, "Title".into()),
+                    MdBlock::Paragraph("Some text.".into()),
+                    MdBlock::Item(1, "one".into()),
+                    MdBlock::Item(1, "two".into()),
+                    MdBlock::Code("code".into()),
+                ]
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn image_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("i.png");
+        image::RgbaImage::from_pixel(400, 200, image::Rgba([10, 20, 30, 255]))
+            .save(&p)
+            .unwrap();
+        let t = thumbnail(&p, 100).unwrap();
+        assert_eq!((t.width, t.height, t.source_width), (100, 50, 400));
+        assert_eq!(t.rgba.len(), 100 * 50 * 4);
+    }
+}
