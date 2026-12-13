@@ -407,6 +407,7 @@ impl App {
                 }
                 if changed {
                     self.save_settings();
+                    self.preview.clear_cache();
                     self.preview.path = None;
                 }
                 if let Some((id, name)) = uninstall_target {
