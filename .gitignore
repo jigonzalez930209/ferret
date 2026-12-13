@@ -1,0 +1,11 @@
+/target
+/dist
+# Docs site
+/docs/node_modules
+/docs/.vitepress/dist
+/docs/.vitepress/cache
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
