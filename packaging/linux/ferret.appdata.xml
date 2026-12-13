@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jigonzalez930209.ferret</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Ferret</name>
+  <summary>Fast native file explorer with built-in copier and disk usage map</summary>
+  <description>
+    <p>
+      Ferret is a fast, native desktop file explorer for Linux, Windows, and macOS
+      written in Rust. Directory listings, recursive search, file previews, checksums,
+      and transfers run in background workers so the interface stays responsive.
+    </p>
+    <p>
+      Includes list, grid, and Miller-column views, a TeraCopy-style transfer engine,
+      JSON-RPC plugins, custom TOML themes, and a 4-mode disk usage analyzer
+      (Treemap, Rings, Icicle, and Packed Bubbles).
+    </p>
+  </description>
+  <launchable type="desktop-id">ferret.desktop</launchable>
+  <url type="homepage">https://jigonzalez930209.github.io/ferret/</url>
+  <url type="bugtracker">https://github.com/jigonzalez930209/ferret/issues</url>
+  <content_rating type="oars-1.1" />
+</component>
