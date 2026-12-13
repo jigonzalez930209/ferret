@@ -80,9 +80,11 @@ fn listed(mount: &Path, fs_type: &str) -> bool {
 /// Mounted disks with their free space (Windows drives, macOS volumes, Linux mounts).
 /// Blocking: call from a worker.
 pub fn volumes() -> Vec<Volume> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
     let mut out: Vec<Volume> = Vec::new();
-    for disk in disks.list() {
+    for disk in disks.iter() {
         let mount = disk.mount_point().to_path_buf();
         let fs_type = disk.file_system().to_string_lossy().into_owned();
         if !listed(&mount, &fs_type) || out.iter().any(|v| v.mount == mount) || disk.total_space() == 0 {
@@ -130,9 +132,8 @@ fn strip_verbatim(path: &Path) -> PathBuf {
 /// longest mount point that contains it.
 pub fn space(path: &Path) -> Option<(u64, u64)> {
     let path = strip_verbatim(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     disks
-        .list()
         .iter()
         .filter(|d| path.starts_with(strip_verbatim(d.mount_point())))
         .max_by_key(|d| d.mount_point().as_os_str().len())
