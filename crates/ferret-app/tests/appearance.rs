@@ -284,3 +284,44 @@ fn session_tabs_sidebar_and_map_mode_restore_on_restart() {
     assert_eq!(st.map_mode, MapMode::Rings);
     assert_eq!(st.tab().location.dir(), Some(dir_b.as_path()));
 }
+
+#[test]
+fn tab_productivity_command_palette_and_marketplace_open() {
+    use ferret_app::app::SettingsPage;
+    use ferret_app::plugins::PluginTab;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir_a = tmp.path().join("one");
+    let dir_b = tmp.path().join("two");
+    fs::create_dir_all(&dir_a).unwrap();
+    fs::create_dir_all(&dir_b).unwrap();
+
+    let mut h = harness(tmp.path(), dir_a.clone());
+    run(&mut h, Command::DuplicateTab);
+    assert_eq!(h.state().tabs.len(), 2);
+
+    run(&mut h, Command::OpenInNewTab(dir_b.clone()));
+    assert_eq!(h.state().tabs.len(), 3);
+    assert_eq!(h.state().active, 2);
+
+    run(&mut h, Command::PrevTab);
+    assert_eq!(h.state().active, 1);
+    run(&mut h, Command::NextTab);
+    assert_eq!(h.state().active, 2);
+
+    run(&mut h, Command::CloseCurrentTab);
+    assert_eq!(h.state().tabs.len(), 2);
+    run(&mut h, Command::ReopenClosedTab);
+    assert_eq!(h.state().tabs.len(), 3);
+    assert_eq!(h.state().tab().location.dir(), Some(dir_b.as_path()));
+
+    run(&mut h, Command::CommandPalette);
+    assert!(h.state().palette_open);
+    run(&mut h, Command::CommandPalette);
+    assert!(!h.state().palette_open);
+
+    run(&mut h, Command::OpenMarketplace);
+    assert!(h.state().settings_open);
+    assert_eq!(h.state().settings_page, SettingsPage::Plugins);
+    assert_eq!(h.state().plugin_catalog.tab, PluginTab::Marketplace);
+}
