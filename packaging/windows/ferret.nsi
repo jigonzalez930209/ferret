@@ -11,8 +11,8 @@ InstallDirRegKey HKCU "Software\Ferret" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-!define MUI_ICON "packaging\windows\ferret.ico"
-!define MUI_UNICON "packaging\windows\ferret.ico"
+!define MUI_ICON "ferret.ico"
+!define MUI_UNICON "ferret.ico"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Ferret"
 
 !insertmacro MUI_PAGE_DIRECTORY
