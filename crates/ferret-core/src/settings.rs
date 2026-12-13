@@ -181,8 +181,14 @@ pub fn settings_path() -> Option<PathBuf> {
     Some(config_dir()?.join("settings.toml"))
 }
 
+const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+
 /// Missing or invalid file → defaults (logged).
 pub fn load_from(path: &Path) -> Settings {
+    if fs::metadata(path).is_ok_and(|m| m.len() > MAX_SETTINGS_BYTES) {
+        log::warn!("{} is too large; using defaults", path.display());
+        return Settings::default();
+    }
     match fs::read_to_string(path) {
         Ok(text) => toml::from_str(&text).unwrap_or_else(|error| {
             log::warn!("invalid {}: {error}; using defaults", path.display());
@@ -196,17 +202,18 @@ pub fn load() -> Settings {
     settings_path().map(|p| load_from(&p)).unwrap_or_default()
 }
 
-/// Writes through a temporary file and a rename.
+/// Writes through a private temporary file and an atomic rename.
 pub fn save_to(settings: &Settings, path: &Path) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
     let text = toml::to_string_pretty(settings).map_err(io::Error::other)?;
-    let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    io::Write::write_all(&mut tmp, text.as_bytes())?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 pub fn save(settings: &Settings) -> io::Result<()> {
