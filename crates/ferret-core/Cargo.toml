@@ -1,0 +1,34 @@
+[package]
+name = "ferret-core"
+description = "Ferret file-system core: listing, search, file operations, properties, previews, settings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+serde.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+log.workspace = true
+dirs.workspace = true
+blake3.workspace = true
+sha2.workspace = true
+trash.workspace = true
+image.workspace = true
+pulldown-cmark.workspace = true
+syntect.workspace = true
+mime_guess.workspace = true
+sysinfo.workspace = true
+jiff.workspace = true
+redb.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
