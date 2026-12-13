@@ -29,6 +29,9 @@ env_logger.workspace = true
 dirs.workspace = true
 open.workspace = true
 image.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
