@@ -188,10 +188,9 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if IconButton::new("refresh-cw", "Rescan folder sizes")
-                    .show(ui, &mut self.icons)
-                    .clicked()
-                {
+                let rescan = IconButton::new("refresh-cw", "Rescan folder sizes").show(ui, &mut self.icons);
+                if rescan.clicked() {
+                    self.anim.ripple(rescan.rect.center(), t.accent, ui.input(|i| i.time));
                     commands.push(Command::Rescan);
                 }
                 ui.add_space(4.0);
@@ -205,12 +204,14 @@ impl App {
                     (MapMode::Rings, "disc", "Rings chart (sunburst)"),
                     (MapMode::Treemap, "layout-dashboard", "Treemap"),
                 ] {
-                    if IconButton::new(icon, tip)
+                    let mode_btn = IconButton::new(icon, tip)
                         .active(self.map_mode == mode)
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                    {
+                        .show(ui, &mut self.icons);
+                    if mode_btn.clicked() {
+                        let now = ui.input(|i| i.time);
                         self.map_mode = mode;
+                        self.anim.ripple(mode_btn.rect.center(), t.accent, now);
+                        self.anim.trigger_map_enter(now);
                     }
                 }
                 if !compact && !persistent {
@@ -337,11 +338,20 @@ impl App {
 
         let hovered_id = egui::Id::unique("ferret-map-hovered");
         let previous: Option<PathBuf> = ui.ctx().data(|d| d.get_temp(hovered_id));
+        let (scale, animating) = self.anim.map_scale(ui.input(|i| i.time), self.theme.reduced_motion());
+        if animating {
+            ui.ctx().request_repaint();
+        }
+        let anim_rect = if (scale - 1.0).abs() > 0.001 {
+            Rect::from_center_size(map_rect.center(), map_rect.size() * scale)
+        } else {
+            map_rect
+        };
         let mut hovered = match self.map_mode {
-            MapMode::Treemap => self.draw_treemap(ui, map_rect, &items, whole, previous.as_ref(), commands),
-            MapMode::Rings => self.draw_rings(ui, map_rect, &dir, &items, whole, previous.as_ref(), commands),
-            MapMode::Icicle => self.draw_icicle(ui, map_rect, &dir, &items, whole, previous.as_ref(), commands),
-            MapMode::Bubbles => self.draw_bubbles(ui, map_rect, &items, whole, previous.as_ref(), commands),
+            MapMode::Treemap => self.draw_treemap(ui, anim_rect, &items, whole, previous.as_ref(), commands),
+            MapMode::Rings => self.draw_rings(ui, anim_rect, &dir, &items, whole, previous.as_ref(), commands),
+            MapMode::Icicle => self.draw_icicle(ui, anim_rect, &dir, &items, whole, previous.as_ref(), commands),
+            MapMode::Bubbles => self.draw_bubbles(ui, anim_rect, &items, whole, previous.as_ref(), commands),
         };
 
         if legend_width > 0.0 {
