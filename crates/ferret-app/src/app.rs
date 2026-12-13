@@ -99,6 +99,9 @@ pub struct App {
     pub column_load: Option<crate::columns::ColumnLoad>,
     pub sizes: crate::sizes::Sizes,
     pub map_mode: crate::map::MapMode,
+    pub anim: crate::anim::Animations,
+    pub last_window_launch: Option<PathBuf>,
+    suppress_window_spawn: bool,
 }
 
 impl App {
@@ -130,7 +133,8 @@ impl App {
         );
         // The folder-size index lives in the user's cache folder; a test's own
         // configuration folder gets its own index.
-        let index_path = if config_dir == settings::config_dir() {
+        let suppress_window_spawn = config_dir != settings::config_dir();
+        let index_path = if !suppress_window_spawn {
             ferret_core::dirsize::default_path()
         } else {
             config_dir.as_ref().map(|d| d.join("folder-sizes.redb"))
@@ -174,6 +178,9 @@ impl App {
             column_load: None,
             settings,
             map_mode: crate::map::MapMode::Treemap,
+            anim: crate::anim::Animations::default(),
+            last_window_launch: None,
+            suppress_window_spawn,
         };
         app.apply_appearance(ctx);
         app.reload_current();
@@ -449,6 +456,7 @@ impl App {
                 self.open_tab(location);
             }
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
+            Command::OpenInNewWindow(path) => self.open_in_new_window(path),
             Command::CloseTab(i) => self.close_tab(ctx, i),
             Command::CloseCurrentTab => self.close_tab(ctx, self.active),
             Command::SelectTab(i) => {
@@ -583,6 +591,7 @@ impl App {
                 // The map needs one level deeper of sizes.
                 self.tab_mut().sized = false;
                 if mode == ViewMode::Map {
+                    self.anim.trigger_map_enter(ctx.input(|i| i.time));
                     return;
                 }
                 if let Some(dir) = self.current_dir() {
@@ -630,6 +639,7 @@ impl App {
                 if let Some(dir) = path.or(selected_dir).or_else(|| self.current_dir()) {
                     self.open_tab(Location::Dir(dir));
                     self.tab_mut().view = ViewMode::Map;
+                    self.anim.trigger_map_enter(ctx.input(|i| i.time));
                 }
             }
             Command::Rescan => {
@@ -690,6 +700,19 @@ impl App {
             select: None,
             rename: false,
         });
+    }
+
+    fn open_in_new_window(&mut self, path: PathBuf) {
+        self.last_window_launch = Some(path.clone());
+        if self.suppress_window_spawn {
+            return;
+        }
+        let result = std::env::current_exe()
+            .and_then(|exe| std::process::Command::new(exe).arg(&path).spawn())
+            .map(|_| ());
+        if let Err(e) = result {
+            self.toasts.error(format!("Cannot open new window: {e}"));
+        }
     }
 
     pub fn submit_prompt(&mut self) {
@@ -821,6 +844,7 @@ impl App {
         let any_op = !finished.is_empty();
         for done in finished {
             if let Some(path) = done.select {
+                self.anim.pulse_row(path.clone(), ctx.input(|i| i.time));
                 let tab = self.tab_mut();
                 tab.select_after_load = Some(path.clone());
                 if done.rename {
