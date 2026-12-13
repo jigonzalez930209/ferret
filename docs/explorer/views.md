@@ -1,0 +1,78 @@
+# List, grid, columns and the disk usage map
+
+Switch views with the toolbar buttons, the **View** menu or
+<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd>. Ferret remembers the view
+you choose **for each folder**. Folders you have never changed use the default view
+from Settings.
+
+## List
+
+![List view](/screenshots/list-preview.png)
+
+Name, size and modification date in columns. Click a column title to sort by it, and
+click it again to reverse the order: an arrow icon right of the title shows the
+direction. Folders always come first, and names sort naturally (`file2` before
+`file10`).
+
+**Resizing columns.** Drag the line between two column titles; the name column takes
+the rest of the width and long names end in "…" at the column line. Double-click a line
+to restore the default widths. Widths are saved, and when the window is too narrow the
+size and date columns shrink before the names do.
+
+**Folder sizes.** A folder shows its number of items and the size of everything inside
+it, `12 items / 3.4 GB`. While a folder is being measured, moving dots follow the item
+count. Sorting by size uses these sizes once they are in.
+
+Sizes are measured on a background thread and **remembered between runs** in a small
+database in your cache folder (`folder-sizes.redb`). Measuring a folder again only
+reads the folders that changed since the last time, so it is quick even for large
+trees. To keep the numbers right:
+
+- a folder whose content changed (an entry added, removed or renamed) is read again;
+- what is remembered is read again after three days, which also catches files that
+  grew in place;
+- <kbd>Ctrl</kbd>+<kbd>R</kbd> (Refresh) and any change made through Ferret measure
+  again; **Rescan** in the disk usage map reads everything again.
+
+Measuring stays on the folder's own disk (other mounted file systems are not counted)
+and does not follow symbolic links.
+
+## Grid
+
+![Grid view](/screenshots/grid.png)
+
+Large tiles with **thumbnails** for images (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF). Two
+background threads decode them; the most recent 600 are kept in memory, so scrolling
+back is instant.
+
+## Columns
+
+![Columns view](/screenshots/columns.png)
+
+Miller columns, as in macOS Finder: selecting a folder opens its contents in the next
+column, so you can walk a deep tree without losing your place. Each column loads on a
+worker.
+
+## Disk usage map
+
+![Disk usage map](/screenshots/map.png)
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>, **Analyze Disk Usage** in a folder's
+context menu or **View › Disk Usage Map** (<kbd>Ctrl</kbd>+<kbd>4</kbd> in the current
+tab) shows where the space goes. Each item of the folder is a rectangle whose area is
+its share of the folder, every folder in its own color with its biggest sub-folders
+drawn inside it. Items too small to see are grouped into one "smaller items" block.
+
+- Point at a rectangle for its size and percentage; click to select it, right-click for
+  the usual menu.
+- Double-click a folder (or a sub-folder inside it) to open its map; Back, Up and the
+  breadcrumbs move through the maps.
+- In a wide window a legend lists everything by size, with a bar for each share.
+- **Rescan** reads every folder again.
+
+The map opens in its own tab (with a chart icon) and is never remembered as a folder's
+view.
+
+## Hidden files
+
+<kbd>Ctrl</kbd>+<kbd>H</kbd> shows or hides dotfiles, in every view and tab.
