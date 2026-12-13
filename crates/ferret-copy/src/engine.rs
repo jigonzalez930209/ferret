@@ -1,0 +1,460 @@
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender};
+use ferret_core::ops::unique_path;
+use ferret_core::props::hash_file;
+use ferret_core::worker::{Cancel, Waker};
+
+use crate::plan::{self, Item, Kind};
+use crate::{
+    Conflict, ConflictPolicy, Control, Event, FileItem, FileState, JobSpec, Op, Progress, Resolution, Summary,
+};
+
+/// Raised inside the engine to unwind on cancel.
+struct Cancelled;
+
+enum Outcome {
+    Done,
+    Verified,
+    Skipped,
+}
+
+pub struct Engine {
+    spec: JobSpec,
+    events: Sender<Event>,
+    control: Receiver<Control>,
+    waker: Waker,
+    policy: ConflictPolicy,
+    progress: Progress,
+    started: Instant,
+    paused_for: Duration,
+    window: (Instant, u64),
+    last_emit: Instant,
+    states: Vec<FileState>,
+}
+
+impl Engine {
+    pub fn new(spec: JobSpec, events: Sender<Event>, control: Receiver<Control>, waker: Waker) -> Self {
+        let now = Instant::now();
+        Self {
+            policy: spec.conflict,
+            spec,
+            events,
+            control,
+            waker,
+            progress: Progress::default(),
+            started: now,
+            paused_for: Duration::ZERO,
+            window: (now, 0),
+            last_emit: now,
+            states: Vec::new(),
+        }
+    }
+
+    fn emit(&self, event: Event) {
+        let _ = self.events.send(event);
+        (self.waker)();
+    }
+
+    fn log(&self, line: String) {
+        log::info!("copy: {line}");
+        self.emit(Event::Log(line));
+    }
+
+    fn set_state(&mut self, index: usize, state: FileState) {
+        if let Some(slot) = self.states.get_mut(index) {
+            *slot = state.clone();
+        }
+        self.emit(Event::State(index, state));
+    }
+
+    /// Handles pending controls; blocks while paused.
+    fn poll(&mut self) -> Result<(), Cancelled> {
+        while let Ok(control) = self.control.try_recv() {
+            match control {
+                Control::Cancel => return Err(Cancelled),
+                Control::Pause => self.pause()?,
+                Control::SetVerify(v) => self.spec.verify = v,
+                Control::Resume | Control::Resolve { .. } => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn pause(&mut self) -> Result<(), Cancelled> {
+        let since = Instant::now();
+        self.emit(Event::Paused(true));
+        loop {
+            match self.control.recv() {
+                Ok(Control::Resume) => break,
+                Ok(Control::Cancel) | Err(_) => return Err(Cancelled),
+                Ok(Control::SetVerify(v)) => self.spec.verify = v,
+                Ok(_) => {}
+            }
+        }
+        self.paused_for += since.elapsed();
+        self.window = (Instant::now(), self.progress.done_bytes);
+        self.emit(Event::Paused(false));
+        Ok(())
+    }
+
+    fn account(&mut self, bytes: u64) {
+        self.progress.done_bytes += bytes;
+        self.progress.current_done += bytes;
+        let now = Instant::now();
+        let span = now.duration_since(self.window.0);
+        if span >= Duration::from_millis(500) {
+            let inst = (self.progress.done_bytes - self.window.1) as f64 / span.as_secs_f64();
+            self.progress.speed = if self.progress.speed == 0.0 {
+                inst
+            } else {
+                0.6 * inst + 0.4 * self.progress.speed
+            };
+            self.window = (now, self.progress.done_bytes);
+        }
+        if now.duration_since(self.last_emit) >= Duration::from_millis(100) {
+            self.emit_progress();
+        }
+    }
+
+    fn emit_progress(&mut self) {
+        self.last_emit = Instant::now();
+        let active = self.started.elapsed().saturating_sub(self.paused_for);
+        self.progress.elapsed = active;
+        if active.as_secs_f64() > 0.05 {
+            self.progress.average = self.progress.done_bytes as f64 / active.as_secs_f64();
+        }
+        let rate = if self.progress.speed > 0.0 {
+            self.progress.speed
+        } else {
+            self.progress.average
+        };
+        let left = self.progress.total_bytes.saturating_sub(self.progress.done_bytes);
+        self.progress.eta = (rate > 1.0).then(|| Duration::from_secs_f64(left as f64 / rate));
+        self.emit(Event::Progress(self.progress));
+    }
+
+    pub fn run(mut self) {
+        let summary = match self.run_inner() {
+            Ok(summary) => summary,
+            Err(Cancelled) => {
+                self.log("Cancelled".into());
+                let mut s = self.summary();
+                s.cancelled = true;
+                s
+            }
+        };
+        self.emit_progress();
+        self.emit(Event::Finished(summary));
+    }
+
+    fn summary(&self) -> Summary {
+        let mut s = Summary::default();
+        for state in &self.states {
+            match state {
+                FileState::Done | FileState::Verified => s.done += 1,
+                FileState::Skipped => s.skipped += 1,
+                FileState::Failed(_) => s.failed += 1,
+                _ => {}
+            }
+        }
+        s
+    }
+
+    fn run_inner(&mut self) -> Result<Summary, Cancelled> {
+        let mut items: Vec<Item> = Vec::new();
+        // Indices in `items` of sources moved by a plain rename.
+        let mut renamed = Vec::new();
+        for src in self.spec.sources.clone() {
+            self.poll()?;
+            let Some(name) = src.file_name() else {
+                self.log(format!("{}: cannot copy a root folder", src.display()));
+                continue;
+            };
+            let mut dst = self.spec.dest_dir.join(name);
+            if src.is_dir() && !src.is_symlink() && self.spec.dest_dir.starts_with(&src) {
+                self.log(format!("{}: cannot copy a folder into itself", src.display()));
+                continue;
+            }
+            if dst == src {
+                if self.spec.op == Op::Move {
+                    continue;
+                }
+                dst = unique_path(&self.spec.dest_dir, &name.to_string_lossy());
+            }
+            if self.spec.op == Op::Move && fs::symlink_metadata(&dst).is_err() && fs::rename(&src, &dst).is_ok() {
+                renamed.push(items.len());
+                items.push(Item {
+                    src,
+                    dst,
+                    kind: Kind::File,
+                    size: 0,
+                });
+                continue;
+            }
+            let mut errors = Vec::new();
+            plan::walk(&src, &dst, &mut items, &mut errors);
+            for e in errors {
+                self.log(e);
+            }
+        }
+        self.states = vec![FileState::Pending; items.len()];
+        let listed = items
+            .iter()
+            .map(|i| FileItem {
+                src: i.src.clone(),
+                dst: i.dst.clone(),
+                size: i.size,
+                state: FileState::Pending,
+            })
+            .collect();
+        self.emit(Event::Planned(listed));
+        self.progress.total_files = items.len();
+        self.progress.total_bytes = items.iter().map(|i| i.size).sum();
+        self.started = Instant::now();
+        self.window = (self.started, 0);
+
+        for &i in &renamed {
+            self.set_state(i, FileState::Done);
+            self.progress.done_files += 1;
+        }
+        for index in 0..items.len() {
+            if renamed.contains(&index) {
+                continue;
+            }
+            self.poll()?;
+            let Some(item) = items.get(index).cloned() else {
+                continue;
+            };
+            self.progress.current = Some(index);
+            self.progress.current_done = 0;
+            self.progress.current_size = item.size;
+            let before = self.progress.done_bytes;
+            let state = match self.transfer(index, &item) {
+                Ok(Outcome::Done) => FileState::Done,
+                Ok(Outcome::Verified) => FileState::Verified,
+                Ok(Outcome::Skipped) => FileState::Skipped,
+                Err(TransferError::Cancelled) => {
+                    self.set_state(index, FileState::Failed("cancelled".into()));
+                    return Err(Cancelled);
+                }
+                Err(TransferError::Io(message)) => {
+                    self.log(format!("{}: {message}", item.src.display()));
+                    FileState::Failed(message)
+                }
+            };
+            // Skipped and failed files still count as processed bytes for the bar.
+            self.progress.done_bytes = before + item.size;
+            self.progress.done_files += 1;
+            self.set_state(index, state);
+            self.emit_progress();
+        }
+        self.progress.current = None;
+        if self.spec.op == Op::Move {
+            self.remove_moved_sources(&items, &renamed);
+        }
+        Ok(self.summary())
+    }
+
+    /// Deletes sources whose copy succeeded, children first.
+    fn remove_moved_sources(&mut self, items: &[Item], renamed: &[usize]) {
+        for (index, item) in items.iter().enumerate().rev() {
+            if renamed.contains(&index) {
+                continue;
+            }
+            let ok = matches!(self.states.get(index), Some(FileState::Done | FileState::Verified));
+            let result = match item.kind {
+                Kind::Dir => fs::remove_dir(&item.src).or_else(|e| match e.kind() {
+                    // Kept children (skipped/failed) keep their folder.
+                    io::ErrorKind::DirectoryNotEmpty => Ok(()),
+                    _ => Err(e),
+                }),
+                _ if ok => fs::remove_file(&item.src),
+                _ => Ok(()),
+            };
+            if let Err(e) = result {
+                self.log(format!("{}: cannot remove source: {e}", item.src.display()));
+            }
+        }
+    }
+
+    fn transfer(&mut self, index: usize, item: &Item) -> Result<Outcome, TransferError> {
+        match &item.kind {
+            Kind::Dir => {
+                match fs::symlink_metadata(&item.dst) {
+                    Ok(m) if m.is_dir() => {}
+                    Ok(_) => return Err(TransferError::Io("a file with that name exists".into())),
+                    Err(_) => fs::create_dir(&item.dst).map_err(TransferError::io)?,
+                }
+                if let Ok(m) = fs::metadata(&item.src) {
+                    let _ = fs::set_permissions(&item.dst, m.permissions());
+                }
+                Ok(Outcome::Done)
+            }
+            Kind::Link(target) => {
+                let Some(dst) = self.resolve_target(index, item)? else {
+                    return Ok(Outcome::Skipped);
+                };
+                if fs::symlink_metadata(&dst).is_ok() {
+                    fs::remove_file(&dst).map_err(TransferError::io)?;
+                }
+                ferret_core::platform::symlink(target, &dst).map_err(TransferError::io)?;
+                Ok(Outcome::Done)
+            }
+            Kind::File => {
+                let Some(dst) = self.resolve_target(index, item)? else {
+                    return Ok(Outcome::Skipped);
+                };
+                self.set_state(index, FileState::Copying);
+                self.copy_file(&item.src, &dst)?;
+                if let Some(algo) = self.spec.verify {
+                    self.set_state(index, FileState::Verifying);
+                    let cancel = Cancel::new();
+                    let a =
+                        hash_file(&item.src, algo, &cancel, |_| {}).map_err(|e| TransferError::Io(e.to_string()))?;
+                    self.poll().map_err(|_| TransferError::Cancelled)?;
+                    let b = hash_file(&dst, algo, &cancel, |_| {}).map_err(|e| TransferError::Io(e.to_string()))?;
+                    if a != b {
+                        return Err(TransferError::Io(format!("{} mismatch after copy", algo.label())));
+                    }
+                    return Ok(Outcome::Verified);
+                }
+                Ok(Outcome::Done)
+            }
+        }
+    }
+
+    /// Applies the conflict policy; `None` means skip.
+    fn resolve_target(&mut self, index: usize, item: &Item) -> Result<Option<PathBuf>, TransferError> {
+        let Ok(dst_meta) = fs::symlink_metadata(&item.dst) else {
+            return Ok(Some(item.dst.clone()));
+        };
+        if dst_meta.is_dir() {
+            return Err(TransferError::Io("a folder with that name exists".into()));
+        }
+        let src_meta = fs::symlink_metadata(&item.src).map_err(TransferError::io)?;
+        let resolution = match self.policy {
+            ConflictPolicy::Overwrite => Resolution::Overwrite,
+            ConflictPolicy::OverwriteIfNewer => Resolution::OverwriteIfNewer,
+            ConflictPolicy::Skip => Resolution::Skip,
+            ConflictPolicy::Rename => Resolution::Rename,
+            ConflictPolicy::Ask => {
+                self.emit(Event::Conflict(Conflict {
+                    index,
+                    src: item.src.clone(),
+                    dst: item.dst.clone(),
+                    src_size: src_meta.len(),
+                    dst_size: dst_meta.len(),
+                    src_modified: src_meta.modified().ok(),
+                    dst_modified: dst_meta.modified().ok(),
+                }));
+                self.wait_resolution()?
+            }
+        };
+        Ok(match resolution {
+            Resolution::Overwrite => Some(item.dst.clone()),
+            Resolution::Skip => None,
+            Resolution::OverwriteIfNewer => match (src_meta.modified(), dst_meta.modified()) {
+                (Ok(s), Ok(d)) if s > d => Some(item.dst.clone()),
+                _ => None,
+            },
+            Resolution::Rename => {
+                let dir = item.dst.parent().unwrap_or(Path::new("/"));
+                let name = item
+                    .dst
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Some(unique_path(dir, &name))
+            }
+        })
+    }
+
+    fn wait_resolution(&mut self) -> Result<Resolution, TransferError> {
+        loop {
+            match self.control.recv() {
+                Ok(Control::Resolve {
+                    resolution,
+                    apply_to_all,
+                }) => {
+                    if apply_to_all {
+                        self.policy = match resolution {
+                            Resolution::Overwrite => ConflictPolicy::Overwrite,
+                            Resolution::OverwriteIfNewer => ConflictPolicy::OverwriteIfNewer,
+                            Resolution::Skip => ConflictPolicy::Skip,
+                            Resolution::Rename => ConflictPolicy::Rename,
+                        };
+                    }
+                    return Ok(resolution);
+                }
+                Ok(Control::Cancel) | Err(_) => return Err(TransferError::Cancelled),
+                Ok(Control::Pause) => self.pause().map_err(|_| TransferError::Cancelled)?,
+                Ok(Control::SetVerify(v)) => self.spec.verify = v,
+                Ok(Control::Resume) => {}
+            }
+        }
+    }
+
+    fn copy_file(&mut self, src: &Path, dst: &Path) -> Result<(), TransferError> {
+        let part = part_path(dst);
+        let result = self.copy_into(src, &part);
+        match result {
+            Ok(()) => fs::rename(&part, dst).map_err(|e| {
+                let _ = fs::remove_file(&part);
+                TransferError::io(e)
+            }),
+            Err(e) => {
+                let _ = fs::remove_file(&part);
+                Err(e)
+            }
+        }
+    }
+
+    fn copy_into(&mut self, src: &Path, part: &Path) -> Result<(), TransferError> {
+        let mut input = fs::File::open(src).map_err(TransferError::io)?;
+        let meta = input.metadata().map_err(TransferError::io)?;
+        let mut output = fs::File::create(part).map_err(TransferError::io)?;
+        let mut buf = vec![0u8; self.spec.buffer_size.max(4096)];
+        loop {
+            self.poll().map_err(|_| TransferError::Cancelled)?;
+            let n = match input.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(TransferError::io(e)),
+            };
+            output
+                .write_all(buf.get(..n).unwrap_or_default())
+                .map_err(TransferError::io)?;
+            self.account(n as u64);
+        }
+        output.sync_all().map_err(TransferError::io)?;
+        let _ = output.set_permissions(meta.permissions());
+        if let Ok(modified) = meta.modified() {
+            let _ = output.set_modified(modified);
+        }
+        Ok(())
+    }
+}
+
+fn part_path(dst: &Path) -> PathBuf {
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    dst.with_file_name(format!(".{name}.ferret-part"))
+}
+
+enum TransferError {
+    Cancelled,
+    Io(String),
+}
+
+impl TransferError {
+    fn io(e: io::Error) -> Self {
+        Self::Io(e.to_string())
+    }
+}
