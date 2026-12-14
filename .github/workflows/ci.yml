@@ -78,3 +78,12 @@ jobs:
           retention-days: 14
       - name: Release build
         run: cargo build --release -p ferret-app
+      - name: Update E2E test (previous -> newly built release)
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret.exe"
+          else
+            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret"
+          fi
+          cargo test -p ferret-app --test update_e2e -- --nocapture
