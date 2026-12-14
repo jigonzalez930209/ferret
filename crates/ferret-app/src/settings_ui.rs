@@ -342,35 +342,7 @@ impl App {
                     let removable = is_user_installed(p);
                     Card::new().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(format!("{}  {}", m.name, m.version)).strong());
-                                if !m.description.is_empty() {
-                                    ui.label(
-                                        RichText::new(&m.description)
-                                            .size(crate::fonts::size(ui.ctx(), 12.0))
-                                            .color(t.text_muted),
-                                    );
-                                }
-                                let mut points = Vec::new();
-                                for a in &m.actions {
-                                    points.push(format!("menu: {}", a.title));
-                                }
-                                for pv in &m.previewers {
-                                    points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
-                                }
-                                if !points.is_empty() {
-                                    ui.label(
-                                        RichText::new(points.join(" · "))
-                                            .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                            .color(t.text_muted),
-                                    );
-                                }
-                                ui.label(
-                                    RichText::new(p.dir.display().to_string())
-                                        .font(crate::fonts::monospace(ui.ctx(), 10.5))
-                                        .color(t.text_muted),
-                                );
-                            });
+                            ui.label(RichText::new(format!("{}  {}", m.name, m.version)).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let mut on = self.settings.enabled_plugins.contains(&m.id);
                                 if Switch::new(&mut on).show(ui) {
@@ -384,17 +356,47 @@ impl App {
                                 Badge::new(if on { "Active" } else { "Disabled" })
                                     .tone(if on { Tone::Accent } else { Tone::Muted })
                                     .show(ui);
-                                if removable
-                                    && Button::new("Uninstall")
-                                        .size(Size::Sm)
-                                        .variant(ButtonVariant::Ghost)
-                                        .show(ui)
-                                        .clicked()
+                            });
+                        });
+                        if !m.description.is_empty() {
+                            ui.label(
+                                RichText::new(&m.description)
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        let mut points = Vec::new();
+                        for a in &m.actions {
+                            points.push(format!("menu: {}", a.title));
+                        }
+                        for pv in &m.previewers {
+                            points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
+                        }
+                        if !points.is_empty() {
+                            ui.label(
+                                RichText::new(points.join(" · "))
+                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        ui.label(
+                            RichText::new(p.dir.display().to_string())
+                                .font(crate::fonts::monospace(ui.ctx(), 10.5))
+                                .color(t.text_muted),
+                        );
+                        if removable {
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                if Button::new("Uninstall")
+                                    .size(Size::Sm)
+                                    .variant(ButtonVariant::Ghost)
+                                    .show(ui)
+                                    .clicked()
                                 {
                                     uninstall_target = Some((m.id.clone(), m.name.clone()));
                                 }
                             });
-                        });
+                        }
                     });
                     ui.add_space(4.0);
                 }
@@ -416,11 +418,53 @@ impl App {
             }
             PluginTab::Marketplace => {
                 ui.horizontal(|ui| {
-                    ui.add(
+                    let search_w = (ui.available_width() - 210.0).max(160.0);
+                    let search_resp = ui.add(
                         egui::TextEdit::singleline(&mut self.plugin_catalog.query)
-                            .desired_width(220.0)
+                            .desired_width(search_w)
                             .hint_text("Search plugins or extensions (pdf, svg, rs)…"),
                     );
+                    let search_clicked = Button::new("Search")
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked();
+                    let enter_pressed = search_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if (search_clicked || enter_pressed)
+                        && self.plugin_catalog.entries.is_empty()
+                        && !self.plugin_catalog.loading
+                        && !self.suppress_window_spawn
+                    {
+                        self.refresh_plugin_catalog();
+                    }
+                    if !self.plugin_catalog.query.is_empty()
+                        && Button::new("Clear")
+                            .size(Size::Sm)
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                    {
+                        self.plugin_catalog.query.clear();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let refresh_label = if self.plugin_catalog.loading {
+                            "Refreshing…"
+                        } else {
+                            "Refresh"
+                        };
+                        if Button::new(refresh_label)
+                            .size(Size::Sm)
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                            && !self.plugin_catalog.loading
+                        {
+                            self.refresh_plugin_catalog();
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
                     for (filter, label) in [
                         (MarketplaceFilter::All, "All"),
                         (MarketplaceFilter::Available, "Available"),
@@ -440,22 +484,6 @@ impl App {
                             self.plugin_catalog.filter = filter;
                         }
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let refresh_label = if self.plugin_catalog.loading {
-                            "Refreshing…"
-                        } else {
-                            "Refresh"
-                        };
-                        if Button::new(refresh_label)
-                            .size(Size::Sm)
-                            .variant(ButtonVariant::Ghost)
-                            .show(ui)
-                            .clicked()
-                            && !self.plugin_catalog.loading
-                        {
-                            self.refresh_plugin_catalog();
-                        }
-                    });
                 });
                 ui.add_space(6.0);
                 if self.plugin_catalog.loading {
@@ -493,57 +521,10 @@ impl App {
                     let is_installing = installing_id.as_deref() == Some(entry.id.as_str());
                     Card::new().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(format!("{}  {}", entry.name, entry.version)).strong());
-                                if !entry.description.is_empty() {
-                                    ui.label(
-                                        RichText::new(&entry.description)
-                                            .size(crate::fonts::size(ui.ctx(), 12.0))
-                                            .color(t.text_muted),
-                                    );
-                                }
-                                if !entry.extensions.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!("previews: {}", summarize_extensions(&entry.extensions)))
-                                            .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                            .color(t.text_muted),
-                                    );
-                                }
-                            });
+                            ui.label(RichText::new(format!("{}  {}", entry.name, entry.version)).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let btn_text = if is_installing {
-                                    "Installing…"
-                                } else if installed_version.as_deref() == Some(entry.version.as_str()) {
-                                    "Reinstall"
-                                } else if installed_version.is_some() {
-                                    "Update"
-                                } else {
-                                    "Install"
-                                };
-                                if Button::new(btn_text)
-                                    .size(Size::Sm)
-                                    .variant(if installed_version.is_some() {
-                                        ButtonVariant::Ghost
-                                    } else {
-                                        ButtonVariant::Primary
-                                    })
-                                    .show(ui)
-                                    .clicked()
-                                    && installing_id.is_none()
-                                {
-                                    self.install_official_plugin(entry.clone());
-                                }
-                                if removable
-                                    && Button::new("Uninstall")
-                                        .size(Size::Sm)
-                                        .variant(ButtonVariant::Ghost)
-                                        .show(ui)
-                                        .clicked()
-                                {
-                                    uninstall_target = Some((entry.id.clone(), entry.name.clone()));
-                                }
-                                if let Some(ver) = installed_version {
-                                    let badge = if ver == entry.version {
+                                if let Some(ver) = &installed_version {
+                                    let badge = if ver == &entry.version {
                                         format!("Installed {ver}")
                                     } else {
                                         format!("Update {ver} → {}", entry.version)
@@ -551,6 +532,54 @@ impl App {
                                     Badge::new(&badge).tone(Tone::Accent).show(ui);
                                 }
                             });
+                        });
+                        if !entry.description.is_empty() {
+                            ui.label(
+                                RichText::new(&entry.description)
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        if !entry.extensions.is_empty() {
+                            ui.label(
+                                RichText::new(format!("previews: {}", summarize_extensions(&entry.extensions)))
+                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                    .color(t.text_muted),
+                            );
+                        }
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let btn_text = if is_installing {
+                                "Installing…"
+                            } else if installed_version.as_deref() == Some(entry.version.as_str()) {
+                                "Reinstall"
+                            } else if installed_version.is_some() {
+                                "Update"
+                            } else {
+                                "Install"
+                            };
+                            if Button::new(btn_text)
+                                .size(Size::Sm)
+                                .variant(if installed_version.is_some() {
+                                    ButtonVariant::Secondary
+                                } else {
+                                    ButtonVariant::Primary
+                                })
+                                .show(ui)
+                                .clicked()
+                                && installing_id.is_none()
+                            {
+                                self.install_official_plugin(entry.clone());
+                            }
+                            if removable
+                                && Button::new("Uninstall")
+                                    .size(Size::Sm)
+                                    .variant(ButtonVariant::Ghost)
+                                    .show(ui)
+                                    .clicked()
+                            {
+                                uninstall_target = Some((entry.id.clone(), entry.name.clone()));
+                            }
                         });
                     });
                     ui.add_space(4.0);
