@@ -18,7 +18,7 @@ cp target/release/ferret "$out/bin/"
 cp -r plugins "$out/share/ferret/plugins"
 cp -r themes "$out/share/ferret/themes"
 cp packaging/linux/ferret.desktop "$out/share/applications/"
-cp packaging/linux/ferret.appdata.xml "$out/share/metainfo/"
+cp packaging/linux/ferret.appdata.xml "$out/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml"
 mkdir -p "$out/share/icons/hicolor/scalable/apps"
 cp packaging/linux/ferret.svg "$out/share/icons/hicolor/scalable/apps/"
 for sz in 32 64 128 256 512; do
@@ -115,7 +115,7 @@ command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f /u
 /usr/bin/ferret
 /usr/share/ferret
 /usr/share/applications/ferret.desktop
-/usr/share/metainfo/ferret.appdata.xml
+/usr/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml
 /usr/share/icons/hicolor
 SPEC
   rpmbuild -bb --define "_topdir $rpm_top" --define "_dbpath $rpm_top/rpmdb" "$rpm_top/SPECS/ferret.spec"
