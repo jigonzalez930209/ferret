@@ -349,66 +349,82 @@ impl App {
                 for p in &plugins {
                     let m = &p.manifest;
                     let removable = is_user_installed(p);
+                    let on = self.settings.enabled_plugins.contains(&m.id);
                     let card_id = ui.scope_id().with(("installed-plugin-card", &m.id));
                     let prev_rect = ui.data(|d| d.get_temp::<egui::Rect>(card_id));
                     let card_hovered = prev_rect.is_some_and(|r| ui.rect_contains_pointer(r));
-                    Card::new().show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let right_reserve = 128.0 + if removable && card_hovered { 30.0 } else { 0.0 };
-                            let title = format!("{}  {}", m.name, m.version);
-                            paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let mut on = self.settings.enabled_plugins.contains(&m.id);
-                                if Switch::new(&mut on).show(ui) {
-                                    if on {
-                                        self.settings.enabled_plugins.push(m.id.clone());
+                    let stroke = if on {
+                        egui::Stroke::new(1.5, t.accent)
+                    } else {
+                        egui::Stroke::new(1.0, t.border)
+                    };
+                    egui::Frame::new()
+                        .fill(t.surface)
+                        .stroke(stroke)
+                        .corner_radius(crisol::style::get(ui.ctx()).container())
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let right_reserve = 34.0 + if removable && card_hovered { 30.0 } else { 0.0 };
+                                let title = format!("{}  {}", m.name, m.version);
+                                paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let (eye_icon, eye_tip) = if on {
+                                        ("eye", "Disable plugin")
                                     } else {
-                                        self.settings.enabled_plugins.retain(|id| id != &m.id);
-                                    }
-                                    changed = true;
-                                }
-                                Badge::new(if on { "Active" } else { "Disabled" })
-                                    .tone(if on { Tone::Accent } else { Tone::Muted })
-                                    .show(ui);
-                                if removable
-                                    && card_hovered
-                                    && IconButton::new("trash-2", "Uninstall")
+                                        ("eye-off", "Enable plugin")
+                                    };
+                                    if IconButton::new(eye_icon, eye_tip)
+                                        .active(on)
                                         .show(ui, &mut self.icons)
                                         .clicked()
-                                {
-                                    uninstall_target = Some((m.id.clone(), m.name.clone()));
-                                }
+                                    {
+                                        if on {
+                                            self.settings.enabled_plugins.retain(|id| id != &m.id);
+                                        } else {
+                                            self.settings.enabled_plugins.push(m.id.clone());
+                                        }
+                                        changed = true;
+                                    }
+                                    if removable
+                                        && card_hovered
+                                        && IconButton::new("trash-2", "Uninstall")
+                                            .show(ui, &mut self.icons)
+                                            .clicked()
+                                    {
+                                        uninstall_target = Some((m.id.clone(), m.name.clone()));
+                                    }
+                                });
                             });
+                            if !m.description.is_empty() {
+                                ui.label(
+                                    RichText::new(&m.description)
+                                        .size(crate::fonts::size(ui.ctx(), 12.0))
+                                        .color(t.text_muted),
+                                );
+                            }
+                            let mut points = Vec::new();
+                            for a in &m.actions {
+                                points.push(format!("menu: {}", a.title));
+                            }
+                            for pv in &m.previewers {
+                                points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
+                            }
+                            if !points.is_empty() {
+                                ui.label(
+                                    RichText::new(points.join(" · "))
+                                        .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                        .color(t.text_muted),
+                                );
+                            }
+                            ui.label(
+                                RichText::new(p.dir.display().to_string())
+                                    .font(crate::fonts::monospace(ui.ctx(), 10.5))
+                                    .color(t.text_muted),
+                            );
+                            let rect = ui.min_rect().expand(10.0);
+                            ui.data_mut(|d| d.insert_temp(card_id, rect));
                         });
-                        if !m.description.is_empty() {
-                            ui.label(
-                                RichText::new(&m.description)
-                                    .size(crate::fonts::size(ui.ctx(), 12.0))
-                                    .color(t.text_muted),
-                            );
-                        }
-                        let mut points = Vec::new();
-                        for a in &m.actions {
-                            points.push(format!("menu: {}", a.title));
-                        }
-                        for pv in &m.previewers {
-                            points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
-                        }
-                        if !points.is_empty() {
-                            ui.label(
-                                RichText::new(points.join(" · "))
-                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                    .color(t.text_muted),
-                            );
-                        }
-                        ui.label(
-                            RichText::new(p.dir.display().to_string())
-                                .font(crate::fonts::monospace(ui.ctx(), 10.5))
-                                .color(t.text_muted),
-                        );
-                        let rect = ui.min_rect().expand(10.0);
-                        ui.data_mut(|d| d.insert_temp(card_id, rect));
-                    });
                     ui.add_space(4.0);
                 }
                 for e in &self.plugin_errors {
