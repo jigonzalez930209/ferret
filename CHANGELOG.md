@@ -6,6 +6,21 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+### Added
+
+- Cross-OS end-to-end auto-update verification (`update_e2e`) running post-build in CI on Linux, Windows, and macOS (staging a previous version, downloading, verifying SHA-256, and upgrading to the newly built release binary).
+
+### Changed
+
+- Redesigned Plugin Marketplace toolbar (explicit Search, Clear, and Refresh icon buttons) and plugin cards (hover-revealed header icon actions with responsive `…` title truncation).
+
+### Fixed
+
+- Linux auto-updater now elevates via `pkexec` when replacing system-installed `/usr/bin/ferret` requires administrator privileges.
+- Fixed Windows `Expand-Archive` argument passing in `install_windows_zip`.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
@@ -87,7 +102,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.0
 [0.1.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.0
