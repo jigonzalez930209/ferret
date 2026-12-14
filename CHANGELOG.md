@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-14
+
+### Changed
+
+- Replaced the Installed plugin `Active`/`Disabled` badge and toggle switch with an eye icon button (`eye` / `eye-off`) and an accent-colored border on active plugin cards.
+
 ## [0.2.1] - 2026-12-13
 
 ### Added
@@ -102,7 +108,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.2
 [0.2.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.0
 [0.1.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.1.1
