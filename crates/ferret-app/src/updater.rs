@@ -364,16 +364,40 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path) -> Result<Ins
     }
     let new_bin =
         find_file_named(stage, "ferret").ok_or_else(|| "The update archive does not contain bin/ferret.".to_owned())?;
-    replace_running_exe(exe, &new_bin)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(exe, fs::Permissions::from_mode(0o755));
+    match replace_running_exe(exe, &new_bin) {
+        Ok(()) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(exe, fs::Permissions::from_mode(0o755));
+            }
+            Ok(InstallOutcome {
+                restart: true,
+                message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+            })
+        }
+        Err(ReplaceError::PermissionDenied) => install_linux_elevated(exe, &new_bin),
+        Err(ReplaceError::Other(msg)) => Err(msg),
     }
-    Ok(InstallOutcome {
-        restart: true,
-        message: "Update installed. Restart Ferret to use the new version.".to_owned(),
-    })
+}
+
+fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, String> {
+    match Command::new("pkexec")
+        .args(["install", "-m", "0755", "--"])
+        .arg(new_bin)
+        .arg(exe)
+        .status()
+    {
+        Ok(status) if status.success() => Ok(InstallOutcome {
+            restart: true,
+            message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+        }),
+        Ok(status) if status.code() == Some(126) => Err("Administrator authentication was cancelled.".to_owned()),
+        _ => Err(format!(
+            "Administrator privileges are required to update {}. Install the .deb/.rpm package or run `sudo install -m 0755` from the extracted archive.",
+            exe.display()
+        )),
+    }
 }
 
 fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
@@ -390,20 +414,41 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<Insta
     }
     let new_bin = find_file_named(stage, "ferret.exe")
         .ok_or_else(|| "The update archive does not contain ferret.exe.".to_owned())?;
-    replace_running_exe(exe, &new_bin)?;
-    Ok(InstallOutcome {
-        restart: true,
-        message: "Update installed. Restart Ferret to use the new version.".to_owned(),
-    })
+    match replace_running_exe(exe, &new_bin) {
+        Ok(()) => Ok(InstallOutcome {
+            restart: true,
+            message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+        }),
+        Err(ReplaceError::PermissionDenied) => Err(format!(
+            "Administrator privileges are required to update {}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
+            exe.display()
+        )),
+        Err(ReplaceError::Other(msg)) => Err(msg),
+    }
 }
 
-fn replace_running_exe(exe: &Path, new_bin: &Path) -> Result<(), String> {
+enum ReplaceError {
+    PermissionDenied,
+    Other(String),
+}
+
+fn replace_running_exe(exe: &Path, new_bin: &Path) -> Result<(), ReplaceError> {
     let backup = exe.with_extension("old");
     let _ = fs::remove_file(&backup);
-    fs::rename(exe, &backup).map_err(|e| format!("Cannot move current executable ({}): {e}", exe.display()))?;
+    if let Err(e) = fs::rename(exe, &backup) {
+        return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
+            ReplaceError::PermissionDenied
+        } else {
+            ReplaceError::Other(format!("Cannot move current executable ({}): {e}", exe.display()))
+        });
+    }
     if let Err(e) = fs::copy(new_bin, exe) {
         let _ = fs::rename(&backup, exe);
-        return Err(format!("Cannot write updated executable: {e}"));
+        return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
+            ReplaceError::PermissionDenied
+        } else {
+            ReplaceError::Other(format!("Cannot write updated executable: {e}"))
+        });
     }
     Ok(())
 }
@@ -491,5 +536,17 @@ mod tests {
             select_asset_for_target(&manifest, "macos", "x86_64").unwrap().name,
             "ferret-0.2.0-macos-x86_64.zip"
         );
+    }
+
+    #[test]
+    fn replace_running_exe_updates_writable_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("ferret");
+        let new_bin = dir.path().join("ferret-new");
+        fs::write(&exe, b"old-bin").unwrap();
+        fs::write(&new_bin, b"new-bin").unwrap();
+        assert!(replace_running_exe(&exe, &new_bin).is_ok());
+        assert_eq!(fs::read(&exe).unwrap(), b"new-bin");
+        assert_eq!(fs::read(exe.with_extension("old")).unwrap(), b"old-bin");
     }
 }
