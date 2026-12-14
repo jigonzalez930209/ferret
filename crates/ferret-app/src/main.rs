@@ -27,7 +27,7 @@ fn main() -> eframe::Result {
     let mut options = crisol::native_options("Ferret");
     let mut viewport = options
         .viewport
-        .with_app_id("ferret")
+        .with_app_id("io.github.jigonzalez930209.ferret")
         .with_min_inner_size([720.0, 480.0]);
     if let Some([w, h]) = initial_settings.window_size {
         viewport = viewport.with_inner_size([f32::from(w.max(720)), f32::from(h.max(480))]);

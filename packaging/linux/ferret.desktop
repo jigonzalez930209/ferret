@@ -8,4 +8,4 @@ Icon=ferret
 Terminal=false
 Categories=System;FileTools;FileManager;Utility;
 MimeType=inode/directory;
-StartupWMClass=ferret
+StartupWMClass=io.github.jigonzalez930209.ferret
