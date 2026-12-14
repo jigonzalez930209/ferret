@@ -74,6 +74,7 @@ pub struct App {
     pub user_places: Vec<Place>,
     pub volumes: Vec<Volume>,
     volumes_job: Option<Job<Vec<Volume>>>,
+    volume_changes: Receiver<Vec<Volume>>,
     pub clipboard: Option<Clip>,
     pub preview: PreviewState,
     pub thumbs: Thumbs,
@@ -185,6 +186,7 @@ impl App {
             user_places: places::user_places(),
             volumes: Vec::new(),
             volumes_job: None,
+            volume_changes: watch_volumes(!suppress_window_spawn, waker.clone()),
             clipboard: None,
             preview: PreviewState::default(),
             thumbs: Thumbs::new(waker),
@@ -1015,6 +1017,9 @@ impl App {
             self.volumes = v;
             self.volumes_job = None;
         }
+        while let Ok(v) = self.volume_changes.try_recv() {
+            self.volumes = v;
+        }
         let mut finished = Vec::new();
         self.op_jobs.retain(|job| {
             let msgs = job.drain();
@@ -1304,6 +1309,43 @@ pub fn step_scale(current: u16, direction: i8) -> u16 {
     } else {
         scales.iter().rev().copied().find(|&s| s < current).unwrap_or(scales[0])
     }
+}
+
+/// Polls mounted volumes every 2 seconds in the background and wakes the UI whenever a
+/// device is mounted or unmounted.
+fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    if !enabled {
+        return rx;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("ferret-volumes".into())
+        .spawn(move || {
+            let key = |volumes: &[Volume]| -> Vec<(PathBuf, String, String)> {
+                volumes
+                    .iter()
+                    .map(|v| (v.mount.clone(), v.label.clone(), v.fs_type.clone()))
+                    .collect()
+            };
+            let mut last = key(&places::volumes());
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let now = places::volumes();
+                let now_key = key(&now);
+                if now_key != last {
+                    last = now_key;
+                    match tx.try_send(now) {
+                        Ok(()) => waker(),
+                        Err(crossbeam_channel::TrySendError::Full(_)) => {}
+                        Err(crossbeam_channel::TrySendError::Disconnected(_)) => break,
+                    }
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("volume watcher not started: {e}");
+    }
+    rx
 }
 
 /// Puts the known folder sizes into a tab's entries (for the size column and sorting).
