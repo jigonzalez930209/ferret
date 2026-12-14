@@ -149,6 +149,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/ferret.exe "dist/ferret-$env:VERSION-windows-x86_64.exe"
           $zipStage = "target/zip-stage"
+          if (Test-Path $zipStage) { Remove-Item -Recurse -Force $zipStage }
           New-Item -ItemType Directory -Force $zipStage | Out-Null
           Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $zipStage
           Copy-Item -Recurse plugins, themes $zipStage
@@ -163,6 +164,7 @@ jobs:
         shell: pwsh
         run: |
           $stage = "target/nsis-stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
           Copy-Item -Recurse plugins, themes $stage
