@@ -335,15 +335,21 @@ pub fn install_update(path: &Path) -> Result<InstallOutcome, String> {
     }
 
     let exe = std::env::current_exe().map_err(|e| format!("Cannot locate running executable: {e}"))?;
+    install_update_to(path, &exe)
+}
+
+pub fn install_update_to(path: &Path, exe: &Path) -> Result<InstallOutcome, String> {
     let parent = path.parent().ok_or_else(|| "Invalid update file path.".to_owned())?;
     let stage = parent.join(format!("stage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| format!("Cannot create staging folder: {e}"))?;
 
     let result = if cfg!(target_os = "linux") {
-        install_linux_tarball(path, &stage, &exe)
+        install_linux_tarball(path, &stage, exe)
     } else if cfg!(target_os = "windows") {
-        install_windows_zip(path, &stage, &exe)
+        install_windows_zip(path, &stage, exe)
+    } else if cfg!(target_os = "macos") {
+        install_macos_zip_to(path, &stage, exe)
     } else {
         Err("Automatic installation is not supported on this platform.".to_owned())
     };
@@ -402,11 +408,13 @@ fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, 
 
 fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
     let status = Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Expand-Archive -LiteralPath"])
-        .arg(archive)
-        .arg("-DestinationPath")
-        .arg(stage)
-        .arg("-Force")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Expand-Archive -LiteralPath $env:FERRET_ZIP_SRC -DestinationPath $env:FERRET_ZIP_DST -Force",
+        ])
+        .env("FERRET_ZIP_SRC", archive)
+        .env("FERRET_ZIP_DST", stage)
         .status()
         .map_err(|e| format!("Could not run PowerShell: {e}"))?;
     if !status.success() {
@@ -423,6 +431,36 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<Insta
             "Administrator privileges are required to update {}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
             exe.display()
         )),
+        Err(ReplaceError::Other(msg)) => Err(msg),
+    }
+}
+
+fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
+    let status = Command::new("unzip")
+        .args(["-q", "-o"])
+        .arg(archive)
+        .arg("-d")
+        .arg(stage)
+        .status()
+        .map_err(|e| format!("Could not run unzip: {e}"))?;
+    if !status.success() {
+        return Err(format!("unzip exited with {status}"));
+    }
+    let new_bin =
+        find_file_named(stage, "ferret").ok_or_else(|| "The update archive does not contain ferret.".to_owned())?;
+    match replace_running_exe(exe, &new_bin) {
+        Ok(()) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(exe, fs::Permissions::from_mode(0o755));
+            }
+            Ok(InstallOutcome {
+                restart: true,
+                message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+            })
+        }
+        Err(ReplaceError::PermissionDenied) => Err(format!("Permission denied updating {}", exe.display())),
         Err(ReplaceError::Other(msg)) => Err(msg),
     }
 }
