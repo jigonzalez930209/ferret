@@ -105,6 +105,7 @@ pub struct App {
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
+    pub about_open: bool,
     last_window_sync: f64,
     pub closed_tabs: Vec<(Location, ViewMode)>,
     pub palette_open: bool,
@@ -213,6 +214,7 @@ impl App {
             suppress_window_spawn,
             update: None,
             auto_update: None,
+            about_open: false,
             last_window_sync: 0.0,
             closed_tabs: Vec::new(),
             palette_open: false,
@@ -816,6 +818,7 @@ impl App {
             }
             Command::Settings => self.settings_open = true,
             Command::CheckUpdates => self.check_for_updates(),
+            Command::About => self.about_open = true,
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
             Command::Quit => {
                 self.sync_session_state();
@@ -1223,6 +1226,19 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         for command in show_workbench(ui, self) {
             self.handle(&ctx, command);
+        }
+        if !crisol::is_maximized(&ctx) {
+            let t = crisol::theme::current(&ctx);
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                ui.scope_id().with("window-border"),
+            ));
+            painter.rect_stroke(
+                ctx.content_rect(),
+                egui::CornerRadius::ZERO,
+                egui::Stroke::new(1.0, t.border),
+                egui::StrokeKind::Inside,
+            );
         }
     }
 

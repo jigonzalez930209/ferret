@@ -277,6 +277,7 @@ fn menus_are_measured() {
             ("Edit", a.edit_menu()),
             ("View", a.view_menu()),
             ("Go", a.go_menu()),
+            ("Help", a.help_menu()),
             ("item", a.item_menu_def(&alpha)),
             ("background", a.background_menu_def()),
         ]
@@ -293,7 +294,7 @@ fn menus_are_measured() {
             "{name} ends in a separator"
         );
     }
-    for (name, menu) in defs.into_iter().take(4) {
+    for (name, menu) in defs.into_iter().take(5) {
         let expected = ferret_app::menu::expected_size(&menu, &ctx);
         h.get_by_label(name).click();
         settle(&mut h);

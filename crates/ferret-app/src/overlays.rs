@@ -19,11 +19,58 @@ impl App {
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
+        self.ui_about(&ctx);
         let _ = self.toasts.show(&ctx, &mut self.icons);
         if let Some(path) = self.anim.paint_overlays(&ctx, self.theme.reduced_motion()) {
             commands.push(Command::OpenInNewWindow(path));
         }
         commands
+    }
+
+    fn ui_about(&mut self, ctx: &egui::Context) {
+        if !self.about_open {
+            return;
+        }
+        let mut open = true;
+        let t = crisol::theme::current(ctx);
+        let mut check_updates = false;
+        Dialog::new("ferret-about", "About Ferret", &mut open)
+            .width(400.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("Ferret")
+                        .size(crate::fonts::size(ui.ctx(), 18.0))
+                        .strong(),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!("Version v{}", env!("CARGO_PKG_VERSION")))
+                        .font(crate::fonts::monospace(ui.ctx(), 12.5))
+                        .color(t.text_muted),
+                );
+                ui.add_space(8.0);
+                ui.label("A fast, native file explorer for Linux, Windows and macOS, written in Rust.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.hyperlink_to("Documentation", "https://jigonzalez930209.github.io/ferret/");
+                    ui.label("·");
+                    ui.hyperlink_to("GitHub Repository", "https://github.com/jigonzalez930209/ferret");
+                });
+                ui.add_space(10.0);
+                if Button::new("Check for Updates…")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    check_updates = true;
+                }
+            });
+        if check_updates {
+            self.about_open = false;
+            self.check_for_updates();
+        } else if !open {
+            self.about_open = false;
+        }
     }
 
     fn ui_prompt(&mut self, ctx: &egui::Context) {
@@ -145,6 +192,7 @@ impl App {
             ("Plugin Marketplace…", "", Command::OpenMarketplace),
             ("Settings…", "Ctrl+,", Command::Settings),
             ("Check for Updates…", "", Command::CheckUpdates),
+            ("About Ferret…", "", Command::About),
             ("Zoom In", "Ctrl++", Command::ZoomIn),
             ("Zoom Out", "Ctrl+-", Command::ZoomOut),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),

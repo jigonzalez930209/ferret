@@ -183,6 +183,13 @@ impl App {
             .item("search", "Search…", "Ctrl+F", Command::Find)
     }
 
+    pub fn help_menu(&self) -> Menu {
+        Menu::new()
+            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
+            .separator()
+            .item("info", "About Ferret…", "", Command::About)
+    }
+
     pub fn ui_title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
         let title = self.tab().location.label();
@@ -195,6 +202,7 @@ impl App {
             ("Edit", self.edit_menu()),
             ("View", self.view_menu()),
             ("Go", self.go_menu()),
+            ("Help", self.help_menu()),
         ];
         let mut open_marketplace = false;
         let output = show_title_bar(

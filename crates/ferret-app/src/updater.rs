@@ -40,6 +40,7 @@ pub struct UpdateManifest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstallOutcome {
     pub restart: bool,
+    pub restart_exe: Option<PathBuf>,
     pub message: String,
 }
 
@@ -53,10 +54,12 @@ pub enum UpdateState {
     },
     Downloaded {
         path: PathBuf,
+        target_version: Option<String>,
         installing: Option<Receiver<UpdateEvent>>,
     },
     Installed {
         restart: bool,
+        restart_exe: Option<PathBuf>,
         message: String,
     },
     Info(String),
@@ -66,7 +69,10 @@ pub enum UpdateState {
 /// Launch-time background update: one check, then at most one verified download.
 pub enum AutoUpdate {
     Checking(Receiver<UpdateEvent>),
-    Downloading(Receiver<UpdateEvent>),
+    Downloading {
+        target_version: String,
+        rx: Receiver<UpdateEvent>,
+    },
 }
 
 #[derive(Debug)]
@@ -330,11 +336,12 @@ pub fn install_update(path: &Path) -> Result<InstallOutcome, String> {
         }
         return Ok(InstallOutcome {
             restart: false,
+            restart_exe: None,
             message: "The update archive was extracted. Move Ferret.app to Applications and reopen it.".to_owned(),
         });
     }
 
-    let exe = std::env::current_exe().map_err(|e| format!("Cannot locate running executable: {e}"))?;
+    let exe = current_exe_path().map_err(|e| format!("Cannot locate running executable: {e}"))?;
     install_update_to(path, &exe)
 }
 
@@ -379,6 +386,7 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path) -> Result<Ins
             }
             Ok(InstallOutcome {
                 restart: true,
+                restart_exe: Some(exe.to_path_buf()),
                 message: "Update installed. Restart Ferret to use the new version.".to_owned(),
             })
         }
@@ -396,6 +404,7 @@ fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, 
     {
         Ok(status) if status.success() => Ok(InstallOutcome {
             restart: true,
+            restart_exe: Some(exe.to_path_buf()),
             message: "Update installed. Restart Ferret to use the new version.".to_owned(),
         }),
         Ok(status) if status.code() == Some(126) => Err("Administrator authentication was cancelled.".to_owned()),
@@ -407,24 +416,22 @@ fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, 
 }
 
 fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
-    let status = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            "Expand-Archive -LiteralPath $env:FERRET_ZIP_SRC -DestinationPath $env:FERRET_ZIP_DST -Force",
-        ])
-        .env("FERRET_ZIP_SRC", archive)
-        .env("FERRET_ZIP_DST", stage)
+    let status = Command::new("tar")
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(stage)
         .status()
-        .map_err(|e| format!("Could not run PowerShell: {e}"))?;
+        .map_err(|e| format!("Could not run tar: {e}"))?;
     if !status.success() {
-        return Err(format!("PowerShell Expand-Archive exited with {status}"));
+        return Err(format!("tar exited with {status}"));
     }
     let new_bin = find_file_named(stage, "ferret.exe")
         .ok_or_else(|| "The update archive does not contain ferret.exe.".to_owned())?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => Ok(InstallOutcome {
             restart: true,
+            restart_exe: Some(exe.to_path_buf()),
             message: "Update installed. Restart Ferret to use the new version.".to_owned(),
         }),
         Err(ReplaceError::PermissionDenied) => Err(format!(
@@ -457,6 +464,7 @@ fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path) -> Result<Inst
             }
             Ok(InstallOutcome {
                 restart: true,
+                restart_exe: Some(exe.to_path_buf()),
                 message: "Update installed. Restart Ferret to use the new version.".to_owned(),
             })
         }
@@ -507,8 +515,26 @@ fn find_file_named(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn spawn_restart() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Cannot locate executable: {e}"))?;
+fn current_exe_path() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    #[cfg(unix)]
+    if let Some(s) = exe.to_str()
+        && let Some(stripped) = s.strip_suffix(" (deleted)")
+    {
+        return Ok(PathBuf::from(stripped));
+    }
+    Ok(exe)
+}
+
+pub fn spawn_restart(target: Option<&Path>) -> Result<(), String> {
+    let fallback;
+    let exe = match target {
+        Some(path) => path,
+        None => {
+            fallback = current_exe_path().map_err(|e| format!("Cannot locate executable: {e}"))?;
+            &fallback
+        }
+    };
     Command::new(exe)
         .spawn()
         .map(|_| ())
@@ -586,5 +612,64 @@ mod tests {
         assert!(replace_running_exe(&exe, &new_bin).is_ok());
         assert_eq!(fs::read(&exe).unwrap(), b"new-bin");
         assert_eq!(fs::read(exe.with_extension("old")).unwrap(), b"old-bin");
+    }
+
+    #[test]
+    fn install_update_to_records_restart_exe_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe_name = if cfg!(target_os = "windows") {
+            "ferret.exe"
+        } else {
+            "ferret"
+        };
+        let exe = dir.path().join(exe_name);
+        fs::write(&exe, b"old-bin").unwrap();
+
+        let payload_dir = dir.path().join("payload");
+        fs::create_dir_all(&payload_dir).unwrap();
+        let packaged = payload_dir.join(exe_name);
+        fs::write(&packaged, b"new-bin").unwrap();
+
+        let archive = if cfg!(target_os = "linux") {
+            let p = dir.path().join("update.tar.gz");
+            let status = Command::new("tar")
+                .arg("-czf")
+                .arg(&p)
+                .arg("-C")
+                .arg(&payload_dir)
+                .arg(exe_name)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            p
+        } else if cfg!(target_os = "windows") {
+            let p = dir.path().join("update.zip");
+            let status = Command::new("tar")
+                .arg("-a")
+                .arg("-cf")
+                .arg(&p)
+                .arg("-C")
+                .arg(&payload_dir)
+                .arg(exe_name)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            p
+        } else {
+            let p = dir.path().join("update.zip");
+            let status = Command::new("zip")
+                .args(["-q", "-j"])
+                .arg(&p)
+                .arg(&packaged)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            p
+        };
+
+        let outcome = install_update_to(&archive, &exe).unwrap();
+        assert!(outcome.restart);
+        assert_eq!(outcome.restart_exe.as_deref(), Some(exe.as_path()));
+        assert_eq!(fs::read(&exe).unwrap(), b"new-bin");
     }
 }

@@ -70,6 +70,7 @@ pub enum Command {
     OpenMarketplace,
     Settings,
     CheckUpdates,
+    About,
     RunPluginAction {
         plugin: String,
         action: String,

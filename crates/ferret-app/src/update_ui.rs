@@ -12,6 +12,19 @@ use crate::updater::{
     start_check, start_download, start_install,
 };
 
+fn format_version(v: &str) -> String {
+    let trimmed = v.trim();
+    if trimmed.starts_with('v') || trimmed.starts_with('V') {
+        trimmed.to_owned()
+    } else {
+        format!("v{trimmed}")
+    }
+}
+
+fn current_version_label() -> String {
+    format_version(env!("CARGO_PKG_VERSION"))
+}
+
 impl App {
     /// Checks the configured manifest without blocking the UI.
     pub fn check_for_updates(&mut self) {
@@ -68,7 +81,10 @@ impl App {
                             manifest_url: self.manifest_url(),
                             downloading: None,
                         },
-                        UpdateEvent::UpToDate => UpdateState::Info("You are running the latest version.".to_owned()),
+                        UpdateEvent::UpToDate => UpdateState::Info(format!(
+                            "You are running the latest version ({}).",
+                            current_version_label()
+                        )),
                         UpdateEvent::Failed(error) => UpdateState::Failed(error),
                         UpdateEvent::Downloaded(_) | UpdateEvent::Installed(_) => {
                             UpdateState::Failed("Unexpected update event.".to_owned())
@@ -83,9 +99,14 @@ impl App {
             }) => {
                 if let Ok(event) = rx.try_recv() {
                     next = Some(match event {
-                        UpdateEvent::Downloaded(path) => UpdateState::Downloaded { path, installing: None },
+                        UpdateEvent::Downloaded(path) => UpdateState::Downloaded {
+                            path,
+                            target_version: Some(manifest.version.clone()),
+                            installing: None,
+                        },
                         UpdateEvent::Installed(outcome) => UpdateState::Installed {
                             restart: outcome.restart,
+                            restart_exe: outcome.restart_exe,
                             message: outcome.message,
                         },
                         UpdateEvent::Failed(error) => UpdateState::Failed(error),
@@ -99,17 +120,20 @@ impl App {
             }
             Some(UpdateState::Downloaded {
                 path,
+                target_version,
                 installing: Some(rx),
             }) => {
                 if let Ok(event) = rx.try_recv() {
                     next = Some(match event {
                         UpdateEvent::Installed(outcome) => UpdateState::Installed {
                             restart: outcome.restart,
+                            restart_exe: outcome.restart_exe,
                             message: outcome.message,
                         },
                         UpdateEvent::Failed(error) => UpdateState::Failed(error),
                         _ => UpdateState::Downloaded {
                             path: path.clone(),
+                            target_version: target_version.clone(),
                             installing: None,
                         },
                     });
@@ -129,11 +153,10 @@ impl App {
                 Ok(UpdateEvent::Available(manifest)) => match select_asset(&manifest) {
                     Some(asset) => {
                         log::info!("auto-update: downloading {} {}", manifest.version, asset.name);
-                        Some(Some(AutoUpdate::Downloading(start_download(
-                            self.manifest_url(),
-                            asset.clone(),
-                            self.waker.clone(),
-                        ))))
+                        Some(Some(AutoUpdate::Downloading {
+                            target_version: manifest.version.clone(),
+                            rx: start_download(self.manifest_url(), asset.clone(), self.waker.clone()),
+                        }))
                     }
                     None => Some(None),
                 },
@@ -144,10 +167,14 @@ impl App {
                 Ok(_) | Err(TryRecvError::Disconnected) => Some(None),
                 Err(TryRecvError::Empty) => None,
             },
-            Some(AutoUpdate::Downloading(rx)) => match rx.try_recv() {
+            Some(AutoUpdate::Downloading { target_version, rx }) => match rx.try_recv() {
                 Ok(UpdateEvent::Downloaded(path)) => {
                     if self.update.is_none() {
-                        self.update = Some(UpdateState::Downloaded { path, installing: None });
+                        self.update = Some(UpdateState::Downloaded {
+                            path,
+                            target_version: Some(target_version.clone()),
+                            installing: None,
+                        });
                         ctx.request_repaint();
                     }
                     Some(None)
@@ -174,6 +201,7 @@ impl App {
         let mut download = None;
         let mut install_path = None;
         let mut restart = false;
+        let mut restart_target = None;
         let mut open_folder = None;
         let t = theme::current(ctx);
 
@@ -181,6 +209,12 @@ impl App {
             .width(480.0)
             .show(ctx, |ui| match &mut state {
                 UpdateState::Checking(_) => {
+                    ui.label(
+                        RichText::new(format!("Current version: {}", current_version_label()))
+                            .size(crate::fonts::size(ui.ctx(), 12.0))
+                            .color(t.text_muted),
+                    );
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label("Checking for updates…");
@@ -191,7 +225,14 @@ impl App {
                     manifest_url,
                     downloading,
                 } => {
-                    ui.label(RichText::new(format!("Ferret {}", manifest.version)).strong());
+                    ui.label(
+                        RichText::new(format!(
+                            "Current: {}  →  New version: {}",
+                            current_version_label(),
+                            format_version(&manifest.version)
+                        ))
+                        .strong(),
+                    );
                     if !manifest.notes.is_empty() {
                         ui.add_space(4.0);
                         ui.label(
@@ -225,7 +266,21 @@ impl App {
                         ui.label("No package in this release matches this platform.");
                     }
                 }
-                UpdateState::Downloaded { path, installing } => {
+                UpdateState::Downloaded {
+                    path,
+                    target_version,
+                    installing,
+                } => {
+                    let version_line = match target_version {
+                        Some(next) => format!(
+                            "Current: {}  →  Updating to: {}",
+                            current_version_label(),
+                            format_version(next)
+                        ),
+                        None => format!("Current version: {}", current_version_label()),
+                    };
+                    ui.label(RichText::new(version_line).strong());
+                    ui.add_space(4.0);
                     ui.label("Update downloaded and SHA-256 checksum verified.");
                     ui.label(
                         RichText::new(path.display().to_string())
@@ -260,6 +315,7 @@ impl App {
                 }
                 UpdateState::Installed {
                     restart: needs_restart,
+                    restart_exe,
                     message,
                 } => {
                     ui.label(message.as_str());
@@ -271,6 +327,7 @@ impl App {
                             .clicked()
                         {
                             restart = true;
+                            restart_target = restart_exe.clone();
                         }
                     }
                 }
@@ -299,7 +356,7 @@ impl App {
             self.toasts.error(format!("Cannot open folder: {error}"));
         }
         if restart {
-            match spawn_restart() {
+            match spawn_restart(restart_target.as_deref()) {
                 Ok(()) => apply_window_action(ctx, WindowAction::Close),
                 Err(error) => {
                     state = UpdateState::Failed(error);
