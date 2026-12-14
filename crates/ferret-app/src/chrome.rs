@@ -294,6 +294,7 @@ impl App {
             ui.separator();
             ui.add_space(4.0);
             let favorites: Vec<PathBuf> = self.settings.favorites.clone();
+            let pinned_places: Vec<PathBuf> = self.settings.pinned_places.clone();
             let places = self.user_places.clone();
             for place in &places {
                 let row = place_row(
@@ -324,6 +325,37 @@ impl App {
                     commands.extend(menu.show(ui, icons));
                 });
             }
+            for path in pinned_places.iter().filter(|p| !places.iter().any(|pl| &pl.path == *p)) {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| path.display().to_string());
+                let row = place_row(ui, &mut self.icons, "pin", &name, current.as_ref() == Some(path))
+                    .on_hover_text(path.to_string_lossy());
+                if row.clicked() {
+                    commands.push(Command::Go(Location::Dir(path.clone())));
+                }
+                let icons = &mut self.icons;
+                row.context_menu(|ui| {
+                    let menu = Menu::new()
+                        .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
+                        .item(
+                            "square-plus",
+                            "Open in New Tab",
+                            "",
+                            Command::OpenInNewTab(path.clone()),
+                        )
+                        .separator()
+                        .item(
+                            "pin-off",
+                            "Unpin from Sidebar",
+                            "",
+                            Command::TogglePinnedPlace(path.clone()),
+                        );
+                    commands.extend(menu.show(ui, icons));
+                });
+            }
             let folders: Vec<&PathBuf> = favorites
                 .iter()
                 .filter(|p| !places.iter().any(|pl| &pl.path == *p))
@@ -344,6 +376,7 @@ impl App {
                     if row.clicked() {
                         commands.push(Command::Go(Location::Dir(path.clone())));
                     }
+                    let pinned = self.settings.is_pinned_place(path);
                     let icons = &mut self.icons;
                     row.context_menu(|ui| {
                         let menu = Menu::new()
@@ -355,6 +388,12 @@ impl App {
                                 Command::OpenInNewTab(path.clone()),
                             )
                             .separator()
+                            .item(
+                                if pinned { "pin-off" } else { "pin" },
+                                if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
+                                "",
+                                Command::TogglePinnedPlace(path.clone()),
+                            )
                             .item(
                                 "star-off",
                                 "Remove from Starred",

@@ -6,6 +6,21 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-14
+
+### Added
+
+- **Sidebar folder pinning**: pin any folder directly to the main Places section in the left sidebar (`Pin to Sidebar` / `Pin Folder to Sidebar` in folder and background context menus), alongside Starred folders.
+- **Live USB / external device detection**: background volume watcher automatically refreshes **Devices** in the sidebar when external drives are connected or disconnected.
+- **Help menu & About dialog**: added `Help` (`Check for Updates…` and `About Ferret…`) to the title bar, plus current and target version display in the **Software Update** dialog.
+- **1 px window border**: crisp 1 px outer frame around unmaximized windows so edges remain visible over other applications.
+
+### Fixed
+
+- **Self-update restart (`os error 2`)**: captured the target executable path before binary replacement and stripped Unix `" (deleted)"` suffixes so `Restart Now` reliably launches the updated binary.
+- **Linux desktop icon collision**: updated `app_id` and `StartupWMClass` to `io.github.jigonzalez930209.ferret` to avoid colliding with GNU Ferret.
+- **Cross-platform CI**: switched Windows zip extraction to native `tar -xf` and fixed non-blocking socket handling in the macOS `update_e2e` test server.
+
 ## [0.2.2] - 2026-12-14
 
 ### Changed

@@ -444,4 +444,32 @@ fn screenshots_of_sizes_and_the_map() {
     h.hover_at(egui::pos2(640.0, 420.0));
     settle(&mut h);
     h.render().unwrap().save(out.join("11-map.png")).unwrap();
+    h.render().unwrap().save(out.join("map-treemap.png")).unwrap();
+
+    h.get_by_label("Rings chart (sunburst)").click();
+    settle(&mut h);
+    h.render().unwrap().save(out.join("map-rings.png")).unwrap();
+
+    h.get_by_label("Icicle cascade").click();
+    settle(&mut h);
+    h.render().unwrap().save(out.join("map-icicle.png")).unwrap();
+
+    h.get_by_label("Packed bubbles").click();
+    settle(&mut h);
+    h.render().unwrap().save(out.join("map-bubbles.png")).unwrap();
+
+    // Command palette + light theme screenshots
+    run(&mut h, Command::SetView(ViewMode::List));
+    measured(&mut h);
+    run(&mut h, Command::CommandPalette);
+    settle(&mut h);
+    h.render().unwrap().save(out.join("command-palette.png")).unwrap();
+    h.state_mut().palette_open = false;
+    settle(&mut h);
+
+    let ctx = h.ctx.clone();
+    h.state_mut().settings.theme = "github-light".into();
+    h.state_mut().apply_appearance(&ctx);
+    settle(&mut h);
+    h.render().unwrap().save(out.join("theme-light.png")).unwrap();
 }

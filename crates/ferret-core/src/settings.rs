@@ -102,6 +102,7 @@ pub struct Settings {
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
     pub favorites: Vec<PathBuf>,
+    pub pinned_places: Vec<PathBuf>,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -169,6 +170,7 @@ impl Default for Settings {
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
             favorites: Vec::new(),
+            pinned_places: Vec::new(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),
@@ -224,6 +226,18 @@ impl Settings {
             self.favorites.remove(i);
         } else {
             self.favorites.push(path.to_path_buf());
+        }
+    }
+
+    pub fn is_pinned_place(&self, path: &Path) -> bool {
+        self.pinned_places.iter().any(|p| p == path)
+    }
+
+    pub fn toggle_pinned_place(&mut self, path: &Path) {
+        if let Some(i) = self.pinned_places.iter().position(|p| p == path) {
+            self.pinned_places.remove(i);
+        } else {
+            self.pinned_places.push(path.to_path_buf());
         }
     }
 }
@@ -375,5 +389,21 @@ mod tests {
         assert_eq!(saved.preview_width_f32(), MAX_PANEL_WIDTH);
         save_to(&saved, &path).unwrap();
         assert_eq!(load_from(&path), saved);
+    }
+
+    #[test]
+    fn pinned_places_toggle_and_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut settings = Settings::default();
+        let folder = PathBuf::from("/tmp/projects");
+        assert!(!settings.is_pinned_place(&folder));
+        settings.toggle_pinned_place(&folder);
+        assert!(settings.is_pinned_place(&folder));
+        save_to(&settings, &path).unwrap();
+        let loaded = load_from(&path);
+        assert!(loaded.is_pinned_place(&folder));
+        settings.toggle_pinned_place(&folder);
+        assert!(!settings.is_pinned_place(&folder));
     }
 }

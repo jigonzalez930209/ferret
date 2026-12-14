@@ -716,6 +716,10 @@ impl App {
                     self.reload_current();
                 }
             }
+            Command::TogglePinnedPlace(path) => {
+                self.settings.toggle_pinned_place(&path);
+                self.save_settings();
+            }
             Command::Details => {
                 let target = self
                     .tab()

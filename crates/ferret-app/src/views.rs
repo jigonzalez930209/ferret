@@ -777,8 +777,17 @@ impl App {
                 },
                 "",
                 Command::ToggleFavorite(entry.path.clone()),
-            )
-            .item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
+            );
+        if entry.is_dir() {
+            let pinned = self.settings.is_pinned_place(&entry.path);
+            m = m.item(
+                if pinned { "pin-off" } else { "pin" },
+                if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
+                "",
+                Command::TogglePinnedPlace(entry.path.clone()),
+            );
+        }
+        m = m.item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {
@@ -832,6 +841,33 @@ impl App {
             for (plugin, action, title) in actions {
                 m = m.item("puzzle", title, "", Command::RunPluginAction { plugin, action });
             }
+        }
+        if let Some(dir) = self.tab().location.dir() {
+            let dir = dir.to_path_buf();
+            let pinned = self.settings.is_pinned_place(&dir);
+            let starred = self.settings.is_favorite(&dir);
+            m = m
+                .separator()
+                .item(
+                    if pinned { "pin-off" } else { "pin" },
+                    if pinned {
+                        "Unpin Folder from Sidebar"
+                    } else {
+                        "Pin Folder to Sidebar"
+                    },
+                    "",
+                    Command::TogglePinnedPlace(dir.clone()),
+                )
+                .item(
+                    if starred { "star-off" } else { "star" },
+                    if starred {
+                        "Remove Folder from Starred"
+                    } else {
+                        "Add Folder to Starred"
+                    },
+                    "",
+                    Command::ToggleFavorite(dir),
+                );
         }
         m.separator()
             .item("info", "Folder Details…", "Alt+Enter", Command::Details)

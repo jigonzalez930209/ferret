@@ -49,6 +49,7 @@ pub enum Command {
     DeletePermanently,
     CopyPath,
     ToggleFavorite(PathBuf),
+    TogglePinnedPlace(PathBuf),
     Details,
     // View
     SetView(ViewMode),
