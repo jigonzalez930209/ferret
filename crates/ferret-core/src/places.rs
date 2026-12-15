@@ -50,6 +50,51 @@ pub struct Volume {
     pub total: u64,
     pub free: u64,
     pub is_removable: bool,
+    pub kind: DriveKind,
+}
+
+/// What kind of storage backs a volume, shown as a badge in My PC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DriveKind {
+    Nvme,
+    Ssd,
+    Hdd,
+    Usb,
+    Network,
+    #[default]
+    Unknown,
+}
+
+impl DriveKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nvme => "NVMe",
+            Self::Ssd => "SSD",
+            Self::Hdd => "HDD",
+            Self::Usb => "USB",
+            Self::Network => "Network",
+            Self::Unknown => "Disk",
+        }
+    }
+
+    /// Classifies a volume from its device name, file system and sysinfo's hints.
+    pub fn classify(device: &str, fs_type: &str, removable: bool, rotational: Option<bool>) -> Self {
+        const NETWORK: [&str; 7] = ["nfs", "nfs4", "cifs", "smb", "smbfs", "sshfs", "afpfs"];
+        let fs = fs_type.to_ascii_lowercase();
+        if NETWORK.contains(&fs.as_str()) || device.starts_with("//") || device.contains(":/") {
+            Self::Network
+        } else if removable {
+            Self::Usb
+        } else if device.contains("nvme") {
+            Self::Nvme
+        } else {
+            match rotational {
+                Some(true) => Self::Hdd,
+                Some(false) => Self::Ssd,
+                None => Self::Unknown,
+            }
+        }
+    }
 }
 
 impl Volume {
@@ -105,8 +150,18 @@ pub fn volumes() -> Vec<Volume> {
             mount
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or(name)
+                .unwrap_or_else(|| name.clone())
         };
+        let kind = DriveKind::classify(
+            &name,
+            &fs_type,
+            disk.is_removable(),
+            match disk.kind() {
+                sysinfo::DiskKind::HDD => Some(true),
+                sysinfo::DiskKind::SSD => Some(false),
+                _ => None,
+            },
+        );
         out.push(Volume {
             label,
             mount,
@@ -114,6 +169,7 @@ pub fn volumes() -> Vec<Volume> {
             total: disk.total_space(),
             free: disk.available_space(),
             is_removable: disk.is_removable(),
+            kind,
         });
     }
     out
@@ -219,5 +275,20 @@ mod tests {
             PathBuf::from(r"\\server\share\dir")
         );
         assert_eq!(strip_verbatim(Path::new("/tmp/test")), PathBuf::from("/tmp/test"));
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::DriveKind;
+
+    #[test]
+    fn classifies_drives() {
+        assert_eq!(DriveKind::classify("/dev/nvme0n1p2", "ext4", false, Some(false)), DriveKind::Nvme);
+        assert_eq!(DriveKind::classify("/dev/sda1", "ext4", false, Some(false)), DriveKind::Ssd);
+        assert_eq!(DriveKind::classify("/dev/sdb1", "ntfs", false, Some(true)), DriveKind::Hdd);
+        assert_eq!(DriveKind::classify("/dev/sdc1", "vfat", true, None), DriveKind::Usb);
+        assert_eq!(DriveKind::classify("srv:/export", "nfs4", false, None), DriveKind::Network);
+        assert_eq!(DriveKind::classify("C:", "NTFS", false, None), DriveKind::Unknown);
     }
 }

@@ -15,6 +15,11 @@ use crate::tab::Location;
 
 pub const ROW_HEIGHT: f32 = 26.0;
 
+/// Multiplier for row heights and paddings from the density preset.
+pub fn density_factor(ctx: &egui::Context) -> f32 {
+    crisol::style::get(ctx).density.factor()
+}
+
 /// One sidebar row: icon + label, selected when it is the current location.
 pub fn place_row(
     ui: &mut egui::Ui,
@@ -36,7 +41,7 @@ fn place_row_with_sense(
 ) -> egui::Response {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = ROW_HEIGHT.max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT * density_factor(ui.ctx())).max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     let radius = crisol::style::get(ui.ctx()).control();
     if selected {
@@ -65,7 +70,7 @@ fn place_row_with_sense(
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = ROW_HEIGHT.max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT * density_factor(ui.ctx())).max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let radius = crisol::style::get(ui.ctx()).control();
     let fill = if response.hovered() {

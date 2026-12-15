@@ -46,6 +46,7 @@ fn mypc_workspace_device_selection_treemap_and_open() {
         total: 100_000,
         free: 40_000,
         is_removable: false,
+        kind: ferret_core::places::DriveKind::Ssd,
     }];
     h.state_mut().settings.show_preview = false;
     h.state_mut().navigate(Location::MyPc);

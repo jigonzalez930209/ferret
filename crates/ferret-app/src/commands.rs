@@ -31,6 +31,8 @@ pub enum Command {
     OpenInNewTab(PathBuf),
     OpenInNewWindow(PathBuf),
     OpenInTerminal(Option<PathBuf>),
+    /// Puts text on the system clipboard (e.g. a mount point).
+    CopyText(String),
     CloseTab(usize),
     CloseCurrentTab,
     SelectTab(usize),

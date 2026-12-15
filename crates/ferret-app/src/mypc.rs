@@ -6,7 +6,7 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use crisol::theme;
 use ferret_core::format;
-use ferret_core::places::Volume;
+use ferret_core::places::{DriveKind, Volume};
 use ferret_core::treemap::{Cell, squarify};
 
 use crate::app::App;
@@ -357,7 +357,11 @@ impl App {
             ui.painter().rect_filled(rect, radius, t.accent.gamma_multiply(0.08));
         }
 
-        let icon_name = if v.is_removable { "usb" } else { "hard-drive" };
+        let icon_name = match v.kind {
+            DriveKind::Usb => "usb",
+            DriveKind::Network => "network",
+            _ => "hard-drive",
+        };
         let badge = Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 12.0), vec2(36.0, 36.0));
         ui.painter().rect_filled(
             badge,
@@ -371,10 +375,9 @@ impl App {
         self.icons.paint(ui, icon_name, badge.center(), 20.0, t.accent);
 
         // FS badge in top-right corner.
-        let fs_label = if v.is_removable {
-            format!("USB · {}", v.fs_type)
-        } else {
-            v.fs_type.clone()
+        let fs_label = match v.kind {
+            DriveKind::Unknown => v.fs_type.clone(),
+            kind => format!("{} · {}", kind.label(), v.fs_type),
         };
         let fs_galley = ui
             .painter()
@@ -485,6 +488,12 @@ impl App {
                     "Open in Terminal",
                     "",
                     Command::OpenInTerminal(Some(v.mount.clone())),
+                )
+                .item(
+                    "copy",
+                    "Copy Mount Point",
+                    "",
+                    Command::CopyText(v.mount.to_string_lossy().into_owned()),
                 )
                 .separator()
                 .item(
@@ -696,16 +705,25 @@ impl App {
             }
             let resp = ui.interact(rect, ui.scope_id().with(("mypc-treemap", i)), Sense::click());
             let base = folder_color(i, dark);
-            let fill = if resp.hovered() {
-                base.gamma_multiply(1.18)
-            } else {
-                base
-            };
+            let selected_cell = self.selected_device.is_some() && resp.has_focus();
+            let hover_t = ui.ctx().animate_bool_with_time(
+                resp.id.with("hover"),
+                resp.hovered() || selected_cell,
+                if self.theme.reduced_motion() { 0.0 } else { 0.14 },
+            );
+            let fill = base.gamma_multiply(1.0 + 0.18 * hover_t);
             ui.painter().rect(
                 rect,
                 CornerRadius::same(4),
                 fill,
-                Stroke::new(1.0, Color32::from_black_alpha(if dark { 75 } else { 40 })),
+                Stroke::new(
+                    1.0 + hover_t,
+                    if hover_t > 0.0 {
+                        t.accent.gamma_multiply(0.4 + 0.6 * hover_t)
+                    } else {
+                        Color32::from_black_alpha(if dark { 75 } else { 40 })
+                    },
+                ),
                 StrokeKind::Inside,
             );
 

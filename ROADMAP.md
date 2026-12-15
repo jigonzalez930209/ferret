@@ -26,11 +26,11 @@ Ferret's roadmap balances **visual polish**, **deep personalization**, **power-u
 ## Release Roadmap
 
 ### `v0.4.0` — Visual Polish, Density Presets & AppStream Cleanliness
-- [ ] **Linux AppStream metadata fix**: ship `usr/share/metainfo/ferret-rs.appdata.xml` in `.AppImage` so `appimagetool` builds with zero warnings.
-- [ ] **UI Density & Spacing Presets**: add `Compact`, `Cozy`, and `Spacious` density modes in `Settings → Appearance` affecting row heights, grid padding, sidebar spacing, and toolbar margins.
-- [ ] **Card & List Visual Refinement**: unify elevation shadows (`paint_card_shadow`), hover transitions, active selection pills, and subtle zebra/divider options in List view.
-- [ ] **My PC Visual Upgrades**: add drive health/type badges (NVMe/SSD/HDD/USB/Network), mount-point copy action, and smoother Treemap cell hover/selection animations.
-- [ ] **Grid View Thumbnails & Badges**: improve image/video thumbnail framing with subtle drop shadows, aspect-ratio-safe letterboxing, and file-extension badges.
+- [x] **Linux AppStream metadata fix**: ship `usr/share/metainfo/ferret-rs.appdata.xml` in `.AppImage` so `appimagetool` builds with zero warnings.
+- [x] **UI Density & Spacing Presets**: add `Compact`, `Cozy`, and `Spacious` density modes in `Settings → Appearance` affecting row heights, grid padding, sidebar spacing, and toolbar margins.
+- [x] **Card & List Visual Refinement**: unify elevation shadows (`paint_card_shadow`), hover transitions, active selection pills, and subtle zebra/divider options in List view.
+- [x] **My PC Visual Upgrades**: add drive health/type badges (NVMe/SSD/HDD/USB/Network), mount-point copy action, and smoother Treemap cell hover/selection animations.
+- [x] **Grid View Thumbnails & Badges**: improve image/video thumbnail framing with subtle drop shadows, aspect-ratio-safe letterboxing, and file-extension badges.
 
 ### `v0.5.0` — Theme Studio & Per-User Visual Customization
 - [ ] **In-App Theme Editor**: live editor in `Settings → Themes` for background, surface, raised card, accent, border, and text colors with real-time WCAG contrast indicator.

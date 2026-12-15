@@ -236,8 +236,8 @@ impl App {
             ui.add_space(16.0);
             let options = [
                 ("compact".to_owned(), "Compact".to_owned()),
-                ("default".to_owned(), "Default".to_owned()),
-                ("comfortable".to_owned(), "Comfortable".to_owned()),
+                ("default".to_owned(), "Cozy".to_owned()),
+                ("comfortable".to_owned(), "Spacious".to_owned()),
             ];
             let mut density = self.settings.density.clone();
             let labels: Vec<(usize, String)> = options.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
@@ -687,6 +687,12 @@ impl App {
         if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
+        changed |= Switch::new(&mut self.settings.list_zebra)
+            .label("Alternate row shading in List view")
+            .show(ui);
+        changed |= Switch::new(&mut self.settings.list_dividers)
+            .label("Row dividers in List view")
+            .show(ui);
         changed |= Switch::new(&mut self.settings.show_preview)
             .label("Show the previewer")
             .show(ui);

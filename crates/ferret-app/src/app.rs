@@ -755,6 +755,10 @@ impl App {
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
             Command::OpenInNewWindow(path) => self.open_in_new_window(path),
             Command::OpenInTerminal(path) => self.open_in_terminal(path),
+            Command::CopyText(text) => {
+                ctx.copy_text(text.clone());
+                self.toasts.info(format!("Copied {text}"));
+            }
             Command::CloseTab(i) => self.close_tab(ctx, i),
             Command::CloseCurrentTab => self.close_tab(ctx, self.active),
             Command::SelectTab(i) => {

@@ -84,8 +84,12 @@ pub struct Settings {
     pub follow_system: bool,
     pub reduced_motion: bool,
     pub accent: Option<String>,
-    /// "compact" | "default" | "comfortable".
+    /// "compact" | "default" | "comfortable" (shown as Compact / Cozy / Spacious).
     pub density: String,
+    /// Alternate row shading in the List view.
+    pub list_zebra: bool,
+    /// Thin divider lines between List rows.
+    pub list_dividers: bool,
     /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
     pub text_size: u16,
     /// Widths of the list's Size and Modified columns, in points (the name column
@@ -161,6 +165,8 @@ impl Default for Settings {
             reduced_motion: false,
             accent: None,
             density: "default".into(),
+            list_zebra: false,
+            list_dividers: false,
             text_size: 100,
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
