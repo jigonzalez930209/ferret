@@ -1,0 +1,49 @@
+//! Opens the window with the renderer the machine can run and installs the
+//! borderless window frame hook on Windows.
+//!
+//! Ferret draws with OpenGL (`glow`). Windows machines without a working OpenGL 2 driver
+//! (virtual machines, remote desktops, missing GPU drivers) only offer OpenGL 1.1, so there a
+//! failed start is retried with `wgpu` on Direct3D 12, which Windows can run in software.
+//! The Windows 7 build has no Direct3D 12 and leaves the fallback out.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use crisol::eframe::{self, NativeOptions, Renderer};
+
+/// Run the application, falling back to another renderer where the platform has one.
+pub(crate) fn run(options: impl Fn() -> NativeOptions, start: Option<PathBuf>) -> eframe::Result {
+    let slot = Arc::new(Mutex::new(Some(start)));
+    let first = attempt(options(), Renderer::Glow, &slot);
+    #[cfg(all(windows, not(target_vendor = "win7")))]
+    if let Err(error) = &first
+        && slot.lock().is_ok_and(|launch| launch.is_some())
+    {
+        log::warn!("OpenGL is unavailable ({error}); retrying with Direct3D (wgpu)");
+        return attempt(options(), Renderer::Wgpu, &slot);
+    }
+    first
+}
+
+fn attempt(
+    mut options: NativeOptions,
+    renderer: Renderer,
+    slot: &Arc<Mutex<Option<Option<PathBuf>>>>,
+) -> eframe::Result {
+    options.renderer = renderer;
+    let slot = slot.clone();
+    eframe::run_native(
+        "Ferret",
+        options,
+        Box::new(move |cc| {
+            let start = slot
+                .lock()
+                .ok()
+                .and_then(|mut launch| launch.take())
+                .ok_or("the application was already started")?;
+            crisol::start_window_frame(cc);
+            log::info!("renderer={renderer}");
+            Ok(Box::new(ferret_app::App::new(&cc.egui_ctx, start)))
+        }),
+    )
+}

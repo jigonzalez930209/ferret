@@ -1,0 +1,78 @@
+# Windows window-frame probe (docs/windows-frame.md): runs Ferret with CRISOL_FRAME_DEBUG=1,
+# restores, maximizes, minimizes and refocuses it, and measures the render and pointer
+# offsets in screenshots. Hosted runners use Mesa llvmpipe and never reproduce the Intel HD
+# driver bug, so the real check is the "frame-debug-bundle" artifact run on that machine.
+name: Windows frame probe
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-frame.yml
+      - scripts/windows/**
+      - crates/ferret-app/src/main.rs
+      - crates/ferret-app/src/renderer.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.os }}, ${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        variant: [fix, no-repaint, no-fix]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p ferret-app
+      # The runner has no GPU and only OpenGL 1.1; Mesa's software OpenGL stands in.
+      - name: Software OpenGL (Mesa llvmpipe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = 'mesa3d-26.3.1-release-msvc.7z'
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win --pattern $asset --dir "$env:RUNNER_TEMP"
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
+          7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\*.dll" target\release\
+      - name: Probe
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $probe = "$env:RUNNER_TEMP\probe"
+          New-Item -ItemType Directory $probe | Out-Null
+          Copy-Item scripts\windows\* $probe
+          $flags = @{ 'fix' = @(); 'no-repaint' = @('-NoRepaint'); 'no-fix' = @('-NoFix') }['${{ matrix.variant }}']
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$probe\ferret-frame-probe.ps1" -Exe (Resolve-Path target\release\ferret-rs.exe) @flags
+          Get-Content "$probe\ferret-probe-*\mediciones.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: frame-probe-${{ matrix.os }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/probe/ferret-probe-*.zip
+
+      # A zip to hand to someone with the affected machine: no Mesa, the real driver.
+      - name: Tester bundle
+        if: matrix.os == 'windows-2022' && matrix.variant == 'fix'
+        run: |
+          New-Item -ItemType Directory bundle | Out-Null
+          Copy-Item target\release\ferret-rs.exe, scripts\windows\* bundle\
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'windows-2022' && matrix.variant == 'fix'
+        with:
+          name: frame-debug-bundle
+          path: bundle/

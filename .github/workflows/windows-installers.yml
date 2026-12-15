@@ -1,0 +1,83 @@
+# Builds (or downloads) Ferret's Windows MSI and NSIS setup.exe installers, installs each on a
+# hosted Windows desktop, and checks what a user sees: the Start menu entry, Get-StartApps,
+# Settings > Apps, launching the app, and dragging the window by its title bar.
+name: Windows installers
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-installers.yml
+      - scripts/platform/windows-installers.ps1
+      - packager.toml
+      - packaging/windows/**
+      - crates/ferret-app/src/main.rs
+      - crates/ferret-app/src/renderer.rs
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose installers to check (leave empty to build from current branch)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download release installers
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ inputs.tag }}'
+          gh release download $tag --pattern '*windows-x86_64.msi' --pattern '*windows-x86_64-setup.exe' --dir "$env:RUNNER_TEMP\dist"
+          Get-ChildItem "$env:RUNNER_TEMP\dist"
+      - uses: dtolnay/rust-toolchain@master
+        if: inputs.tag == ''
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.tag == ''
+      - name: Build installers from branch (cargo-packager)
+        if: inputs.tag == ''
+        run: |
+          choco install wixtoolset -y --no-progress
+          cargo install cargo-packager --version 0.11.8 --locked
+          cargo packager --release --formats nsis,wix
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\dist" | Out-Null
+          Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\"
+          Copy-Item target/packages/*-setup.exe "$env:RUNNER_TEMP\dist\"
+          Get-ChildItem "$env:RUNNER_TEMP\dist"
+      # The runner has no GPU and only OpenGL 1.1; Mesa's software OpenGL stands in.
+      - name: Software OpenGL (Mesa llvmpipe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = 'mesa3d-26.3.1-release-msvc.7z'
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win --pattern $asset --dir "$env:RUNNER_TEMP"
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
+          7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+      - name: Check the installers
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: >
+          ./scripts/platform/windows-installers.ps1
+          -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
+          -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
+          -Out "$env:RUNNER_TEMP\installers" -GlDir "$env:RUNNER_TEMP\mesa\x64"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installers-${{ matrix.os }}
+          path: ${{ runner.temp }}/installers

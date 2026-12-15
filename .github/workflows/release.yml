@@ -46,6 +46,11 @@ jobs:
             echo "::error::Tag $TAG does not match workspace version $version"
             exit 1
           fi
+          packager_version=$(python3 -c "import tomllib; print(tomllib.load(open('packager.toml', 'rb'))['version'])")
+          if [[ "$packager_version" != "$version" ]]; then
+            echo "::error::packager.toml version $packager_version does not match workspace version $version"
+            exit 1
+          fi
           notes="$(awk -v v="$version" '
             index($0, "## [" v "]") == 1 { found = 1; next }
             found && /^## \[/ { exit }
@@ -129,7 +134,7 @@ jobs:
   windows:
     name: Windows (.exe, .zip, .msi, setup.exe)
     needs: preflight
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -141,9 +146,14 @@ jobs:
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary
-        run: cargo build --release --locked -p ferret-app
-      - name: Package standalone .exe, portable .zip, and .msi
+      - name: Install WiX and cargo-packager
+        shell: pwsh
+        run: |
+          choco install wixtoolset -y --no-progress
+          cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build installers with cargo-packager (NSIS & WiX MSI)
+        run: cargo packager --release --formats nsis,wix
+      - name: Collect Windows artifacts
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -155,27 +165,21 @@ jobs:
           Copy-Item -Recurse plugins, themes $zipStage
           Compress-Archive -Path "$zipStage\*" `
             -DestinationPath "dist/ferret-rs-$env:VERSION-windows-x86_64.zip" -Force
-          dotnet tool install --global wix --version 4.*
-          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
-          $wixVer = $env:VERSION.Split('-')[0]
-          wix build -arch x64 -d "Version=$wixVer" packaging/windows/ferret.wxs `
-            -o "dist/ferret-rs-$env:VERSION-windows-x86_64.msi"
-      - name: Package NSIS installer (setup.exe)
-        shell: pwsh
-        run: |
-          $stage = "target/nsis-stage"
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item target/release/ferret-rs.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
-          Copy-Item -Recurse plugins, themes $stage
-          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $makensis) {
-            $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-            if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
-          }
-          $out = Join-Path (Resolve-Path dist) "ferret-rs-$env:VERSION-windows-x86_64-setup.exe"
-          & $makensis "/DVERSION=$env:VERSION" "/DSTAGE=$(Resolve-Path $stage)" "/DOUTFILE=$out" packaging/windows/ferret.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $msi = Get-ChildItem target/packages/*.msi | Select-Object -First 1
+          if (-not $msi) { throw "No .msi produced by cargo-packager" }
+          Copy-Item $msi.FullName "dist/ferret-rs-$env:VERSION-windows-x86_64.msi"
+
+          $setup = Get-ChildItem target/packages/*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "No -setup.exe produced by cargo-packager" }
+          Copy-Item $setup.FullName "dist/ferret-rs-$env:VERSION-windows-x86_64-setup.exe"
+
+          $debugStage = "target/frame-debug"
+          if (Test-Path $debugStage) { Remove-Item -Recurse -Force $debugStage }
+          New-Item -ItemType Directory -Force $debugStage | Out-Null
+          Copy-Item target/release/ferret-rs.exe, scripts/windows/* $debugStage
+          Compress-Archive -Path "$debugStage\*" `
+            -DestinationPath "dist/ferret-frame-debug-$env:VERSION.zip" -Force
       - uses: actions/upload-artifact@v7
         with:
           name: windows

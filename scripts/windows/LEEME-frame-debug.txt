@@ -1,0 +1,22 @@
+Prueba automatica del desfase de Ferret en Windows
+==================================================
+
+1. Descomprime la carpeta completa (todos los archivos juntos).
+2. Ejecuta, uno detras de otro, sin tocar raton ni teclado (~2 minutos cada uno):
+     ferret-frame-debug.bat                 (con la correccion nueva)
+     ferret-frame-debug-sin-repintado.bat   (sin el repintado tras cambios)
+     ferret-frame-debug-sin-parches.bat     (sin ninguna correccion)
+   Se abrira y cerrara el Bloc de notas una vez: es parte de la prueba.
+3. Cada uno crea un ZIP ferret-probe-FECHA*.zip. Envia los tres.
+
+Lectura rapida (mediciones.txt): desfase_dibujo y desfase_puntero deben ser 0, y los pasos
+"barra-titulo" deben decir ARRASTRA.
+Marco magenta = borde que dibuja Ferret; cruz verde = donde Ferret cree que esta el
+puntero; circulo amarillo = cursor real.
+
+Instaladores
+============
+ferret-install-check.bat         informe de solo lectura de lo que dejo cada instalacion
+                                 (menu Inicio, Escritorio, Aplicaciones instaladas, productos MSI).
+Arrastra el .msi encima de ferret-install-check.bat para instalarlo con un log completo
+(ferret-msi-install.log). Envia el ferret-install-*.txt y, si existe, el log.

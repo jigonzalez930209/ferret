@@ -1,5 +1,7 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod renderer;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -24,30 +26,30 @@ fn main() -> eframe::Result {
         .map(PathBuf::from)
         .and_then(|p| p.canonicalize().ok());
     let initial_settings = ferret_core::settings::load();
-    let mut options = crisol::native_options("Ferret");
-    let mut viewport = options
-        .viewport
-        .with_app_id("io.github.jigonzalez930209.ferret")
-        .with_min_inner_size([720.0, 480.0]);
-    if let Some([w, h]) = initial_settings.window_size {
-        viewport = viewport.with_inner_size([f32::from(w.max(720)), f32::from(h.max(480))]);
-    }
-    if let Some([x, y]) = initial_settings.window_pos
-        && (-10_000..=20_000).contains(&x)
-        && (-10_000..=20_000).contains(&y)
-    {
-        viewport = viewport.with_position([x as f32, y as f32]);
-    }
-    if initial_settings.window_maximized {
-        viewport = viewport.with_maximized(true);
-    }
-    if let Some(icon) = window_icon() {
-        viewport = viewport.with_icon(icon);
-    }
-    options.viewport = viewport;
-    eframe::run_native(
-        "Ferret",
-        options,
-        Box::new(move |cc| Ok(Box::new(ferret_app::App::new(&cc.egui_ctx, start)))),
-    )
+    let icon = window_icon();
+    let make_options = || {
+        let mut options = crisol::native_options("Ferret");
+        let mut viewport = options
+            .viewport
+            .with_app_id("io.github.jigonzalez930209.ferret")
+            .with_min_inner_size([720.0, 480.0]);
+        if let Some([w, h]) = initial_settings.window_size {
+            viewport = viewport.with_inner_size([f32::from(w.max(720)), f32::from(h.max(480))]);
+        }
+        if let Some([x, y]) = initial_settings.window_pos
+            && (-10_000..=20_000).contains(&x)
+            && (-10_000..=20_000).contains(&y)
+        {
+            viewport = viewport.with_position([x as f32, y as f32]);
+        }
+        if initial_settings.window_maximized {
+            viewport = viewport.with_maximized(true);
+        }
+        if let Some(icon) = icon.clone() {
+            viewport = viewport.with_icon(icon);
+        }
+        options.viewport = viewport;
+        options
+    };
+    renderer::run(make_options, start)
 }
