@@ -384,8 +384,10 @@ impl App {
             .layout_no_wrap(fs_label, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
         let pill_w = fs_galley.size().x + 12.0;
         let pill_h = fs_galley.size().y + 4.0;
+        let ejectable = v.kind == DriveKind::Usb;
+        let eject_room = if ejectable { 28.0 } else { 0.0 };
         let pill_rect = Rect::from_min_size(
-            pos2(rect.right() - pill_w - 10.0, rect.top() + 12.0),
+            pos2(rect.right() - pill_w - 10.0 - eject_room, rect.top() + 12.0),
             vec2(pill_w, pill_h),
         );
         ui.painter().rect_filled(pill_rect, CornerRadius::same(5), t.hover);
@@ -457,6 +459,15 @@ impl App {
             t.text_muted,
         );
 
+        let mut eject_clicked = false;
+        if ejectable {
+            let center = pos2(rect.right() - 22.0, pill_rect.center().y);
+            eject_clicked = crate::chrome::eject_button(ui, &mut self.icons, center, &v.mount);
+        }
+        if eject_clicked {
+            commands.push(Command::Eject(v.mount.clone()));
+        }
+
         self.dnd.register_rect(
             ui,
             rect,
@@ -466,7 +477,8 @@ impl App {
             &v.label,
         );
 
-        if response.double_clicked() {
+        if eject_clicked {
+        } else if response.double_clicked() {
             commands.push(Command::Go(Location::Dir(v.mount.clone())));
         } else if response.clicked() {
             self.selected_device = Some(v.mount.clone());
@@ -488,6 +500,13 @@ impl App {
                     "Open in Terminal",
                     "",
                     Command::OpenInTerminal(Some(v.mount.clone())),
+                )
+                .item_if(
+                    v.kind == DriveKind::Usb,
+                    "eject",
+                    "Eject",
+                    "",
+                    Command::Eject(v.mount.clone()),
                 )
                 .item(
                     "copy",

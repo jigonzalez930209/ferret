@@ -755,6 +755,20 @@ impl App {
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
             Command::OpenInNewWindow(path) => self.open_in_new_window(path),
             Command::OpenInTerminal(path) => self.open_in_terminal(path),
+            Command::Eject(mount) => {
+                let name = mount.display().to_string();
+                if self.suppress_window_spawn {
+                    return;
+                }
+                self.toasts.info(format!("Ejecting {name}…"));
+                self.run_op(move || OpDone {
+                    result: ferret_core::platform::eject(&mount)
+                        .map(|()| format!("{name} can be removed safely"))
+                        .map_err(|e| format!("Cannot eject {name}: {e}")),
+                    select: None,
+                    rename: false,
+                });
+            }
             Command::CopyText(text) => {
                 ctx.copy_text(text.clone());
                 self.toasts.info(format!("Copied {text}"));

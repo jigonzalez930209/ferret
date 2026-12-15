@@ -212,3 +212,89 @@ mod tests {
         assert!(err.is_some());
     }
 }
+
+/// Safely removes a drive: unmounts `mount` and, where the system supports it, powers
+/// the device off so a USB stick or external disk can be unplugged.
+pub fn eject(mount: &Path) -> io::Result<()> {
+    use std::process::Command;
+    let run = |cmd: &mut Command| -> io::Result<()> {
+        let out = cmd.output()?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            let msg = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            Err(io::Error::other(if msg.is_empty() {
+                "the system refused (device busy?)".into()
+            } else {
+                msg
+            }))
+        }
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        run(Command::new("diskutil").arg("eject").arg(mount))
+    }
+
+    #[cfg(windows)]
+    {
+        let drive = mount.to_string_lossy().trim_end_matches('\\').to_owned();
+        let script = format!(
+            "(New-Object -comObject Shell.Application).Namespace(17).ParseName('{}').InvokeVerb('Eject')",
+            drive.replace('\'', "")
+        );
+        run(Command::new("powershell").args(["-NoProfile", "-Command", &script]))
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let device = device_of(mount);
+        if let Some(dev) = &device
+            && run(Command::new("udisksctl").args(["unmount", "-b", dev])).is_ok()
+        {
+            // Power-off is best effort: not every device supports it.
+            let _ = run(Command::new("udisksctl").args(["power-off", "-b", &parent_disk(dev)]));
+            return Ok(());
+        }
+        if run(Command::new("gio").args(["mount", "-u"]).arg(mount)).is_ok() {
+            return Ok(());
+        }
+        run(Command::new("umount").arg(mount))
+    }
+}
+
+/// The block device mounted at `mount`, from `/proc/self/mounts`.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn device_of(mount: &Path) -> Option<String> {
+    let table = fs::read_to_string("/proc/self/mounts").ok()?;
+    table.lines().find_map(|line| {
+        let mut f = line.split_whitespace();
+        let dev = f.next()?;
+        let at = f.next()?.replace("\\040", " ");
+        (Path::new(&at) == mount && dev.starts_with("/dev/")).then(|| dev.to_owned())
+    })
+}
+
+/// `/dev/sdb1` → `/dev/sdb`, `/dev/mmcblk0p1` → `/dev/mmcblk0`.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn parent_disk(dev: &str) -> String {
+    let base = dev.trim_end_matches(|c: char| c.is_ascii_digit());
+    if let Some(stem) = base.strip_suffix('p')
+        && stem.chars().last().is_some_and(|c| c.is_ascii_digit())
+    {
+        return stem.to_owned();
+    }
+    base.to_owned()
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod eject_tests {
+    use super::parent_disk;
+
+    #[test]
+    fn finds_parent_disk() {
+        assert_eq!(parent_disk("/dev/sdb1"), "/dev/sdb");
+        assert_eq!(parent_disk("/dev/mmcblk0p1"), "/dev/mmcblk0");
+        assert_eq!(parent_disk("/dev/nvme0n1p2"), "/dev/nvme0n1");
+    }
+}

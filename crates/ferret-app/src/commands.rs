@@ -33,6 +33,8 @@ pub enum Command {
     OpenInTerminal(Option<PathBuf>),
     /// Puts text on the system clipboard (e.g. a mount point).
     CopyText(String),
+    /// Safely removes a USB stick or external drive mounted at the path.
+    Eject(PathBuf),
     CloseTab(usize),
     CloseCurrentTab,
     SelectTab(usize),

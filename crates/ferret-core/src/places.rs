@@ -284,11 +284,23 @@ mod kind_tests {
 
     #[test]
     fn classifies_drives() {
-        assert_eq!(DriveKind::classify("/dev/nvme0n1p2", "ext4", false, Some(false)), DriveKind::Nvme);
-        assert_eq!(DriveKind::classify("/dev/sda1", "ext4", false, Some(false)), DriveKind::Ssd);
-        assert_eq!(DriveKind::classify("/dev/sdb1", "ntfs", false, Some(true)), DriveKind::Hdd);
+        assert_eq!(
+            DriveKind::classify("/dev/nvme0n1p2", "ext4", false, Some(false)),
+            DriveKind::Nvme
+        );
+        assert_eq!(
+            DriveKind::classify("/dev/sda1", "ext4", false, Some(false)),
+            DriveKind::Ssd
+        );
+        assert_eq!(
+            DriveKind::classify("/dev/sdb1", "ntfs", false, Some(true)),
+            DriveKind::Hdd
+        );
         assert_eq!(DriveKind::classify("/dev/sdc1", "vfat", true, None), DriveKind::Usb);
-        assert_eq!(DriveKind::classify("srv:/export", "nfs4", false, None), DriveKind::Network);
+        assert_eq!(
+            DriveKind::classify("srv:/export", "nfs4", false, None),
+            DriveKind::Network
+        );
         assert_eq!(DriveKind::classify("C:", "NTFS", false, None), DriveKind::Unknown);
     }
 }

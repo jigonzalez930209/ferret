@@ -15,6 +15,23 @@ use crate::tab::Location;
 
 pub const ROW_HEIGHT: f32 = 26.0;
 
+/// A small round eject button for removable drives; true when clicked.
+pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::Pos2, mount: &Path) -> bool {
+    let t = theme::current(ui.ctx());
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(22.0));
+    let response = ui
+        .interact(rect, ui.scope_id().with(("eject", mount)), Sense::click())
+        .on_hover_text("Eject safely")
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() {
+        ui.painter().circle_filled(center, 11.0, t.accent.gamma_multiply(0.22));
+    }
+    let color = if response.hovered() { t.accent } else { t.text_muted };
+    icons.paint(ui, "eject", center, 14.0, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Eject"));
+    response.clicked()
+}
+
 /// Multiplier for row heights and paddings from the density preset.
 pub fn density_factor(ctx: &egui::Context) -> f32 {
     crisol::style::get(ctx).density.factor()
@@ -653,7 +670,7 @@ impl App {
                 ui.add_space(2.0);
                 let volumes = self.volumes.clone();
                 for v in &volumes {
-                    let resp = self.volume_card(ui, v, current.as_deref());
+                    let resp = self.volume_card(ui, v, current.as_deref(), &mut commands);
                     self.dnd.register_rect(
                         ui,
                         resp.rect,
@@ -681,6 +698,13 @@ impl App {
                                 "",
                                 Command::OpenInTerminal(Some(v.mount.clone())),
                             )
+                            .item_if(
+                                v.kind == ferret_core::places::DriveKind::Usb,
+                                "eject",
+                                "Eject",
+                                "",
+                                Command::Eject(v.mount.clone()),
+                            )
                             .separator()
                             .item(
                                 "chart-pie",
@@ -702,6 +726,7 @@ impl App {
         ui: &mut egui::Ui,
         v: &ferret_core::places::Volume,
         current: Option<&Path>,
+        commands: &mut Vec<Command>,
     ) -> egui::Response {
         let t = theme::current(ui.ctx());
         let dark = self.is_dark();
@@ -725,7 +750,11 @@ impl App {
         };
         ui.painter().rect(rect, radius, bg, stroke, egui::StrokeKind::Inside);
 
-        let icon = if v.is_removable { "usb" } else { "hard-drive" };
+        let icon = match v.kind {
+            ferret_core::places::DriveKind::Usb => "usb",
+            ferret_core::places::DriveKind::Network => "network",
+            _ => "hard-drive",
+        };
         let icon_color = if selected { t.accent } else { t.text_muted };
         self.icons.paint(
             ui,
@@ -744,7 +773,9 @@ impl App {
         let pct_g = ui
             .painter()
             .layout_no_wrap(pct, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
-        let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0).max(20.0);
+        let ejectable = v.kind == ferret_core::places::DriveKind::Usb;
+        let eject_room = if ejectable { 22.0 } else { 0.0 };
+        let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0 - eject_room).max(20.0);
         let title_g = crate::fonts::one_line(
             ui,
             &v.label,
@@ -755,7 +786,7 @@ impl App {
         ui.painter()
             .galley(egui::pos2(rect.left() + 30.0, rect.top() + 8.0), title_g, t.text);
         ui.painter().galley(
-            egui::pos2(rect.right() - pct_g.size().x - 8.0, rect.top() + 9.0),
+            egui::pos2(rect.right() - pct_g.size().x - 8.0 - eject_room, rect.top() + 9.0),
             pct_g,
             t.text_muted,
         );
@@ -778,6 +809,17 @@ impl App {
             info_g,
             t.text_muted,
         );
+
+        if ejectable
+            && eject_button(
+                ui,
+                &mut self.icons,
+                egui::pos2(rect.right() - 17.0, rect.top() + 16.0),
+                &v.mount,
+            )
+        {
+            commands.push(Command::Eject(v.mount.clone()));
+        }
 
         response.on_hover_text(format!("{} ({})", v.mount.display(), v.fs_type))
     }

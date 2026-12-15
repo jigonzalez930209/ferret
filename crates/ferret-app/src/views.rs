@@ -21,14 +21,19 @@ const TILE: Vec2 = Vec2::new(112.0, 118.0);
 
 /// Height of a list row: 28 points, taller when the text is larger.
 fn list_row(ctx: &egui::Context) -> f32 {
-    (LIST_ROW * crate::chrome::density_factor(ctx)).round().max((crate::fonts::size(ctx, 13.0) * 2.15).round())
+    (LIST_ROW * crate::chrome::density_factor(ctx))
+        .round()
+        .max((crate::fonts::size(ctx, 13.0) * 2.15).round())
 }
 
 /// Size of a grid tile: grows with larger text so two lines of name still fit.
 fn tile(ctx: &egui::Context) -> Vec2 {
     let scale = crisol::style::get(ctx).text_scale().max(1.0);
     let density = crate::chrome::density_factor(ctx);
-    vec2((TILE.x * scale).round(), (TILE.y * scale * (0.5 + 0.5 * density)).round())
+    vec2(
+        (TILE.x * scale).round(),
+        (TILE.y * scale * (0.5 + 0.5 * density)).round(),
+    )
 }
 const COLUMN_WIDTH: f32 = 230.0;
 /// Space between a cell's text and the column lines.
@@ -584,8 +589,11 @@ impl App {
             ui.painter().rect_filled(rect, 0.0, t.hover.gamma_multiply(0.35));
         }
         if self.settings.list_dividers {
-            ui.painter()
-                .hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, t.border.gamma_multiply(0.4)));
+            ui.painter().hline(
+                rect.x_range(),
+                rect.bottom() - 0.5,
+                egui::Stroke::new(1.0, t.border.gamma_multiply(0.4)),
+            );
         }
         // Selection is a pill inset from the row edges; hover fades in and out.
         let pill = rect.shrink2(vec2(3.0, 1.0));
@@ -596,7 +604,10 @@ impl App {
         );
         if selected {
             ui.painter().rect_filled(pill, radius, t.selection);
-            let bar = Rect::from_min_size(pos2(pill.left() + 1.0, pill.top() + 5.0), vec2(3.0, (pill.height() - 10.0).max(2.0)));
+            let bar = Rect::from_min_size(
+                pos2(pill.left() + 1.0, pill.top() + 5.0),
+                vec2(3.0, (pill.height() - 10.0).max(2.0)),
+            );
             ui.painter().rect_filled(bar, 2.0, t.accent);
         } else if hover_t > 0.0 {
             ui.painter().rect_filled(pill, radius, t.hover.gamma_multiply(hover_t));
@@ -1068,12 +1079,8 @@ impl App {
             let scale = ((frame.width() - 4.0) / size.x).min((frame.height() - 4.0) / size.y);
             let r = Rect::from_center_size(frame.center(), size * scale);
             ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
-            ui.painter().rect_stroke(
-                frame,
-                4,
-                egui::Stroke::new(1.0, t.border),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter()
+                .rect_stroke(frame, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
         } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 48.0) {
             ui.painter().image(
                 tex.id(),
@@ -1088,11 +1095,9 @@ impl App {
             && !ext.is_empty()
             && ext.chars().count() <= 5
         {
-            let galley = ui.painter().layout_no_wrap(
-                ext,
-                crate::fonts::proportional(ui.ctx(), 9.5),
-                t.text_muted,
-            );
+            let galley = ui
+                .painter()
+                .layout_no_wrap(ext, crate::fonts::proportional(ui.ctx(), 9.5), t.text_muted);
             let pill = Rect::from_min_size(
                 pos2(
                     icon_rect.right() - galley.size().x - 8.0,

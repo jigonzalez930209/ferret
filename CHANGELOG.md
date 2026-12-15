@@ -13,6 +13,7 @@ All notable changes to Ferret are listed here. The format follows
 - **Density presets**: Settings → Appearance now offers **Compact**, **Cozy** and **Spacious**; the preset scales List rows, Grid tiles and sidebar rows.
 - **List refinements**: selection pill with an accent bar, animated hover (respects reduced motion), optional zebra shading and row dividers (Settings → General).
 - **My PC**: drive-kind badges (NVMe / SSD / HDD / USB / Network), a **Copy Mount Point** action, and animated Treemap cell hover.
+- **Eject button**: USB drives get a safe-eject button on their sidebar and My PC cards (and an **Eject** context-menu entry): `udisksctl`/`gio`/`umount` on Linux, `diskutil` on macOS, Shell eject on Windows.
 - **Grid thumbnails**: framed image thumbnails with a soft shadow and aspect-safe letterboxing, plus file-extension badges.
 
 ## [0.3.0] - 2026-12-15
