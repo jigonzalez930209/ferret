@@ -75,6 +75,7 @@ pub struct App {
     pub volumes: Vec<Volume>,
     volumes_job: Option<Job<Vec<Volume>>>,
     volume_changes: Receiver<Vec<Volume>>,
+    pub selected_device: Option<PathBuf>,
     pub clipboard: Option<Clip>,
     pub preview: PreviewState,
     pub thumbs: Thumbs,
@@ -103,6 +104,7 @@ pub struct App {
     pub map_mode: crate::map::MapMode,
     pub anim: crate::anim::Animations,
     pub last_window_launch: Option<PathBuf>,
+    pub last_terminal_launch: Option<PathBuf>,
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
@@ -112,6 +114,7 @@ pub struct App {
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
+    pub dnd: crate::dnd::DndState,
 }
 
 impl App {
@@ -171,6 +174,8 @@ impl App {
             config_dir.as_ref().map(|d| d.join("folder-sizes.redb"))
         };
         let sizes = crate::sizes::Sizes::start(index_path, waker.clone());
+        let dnd_bus_dir = config_dir.as_ref().map(|d| d.join("dnd"));
+        let dnd = crate::dnd::DndState::new(dnd_bus_dir, !suppress_window_spawn, waker.clone());
         let mut app = Self {
             sizes,
             icons,
@@ -187,6 +192,7 @@ impl App {
             volumes: Vec::new(),
             volumes_job: None,
             volume_changes: watch_volumes(!suppress_window_spawn, waker.clone()),
+            selected_device: None,
             clipboard: None,
             preview: PreviewState::default(),
             thumbs: Thumbs::new(waker),
@@ -213,6 +219,7 @@ impl App {
             map_mode,
             anim: crate::anim::Animations::default(),
             last_window_launch: None,
+            last_terminal_launch: None,
             suppress_window_spawn,
             update: None,
             auto_update: None,
@@ -222,6 +229,7 @@ impl App {
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
+            dnd,
         };
         app.apply_appearance(ctx);
         app.reload_current();
@@ -380,8 +388,12 @@ impl App {
             }));
     }
 
-    fn current_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn current_dir(&self) -> Option<PathBuf> {
         self.tab().location.dir().map(Path::to_path_buf)
+    }
+
+    pub(crate) fn default_place_paths(&self) -> Vec<PathBuf> {
+        self.user_places.iter().map(|p| p.path.clone()).collect()
     }
 
     /// The folder of another tab, as the default "copy to" target.
@@ -405,6 +417,9 @@ impl App {
     }
 
     pub fn navigate(&mut self, location: Location) {
+        if location != Location::MyPc {
+            self.selected_device = None;
+        }
         // A map tab stays a map while you move through folders.
         if let Location::Dir(dir) = &location
             && self.tab().view != ViewMode::Map
@@ -490,6 +505,147 @@ impl App {
             .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
     }
 
+    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path) {
+        if self.tab().rename.is_some() {
+            return;
+        }
+        let paths = if self.tab().selected.contains(entry_path) {
+            self.tab().selected_paths()
+        } else {
+            let tab = self.tab_mut();
+            tab.selected.clear();
+            tab.selected.insert(entry_path.to_path_buf());
+            vec![entry_path.to_path_buf()]
+        };
+        self.dnd.start_local(ctx, paths);
+    }
+
+    pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
+        use crate::dnd::DropAction;
+        match drop.action {
+            DropAction::MoveInto(dest) => {
+                let plan = crate::dnd::plan_move(&drop.paths, &dest);
+                if plan.accepted.is_empty() {
+                    if plan.into_self {
+                        self.toasts.warning("Cannot move a folder into itself");
+                    }
+                    return;
+                }
+                let op = if drop.copy {
+                    ferret_copy::Op::Copy
+                } else {
+                    ferret_copy::Op::Move
+                };
+                self.start_copy(op, plan.accepted, dest);
+            }
+            DropAction::Favorite => {
+                let valid: Vec<PathBuf> = drop
+                    .paths
+                    .into_iter()
+                    .filter(|p| std::fs::symlink_metadata(p).is_ok())
+                    .collect();
+                if valid.is_empty() {
+                    return;
+                }
+                let mut added = Vec::new();
+                for path in &valid {
+                    if !self.settings.is_favorite(path) {
+                        self.settings.favorites.push(path.clone());
+                        added.push(path.clone());
+                    }
+                }
+                if !added.is_empty() {
+                    self.save_settings();
+                    if self.tab().location == Location::Starred {
+                        self.reload_current();
+                    }
+                    let msg = if let [one] = added.as_slice() {
+                        let name = one
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| one.display().to_string());
+                        format!("Added {name} to Starred")
+                    } else {
+                        format!("Added {} to Starred", format::items(added.len() as u64))
+                    };
+                    self.toasts.info(msg);
+                } else {
+                    self.toasts.info("Already in Starred");
+                }
+            }
+            DropAction::PinPlace => {
+                let dirs: Vec<PathBuf> = drop.paths.into_iter().filter(|p| crate::dnd::is_real_dir(p)).collect();
+                if dirs.is_empty() {
+                    self.toasts.warning("Only folders can be pinned to the sidebar");
+                    return;
+                }
+                let mut added = Vec::new();
+                for dir in dirs {
+                    let already_user = self.user_places.iter().any(|pl| pl.path == dir);
+                    if !already_user && !self.settings.is_pinned_place(&dir) {
+                        self.settings.pinned_places.push(dir.clone());
+                        if !self.settings.places_order.is_empty()
+                            && !self.settings.places_order.iter().any(|p| p == &dir)
+                        {
+                            self.settings.places_order.push(dir.clone());
+                        }
+                        added.push(dir);
+                    }
+                }
+                if !added.is_empty() {
+                    self.save_settings();
+                    let msg = if let [one] = added.as_slice() {
+                        let name = one
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| one.display().to_string());
+                        format!("Pinned {name} to Sidebar")
+                    } else {
+                        format!("Pinned {} to Sidebar", format::items(added.len() as u64))
+                    };
+                    self.toasts.info(msg);
+                } else {
+                    self.toasts.info("Already pinned in Sidebar");
+                }
+            }
+            DropAction::Trash => {
+                let valid: Vec<PathBuf> = drop
+                    .paths
+                    .into_iter()
+                    .filter(|p| std::fs::symlink_metadata(p).is_ok())
+                    .collect();
+                if !valid.is_empty() {
+                    let count = valid.len() as u64;
+                    self.run_op(move || OpDone {
+                        result: ops::trash(&valid)
+                            .map(|()| format!("Moved {} to the trash", format::items(count)))
+                            .map_err(|e| e.to_string()),
+                        select: None,
+                        rename: false,
+                    });
+                }
+            }
+            DropAction::ReorderPinned { target, after } => {
+                let defaults = self.default_place_paths();
+                if let Some(src) = drop.paths.first()
+                    && self.settings.reorder_place(&defaults, src, &target, after)
+                {
+                    self.save_settings();
+                }
+            }
+            DropAction::ReorderFavorite { target, after } => {
+                if let Some(src) = drop.paths.first()
+                    && self.settings.reorder_favorite(src, &target, after)
+                {
+                    self.save_settings();
+                    if self.tab().location == Location::Starred {
+                        self.reload_current();
+                    }
+                }
+            }
+        }
+    }
+
     pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
         match command {
             Command::Go(location) => self.navigate(location),
@@ -543,6 +699,11 @@ impl App {
                 self.sizes.forget();
                 self.reload_current();
                 self.refresh_volumes();
+                if self.tab().location == Location::MyPc
+                    && let Some(mount) = self.selected_device.clone()
+                {
+                    self.sizes.measure(&mount, 1, true);
+                }
             }
             Command::EditPath => {
                 self.path_edit = Some(
@@ -593,6 +754,7 @@ impl App {
             }
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
             Command::OpenInNewWindow(path) => self.open_in_new_window(path),
+            Command::OpenInTerminal(path) => self.open_in_terminal(path),
             Command::CloseTab(i) => self.close_tab(ctx, i),
             Command::CloseCurrentTab => self.close_tab(ctx, self.active),
             Command::SelectTab(i) => {
@@ -719,6 +881,20 @@ impl App {
             Command::TogglePinnedPlace(path) => {
                 self.settings.toggle_pinned_place(&path);
                 self.save_settings();
+            }
+            Command::MovePinnedPlace { path, delta } => {
+                let defaults = self.default_place_paths();
+                if self.settings.shift_place(&defaults, &path, delta) {
+                    self.save_settings();
+                }
+            }
+            Command::MoveFavorite { path, delta } => {
+                if self.settings.shift_favorite(&path, delta) {
+                    self.save_settings();
+                    if self.tab().location == Location::Starred {
+                        self.reload_current();
+                    }
+                }
             }
             Command::Details => {
                 let target = self
@@ -900,6 +1076,23 @@ impl App {
         if let Err(e) = result {
             self.toasts.error(format!("Cannot open new window: {e}"));
         }
+    }
+
+    fn open_in_terminal(&mut self, path: Option<PathBuf>) {
+        let Some(dir) = path.or_else(|| self.current_dir()) else {
+            return;
+        };
+        self.last_terminal_launch = Some(dir.clone());
+        if self.suppress_window_spawn {
+            return;
+        }
+        self.run_op(move || OpDone {
+            result: ferret_core::platform::open_in_terminal(&dir)
+                .map(|()| String::new())
+                .map_err(|e| format!("Cannot open terminal: {e}")),
+            select: None,
+            rename: false,
+        });
     }
 
     pub fn submit_prompt(&mut self) {
@@ -1226,15 +1419,20 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme.sync_system(ctx);
         self.poll_workers(ctx);
+        self.dnd.poll_remote();
         self.keyboard(ctx);
         self.preview_follow_selection();
         self.sync_window_geometry(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.dnd.begin_frame(&ctx);
         for command in show_workbench(ui, self) {
             self.handle(&ctx, command);
+        }
+        if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
+            self.execute_drop(completed);
         }
         if !crisol::is_maximized(&ctx) {
             let t = crisol::theme::current(&ctx);
@@ -1272,7 +1470,7 @@ impl WorkbenchApp for App {
         true
     }
     fn right_panel_visible(&self) -> bool {
-        self.settings.show_preview
+        self.settings.show_preview || (self.tab().location == Location::MyPc && self.selected_device.is_some())
     }
     fn right_panel_width(&self) -> f32 {
         self.settings.preview_width_f32()

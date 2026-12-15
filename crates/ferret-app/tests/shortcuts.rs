@@ -365,3 +365,20 @@ fn title_bar_drag_area() {
     settle(&mut h);
     assert!(h.get_all_by_role(Role::MenuItem).count() > 5);
 }
+
+#[test]
+fn open_in_terminal_shortcut_and_command() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = fixture(tmp.path());
+    let sub = work.join("sub");
+    let mut h = harness(tmp.path(), work.clone());
+
+    h.key_press(Key::F4);
+    settle(&mut h);
+    assert_eq!(h.state().last_terminal_launch.as_ref(), Some(&work));
+
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .handle(&ctx, ferret_app::commands::Command::OpenInTerminal(Some(sub.clone())));
+    assert_eq!(h.state().last_terminal_launch.as_ref(), Some(&sub));
+}

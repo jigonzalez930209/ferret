@@ -1,0 +1,802 @@
+//! Windows-style "My PC" workspace: quick-access places, elevated device cards
+//! with shadowed storage bars, and a selected-device folder Treemap in Details.
+use std::path::{Path, PathBuf};
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use crisol::theme;
+use ferret_core::format;
+use ferret_core::places::Volume;
+use ferret_core::treemap::{Cell, squarify};
+
+use crate::app::App;
+use crate::commands::Command;
+use crate::dnd::{DropAction, PRIORITY_ITEM};
+use crate::map::folder_color;
+use crate::menu::Menu;
+use crate::tab::Location;
+
+/// Soft two-layer elevation shadow beneath cards.
+pub fn paint_card_shadow(painter: &egui::Painter, rect: Rect, radius: impl Into<CornerRadius>, dark: bool) {
+    let radius = radius.into();
+    let (a1, a2) = if dark { (48, 28) } else { (22, 12) };
+    painter.rect_filled(
+        rect.translate(vec2(0.0, 2.0)).expand(1.0),
+        radius,
+        Color32::from_black_alpha(a2),
+    );
+    painter.rect_filled(rect.translate(vec2(0.0, 1.0)), radius, Color32::from_black_alpha(a1));
+}
+
+/// Recessed storage progress bar with drop shadow, color-coded fill and top highlight.
+pub fn paint_storage_bar(ui: &mut egui::Ui, rect: Rect, used_fraction: f32, dark: bool) {
+    let t = theme::current(ui.ctx());
+    let used = used_fraction.clamp(0.0, 1.0);
+    let r = (rect.height() * 0.45).clamp(3.0, 6.0);
+    let radius = CornerRadius::same(r.round() as u8);
+    let painter = ui.painter();
+
+    // Recessed track with subtle inner shadow.
+    let track_bg = if dark { Color32::from_black_alpha(65) } else { t.hover };
+    painter.rect_filled(rect, radius, track_bg);
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, Color32::from_black_alpha(if dark { 70 } else { 26 })),
+        StrokeKind::Inside,
+    );
+
+    let fill_w = rect.width() * used;
+    if fill_w <= 1.0 {
+        return;
+    }
+    let fill_rect = Rect::from_min_size(
+        rect.min,
+        vec2(fill_w.max(rect.height().min(rect.width())), rect.height()),
+    );
+    let fill_color = if used > 0.90 {
+        t.danger
+    } else if used > 0.75 {
+        Color32::from_rgb(230, 155, 45)
+    } else {
+        t.accent
+    };
+
+    // Drop shadow under the filled segment so it reads with depth.
+    painter.rect_filled(
+        fill_rect.translate(vec2(0.0, 1.5)),
+        radius,
+        Color32::from_black_alpha(if dark { 75 } else { 42 }),
+    );
+    painter.rect_filled(fill_rect, radius, fill_color);
+
+    // Subtle 1px specular highlight along the top edge of the filled bar.
+    if fill_rect.height() >= 5.0 && fill_rect.width() >= 6.0 {
+        let hi_y = fill_rect.top() + 1.5;
+        let pad = (r * 0.5).min(fill_rect.width() * 0.25);
+        painter.line_segment(
+            [pos2(fill_rect.left() + pad, hi_y), pos2(fill_rect.right() - pad, hi_y)],
+            Stroke::new(1.0, Color32::from_white_alpha(if dark { 55 } else { 80 })),
+        );
+    }
+}
+
+fn quick_places(app: &App) -> Vec<(String, PathBuf, &'static str)> {
+    let mut out: Vec<(String, PathBuf, &'static str)> = Vec::new();
+    let mut push_unique = |label: String, path: PathBuf, icon: &'static str| {
+        if !out.iter().any(|(_, p, _)| p == &path) {
+            out.push((label, path, icon));
+        }
+    };
+    if let Some(home) = dirs::home_dir() {
+        push_unique("Home".to_owned(), home, "house");
+    }
+    let default_paths: Vec<PathBuf> = app.user_places.iter().map(|p| p.path.clone()).collect();
+    for path in app.settings.ordered_place_paths(&default_paths) {
+        if let Some(builtin) = app.user_places.iter().find(|pl| pl.path == path) {
+            push_unique(builtin.label.clone(), path, builtin.icon);
+        } else {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| path.display().to_string());
+            push_unique(name, path, "pin");
+        }
+    }
+    out
+}
+
+fn format_pct(used: u64, total: u64) -> String {
+    if total == 0 {
+        return "0%".to_owned();
+    }
+    let pct = ((used as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0);
+    format!("{pct:.0}%")
+}
+
+impl App {
+    pub fn ui_mypc(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
+
+        if ui.input(|i| i.key_pressed(egui::Key::Enter))
+            && let Some(mount) = self.selected_device.clone()
+        {
+            commands.push(Command::Go(Location::Dir(mount)));
+        }
+
+        let total_bytes: u64 = self.volumes.iter().map(|v| v.total).sum();
+        let free_bytes: u64 = self.volumes.iter().map(|v| v.free).sum();
+        let places = quick_places(self);
+        let volumes = self.volumes.clone();
+
+        egui::ScrollArea::vertical()
+            .id_salt("ferret-mypc-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    let icon_rect = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover()).0;
+                    ui.painter()
+                        .rect_filled(icon_rect, CornerRadius::same(7), t.accent.gamma_multiply(0.16));
+                    self.icons.paint(ui, "monitor", icon_rect.center(), 16.0, t.accent);
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(
+                            RichText::new("My PC")
+                                .strong()
+                                .size(crate::fonts::size(ui.ctx(), 16.0))
+                                .color(t.text),
+                        );
+                        let summary = if volumes.is_empty() {
+                            "Scanning connected devices…".to_owned()
+                        } else {
+                            format!(
+                                "{} devices  ·  {} free of {}",
+                                volumes.len(),
+                                format::size(free_bytes),
+                                format::size(total_bytes)
+                            )
+                        };
+                        ui.label(
+                            RichText::new(summary)
+                                .size(crate::fonts::size(ui.ctx(), 11.5))
+                                .color(t.text_muted),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if IconButton::new("refresh-cw", "Refresh devices (Ctrl+R)")
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                        {
+                            commands.push(Command::Refresh);
+                        }
+                    });
+                });
+
+                ui.add_space(10.0);
+
+                // Quick Access & Folders section.
+                if !places.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(4.0);
+                        Label::new("QUICK ACCESS").size(Size::Sm).tone(Tone::Muted).show(ui);
+                    });
+                    ui.add_space(4.0);
+
+                    let avail = (ui.available_width() - 8.0).max(160.0);
+                    let gap = 8.0;
+                    let cols = ((avail + gap) / (168.0 + gap)).floor().max(1.0) as usize;
+                    let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+                    let card_h = 48.0;
+
+                    for chunk in places.chunks(cols) {
+                        ui.horizontal(|ui| {
+                            ui.add_space(4.0);
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (label, path, icon) in chunk {
+                                self.mypc_quick_card(ui, label, path, icon, vec2(card_w, card_h), dark, commands);
+                            }
+                        });
+                        ui.add_space(gap);
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Devices and Drives section.
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    Label::new("DEVICES AND DRIVES")
+                        .size(Size::Sm)
+                        .tone(Tone::Muted)
+                        .show(ui);
+                });
+                ui.add_space(4.0);
+
+                if volumes.is_empty() {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.spinner();
+                        ui.label(RichText::new("Detecting drives…").color(t.text_muted));
+                    });
+                } else {
+                    let avail = (ui.available_width() - 8.0).max(240.0);
+                    let gap = 10.0;
+                    let cols = ((avail + gap) / (264.0 + gap)).floor().max(1.0) as usize;
+                    let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+                    let card_h = 94.0;
+
+                    for chunk in volumes.chunks(cols) {
+                        ui.horizontal(|ui| {
+                            ui.add_space(4.0);
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for v in chunk {
+                                self.mypc_device_card(ui, v, vec2(card_w, card_h), dark, commands);
+                            }
+                        });
+                        ui.add_space(gap);
+                    }
+                }
+                ui.add_space(12.0);
+            });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mypc_quick_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        path: &Path,
+        icon: &str,
+        size: Vec2,
+        dark: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let t = theme::current(ui.ctx());
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let radius = CornerRadius::same(8);
+
+        paint_card_shadow(ui.painter(), rect, radius, dark);
+        let bg = if response.hovered() { t.hover } else { t.surface_raised };
+        let stroke = if response.hovered() {
+            Stroke::new(1.0, t.accent.gamma_multiply(0.75))
+        } else {
+            Stroke::new(1.0, t.border)
+        };
+        ui.painter().rect(rect, radius, bg, stroke, StrokeKind::Inside);
+
+        let badge = Rect::from_min_size(pos2(rect.left() + 10.0, rect.center().y - 15.0), vec2(30.0, 30.0));
+        ui.painter()
+            .rect_filled(badge, CornerRadius::same(7), t.accent.gamma_multiply(0.14));
+        self.icons.paint(ui, icon, badge.center(), 16.0, t.accent);
+
+        let text_left = badge.right() + 10.0;
+        let text_w = (rect.right() - text_left - 8.0).max(20.0);
+        let name_galley = crate::fonts::one_line(ui, label, crate::fonts::proportional(ui.ctx(), 13.0), t.text, text_w);
+        let sub_text = path.to_string_lossy();
+        let sub_galley = crate::fonts::one_line(
+            ui,
+            &sub_text,
+            crate::fonts::proportional(ui.ctx(), 10.5),
+            t.text_muted,
+            text_w,
+        );
+        let total_text_h = name_galley.size().y + sub_galley.size().y + 1.0;
+        let text_top = rect.center().y - total_text_h * 0.5;
+        ui.painter().galley(pos2(text_left, text_top), name_galley, t.text);
+        ui.painter().galley(
+            pos2(text_left, rect.center().y + total_text_h * 0.5 - sub_galley.size().y),
+            sub_galley,
+            t.text_muted,
+        );
+
+        self.dnd.register_rect(
+            ui,
+            rect,
+            DropAction::MoveInto(path.to_path_buf()),
+            PRIORITY_ITEM,
+            radius,
+            label,
+        );
+
+        if response.clicked() {
+            commands.push(Command::Go(Location::Dir(path.to_path_buf())));
+        }
+        let icons = &mut self.icons;
+        response.context_menu(|ui| {
+            let menu = Menu::new()
+                .item(
+                    "folder-open",
+                    "Open",
+                    "",
+                    Command::Go(Location::Dir(path.to_path_buf())),
+                )
+                .item(
+                    "square-plus",
+                    "Open in New Tab",
+                    "",
+                    Command::OpenInNewTab(path.to_path_buf()),
+                )
+                .item(
+                    "terminal",
+                    "Open in Terminal",
+                    "",
+                    Command::OpenInTerminal(Some(path.to_path_buf())),
+                );
+            commands.extend(menu.show(ui, icons));
+        });
+    }
+
+    fn mypc_device_card(&mut self, ui: &mut egui::Ui, v: &Volume, size: Vec2, dark: bool, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        let selected = self.selected_device.as_ref() == Some(&v.mount);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let radius = CornerRadius::same(10);
+
+        paint_card_shadow(ui.painter(), rect, radius, dark);
+        let bg = if selected {
+            t.surface_raised
+        } else if response.hovered() {
+            t.hover
+        } else {
+            t.surface_raised
+        };
+        let stroke = if selected {
+            Stroke::new(2.0, t.accent)
+        } else if response.hovered() {
+            Stroke::new(1.0, t.accent.gamma_multiply(0.65))
+        } else {
+            Stroke::new(1.0, t.border)
+        };
+        ui.painter().rect(rect, radius, bg, stroke, StrokeKind::Inside);
+        if selected {
+            ui.painter().rect_filled(rect, radius, t.accent.gamma_multiply(0.08));
+        }
+
+        let icon_name = if v.is_removable { "usb" } else { "hard-drive" };
+        let badge = Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 12.0), vec2(36.0, 36.0));
+        ui.painter().rect_filled(
+            badge,
+            CornerRadius::same(8),
+            if selected {
+                t.accent.gamma_multiply(0.22)
+            } else {
+                t.accent.gamma_multiply(0.12)
+            },
+        );
+        self.icons.paint(ui, icon_name, badge.center(), 20.0, t.accent);
+
+        // FS badge in top-right corner.
+        let fs_label = if v.is_removable {
+            format!("USB · {}", v.fs_type)
+        } else {
+            v.fs_type.clone()
+        };
+        let fs_galley = ui
+            .painter()
+            .layout_no_wrap(fs_label, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
+        let pill_w = fs_galley.size().x + 12.0;
+        let pill_h = fs_galley.size().y + 4.0;
+        let pill_rect = Rect::from_min_size(
+            pos2(rect.right() - pill_w - 10.0, rect.top() + 12.0),
+            vec2(pill_w, pill_h),
+        );
+        ui.painter().rect_filled(pill_rect, CornerRadius::same(5), t.hover);
+        ui.painter().galley(
+            pos2(pill_rect.left() + 6.0, pill_rect.top() + 2.0),
+            fs_galley,
+            t.text_muted,
+        );
+
+        // Drive label & mount path.
+        let text_left = badge.right() + 10.0;
+        let title_w = (pill_rect.left() - text_left - 6.0).max(24.0);
+        let title_galley = crate::fonts::one_line(
+            ui,
+            &v.label,
+            crate::fonts::proportional(ui.ctx(), 13.5),
+            t.text,
+            title_w,
+        );
+        ui.painter()
+            .galley(pos2(text_left, rect.top() + 11.0), title_galley, t.text);
+
+        let mount_str = v.mount.to_string_lossy();
+        let mount_galley = crate::fonts::one_line(
+            ui,
+            &mount_str,
+            crate::fonts::proportional(ui.ctx(), 11.0),
+            t.text_muted,
+            (rect.right() - text_left - 12.0).max(24.0),
+        );
+        ui.painter()
+            .galley(pos2(text_left, rect.top() + 30.0), mount_galley, t.text_muted);
+
+        // Tall shadowed storage bar + percentage.
+        let pct_text = format_pct(v.used(), v.total);
+        let pct_galley =
+            ui.painter()
+                .layout_no_wrap(pct_text, crate::fonts::proportional(ui.ctx(), 11.0), t.text_muted);
+        let bar_top = rect.top() + 56.0;
+        let bar_w = (rect.width() - 24.0 - pct_galley.size().x - 8.0).max(40.0);
+        let bar_rect = Rect::from_min_size(pos2(rect.left() + 12.0, bar_top), vec2(bar_w, 11.0));
+        let used_frac = if v.total > 0 {
+            v.used() as f32 / v.total as f32
+        } else {
+            0.0
+        };
+        paint_storage_bar(ui, bar_rect, used_frac, dark);
+        ui.painter().galley(
+            pos2(
+                rect.right() - 12.0 - pct_galley.size().x,
+                bar_rect.center().y - pct_galley.size().y * 0.5,
+            ),
+            pct_galley,
+            t.text_muted,
+        );
+
+        // Footer: free of total + used.
+        let footer = format!("{} free of {}", format::size(v.free), format::size(v.total));
+        let footer_galley = crate::fonts::one_line(
+            ui,
+            &footer,
+            crate::fonts::proportional(ui.ctx(), 11.0),
+            t.text_muted,
+            rect.width() - 24.0,
+        );
+        ui.painter().galley(
+            pos2(rect.left() + 12.0, rect.bottom() - 21.0),
+            footer_galley,
+            t.text_muted,
+        );
+
+        self.dnd.register_rect(
+            ui,
+            rect,
+            DropAction::MoveInto(v.mount.clone()),
+            PRIORITY_ITEM,
+            radius,
+            &v.label,
+        );
+
+        if response.double_clicked() {
+            commands.push(Command::Go(Location::Dir(v.mount.clone())));
+        } else if response.clicked() {
+            self.selected_device = Some(v.mount.clone());
+            self.sizes.measure(&v.mount, 1, false);
+        }
+
+        let icons = &mut self.icons;
+        response.context_menu(|ui| {
+            let menu = Menu::new()
+                .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
+                .item(
+                    "square-plus",
+                    "Open in New Tab",
+                    "",
+                    Command::OpenInNewTab(v.mount.clone()),
+                )
+                .item(
+                    "terminal",
+                    "Open in Terminal",
+                    "",
+                    Command::OpenInTerminal(Some(v.mount.clone())),
+                )
+                .separator()
+                .item(
+                    "chart-pie",
+                    "Analyze Disk Usage",
+                    "",
+                    Command::AnalyzeUsage(Some(v.mount.clone())),
+                );
+            commands.extend(menu.show(ui, icons));
+        });
+    }
+
+    /// Renders the right-hand Details panel when a device is selected in My PC.
+    /// Returns `true` if handled.
+    pub fn ui_mypc_device_details(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) -> bool {
+        if self.tab().location != Location::MyPc {
+            return false;
+        }
+        let Some(mount) = self.selected_device.clone() else {
+            return false;
+        };
+        let Some(vol) = self.volumes.iter().find(|v| v.mount == mount).cloned() else {
+            return false;
+        };
+
+        let t = theme::current(ui.ctx());
+        let dark = self.is_dark();
+
+        ui.horizontal(|ui| {
+            Label::new("Device Details").strong().show(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if IconButton::new("x", "Close details")
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    self.selected_device = None;
+                }
+                if IconButton::new("chart-pie", "Open full Disk Usage Map")
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::AnalyzeUsage(Some(vol.mount.clone())));
+                }
+                if Button::new("Open")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Primary)
+                    .show(ui)
+                    .clicked()
+                {
+                    commands.push(Command::Go(Location::Dir(vol.mount.clone())));
+                }
+            });
+        });
+        ui.separator();
+
+        egui::ScrollArea::vertical()
+            .id_salt("ferret-mypc-details")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                // Summary card.
+                let card_w = ui.available_width();
+                let (card_rect, _) = ui.allocate_exact_size(vec2(card_w, 86.0), Sense::hover());
+                let radius = CornerRadius::same(8);
+                paint_card_shadow(ui.painter(), card_rect, radius, dark);
+                ui.painter().rect(
+                    card_rect,
+                    radius,
+                    t.surface_raised,
+                    Stroke::new(1.0, t.border),
+                    StrokeKind::Inside,
+                );
+
+                let icon_name = if vol.is_removable { "usb" } else { "hard-drive" };
+                let badge =
+                    Rect::from_min_size(pos2(card_rect.left() + 10.0, card_rect.top() + 10.0), vec2(28.0, 28.0));
+                ui.painter()
+                    .rect_filled(badge, CornerRadius::same(6), t.accent.gamma_multiply(0.15));
+                self.icons.paint(ui, icon_name, badge.center(), 16.0, t.accent);
+
+                let name_g = crate::fonts::one_line(
+                    ui,
+                    &vol.label,
+                    crate::fonts::proportional(ui.ctx(), 13.5),
+                    t.text,
+                    (card_rect.width() - 56.0).max(30.0),
+                );
+                ui.painter()
+                    .galley(pos2(badge.right() + 8.0, card_rect.top() + 8.0), name_g, t.text);
+                let sub = format!("{}  ·  {}", vol.mount.display(), vol.fs_type);
+                let sub_g = crate::fonts::one_line(
+                    ui,
+                    &sub,
+                    crate::fonts::proportional(ui.ctx(), 11.0),
+                    t.text_muted,
+                    (card_rect.width() - 56.0).max(30.0),
+                );
+                ui.painter()
+                    .galley(pos2(badge.right() + 8.0, card_rect.top() + 25.0), sub_g, t.text_muted);
+
+                let used_frac = if vol.total > 0 {
+                    vol.used() as f32 / vol.total as f32
+                } else {
+                    0.0
+                };
+                let bar_rect = Rect::from_min_size(
+                    pos2(card_rect.left() + 10.0, card_rect.top() + 46.0),
+                    vec2((card_rect.width() - 20.0).max(40.0), 10.0),
+                );
+                paint_storage_bar(ui, bar_rect, used_frac, dark);
+
+                let stats = format!(
+                    "Used {}   ·   Free {}   ·   Total {}",
+                    format::size(vol.used()),
+                    format::size(vol.free),
+                    format::size(vol.total)
+                );
+                let stats_g = crate::fonts::one_line(
+                    ui,
+                    &stats,
+                    crate::fonts::proportional(ui.ctx(), 11.0),
+                    t.text_muted,
+                    card_rect.width() - 20.0,
+                );
+                ui.painter().galley(
+                    pos2(card_rect.left() + 10.0, card_rect.bottom() - 21.0),
+                    stats_g,
+                    t.text_muted,
+                );
+
+                ui.add_space(10.0);
+                self.mypc_treemap(ui, &vol.mount, dark, commands);
+            });
+        true
+    }
+
+    fn mypc_treemap(&mut self, ui: &mut egui::Ui, mount: &std::path::Path, dark: bool, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        let measuring = self.sizes.is_measuring(mount);
+        if measuring {
+            ui.ctx().request_repaint();
+        }
+
+        ui.horizontal(|ui| {
+            Label::new("FOLDER BREAKDOWN").size(Size::Sm).tone(Tone::Muted).show(ui);
+            if measuring {
+                let (dots_rect, _) = ui.allocate_exact_size(vec2(22.0, 14.0), Sense::hover());
+                crate::views::loading_dots(ui, dots_rect.center(), t.accent);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if IconButton::new("refresh-cw", "Re-measure folders")
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    self.sizes.measure(mount, 1, true);
+                }
+            });
+        });
+        ui.add_space(4.0);
+
+        let mut items: Vec<(PathBuf, ferret_core::dirsize::Totals)> = self
+            .sizes
+            .subfolders(mount)
+            .into_iter()
+            .filter(|(_, tot)| tot.bytes > 0)
+            .collect();
+        items.sort_by_key(|b| std::cmp::Reverse(b.1.bytes));
+
+        if items.is_empty() {
+            let msg = if measuring {
+                "Measuring folder sizes…"
+            } else {
+                "No folder sizes measured yet"
+            };
+            ui.label(
+                RichText::new(msg)
+                    .color(t.text_muted)
+                    .size(crate::fonts::size(ui.ctx(), 12.0)),
+            );
+            return;
+        }
+
+        let total_measured: u64 = items.iter().map(|(_, tot)| tot.bytes).sum();
+        let values: Vec<f64> = items.iter().map(|(_, tot)| tot.bytes as f64).collect();
+        let w = ui.available_width().max(120.0);
+        let h = w.clamp(185.0, 265.0);
+        let (map_rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        ui.painter().rect_filled(map_rect, CornerRadius::same(6), t.surface);
+
+        let cells = squarify(
+            &values,
+            Cell {
+                x: map_rect.left() + 2.0,
+                y: map_rect.top() + 2.0,
+                w: (map_rect.width() - 4.0).max(1.0),
+                h: (map_rect.height() - 4.0).max(1.0),
+            },
+        );
+
+        let text_color = if dark {
+            Color32::from_rgb(245, 247, 250)
+        } else {
+            Color32::from_rgb(24, 28, 34)
+        };
+        for (i, ((path, tot), cell)) in items.iter().zip(cells.iter()).enumerate() {
+            let rect = Rect::from_min_size(pos2(cell.x, cell.y), vec2(cell.w, cell.h)).shrink(1.0);
+            if rect.width() < 2.0 || rect.height() < 2.0 {
+                continue;
+            }
+            let resp = ui.interact(rect, ui.scope_id().with(("mypc-treemap", i)), Sense::click());
+            let base = folder_color(i, dark);
+            let fill = if resp.hovered() {
+                base.gamma_multiply(1.18)
+            } else {
+                base
+            };
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(4),
+                fill,
+                Stroke::new(1.0, Color32::from_black_alpha(if dark { 75 } else { 40 })),
+                StrokeKind::Inside,
+            );
+
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            if rect.width() >= 46.0 && rect.height() >= 22.0 {
+                let g_name = crate::fonts::one_line(
+                    ui,
+                    &name,
+                    crate::fonts::proportional(ui.ctx(), 11.0),
+                    text_color,
+                    rect.width() - 8.0,
+                );
+                ui.painter()
+                    .with_clip_rect(rect)
+                    .galley(pos2(rect.left() + 4.0, rect.top() + 3.0), g_name, text_color);
+                if rect.height() >= 36.0 {
+                    let g_sz = crate::fonts::one_line(
+                        ui,
+                        &format::size(tot.bytes),
+                        crate::fonts::proportional(ui.ctx(), 10.0),
+                        text_color.gamma_multiply(0.85),
+                        rect.width() - 8.0,
+                    );
+                    ui.painter().with_clip_rect(rect).galley(
+                        pos2(rect.left() + 4.0, rect.top() + 17.0),
+                        g_sz,
+                        text_color,
+                    );
+                }
+            }
+            let pct = if total_measured > 0 {
+                (tot.bytes as f64 / total_measured as f64) * 100.0
+            } else {
+                0.0
+            };
+            resp.clone().on_hover_text(format!(
+                "{name}\n{} ({pct:.1}%) · {} items",
+                format::size(tot.bytes),
+                tot.files + tot.dirs
+            ));
+            if resp.clicked() {
+                commands.push(Command::Go(Location::Dir(path.clone())));
+            }
+        }
+
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for (i, (path, tot)) in items.iter().take(8).enumerate() {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            let pct = if total_measured > 0 {
+                (tot.bytes as f64 / total_measured as f64) * 100.0
+            } else {
+                0.0
+            };
+            let (row_rect, row_resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+            if row_resp.hovered() {
+                ui.painter().rect_filled(row_rect, CornerRadius::same(5), t.hover);
+            }
+            ui.painter().rect_filled(
+                Rect::from_center_size(pos2(row_rect.left() + 10.0, row_rect.center().y), vec2(9.0, 9.0)),
+                CornerRadius::same(2),
+                folder_color(i, dark),
+            );
+            let right_txt = format!("{} ({pct:.0}%)", format::size(tot.bytes));
+            let right_g =
+                ui.painter()
+                    .layout_no_wrap(right_txt, crate::fonts::proportional(ui.ctx(), 11.0), t.text_muted);
+            let name_w = (row_rect.width() - right_g.size().x - 30.0).max(20.0);
+            let name_g = crate::fonts::one_line(ui, &name, crate::fonts::proportional(ui.ctx(), 11.5), t.text, name_w);
+            ui.painter().galley(
+                pos2(row_rect.left() + 20.0, row_rect.center().y - name_g.size().y * 0.5),
+                name_g,
+                t.text,
+            );
+            ui.painter().galley(
+                pos2(
+                    row_rect.right() - right_g.size().x - 6.0,
+                    row_rect.center().y - right_g.size().y * 0.5,
+                ),
+                right_g,
+                t.text_muted,
+            );
+            if row_resp.clicked() {
+                commands.push(Command::Go(Location::Dir(path.clone())));
+            }
+        }
+    }
+}

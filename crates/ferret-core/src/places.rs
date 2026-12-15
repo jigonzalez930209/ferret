@@ -49,6 +49,7 @@ pub struct Volume {
     pub fs_type: String,
     pub total: u64,
     pub free: u64,
+    pub is_removable: bool,
 }
 
 impl Volume {
@@ -112,6 +113,7 @@ pub fn volumes() -> Vec<Volume> {
             fs_type,
             total: disk.total_space(),
             free: disk.available_space(),
+            is_removable: disk.is_removable(),
         });
     }
     out

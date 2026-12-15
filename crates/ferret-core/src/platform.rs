@@ -130,3 +130,85 @@ pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
         ))
     }
 }
+
+/// Opens a system terminal window with `dir` as its working directory.
+pub fn open_in_terminal(dir: &Path) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "not a folder"));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(dir)
+            .spawn()
+            .map(|_| ())
+    }
+
+    #[cfg(windows)]
+    {
+        if std::process::Command::new("wt")
+            .arg("-d")
+            .arg(dir)
+            .current_dir(dir)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+        std::process::Command::new("cmd")
+            .args(["/c", "start", "", "cmd.exe"])
+            .current_dir(dir)
+            .spawn()
+            .map(|_| ())
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(term) = std::env::var_os("TERMINAL").filter(|v| !v.is_empty())
+            && std::process::Command::new(term).current_dir(dir).spawn().is_ok()
+        {
+            return Ok(());
+        }
+        let candidates: &[(&str, &[&str])] = &[
+            ("ptyxis", &["--tab", "--working-directory"]),
+            ("kgx", &["--tab", "--working-directory"]),
+            ("gnome-terminal", &["--working-directory"]),
+            ("konsole", &["--new-tab", "--workdir"]),
+            ("xfce4-terminal", &["--tab", "--working-directory"]),
+            ("kitty", &["--directory"]),
+            ("alacritty", &["--working-directory"]),
+            ("wezterm", &["start", "--cwd"]),
+            ("foot", &["--working-directory"]),
+            ("tilix", &["--working-directory"]),
+            ("terminator", &["--working-directory"]),
+            ("mate-terminal", &["--working-directory"]),
+            ("x-terminal-emulator", &[]),
+            ("xterm", &[]),
+        ];
+        for (bin, args) in candidates {
+            let mut cmd = std::process::Command::new(bin);
+            cmd.current_dir(dir);
+            if !args.is_empty() {
+                cmd.args(*args).arg(dir);
+            }
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::NotFound, "No terminal emulator found"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_in_terminal_rejects_missing_dir() {
+        let missing = std::env::temp_dir().join("ferret-nonexistent-terminal-dir-12345");
+        let err = open_in_terminal(&missing).err();
+        assert!(err.is_some());
+    }
+}

@@ -15,6 +15,8 @@ pub enum Location {
     Recent,
     /// Favourite paths.
     Starred,
+    /// Windows-style My PC overview (quick places + devices).
+    MyPc,
 }
 
 impl Location {
@@ -38,6 +40,7 @@ impl Location {
             }
             Self::Recent => "Recent".into(),
             Self::Starred => "Starred".into(),
+            Self::MyPc => "My PC".into(),
         }
     }
 }
@@ -138,6 +141,14 @@ impl Tab {
     /// `favorites` is listed for [`Location::Starred`].
     pub fn reload(&mut self, show_hidden: bool, favorites: &[PathBuf], waker: &Waker) {
         let location = self.location.clone();
+        if location == Location::MyPc {
+            self.entries.clear();
+            self.visible.clear();
+            self.error = None;
+            self.loading = None;
+            self.sized = false;
+            return;
+        }
         let favorites = favorites.to_vec();
         self.sized = false;
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
@@ -151,6 +162,7 @@ impl Tab {
                     .iter()
                     .filter_map(|p| Entry::from_path(p, true).ok())
                     .collect()),
+                Location::MyPc => Ok(Vec::new()),
             };
             out.send(ListMsg::Loaded(result));
         }));

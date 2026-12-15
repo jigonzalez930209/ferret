@@ -270,6 +270,10 @@ impl App {
             self.save_settings();
         }
 
+        if self.ui_mypc_device_details(ui, &mut commands) {
+            return commands;
+        }
+
         let has_image = matches!(
             self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()),
             Some(Body::Core(Preview::Image(_)))
@@ -907,24 +911,33 @@ fn extract_copyable_text(body: &Body) -> Option<String> {
 }
 
 impl App {
-    pub fn ui_preview_lightbox(&mut self, ctx: &egui::Context) {
+    pub fn ui_preview_lightbox(&mut self, ctx: &egui::Context) -> Vec<Command> {
+        let mut commands = Vec::new();
         if !self.preview.lightbox_open {
-            return;
+            return commands;
         }
-        let Some(loaded) = &self.preview.loaded else {
+        let Some(loaded) = self.preview.loaded.clone() else {
             self.preview.lightbox_open = false;
-            return;
+            return commands;
         };
         let t = theme::current(ctx);
+        let light = !self.is_dark();
         let mut open = true;
         let width = (ctx.content_rect().width() - 80.0).clamp(480.0, 1040.0);
         let height = (ctx.content_rect().height() - 140.0).clamp(320.0, 720.0);
         let title = loaded.props.name.clone();
+        let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
+        let mut action: Option<PreviewAction> = None;
         Dialog::new("ferret-preview-lightbox", &title, &mut open)
             .width(width)
             .show(ctx, |ui| {
                 ui.set_max_height(height);
-                egui::ScrollArea::both()
+                let scroll = if is_folder_preview {
+                    egui::ScrollArea::vertical()
+                } else {
+                    egui::ScrollArea::both()
+                };
+                scroll
                     .max_height(height - 16.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| match &loaded.body {
@@ -962,14 +975,29 @@ impl App {
                                 ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                             }
                         }
+                        Ok(Body::Core(Preview::Folder { items, entries })) => {
+                            action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
+                        }
                         Ok(Body::Core(body)) => {
                             show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted);
                         }
                     });
             });
+        match action {
+            Some(PreviewAction::OpenFile(target)) => {
+                self.preview.lightbox_open = false;
+                commands.push(Command::Open(target));
+            }
+            Some(PreviewAction::LaunchFolder { path, .. }) => {
+                self.preview.lightbox_open = false;
+                commands.push(Command::Go(crate::tab::Location::Dir(path)));
+            }
+            None => {}
+        }
         if !open {
             self.preview.lightbox_open = false;
         }
+        commands
     }
 }
 

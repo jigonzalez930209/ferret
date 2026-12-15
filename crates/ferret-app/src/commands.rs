@@ -30,6 +30,7 @@ pub enum Command {
     PrevTab,
     OpenInNewTab(PathBuf),
     OpenInNewWindow(PathBuf),
+    OpenInTerminal(Option<PathBuf>),
     CloseTab(usize),
     CloseCurrentTab,
     SelectTab(usize),
@@ -50,6 +51,14 @@ pub enum Command {
     CopyPath,
     ToggleFavorite(PathBuf),
     TogglePinnedPlace(PathBuf),
+    MoveFavorite {
+        path: PathBuf,
+        delta: isize,
+    },
+    MovePinnedPlace {
+        path: PathBuf,
+        delta: isize,
+    },
     Details,
     // View
     SetView(ViewMode),
@@ -97,6 +106,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+R", "Refresh"),
     ("Enter", "Open"),
     ("Ctrl+Enter", "Open with default application"),
+    ("F4", "Open in terminal"),
     ("Ctrl+Shift+N", "New folder"),
     ("Ctrl+Alt+N", "New file"),
     ("F2", "Rename"),
@@ -149,6 +159,7 @@ pub fn global_keymap() -> Keymap<Command> {
         .bind(Modifiers::ALT, Key::ArrowUp, Command::Up)
         .bind(Modifiers::ALT, Key::Home, Command::Home)
         .bind(Modifiers::ALT, Key::Enter, Command::Details)
+        .bind(Modifiers::NONE, Key::F4, Command::OpenInTerminal(None))
         .bind(Modifiers::NONE, Key::F9, Command::ToggleSidebar)
         // Ctrl and the key with = and + on it, whether or not Shift is held.
         .bind(ctrl, Key::Equals, Command::ZoomIn)

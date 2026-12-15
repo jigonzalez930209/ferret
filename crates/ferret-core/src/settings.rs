@@ -103,6 +103,7 @@ pub struct Settings {
     pub folder_views: BTreeMap<String, ViewMode>,
     pub favorites: Vec<PathBuf>,
     pub pinned_places: Vec<PathBuf>,
+    pub places_order: Vec<PathBuf>,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -171,6 +172,7 @@ impl Default for Settings {
             folder_views: BTreeMap::new(),
             favorites: Vec::new(),
             pinned_places: Vec::new(),
+            places_order: Vec::new(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),
@@ -236,10 +238,94 @@ impl Settings {
     pub fn toggle_pinned_place(&mut self, path: &Path) {
         if let Some(i) = self.pinned_places.iter().position(|p| p == path) {
             self.pinned_places.remove(i);
+            self.places_order.retain(|p| p != path);
         } else {
             self.pinned_places.push(path.to_path_buf());
+            if !self.places_order.is_empty() && !self.places_order.iter().any(|p| p == path) {
+                self.places_order.push(path.to_path_buf());
+            }
         }
     }
+
+    /// Returns the unified sidebar Places order (built-in XDG places + user-pinned
+    /// folders), respecting `self.places_order` and appending any new entries at the end.
+    pub fn ordered_place_paths(&self, default_places: &[PathBuf]) -> Vec<PathBuf> {
+        let mut visible: Vec<PathBuf> = Vec::with_capacity(default_places.len() + self.pinned_places.len());
+        for p in default_places.iter().chain(self.pinned_places.iter()) {
+            if !visible.iter().any(|v| v == p) {
+                visible.push(p.clone());
+            }
+        }
+        let mut out: Vec<PathBuf> = Vec::with_capacity(visible.len());
+        for p in &self.places_order {
+            if visible.iter().any(|v| v == p) && !out.iter().any(|o| o == p) {
+                out.push(p.clone());
+            }
+        }
+        for p in visible {
+            if !out.iter().any(|o| o == &p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    pub fn shift_place(&mut self, default_places: &[PathBuf], path: &Path, delta: isize) -> bool {
+        self.places_order = self.ordered_place_paths(default_places);
+        shift_path(&mut self.places_order, path, delta)
+    }
+
+    pub fn reorder_place(&mut self, default_places: &[PathBuf], path: &Path, target: &Path, after: bool) -> bool {
+        self.places_order = self.ordered_place_paths(default_places);
+        reorder_path(&mut self.places_order, path, target, after)
+    }
+
+    pub fn shift_pinned_place(&mut self, path: &Path, delta: isize) -> bool {
+        shift_path(&mut self.pinned_places, path, delta)
+    }
+
+    pub fn reorder_pinned_place(&mut self, path: &Path, target: &Path, after: bool) -> bool {
+        reorder_path(&mut self.pinned_places, path, target, after)
+    }
+
+    pub fn shift_favorite(&mut self, path: &Path, delta: isize) -> bool {
+        shift_path(&mut self.favorites, path, delta)
+    }
+
+    pub fn reorder_favorite(&mut self, path: &Path, target: &Path, after: bool) -> bool {
+        reorder_path(&mut self.favorites, path, target, after)
+    }
+}
+
+fn shift_path(list: &mut Vec<PathBuf>, path: &Path, delta: isize) -> bool {
+    let Some(idx) = list.iter().position(|p| p == path) else {
+        return false;
+    };
+    let max = list.len().saturating_sub(1);
+    let new_idx = idx.saturating_add_signed(delta).min(max);
+    if new_idx == idx {
+        return false;
+    }
+    let item = list.remove(idx);
+    list.insert(new_idx, item);
+    true
+}
+
+fn reorder_path(list: &mut Vec<PathBuf>, path: &Path, target: &Path, after: bool) -> bool {
+    if path == target {
+        return false;
+    }
+    let Some(from) = list.iter().position(|p| p == path) else {
+        return false;
+    };
+    let item = list.remove(from);
+    let Some(to) = list.iter().position(|p| p == target) else {
+        list.insert(from, item);
+        return false;
+    };
+    let insert_at = if after { to + 1 } else { to }.min(list.len());
+    list.insert(insert_at, item);
+    insert_at != from
 }
 
 pub fn config_dir() -> Option<PathBuf> {
@@ -405,5 +491,63 @@ mod tests {
         assert!(loaded.is_pinned_place(&folder));
         settings.toggle_pinned_place(&folder);
         assert!(!settings.is_pinned_place(&folder));
+    }
+
+    #[test]
+    fn shift_and_reorder_pinned_places_and_favorites() {
+        let mut settings = Settings::default();
+        let a = PathBuf::from("/tmp/a");
+        let b = PathBuf::from("/tmp/b");
+        let c = PathBuf::from("/tmp/c");
+        settings.pinned_places = vec![a.clone(), b.clone(), c.clone()];
+        settings.favorites = vec![a.clone(), b.clone(), c.clone()];
+
+        assert!(!settings.shift_pinned_place(&a, -1));
+        assert!(settings.shift_pinned_place(&a, 1));
+        assert_eq!(settings.pinned_places, vec![b.clone(), a.clone(), c.clone()]);
+
+        assert!(settings.reorder_pinned_place(&c, &b, false));
+        assert_eq!(settings.pinned_places, vec![c.clone(), b.clone(), a.clone()]);
+
+        assert!(settings.reorder_pinned_place(&c, &a, true));
+        assert_eq!(settings.pinned_places, vec![b.clone(), a.clone(), c.clone()]);
+
+        assert!(settings.shift_favorite(&c, -2));
+        assert_eq!(settings.favorites, vec![c.clone(), a.clone(), b.clone()]);
+
+        assert!(settings.reorder_favorite(&c, &b, true));
+        assert_eq!(settings.favorites, vec![a, b, c]);
+    }
+
+    #[test]
+    fn unified_places_order_mixes_defaults_and_pinned_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let docs = PathBuf::from("/home/u/Documents");
+        let dl = PathBuf::from("/home/u/Downloads");
+        let desk = PathBuf::from("/home/u/Desktop");
+        let defaults = vec![docs.clone(), dl.clone(), desk.clone()];
+
+        let proj = PathBuf::from("/home/u/projects");
+        let mut settings = Settings {
+            pinned_places: vec![proj.clone()],
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.ordered_place_paths(&defaults),
+            vec![docs.clone(), dl.clone(), desk.clone(), proj.clone()]
+        );
+
+        // Move pinned folder before Documents (top of the list) and move Desktop before Downloads.
+        assert!(settings.reorder_place(&defaults, &proj, &docs, false));
+        assert!(settings.shift_place(&defaults, &desk, -1));
+        assert_eq!(
+            settings.ordered_place_paths(&defaults),
+            vec![proj.clone(), docs.clone(), desk.clone(), dl.clone()]
+        );
+
+        save_to(&settings, &path).unwrap();
+        let loaded = load_from(&path);
+        assert_eq!(loaded.ordered_place_paths(&defaults), vec![proj, docs, desk, dl]);
     }
 }

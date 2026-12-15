@@ -15,6 +15,7 @@ use ferret_core::usage_chart::{
 
 use crate::app::App;
 use crate::commands::Command;
+use crate::dnd::{DropAction, DropTarget, PRIORITY_CELL, PRIORITY_INNER};
 use crate::tab::Location;
 
 /// Items smaller than this share of the folder are grouped into one "smaller items" cell.
@@ -493,6 +494,17 @@ impl App {
             let label = format!("{} {}", item.label, share);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &label));
             let response = response.on_hover_text(tip);
+            if item.is_dir
+                && let Some(path) = &item.path
+            {
+                self.dnd.register_target(DropTarget::rect(
+                    rect,
+                    DropAction::MoveInto(path.clone()),
+                    PRIORITY_CELL,
+                    egui::CornerRadius::same(3),
+                    &item.label,
+                ));
+            }
             if let (Some(row), Some(path)) = (item.row, &item.path)
                 && let Some(entry) = self.tab().shown().iter().find(|e| &e.path == path).cloned()
             {
@@ -657,6 +669,17 @@ impl App {
                 bg_stroke
             };
             ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+            if node.is_dir
+                && let Some(path) = &node.path
+            {
+                self.dnd.register_target(DropTarget::arc(
+                    center,
+                    *sector,
+                    DropAction::MoveInto(path.clone()),
+                    PRIORITY_CELL,
+                    &node.label,
+                ));
+            }
 
             // Label on sectors wide enough along the arc.
             let mid_r = (sector.inner_r + sector.outer_r) * 0.5;
@@ -874,6 +897,17 @@ impl App {
             }
             let acc_label = format!("{} {}", node.label, format::percent(node.bytes, whole));
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &acc_label));
+            if node.is_dir
+                && let Some(path) = &node.path
+            {
+                self.dnd.register_target(DropTarget::rect(
+                    rect,
+                    DropAction::MoveInto(path.clone()),
+                    PRIORITY_CELL,
+                    egui::CornerRadius::same(3),
+                    &node.label,
+                ));
+            }
             self.handle_hier_interaction(ui, node, whole, &resp, commands);
         }
         hovered
@@ -953,6 +987,17 @@ impl App {
 
             if pointer_inside && hovered.is_none() {
                 hovered = item.path.clone();
+            }
+            if item.is_dir
+                && let Some(path) = &item.path
+            {
+                self.dnd.register_target(DropTarget::circle(
+                    center,
+                    b.r,
+                    DropAction::MoveInto(path.clone()),
+                    PRIORITY_CELL,
+                    &item.label,
+                ));
             }
             let share = format::percent(item.bytes, whole);
             let tip = format!(
@@ -1064,6 +1109,13 @@ impl App {
                     .galley(pos2(rect.left() + 3.0, rect.top() + 2.0), galley, ink);
             }
             let response = ui.interact(rect, egui::Id::unique(("ferret-map-inner", sub)), Sense::click());
+            self.dnd.register_target(DropTarget::rect(
+                rect,
+                DropAction::MoveInto(sub.clone()),
+                PRIORITY_INNER,
+                egui::CornerRadius::same(2),
+                &name,
+            ));
             if response.hovered() {
                 hovered = Some(sub.clone());
                 ui.painter()

@@ -13,7 +13,7 @@ impl App {
         self.ui_copies(&ctx);
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
-        self.ui_preview_lightbox(&ctx);
+        commands.extend(self.ui_preview_lightbox(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
         self.ui_confirm_delete(&ctx);
