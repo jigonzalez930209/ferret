@@ -13,6 +13,7 @@ pub mod platform;
 pub mod presets;
 pub mod preview;
 pub mod props;
+pub mod rename;
 pub mod search;
 pub mod settings;
 pub mod theme_file;

@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
+### Added
+
+- **Batch rename** (select several files, `F2`): template with `{name}` `{ext}` `{n:03}` `{mtime:YYYY-MM-DD}` `{parent}`, find/replace with optional regex, case transforms (lower, UPPER, Title, snake, kebab, camel), tidy spaces, strip accents, counter start/step, and a live before → after table that flags empty, invalid, reserved, duplicate and already-existing names.
+- **Safe renames**: swaps and chains go through temporary names and the whole batch rolls back if one step fails (new `ferret-core::rename`).
+- **Undo / Redo of renames**: `Ctrl+Z` / `Ctrl+Shift+Z` for single and batch renames.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

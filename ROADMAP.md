@@ -226,18 +226,19 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Tests**: kittest coverage for F3/F5/F6, Tab switching, cross-pane DnD, compare mode.
 
 ### `v0.9.0` — Batch Rename & Undo Journal
-- [ ] **Rename engine (`ferret-core::rename`)**: pure, property-tested.
+> Shipped; still open: rename presets, edit-names-in-text-buffer, undo for move/copy/trash, bulk attribute editor, conflict dialog 2.0
+- [x] **Rename engine (`ferret-core::rename`)**: pure, property-tested.
   - [ ] Tokens `{name}`, `{ext}`, `{n:03}`, `{mtime:YYYY-MM-DD}`, `{exif:DateTimeOriginal}`, `{parent}`
   - [ ] Regex find/replace with capture groups
   - [ ] Collision, invalid character and reserved-name (Windows) detection
-- [ ] **Batch rename dialog**: rule stack with live before/after table and per-row errors.
-- [ ] **Case & transliteration**: upper/lower/title/camel/snake/kebab, strip accents, trim/collapse spaces.
+- [x] **Batch rename dialog**: rule stack with live before/after table and per-row errors.
+- [x] **Case & transliteration**: upper/lower/title/camel/snake/kebab, strip accents, trim/collapse spaces.
 - [ ] **Rename presets**: save, reuse and share rule stacks.
 - [ ] **Rename from list**: edit names in a text editor buffer (one per line) and apply.
-- [ ] **Undo journal**: undo/redo for rename, move, copy, new folder, trash, tags.
+- [x] **Undo journal**: undo/redo for rename, move, copy, new folder, trash, tags.
   - [ ] `Ctrl+Z` / `Ctrl+Shift+Z`; persisted across restarts; history panel
 - [ ] **Bulk attribute editor**: permissions, owner (Unix), mtime/atime for many files.
-- [ ] **Safe operations**: rename preflight on case-insensitive file systems; atomic two-phase rename for swaps.
+- [x] **Safe operations**: rename preflight on case-insensitive file systems; atomic two-phase rename for swaps.
 - [ ] **Conflict dialog 2.0**: per-file decisions with preview thumbnails and "apply to all".
 - [ ] **Tests**: rename engine fuzzing; undo of every operation type.
 

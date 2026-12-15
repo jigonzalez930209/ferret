@@ -82,6 +82,10 @@ pub struct App {
     pub details: Option<Details>,
     pub copies: Vec<CopyUi>,
     pub prompt: Option<Prompt>,
+    pub batch_rename: Option<crate::batch_rename::BatchRename>,
+    /// Finished rename batches, newest last (`Ctrl+Z` undoes the last).
+    pub undo_stack: Vec<crate::batch_rename::Applied>,
+    pub redo_stack: Vec<crate::batch_rename::Applied>,
     pub confirm_delete: Option<Vec<PathBuf>>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
@@ -205,6 +209,9 @@ impl App {
             details: None,
             copies: Vec::new(),
             prompt: None,
+            batch_rename: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             confirm_delete: None,
             settings_open: false,
             settings_page: SettingsPage::Appearance,
@@ -873,6 +880,10 @@ impl App {
                     });
                 }
             }
+            Command::Undo => self.undo_last(),
+            Command::Redo => self.redo_last(),
+            Command::BatchRename => self.open_batch_rename(),
+            Command::Rename if self.tab().selected.len() > 1 => self.open_batch_rename(),
             Command::Rename => {
                 if let [entry] = self.tab().selected_entries().as_slice() {
                     let rename = Rename {
@@ -1291,18 +1302,17 @@ impl App {
         if rename.text.trim() == current || rename.text.trim().is_empty() {
             return;
         }
-        self.run_op(move || match ops::rename(&rename.path, &rename.text) {
-            Ok(path) => OpDone {
-                result: Ok(String::new()),
-                select: Some(path),
-                rename: false,
-            },
-            Err(e) => OpDone {
-                result: Err(e.to_string()),
-                select: None,
-                rename: false,
-            },
-        });
+        // A rename is one metadata call: done here so it can be recorded for undo.
+        match ops::rename(&rename.path, &rename.text) {
+            Ok(path) => {
+                self.record_undo(vec![(rename.path.clone(), path.clone())]);
+                self.tab_mut().select_after_load = Some(path);
+                self.reload_current();
+            }
+            Err(e) => {
+                self.toasts.error(e.to_string());
+            }
+        }
     }
 
     pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {

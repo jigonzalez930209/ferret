@@ -2,6 +2,7 @@
 //! copier and plugins live in `ferret-core`, `ferret-copy` and `ferret-plugins`.
 pub mod anim;
 pub mod app;
+pub mod batch_rename;
 pub mod chrome;
 pub mod columns;
 pub mod commands;

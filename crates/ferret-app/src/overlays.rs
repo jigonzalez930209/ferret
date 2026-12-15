@@ -16,6 +16,7 @@ impl App {
         commands.extend(self.ui_preview_lightbox(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
+        self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
@@ -201,6 +202,9 @@ impl App {
             ("About Ferret…", "", Command::About),
             ("Zoom In", "Ctrl++", Command::ZoomIn),
             ("Zoom Out", "Ctrl+-", Command::ZoomOut),
+            ("Batch Rename Selection…", "F2", Command::BatchRename),
+            ("Undo Rename", "Ctrl+Z", Command::Undo),
+            ("Redo Rename", "Ctrl+Shift+Z", Command::Redo),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
             ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
         ];
