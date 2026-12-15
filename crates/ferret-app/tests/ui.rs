@@ -63,7 +63,7 @@ fn explorer_end_to_end() {
     let dir = fixture(tmp.path());
     let start = dir.clone();
     // Keep the user's real settings untouched.
-    let config = tmp.path().join("config/ferret");
+    let config = tmp.path().join("config/ferret-rs");
     // FERRET_SIZES="text,scale" (percent) renders the screenshots at those sizes.
     if let Some((text, scale)) = std::env::var("FERRET_SIZES")
         .ok()
@@ -134,5 +134,5 @@ fn explorer_end_to_end() {
     assert_eq!(fs::read_to_string(dest.join("src/main.rs")).unwrap().lines().count(), 3);
 
     // Settings went to the temporary config folder.
-    assert!(tmp.path().join("config/ferret/settings.toml").exists());
+    assert!(tmp.path().join("config/ferret-rs/settings.toml").exists());
 }

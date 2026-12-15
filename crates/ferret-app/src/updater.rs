@@ -160,14 +160,14 @@ pub fn download_asset(manifest_url: &str, asset: &UpdateAsset) -> Result<PathBuf
     }
     let directory = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("ferret")
+        .join(ferret_core::settings::APP)
         .join("updates");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let name = Path::new(&asset.name)
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("ferret-update");
+        .unwrap_or("ferret-rs-update");
     let path = directory.join(name);
     let tmp = directory.join(format!(".{name}.{}.part", std::process::id()));
     fs::write(&tmp, &bytes).map_err(|error| error.to_string())?;
@@ -375,8 +375,8 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path) -> Result<Ins
     if !status.success() {
         return Err(format!("tar exited with {status}"));
     }
-    let new_bin =
-        find_file_named(stage, "ferret").ok_or_else(|| "The update archive does not contain bin/ferret.".to_owned())?;
+    let new_bin = find_file_named(stage, "ferret-rs")
+        .ok_or_else(|| "The update archive does not contain bin/ferret-rs.".to_owned())?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
             #[cfg(unix)]
@@ -426,8 +426,8 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<Insta
     if !status.success() {
         return Err(format!("tar exited with {status}"));
     }
-    let new_bin = find_file_named(stage, "ferret.exe")
-        .ok_or_else(|| "The update archive does not contain ferret.exe.".to_owned())?;
+    let new_bin = find_file_named(stage, "ferret-rs.exe")
+        .ok_or_else(|| "The update archive does not contain ferret-rs.exe.".to_owned())?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => Ok(InstallOutcome {
             restart: true,
@@ -453,8 +453,8 @@ fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path) -> Result<Inst
     if !status.success() {
         return Err(format!("unzip exited with {status}"));
     }
-    let new_bin =
-        find_file_named(stage, "ferret").ok_or_else(|| "The update archive does not contain ferret.".to_owned())?;
+    let new_bin = find_file_named(stage, "ferret-rs")
+        .ok_or_else(|| "The update archive does not contain ferret-rs.".to_owned())?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
             #[cfg(unix)]
@@ -576,37 +576,37 @@ mod tests {
             r#"{
                 "version": "0.2.0",
                 "assets": [
-                    {"name": "ferret-0.2.0-linux-x86_64.tar.gz", "url": "https://x/linux.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
-                    {"name": "ferret-0.2.0-windows-x86_64.zip", "url": "https://x/win.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
-                    {"name": "ferret-0.2.0-macos-aarch64.zip", "url": "https://x/mac-arm.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
-                    {"name": "ferret-0.2.0-macos-x86_64.zip", "url": "https://x/mac-x64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}
+                    {"name": "ferret-rs-0.2.0-linux-x86_64.tar.gz", "url": "https://x/linux.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    {"name": "ferret-rs-0.2.0-windows-x86_64.zip", "url": "https://x/win.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    {"name": "ferret-rs-0.2.0-macos-aarch64.zip", "url": "https://x/mac-arm.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    {"name": "ferret-rs-0.2.0-macos-x86_64.zip", "url": "https://x/mac-x64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}
                 ]
             }"#,
         )
         .unwrap();
         assert_eq!(
             select_asset_for_target(&manifest, "linux", "x86_64").unwrap().name,
-            "ferret-0.2.0-linux-x86_64.tar.gz"
+            "ferret-rs-0.2.0-linux-x86_64.tar.gz"
         );
         assert_eq!(
             select_asset_for_target(&manifest, "windows", "x86_64").unwrap().name,
-            "ferret-0.2.0-windows-x86_64.zip"
+            "ferret-rs-0.2.0-windows-x86_64.zip"
         );
         assert_eq!(
             select_asset_for_target(&manifest, "macos", "aarch64").unwrap().name,
-            "ferret-0.2.0-macos-aarch64.zip"
+            "ferret-rs-0.2.0-macos-aarch64.zip"
         );
         assert_eq!(
             select_asset_for_target(&manifest, "macos", "x86_64").unwrap().name,
-            "ferret-0.2.0-macos-x86_64.zip"
+            "ferret-rs-0.2.0-macos-x86_64.zip"
         );
     }
 
     #[test]
     fn replace_running_exe_updates_writable_binary() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("ferret");
-        let new_bin = dir.path().join("ferret-new");
+        let exe = dir.path().join("ferret-rs");
+        let new_bin = dir.path().join("ferret-rs-new");
         fs::write(&exe, b"old-bin").unwrap();
         fs::write(&new_bin, b"new-bin").unwrap();
         assert!(replace_running_exe(&exe, &new_bin).is_ok());
@@ -618,9 +618,9 @@ mod tests {
     fn install_update_to_records_restart_exe_target() {
         let dir = tempfile::tempdir().unwrap();
         let exe_name = if cfg!(target_os = "windows") {
-            "ferret.exe"
+            "ferret-rs.exe"
         } else {
-            "ferret"
+            "ferret-rs"
         };
         let exe = dir.path().join(exe_name);
         fs::write(&exe, b"old-bin").unwrap();

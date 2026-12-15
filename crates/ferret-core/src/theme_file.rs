@@ -1,4 +1,4 @@
-//! Custom theme files: `~/.config/ferret/themes/<name>.toml`.
+//! Custom theme files: `~/.config/ferret-rs/themes/<name>.toml`.
 //!
 //! ```toml
 //! name = "Ferret Dark"

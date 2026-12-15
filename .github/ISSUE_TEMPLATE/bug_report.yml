@@ -29,5 +29,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Run with `RUST_LOG=debug ferret` and paste the relevant lines.
+      description: Run with `RUST_LOG=debug ferret-rs` and paste the relevant lines.
       render: text

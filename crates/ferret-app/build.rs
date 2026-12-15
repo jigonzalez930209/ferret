@@ -46,6 +46,6 @@ fn main() {
     };
 
     if compiled && res_file.is_file() {
-        println!("cargo:rustc-link-arg-bin=ferret={}", res_file.display());
+        println!("cargo:rustc-link-arg-bin=ferret-rs={}", res_file.display());
     }
 }

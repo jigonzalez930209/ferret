@@ -361,8 +361,8 @@ pub fn roots() -> Vec<PathBuf> {
         && let Some(dir) = exe.parent()
     {
         roots.push(dir.join("plugins"));
-        roots.push(dir.join("../share/ferret/plugins"));
-        // macOS: Ferret.app/Contents/MacOS/ferret → Contents/Resources/plugins.
+        roots.push(dir.join("../share/ferret-rs/plugins"));
+        // macOS: Ferret.app/Contents/MacOS/ferret-rs → Contents/Resources/plugins.
         roots.push(dir.join("../Resources/plugins"));
     }
     #[cfg(debug_assertions)]

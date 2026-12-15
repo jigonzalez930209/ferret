@@ -1,4 +1,4 @@
-//! Custom themes: bundled design-system palettes plus `~/.config/ferret/themes/*.toml`,
+//! Custom themes: bundled design-system palettes plus `~/.config/ferret-rs/themes/*.toml`,
 //! reloaded by a watcher thread when the folder changes.
 use std::path::PathBuf;
 use std::time::Duration;

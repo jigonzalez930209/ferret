@@ -28,10 +28,10 @@ cargo run --release -p ferret-app -- ~/some/folder
 
 | System | Command | Output |
 |---|---|---|
-| Linux | `scripts/package.sh` | `dist/ferret-<ver>-linux-<arch>.tar.gz` |
+| Linux | `scripts/package.sh` | `dist/ferret-rs-<ver>-linux-<arch>.tar.gz` |
 | Linux, install for your user | `PREFIX=~/.local scripts/package.sh install` | binary, menu entry and icon in `~/.local` |
-| Windows (Git Bash) | `scripts/package-windows.sh` | `dist/ferret-<ver>-windows-x86_64.zip` |
-| macOS | `scripts/package-macos.sh` | `dist/ferret-<ver>-macos-<arch>.zip` with `Ferret.app` |
+| Windows (Git Bash) | `scripts/package-windows.sh` | `dist/ferret-rs-<ver>-windows-x86_64.zip` |
+| macOS | `scripts/package-macos.sh` | `dist/ferret-rs-<ver>-macos-<arch>.zip` with `Ferret.app` |
 
 ## Disk usage
 

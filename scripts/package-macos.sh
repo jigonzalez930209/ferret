@@ -13,21 +13,21 @@ fi
 if [[ -n "$target" ]]; then
   rustup target add "$target"
   cargo build --release --locked -p ferret-app --target "$target"
-  bin="target/${target}/release/ferret"
+  bin="target/${target}/release/ferret-rs"
   arch="${target%%-*}"
 else
   cargo build --release --locked -p ferret-app
-  bin="target/release/ferret"
+  bin="target/release/ferret-rs"
   arch=$(uname -m)
   [[ "$arch" == arm64 ]] && arch=aarch64
 fi
 
-name="ferret-${version}-macos-${arch}"
+name="ferret-rs-${version}-macos-${arch}"
 stage="dist/${name}"
 app="${stage}/Ferret.app"
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin" "$app/Contents/MacOS/ferret"
+cp "$bin" "$app/Contents/MacOS/ferret-rs"
 cp packaging/macos/ferret.icns "$app/Contents/Resources/ferret.icns"
 cp -r plugins themes "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -40,7 +40,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>io.github.jigonzalez930209.ferret</string>
   <key>CFBundleVersion</key><string>${version%%-*}</string>
   <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
-  <key>CFBundleExecutable</key><string>ferret</string>
+  <key>CFBundleExecutable</key><string>ferret-rs</string>
   <key>CFBundleIconFile</key><string>ferret.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>

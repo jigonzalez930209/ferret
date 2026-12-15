@@ -1,5 +1,5 @@
 ; NSIS installer for Ferret. Built by the release workflow:
-;   makensis /DVERSION=<version> /DSTAGE=<dir with ferret.exe, plugins, themes, licenses>
+;   makensis /DVERSION=<version> /DSTAGE=<dir with ferret-rs.exe, plugins, themes, licenses>
 ;            /DOUTFILE=<installer.exe> packaging\windows\ferret.nsi
 Unicode true
 !include "MUI2.nsh"
@@ -27,12 +27,12 @@ Section "Ferret"
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Ferret.lnk" "$INSTDIR\ferret.exe" "" "$INSTDIR\ferret.exe" 0
+  CreateShortcut "$SMPROGRAMS\Ferret.lnk" "$INSTDIR\ferret-rs.exe" "" "$INSTDIR\ferret-rs.exe" 0
   WriteRegStr HKCU "Software\Ferret" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Ferret"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Ferret contributors"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\ferret.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\ferret-rs.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1

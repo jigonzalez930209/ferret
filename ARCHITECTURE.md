@@ -22,7 +22,7 @@ crates/
   ferret-copy     # TeraCopy-style transfer engine: job queue, workers, pause/resume/
                   # cancel, metrics (speed/avg/ETA), verification, conflicts, error log
   ferret-plugins  # manifest discovery, enable/disable, JSON-RPC process host
-  ferret-app      # binary `ferret`: crisol UI only; owns state + Command enum
+  ferret-app      # binary `ferret-rs`: crisol UI only; owns state + Command enum
 plugins/          # example plugins (shipped, installable)
 themes/           # bundled custom theme TOMLs (Ferret design tokens)
 ```
@@ -74,7 +74,7 @@ real engine (buffered copy, 1 worker per job) and does not fake compression.
 
 `Dialog` (width 760) with left nav (Themes & mode, Plugins, Shortcuts, Copy engine,
 General) and right page. Themes page: follow-system switch, grid of theme cards (the
-9 built-in `ThemeId`s plus custom themes from `~/.config/ferret/themes/*.toml`, reloaded
+9 built-in `ThemeId`s plus custom themes from `~/.config/ferret-rs/themes/*.toml`, reloaded
 when the folder changes — polled by a watcher thread), accent, density. Plugins page:
 discovered plugins with enable switch, permissions and description.
 
@@ -92,7 +92,7 @@ discovered plugins with enable switch, permissions and description.
 
 ## 4. Plugins
 
-`~/.local/share/ferret/plugins/<id>/plugin.toml` (and bundled `plugins/`):
+`~/.local/share/ferret-rs/plugins/<id>/plugin.toml` (and bundled `plugins/`):
 
 ```toml
 id = "word-count"
@@ -119,7 +119,7 @@ in `settings.toml`). Examples: `plugins/word-count` (action) and `plugins/csv-pr
 
 ## 5. Persistence
 
-`~/.config/ferret/settings.toml` (atomic write): theme, follow system, accent, density,
+`~/.config/ferret-rs/settings.toml` (atomic write): theme, follow system, accent, density,
 default view, per-folder view modes, show hidden, favourites, enabled plugins, copy
 defaults (verify, hash algorithm, conflict policy). Missing/invalid file → defaults.
 

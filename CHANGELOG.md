@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
+### Changed
+
+- Renamed the application binary, packages, installation artifacts, and user config/data/cache directories from `ferret` to `ferret-rs` to avoid colliding with Ubuntu's `ferret` apt package.
+
 ## [0.2.3] - 2026-12-14
 
 ### Added
@@ -123,7 +129,9 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
+[0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3
 [0.2.2]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.2
 [0.2.1]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.0

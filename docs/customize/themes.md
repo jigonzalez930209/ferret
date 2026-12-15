@@ -13,7 +13,7 @@ restart needed. A file with a mistake shows the error in Settings and as a
 notification, and the other themes keep working.
 
 ```toml
-# ~/.config/ferret/themes/midnight.toml
+# ~/.config/ferret-rs/themes/midnight.toml
 name = "Midnight"
 dark = true
 

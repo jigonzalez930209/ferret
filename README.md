@@ -32,7 +32,7 @@ listing, search, previews, hashing and copies run in the background.
   live and average speed, ETA, speed history, optional checksum verification, conflict
   resolution with "apply to all", and an error log that never stops the batch.
 - **Settings**: 9 built-in crisol themes plus TOML themes hot-loaded from
-  `~/.config/ferret/themes/`, accent, density, text size and interface scale, plugins, shortcuts, copy engine.
+  `~/.config/ferret-rs/themes/`, accent, density, text size and interface scale, plugins, shortcuts, copy engine.
 - **Plugins**: `plugin.toml` + any program speaking JSON-RPC on stdio. Examples:
   [`plugins/word-count`](plugins/word-count) (context action) and
   [`plugins/csv-preview`](plugins/csv-preview) (previewer).
@@ -51,7 +51,7 @@ cargo run --release -p ferret-app -- ~/some/folder
 cargo test                                   # core, copier, plugins, UI (headless)
 cargo clippy --all-targets -- -D warnings
 FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --test ui   # PNGs of each screen
-scripts/package.sh                           # dist/ferret-<ver>-linux-<arch>.tar.gz
+scripts/package.sh                           # dist/ferret-rs-<ver>-linux-<arch>.tar.gz
 PREFIX=~/.local scripts/package.sh install
 ```
 
@@ -62,9 +62,9 @@ Runnable command-line examples of the crates are in [`examples/`](examples).
 
 | Linux | Windows | macOS | Content |
 |---|---|---|---|
-| `~/.config/ferret/settings.toml` | `%APPDATA%\ferret\settings.toml` | `~/Library/Application Support/ferret/settings.toml` | Settings |
-| `~/.config/ferret/themes/` | `%APPDATA%\ferret\themes\` | `~/Library/Application Support/ferret/themes/` | Custom themes |
-| `~/.local/share/ferret/plugins/` | `%APPDATA%\ferret\plugins\` | `~/Library/Application Support/ferret/plugins/` | User plugins |
+| `~/.config/ferret-rs/settings.toml` | `%APPDATA%\ferret-rs\settings.toml` | `~/Library/Application Support/ferret-rs/settings.toml` | Settings |
+| `~/.config/ferret-rs/themes/` | `%APPDATA%\ferret-rs\themes\` | `~/Library/Application Support/ferret-rs/themes/` | Custom themes |
+| `~/.local/share/ferret-rs/plugins/` | `%APPDATA%\ferret-rs\plugins\` | `~/Library/Application Support/ferret-rs/plugins/` | User plugins |
 
 ## Writing a plugin
 

@@ -6,7 +6,7 @@
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.rust-stable"
   ],
-  "command": "ferret",
+  "command": "ferret-rs",
   "finish-args": [
     "--share=ipc",
     "--socket=fallback-x11",
@@ -17,17 +17,17 @@
   ],
   "modules": [
     {
-      "name": "ferret",
+      "name": "ferret-rs",
       "buildsystem": "simple",
       "build-commands": [
         "cargo build --release --locked -p ferret-app",
-        "install -Dm755 target/release/ferret /app/bin/ferret",
-        "mkdir -p /app/share/ferret",
-        "cp -r plugins themes /app/share/ferret/",
-        "install -Dm644 packaging/linux/ferret.desktop /app/share/applications/io.github.jigonzalez930209.ferret.desktop",
-        "install -Dm644 packaging/linux/ferret.appdata.xml /app/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml",
-        "install -Dm644 packaging/linux/ferret.svg /app/share/icons/hicolor/scalable/apps/ferret.svg",
-        "install -Dm644 packaging/linux/icons/512.png /app/share/icons/hicolor/512x512/apps/ferret.png"
+        "install -Dm755 target/release/ferret-rs /app/bin/ferret-rs",
+        "mkdir -p /app/share/ferret-rs",
+        "cp -r plugins themes /app/share/ferret-rs/",
+        "install -Dm644 packaging/linux/ferret-rs.desktop /app/share/applications/io.github.jigonzalez930209.ferret.desktop",
+        "install -Dm644 packaging/linux/ferret-rs.appdata.xml /app/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml",
+        "install -Dm644 packaging/linux/ferret-rs.svg /app/share/icons/hicolor/scalable/apps/ferret-rs.svg",
+        "install -Dm644 packaging/linux/icons/512.png /app/share/icons/hicolor/512x512/apps/ferret-rs.png"
       ],
       "sources": [
         {
@@ -53,6 +53,6 @@
       }
     }
   ],
-  "rename-icon": "ferret",
+  "rename-icon": "ferret-rs",
   "appstream-compose": false
 }

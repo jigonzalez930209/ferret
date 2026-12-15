@@ -1,4 +1,4 @@
-//! `~/.config/ferret/settings.toml`: loaded once, saved atomically on change.
+//! `~/.config/ferret-rs/settings.toml`: loaded once, saved atomically on change.
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::entry::{SortDir, SortKey};
 use crate::props::HashAlgo;
 
-pub const APP: &str = "ferret";
+pub const APP: &str = "ferret-rs";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

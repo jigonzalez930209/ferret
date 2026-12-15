@@ -444,7 +444,7 @@ impl Walk<'_> {
 
 /// Where the index lives: the user's cache folder.
 pub fn default_path() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join("ferret").join("folder-sizes.redb"))
+    Some(dirs::cache_dir()?.join(crate::settings::APP).join("folder-sizes.redb"))
 }
 
 #[cfg(test)]

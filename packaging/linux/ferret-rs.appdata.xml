@@ -17,11 +17,13 @@
       (Treemap, Rings, Icicle, and Packed Bubbles).
     </p>
   </description>
-  <launchable type="desktop-id">ferret.desktop</launchable>
+  <launchable type="desktop-id">ferret-rs.desktop</launchable>
   <url type="homepage">https://jigonzalez930209.github.io/ferret/</url>
   <url type="bugtracker">https://github.com/jigonzalez930209/ferret/issues</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.4" date="2026-12-15" />
+    <release version="0.2.3" date="2026-12-14" />
     <release version="0.2.2" date="2026-12-14" />
     <release version="0.2.1" date="2026-12-13" />
     <release version="0.2.0" date="2026-12-13" />

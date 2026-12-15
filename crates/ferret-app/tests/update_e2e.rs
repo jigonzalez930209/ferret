@@ -40,9 +40,9 @@ fn package_release_archive(stage: &Path, bin_bytes: &[u8], asset_name: &str) -> 
     };
     fs::create_dir_all(&bin_dir).unwrap();
     let bin_name = if cfg!(target_os = "windows") {
-        "ferret.exe"
+        "ferret-rs.exe"
     } else {
-        "ferret"
+        "ferret-rs"
     };
     let bin_path = bin_dir.join(bin_name);
     fs::write(&bin_path, bin_bytes).unwrap();
@@ -155,9 +155,9 @@ fn downloads_verifies_and_upgrades_previous_version_to_new_binary() {
     let prev_dir = tmp.path().join("installed-0.1.0");
     fs::create_dir_all(&prev_dir).unwrap();
     let prev_name = if cfg!(target_os = "windows") {
-        "ferret.exe"
+        "ferret-rs.exe"
     } else {
-        "ferret"
+        "ferret-rs"
     };
     let prev_exe = prev_dir.join(prev_name);
     let old_bytes = b"ferret-previous-0.1.0-binary".to_vec();
@@ -169,7 +169,7 @@ fn downloads_verifies_and_upgrades_previous_version_to_new_binary() {
     };
 
     let (os, arch, ext) = os_arch_ext();
-    let asset_name = format!("ferret-9.9.9-{os}-{arch}.{ext}");
+    let asset_name = format!("ferret-rs-9.9.9-{os}-{arch}.{ext}");
     let archive_path = package_release_archive(tmp.path(), &new_bytes, &asset_name);
     let archive_bytes = fs::read(&archive_path).unwrap();
     let digest = sha256_hex(&archive_bytes);
@@ -222,7 +222,7 @@ fn downloads_verifies_and_upgrades_previous_version_to_new_binary() {
 fn rejects_corrupted_sha256_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let (os, arch, ext) = os_arch_ext();
-    let asset_name = format!("ferret-9.9.9-{os}-{arch}.{ext}");
+    let asset_name = format!("ferret-rs-9.9.9-{os}-{arch}.{ext}");
     let archive_path = package_release_archive(tmp.path(), b"corrupt-bin", &asset_name);
     let archive_bytes = fs::read(&archive_path).unwrap();
 

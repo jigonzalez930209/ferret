@@ -119,7 +119,7 @@ jobs:
             packaging/flatpak/io.github.jigonzalez930209.ferret.json
           mkdir -p dist
           flatpak build-bundle --arch=x86_64 \
-            target/flatpak-repo "dist/ferret-${VERSION}-linux-x86_64.flatpak" \
+            target/flatpak-repo "dist/ferret-rs-${VERSION}-linux-x86_64.flatpak" \
             io.github.jigonzalez930209.ferret
       - uses: actions/upload-artifact@v7
         with:
@@ -147,33 +147,33 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/ferret.exe "dist/ferret-$env:VERSION-windows-x86_64.exe"
+          Copy-Item target/release/ferret-rs.exe "dist/ferret-rs-$env:VERSION-windows-x86_64.exe"
           $zipStage = "target/zip-stage"
           if (Test-Path $zipStage) { Remove-Item -Recurse -Force $zipStage }
           New-Item -ItemType Directory -Force $zipStage | Out-Null
-          Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $zipStage
+          Copy-Item target/release/ferret-rs.exe, README.md, LICENSE-MIT, LICENSE-APACHE $zipStage
           Copy-Item -Recurse plugins, themes $zipStage
           Compress-Archive -Path "$zipStage\*" `
-            -DestinationPath "dist/ferret-$env:VERSION-windows-x86_64.zip" -Force
+            -DestinationPath "dist/ferret-rs-$env:VERSION-windows-x86_64.zip" -Force
           dotnet tool install --global wix --version 4.*
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           $wixVer = $env:VERSION.Split('-')[0]
           wix build -arch x64 -d "Version=$wixVer" packaging/windows/ferret.wxs `
-            -o "dist/ferret-$env:VERSION-windows-x86_64.msi"
+            -o "dist/ferret-rs-$env:VERSION-windows-x86_64.msi"
       - name: Package NSIS installer (setup.exe)
         shell: pwsh
         run: |
           $stage = "target/nsis-stage"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item target/release/ferret.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
+          Copy-Item target/release/ferret-rs.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
           Copy-Item -Recurse plugins, themes $stage
           $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
           if (-not $makensis) {
             $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
             if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
           }
-          $out = Join-Path (Resolve-Path dist) "ferret-$env:VERSION-windows-x86_64-setup.exe"
+          $out = Join-Path (Resolve-Path dist) "ferret-rs-$env:VERSION-windows-x86_64-setup.exe"
           & $makensis "/DVERSION=$env:VERSION" "/DSTAGE=$(Resolve-Path $stage)" "/DOUTFILE=$out" packaging/windows/ferret.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7

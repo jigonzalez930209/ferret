@@ -82,8 +82,8 @@ jobs:
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret.exe"
+            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret-rs.exe"
           else
-            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret"
+            export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret-rs"
           fi
           cargo test -p ferret-app --test update_e2e -- --nocapture
