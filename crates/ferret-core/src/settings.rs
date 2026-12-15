@@ -219,6 +219,8 @@ pub struct SavedTab {
     pub location: PathBuf,
     #[serde(default)]
     pub view: ViewMode,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The text sizes offered, in percent. crisol scales text between 75 % and 150 %.
@@ -572,10 +574,12 @@ mod tests {
                 SavedTab {
                     location: PathBuf::from("/tmp"),
                     view: ViewMode::Grid,
+                    pinned: false,
                 },
                 SavedTab {
                     location: PathBuf::from("/var"),
                     view: ViewMode::Map,
+                    pinned: false,
                 },
             ],
             active_tab: 1,

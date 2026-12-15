@@ -88,6 +88,8 @@ pub struct Tab {
     pub select_after_load: Option<PathBuf>,
     /// The folder sizes of this listing were asked for.
     pub sized: bool,
+    /// A pinned tab cannot be closed by accident (`Ctrl+W`, the close button, bulk closes).
+    pub pinned: bool,
 }
 
 impl Tab {
@@ -111,6 +113,7 @@ impl Tab {
             columns: Vec::new(),
             select_after_load: None,
             sized: false,
+            pinned: false,
         }
     }
 

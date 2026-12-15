@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+### Added
+
+- **Pinned tabs**: `Ctrl+P` pins a tab (marked with ●); pinned tabs refuse to close and survive bulk closes; pinning is saved in the session.
+- **Tab commands** (palette): Close Other Tabs, Close Tabs to the Right, Move Tab Left/Right (`Ctrl+Shift+PageUp/PageDown`).
+- **Compare Folder with Next Tab**: selects what is only here, newer here or of a different size, and reports the differences (new `ferret-core::compare`).
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

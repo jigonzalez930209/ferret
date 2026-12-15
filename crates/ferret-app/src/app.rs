@@ -142,7 +142,11 @@ impl App {
                 .open_tabs
                 .iter()
                 .filter(|t| t.location.is_dir())
-                .map(|t| Tab::new(Location::Dir(t.location.clone()), t.view))
+                .map(|t| {
+                    let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
+                    tab.pinned = t.pinned;
+                    tab
+                })
                 .collect();
             if restored.is_empty() {
                 let view = settings.view_for(&home);
@@ -466,6 +470,7 @@ impl App {
                 t.location.dir().map(|d| settings::SavedTab {
                     location: d.to_path_buf(),
                     view: t.view,
+                    pinned: t.pinned,
                 })
             })
             .collect();
@@ -742,6 +747,46 @@ impl App {
                 let location = self.tab().location.clone();
                 self.open_tab(location);
             }
+            Command::TogglePinTab => {
+                let tab = self.tab_mut();
+                tab.pinned = !tab.pinned;
+                self.sync_session_state();
+                self.save_settings();
+            }
+            Command::CloseOtherTabs | Command::CloseTabsToRight => {
+                let keep = self.active;
+                let right_only = command == Command::CloseTabsToRight;
+                let mut i = self.tabs.len();
+                while i > 0 {
+                    i -= 1;
+                    let skip = i == keep || self.tabs[i].pinned || (right_only && i < keep);
+                    if skip {
+                        continue;
+                    }
+                    let removed = self.tabs.remove(i);
+                    self.closed_tabs.push((removed.location, removed.view));
+                    if i < self.active {
+                        self.active -= 1;
+                    }
+                }
+                self.closed_tabs.truncate(16);
+                self.sync_session_state();
+                self.save_settings();
+            }
+            Command::MoveTabLeft | Command::MoveTabRight => {
+                let to = if command == Command::MoveTabLeft {
+                    self.active.checked_sub(1)
+                } else {
+                    Some(self.active + 1).filter(|n| *n < self.tabs.len())
+                };
+                if let Some(to) = to {
+                    self.tabs.swap(self.active, to);
+                    self.active = to;
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::DuplicateTab => {
                 let location = self.tab().location.clone();
                 let view = self.tab().view;
@@ -1063,6 +1108,41 @@ impl App {
         }
     }
 
+    /// Selects, in this tab, what differs from the next tab's folder: files only here,
+    /// newer here, or of a different size. The toast tells what was found.
+    fn compare_with_next_tab(&mut self) {
+        use ferret_core::compare::{Diff, compare};
+        if self.tabs.len() < 2 {
+            self.toasts.info("Open a second tab to compare folders.");
+            return;
+        }
+        let other = (self.active + 1) % self.tabs.len();
+        let diffs = compare(&self.tabs[self.active].entries, &self.tabs[other].entries);
+        let count = |d: Diff| diffs.iter().filter(|(_, x)| *x == d).count();
+        let (only_here, only_there) = (count(Diff::OnlyLeft), count(Diff::OnlyRight));
+        let (newer, older, size) = (
+            count(Diff::LeftNewer),
+            count(Diff::RightNewer),
+            count(Diff::SizeDiffers),
+        );
+        let here: std::collections::BTreeSet<&str> = diffs
+            .iter()
+            .filter(|(_, d)| matches!(d, Diff::OnlyLeft | Diff::LeftNewer | Diff::SizeDiffers))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        let selected: std::collections::BTreeSet<PathBuf> = self.tabs[self.active]
+            .entries
+            .iter()
+            .filter(|e| here.contains(e.name.as_str()))
+            .map(|e| e.path.clone())
+            .collect();
+        self.tabs[self.active].selected = selected;
+        self.toasts.info(format!(
+            "Compared with tab {}: {only_here} only here, {only_there} only there, {newer} newer here, {older} newer there, {size} different size",
+            other + 1
+        ));
+    }
+
     fn open_tab(&mut self, location: Location) {
         let view = location
             .dir()
@@ -1080,6 +1160,10 @@ impl App {
             self.sync_session_state();
             self.save_settings();
             apply_window_action(ctx, WindowAction::Close);
+            return;
+        }
+        if self.tabs.get(i).is_some_and(|t| t.pinned) {
+            self.toasts.info("This tab is pinned. Unpin it to close it.");
             return;
         }
         if i < self.tabs.len() {

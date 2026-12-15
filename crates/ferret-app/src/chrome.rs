@@ -831,7 +831,11 @@ impl App {
             .iter()
             .map(|t| {
                 (
-                    t.location.label(),
+                    if t.pinned {
+                        format!("● {}", t.location.label())
+                    } else {
+                        t.location.label()
+                    },
                     t.view == ferret_core::settings::ViewMode::Map,
                     t.location == Location::MyPc,
                 )

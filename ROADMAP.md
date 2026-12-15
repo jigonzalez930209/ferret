@@ -210,16 +210,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Settings migration tests**: old `folder_views` map migrates into profiles losslessly.
 
 ### `v0.8.0` — Dual-Pane & Tab Power Features
+> Shipped; still open: dual-pane layout and F5/F6 between panes, cross-pane drag-and-drop, tab drag-to-reorder, tab colors, compare highlights in the list and sync actions
 - [ ] **Pane abstraction**: refactor `App` so each `Pane` owns tabs, selection, history.
   - [ ] Active pane tracking; unit tests for pane switching
 - [ ] **Dual-pane layout (`F3`)**: horizontal/vertical split, resizable, ratio persisted, active pane highlight.
 - [ ] **Copy/Move to other pane (`F5`/`F6`)**: confirm dialog with destination, runs in `ferret-copy`.
 - [ ] **Cross-pane drag-and-drop**: Move/Copy/Link indicator, live target highlight.
 - [ ] **Tab drag-to-reorder**: insertion marker; drag to the other pane.
-- [ ] **Pinned & colored tabs**: pinned tabs shrink to icon and ignore `Ctrl+W`.
-- [ ] **Tab actions**: close others / to the right, duplicate, reopen closed (`Ctrl+Shift+T`).
-- [ ] **Session restore**: panes, tabs, scroll and selection per window; crash recovery.
-- [ ] **Directory compare mode**: only-left, only-right, newer, different size; compare by size+mtime or hash.
+- [x] **Pinned & colored tabs**: pinned tabs shrink to icon and ignore `Ctrl+W`.
+- [x] **Tab actions**: close others / to the right, duplicate, reopen closed (`Ctrl+Shift+T`).
+- [x] **Session restore**: panes, tabs, scroll and selection per window; crash recovery.
+- [x] **Directory compare mode**: only-left, only-right, newer, different size; compare by size+mtime or hash.
   - [ ] Sync actions: copy missing to other side, mirror with preview
 - [ ] **Synchronized navigation & scrolling**; pane swap (`Ctrl+U`) and "open here in other pane".
 - [ ] **Tests**: kittest coverage for F3/F5/F6, Tab switching, cross-pane DnD, compare mode.

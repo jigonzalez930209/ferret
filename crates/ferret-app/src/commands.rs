@@ -38,6 +38,14 @@ pub enum Command {
     Eject(PathBuf),
     CloseTab(usize),
     CloseCurrentTab,
+    /// Pins or unpins the current tab.
+    TogglePinTab,
+    CloseOtherTabs,
+    CloseTabsToRight,
+    MoveTabLeft,
+    MoveTabRight,
+    /// Selects what differs from the next tab's folder.
+    CompareWithNextTab,
     SelectTab(usize),
     // Selection
     SelectAll,
@@ -203,6 +211,16 @@ pub fn bindings() -> Vec<Binding> {
             Command::TogglePreviewLightbox,
         ),
         b("new_tab", "New tab", G, ctrl, Key::T, Command::NewTab),
+        b("pin_tab", "Pin / unpin tab", G, ctrl, Key::P, Command::TogglePinTab),
+        b("tab_left", "Move tab left", G, cs, Key::PageUp, Command::MoveTabLeft),
+        b(
+            "tab_right",
+            "Move tab right",
+            G,
+            cs,
+            Key::PageDown,
+            Command::MoveTabRight,
+        ),
         b("close_tab", "Close tab", G, ctrl, Key::W, Command::CloseCurrentTab),
         b("edit_path", "Edit path", G, ctrl, Key::L, Command::EditPath),
         b("find", "Search in this folder", G, ctrl, Key::F, Command::Find),
