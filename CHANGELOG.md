@@ -6,6 +6,26 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+
+- **My PC workspace**: added a **My PC** shortcut below **Home** with a Windows-style overview of **Quick Access** places and elevated **Devices and Drives** cards, plus a **Device Details** panel displaying a live subfolder **Treemap** when a drive is selected.
+- **Native Wayland & cross-app drag-and-drop**: added outbound `wl_data_device.start_drag` support (with floating drag badge surface) on `Alt+Tab` or window-edge exit, alongside internal `egui::DragAndDrop` for dropping into Starred, sidebar Places, subfolders, tabs, and Trash.
+- **Unified Places & Starred reordering**: drag-and-drop and context-menu `Move Up` / `Move Down` across built-in XDG places and pinned folders together, as well as Starred folders.
+- **Open in Terminal**: added `F4`, toolbar/context-menu entries, and tab-aware launcher support (`ptyxis --tab`, `gnome-terminal --tab`, `konsole --new-tab`, `kitty`, `wezterm`, `alacritty`, etc.).
+- **Title bar Settings button**: added a quick **Settings** button next to **Plugin Marketplace** in the title bar.
+- **Windows packaging & diagnostics**: added `packager.toml`, updated NSIS Start Menu/Desktop shortcuts, and added Windows borderless frame probe/installer scripts and CI workflows.
+
+### Changed
+
+- **Compact sidebar & shadowed device cards**: tightened sidebar row spacing and upgraded sidebar device cards with elevated shadows and taller, shadowed storage bars.
+
+### Fixed
+
+- **Folder preview lightbox (`Shift+Space` / expand button)**: fixed blank dialog when expanding a folder preview so it now renders the folder contents and supports opening items directly.
+- **Windows borderless frame & renderer**: switched to `crisol::start_window_frame` with automatic `Glow` to `Wgpu` fallback on Windows when OpenGL 2 is unavailable.
+
 ## [0.2.4] - 2026-12-15
 
 ### Changed
@@ -129,7 +149,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
 [0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3
 [0.2.2]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.2
