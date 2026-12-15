@@ -76,9 +76,82 @@ impl Default for CopySettings {
     }
 }
 
+/// Which toolbar buttons are shown (the path bar is always there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolbarItems {
+    /// Back / Forward / Up.
+    pub navigation: bool,
+    pub filter: bool,
+    pub view_switcher: bool,
+    pub previewer: bool,
+    pub settings: bool,
+    pub terminal: bool,
+    pub new_folder: bool,
+}
+
+impl Default for ToolbarItems {
+    fn default() -> Self {
+        Self {
+            navigation: true,
+            filter: true,
+            view_switcher: true,
+            previewer: true,
+            settings: true,
+            terminal: false,
+            new_folder: false,
+        }
+    }
+}
+
+/// Which status bar segments are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatusItems {
+    pub item_count: bool,
+    pub selection: bool,
+    pub free_space: bool,
+    pub clipboard: bool,
+    pub transfers: bool,
+    pub hints: bool,
+}
+
+impl Default for StatusItems {
+    fn default() -> Self {
+        Self {
+            item_count: true,
+            selection: true,
+            free_space: true,
+            clipboard: true,
+            transfers: true,
+            hints: true,
+        }
+    }
+}
+
+/// Which optional sidebar sections are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarSections {
+    pub starred: bool,
+    pub devices: bool,
+}
+
+impl Default for SidebarSections {
+    fn default() -> Self {
+        Self {
+            starred: true,
+            devices: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub toolbar: ToolbarItems,
+    pub status_bar: StatusItems,
+    pub sidebar_sections: SidebarSections,
     /// crisol theme id ("github-dark") or `custom:<file stem>`.
     pub theme: String,
     pub follow_system: bool,
@@ -164,6 +237,9 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            toolbar: ToolbarItems::default(),
+            status_bar: StatusItems::default(),
+            sidebar_sections: SidebarSections::default(),
             theme: "github-dark".into(),
             follow_system: false,
             reduced_motion: false,
@@ -561,5 +637,19 @@ mod tests {
         save_to(&settings, &path).unwrap();
         let loaded = load_from(&path);
         assert_eq!(loaded.ordered_place_paths(&defaults), vec![proj, docs, desk, dl]);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_files_get_default_layout() {
+        let s: Settings = toml::from_str("theme = \"dracula\"\n").unwrap();
+        assert!(s.toolbar.navigation && !s.toolbar.terminal);
+        assert!(s.status_bar.free_space && s.sidebar_sections.devices);
+        let s: Settings = toml::from_str("[toolbar]\nfilter = false\n").unwrap();
+        assert!(!s.toolbar.filter && s.toolbar.view_switcher);
     }
 }

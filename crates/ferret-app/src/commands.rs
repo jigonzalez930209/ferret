@@ -97,6 +97,7 @@ pub enum Command {
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+K", "Command palette"),
     ("Ctrl+T", "New tab"),
+    ("Ctrl+K / Ctrl+Shift+P", "Command palette"),
     ("Ctrl+Shift+D", "Duplicate tab"),
     ("Ctrl+Shift+T", "Reopen closed tab"),
     ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"),
@@ -142,6 +143,7 @@ pub fn global_keymap() -> Keymap<Command> {
         .bind(cs, Key::Tab, Command::PrevTab)
         .bind(ctrl, Key::Tab, Command::NextTab)
         .bind(ctrl, Key::K, Command::CommandPalette)
+        .bind(cs, Key::P, Command::CommandPalette)
         .bind(Modifiers::SHIFT, Key::Space, Command::TogglePreviewLightbox)
         .bind(ctrl, Key::T, Command::NewTab)
         .bind(ctrl, Key::W, Command::CloseCurrentTab)

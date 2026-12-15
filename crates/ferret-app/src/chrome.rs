@@ -533,7 +533,7 @@ impl App {
                 .iter()
                 .filter(|p| !places.iter().any(|pl| &pl.path == *p))
                 .collect();
-            if !folders.is_empty() {
+            if !folders.is_empty() && self.settings.sidebar_sections.starred {
                 ui.add_space(6.0);
                 let header_resp = ui
                     .horizontal(|ui| {
@@ -661,7 +661,7 @@ impl App {
                         .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
                 }
             }
-            if !self.volumes.is_empty() {
+            if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
@@ -901,11 +901,15 @@ impl App {
 
     pub fn ui_status_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
+        let st = self.settings.status_bar;
         let tab = self.tab();
         let mut left = Vec::new();
         if tab.location == Location::MyPc {
-            left.push(StatusItem::new(format!("{} devices", self.volumes.len())));
-            if let Some(mount) = &self.selected_device
+            if st.item_count {
+                left.push(StatusItem::new(format!("{} devices", self.volumes.len())));
+            }
+            if st.free_space
+                && let Some(mount) = &self.selected_device
                 && let Some(vol) = self.volumes.iter().find(|v| &v.mount == mount)
             {
                 left.push(StatusItem::new(format!(
@@ -925,11 +929,11 @@ impl App {
                     format!(" · searching ({} folders)", search.visited)
                 }
             )));
-        } else {
+        } else if st.item_count {
             left.push(StatusItem::new(format::items(tab.visible.len() as u64)));
         }
         let selected = tab.selected_entries();
-        if !selected.is_empty() {
+        if st.selection && !selected.is_empty() {
             let bytes: u64 = selected.iter().map(|e| e.size).sum();
             left.push(StatusItem::new(format!(
                 "{} selected · {}",
@@ -937,7 +941,9 @@ impl App {
                 format::size(bytes)
             )));
         }
-        if let Some(clip) = &self.clipboard {
+        if st.clipboard
+            && let Some(clip) = &self.clipboard
+        {
             left.push(StatusItem::new(format!(
                 "{} {} on clipboard",
                 format::items(clip.paths.len() as u64),
@@ -945,8 +951,13 @@ impl App {
             )));
         }
         let running = self.copies.iter().filter(|c| !c.finished()).count();
-        let mut right = vec![StatusItem::new("Space Preview · F5 Copy · Ctrl+, Settings")];
-        if running > 0 {
+        let mut right = Vec::new();
+        if st.hints {
+            right.push(StatusItem::new(
+                "Space Preview · F5 Copy · Ctrl+K Commands · Ctrl+, Settings",
+            ));
+        }
+        if st.transfers && running > 0 {
             let p = self
                 .copies
                 .iter()

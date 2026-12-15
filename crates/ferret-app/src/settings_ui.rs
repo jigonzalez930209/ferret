@@ -708,10 +708,57 @@ impl App {
         }
     }
 
+    /// Toolbar buttons, status bar segments and sidebar sections to show.
+    fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        Label::new("Toolbar").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let tb = &mut self.settings.toolbar;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut tb.navigation).label("Back / Forward / Up").show(ui);
+            changed |= Switch::new(&mut tb.filter).label("Filter").show(ui);
+            changed |= Switch::new(&mut tb.view_switcher).label("View switcher").show(ui);
+            changed |= Switch::new(&mut tb.previewer).label("Previewer").show(ui);
+            changed |= Switch::new(&mut tb.settings).label("Settings").show(ui);
+            changed |= Switch::new(&mut tb.terminal).label("Terminal").show(ui);
+            changed |= Switch::new(&mut tb.new_folder).label("New folder").show(ui);
+        });
+        ui.add_space(6.0);
+        Label::new("Status bar").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let sb = &mut self.settings.status_bar;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut sb.item_count).label("Item count").show(ui);
+            changed |= Switch::new(&mut sb.selection).label("Selection size").show(ui);
+            changed |= Switch::new(&mut sb.free_space).label("Free space").show(ui);
+            changed |= Switch::new(&mut sb.clipboard).label("Clipboard").show(ui);
+            changed |= Switch::new(&mut sb.transfers).label("Transfer progress").show(ui);
+            changed |= Switch::new(&mut sb.hints).label("Shortcut hints").show(ui);
+        });
+        ui.add_space(6.0);
+        Label::new("Sidebar sections").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let sec = &mut self.settings.sidebar_sections;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut sec.starred).label("Starred").show(ui);
+            changed |= Switch::new(&mut sec.devices).label("Devices").show(ui);
+        });
+        if Button::new("Reset layout")
+            .size(Size::Sm)
+            .variant(ButtonVariant::Ghost)
+            .show(ui)
+            .clicked()
+        {
+            self.settings.toolbar = Default::default();
+            self.settings.status_bar = Default::default();
+            self.settings.sidebar_sections = Default::default();
+            changed = true;
+        }
+        ui.add_space(8.0);
+        changed
+    }
+
     fn page_general(&mut self, ui: &mut egui::Ui) {
         Label::new("General").strong().show(ui);
         ui.add_space(6.0);
-        let mut changed = false;
+        let mut changed = self.layout_section(ui);
         let mut hidden = self.settings.show_hidden;
         if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);

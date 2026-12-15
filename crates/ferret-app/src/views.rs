@@ -192,53 +192,77 @@ impl App {
     fn toolbar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
         let can_up = self.tab().location.dir().and_then(Path::parent).is_some();
+        let tb = self.settings.toolbar;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if IconButton::new("chevron-left", "Back (Alt+Left)")
-                .enabled(can_back)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Back);
-            }
-            if IconButton::new("chevron-right", "Forward (Alt+Right)")
-                .enabled(can_fwd)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Forward);
-            }
-            if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
-                .enabled(can_up)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Up);
+            if tb.navigation {
+                if IconButton::new("chevron-left", "Back (Alt+Left)")
+                    .enabled(can_back)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Back);
+                }
+                if IconButton::new("chevron-right", "Forward (Alt+Right)")
+                    .enabled(can_fwd)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Forward);
+                }
+                if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
+                    .enabled(can_up)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Up);
+                }
             }
             ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if IconButton::new("settings", "Settings (Ctrl+,)")
-                    .show(ui, &mut self.icons)
-                    .clicked()
+                if tb.settings
+                    && IconButton::new("settings", "Settings (Ctrl+,)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
                 {
                     commands.push(Command::Settings);
                 }
                 let preview = self.settings.show_preview;
-                if IconButton::new("panel-right", "Previewer (Space)")
-                    .active(preview)
-                    .show(ui, &mut self.icons)
-                    .clicked()
+                if tb.previewer
+                    && IconButton::new("panel-right", "Previewer (Space)")
+                        .active(preview)
+                        .show(ui, &mut self.icons)
+                        .clicked()
                 {
                     commands.push(Command::TogglePreview);
                 }
+                if tb.terminal
+                    && IconButton::new("terminal", "Open in terminal (F4)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::OpenInTerminal(None));
+                }
+                if tb.new_folder
+                    && IconButton::new("folder-plus", "New folder (Ctrl+Shift+N)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::NewFolder);
+                }
                 let view = self.tab().view;
-                for (mode, icon, tip) in [
-                    (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
-                    (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
-                    (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
-                    (ViewMode::List, "list", "List (Ctrl+1)"),
-                ] {
+                for (mode, icon, tip) in tb
+                    .view_switcher
+                    .then_some([
+                        (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
+                        (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
+                        (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
+                        (ViewMode::List, "list", "List (Ctrl+1)"),
+                    ])
+                    .into_iter()
+                    .flatten()
+                {
                     if IconButton::new(icon, tip)
                         .active(view == mode)
                         .show(ui, &mut self.icons)
@@ -248,8 +272,10 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                self.filter_field(ui);
-                ui.add_space(6.0);
+                if tb.filter {
+                    self.filter_field(ui);
+                    ui.add_space(6.0);
+                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
             });
         });

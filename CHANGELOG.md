@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- **Layout customization** (Settings → General): choose which toolbar buttons (navigation, filter, view switcher, previewer, settings, terminal, new folder), status bar segments and sidebar sections (Starred, Devices) are shown, with "Reset layout".
+- **Command palette** also opens with `Ctrl+Shift+P`.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

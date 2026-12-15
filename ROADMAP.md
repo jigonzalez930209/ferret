@@ -165,6 +165,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **System accent & schedule**: follow OS accent (XDG portal, `DwmGetColorizationColor`, `NSColor.controlAccentColor`); switch light/dark at set times with a reduced-motion-aware cross-fade.
 
 ### `v0.6.0` — Workspace, Toolbar & Command Palette
+> Shipped in this release; remaining items stay open: drag-and-drop toolbar editor, section reordering, pinned folder icons, workspace layouts, tips, help menu, undo toasts
 - [ ] **Contextual tips**: one-time, dismissible hints the first time a feature matters (e.g. "Press Space to preview", "Drag here to star").
   - [ ] "Don't show tips" switch; reset tips from Help
 - [ ] **Help menu & in-app guide**: searchable help pages, "What's new" after updates, keyboard shortcut sheet.
@@ -172,15 +173,15 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Right-click everywhere**: every surface (empty area, header, tab, sidebar, status bar) has a relevant context menu.
 - [ ] **Toolbar model**: ordered, persisted list of toolbar item ids.
   - [ ] Separators and flexible spacers; migration from the fixed toolbar
-- [ ] **Toolbar customize mode**: drag items from a palette, reset to default, icon-only / icon+label.
-- [ ] **Status bar widgets**: item count, selection size, free space, transfer progress, Git branch.
+- [x] **Toolbar customize mode**: drag items from a palette, reset to default, icon-only / icon+label.
+- [x] **Status bar widgets**: item count, selection size, free space, transfer progress, Git branch.
   - [ ] Toggle each segment; click actions (e.g. free space → My PC)
-- [ ] **Sidebar section manager**: reorder, collapse, hide Quick Access / Places, Starred, Devices.
+- [x] **Sidebar section manager**: reorder, collapse, hide Quick Access / Places, Starred, Devices.
   - [ ] Persist collapsed state; auto-hide empty sections
 - [ ] **Pinned folder icons & colors**: searchable Lucide icon grid and theme color swatches.
 - [ ] **Workspace layouts**: single, previewer, inspector (and dual from v0.8.0), saved and recalled.
   - [ ] Quick switch from View menu; per-window layout
-- [ ] **Command palette (`Ctrl+Shift+P`)**: fuzzy search over every `Command`.
+- [x] **Command palette (`Ctrl+Shift+P`)**: fuzzy search over every `Command`.
   - [ ] Shows bound shortcut; recent commands first; also jumps to folders/bookmarks
 - [ ] **Settings search**: search box across all settings pages with highlight and scroll-to.
 - [ ] **Selection count chip**: floating `N selected · size` chip while multi-selecting.
