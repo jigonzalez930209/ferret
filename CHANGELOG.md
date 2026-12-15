@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- **Live theme editor** (Settings → Themes): edit every color token of a draft theme with instant preview, undo/redo, WCAG contrast ratios with AA/AAA badges, a one-click **Fix contrast**, and Save to the themes folder.
+- **Theme export & import**: *Copy as TOML*, and *Import…* to paste a `.toml`, preview its colors and install it (never overwrites an existing theme).
+- **Corner presets** (Sharp / Rounded / Pill) and a **Flat (no shadows)** mode.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

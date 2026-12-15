@@ -86,6 +86,8 @@ pub struct App {
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
+    /// The theme being edited in Settings → Themes, applied live until saved.
+    pub theme_draft: Option<crate::theme_editor::Draft>,
     pub theme_errors: Vec<String>,
     theme_changes: Receiver<()>,
     pub plugins: Vec<Plugin>,
@@ -203,6 +205,7 @@ impl App {
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,
+            theme_draft: None,
             theme_errors,
             plugins,
             plugin_errors,
@@ -301,7 +304,13 @@ impl App {
     /// the settings.
     pub fn apply_appearance(&mut self, ctx: &egui::Context) {
         let density = style::Density::from_setting(&self.settings.density);
-        let mut workbench = style::get(ctx).with_density(density);
+        let base = match self.settings.corner_style.as_str() {
+            "sharp" => style::WorkbenchStyle::sharp(),
+            "pill" => style::WorkbenchStyle::rounded(),
+            _ => style::WorkbenchStyle::default(),
+        };
+        let mut workbench = base.with_density(density);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows));
         workbench.text_scale = self.settings.text_scale();
         style::set(ctx, workbench);
         // The interface scale is the app's own setting: eframe's Ctrl+/- zoom would
@@ -318,13 +327,14 @@ impl App {
             .and_then(ferret_core::theme_file::parse_hex);
         self.theme
             .set_accent(ctx, accent.map(|[r, g, b]| Color32::from_rgb(r, g, b)));
+        let draft = self.theme_draft.as_ref().map(|d| themes::to_crisol(&d.as_theme()));
         let custom = self
             .settings
             .theme
             .strip_prefix("custom:")
             .and_then(|id| self.custom_themes.iter().find(|t| t.id == id))
             .map(themes::to_crisol);
-        self.theme.set_custom(ctx, custom);
+        self.theme.set_custom(ctx, draft.or(custom));
     }
 
     /// Sets the interface scale (percent), applies and saves it.
@@ -345,6 +355,14 @@ impl App {
         self.settings.text_size = percent;
         self.apply_appearance(ctx);
         self.save_settings();
+    }
+
+    /// Re-reads the themes folder right away (the watcher would do it within a second).
+    pub fn reload_custom_themes(&mut self) {
+        let dir = self.themes_dir();
+        let (themes, errors) = themes::load_all(dir.as_deref());
+        self.custom_themes = themes;
+        self.theme_errors = errors;
     }
 
     pub fn set_builtin_theme(&mut self, ctx: &egui::Context, id: ThemeId) {

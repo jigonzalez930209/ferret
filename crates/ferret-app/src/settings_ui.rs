@@ -202,6 +202,35 @@ impl App {
             );
         }
         ui.add_space(8.0);
+        self.theme_editor_ui(ui);
+        ui.add_space(8.0);
+        Label::new("Shape and depth").size(Size::Sm).tone(Tone::Muted).show(ui);
+        ui.horizontal_wrapped(|ui| {
+            let corners = [
+                ("sharp".to_owned(), "Sharp".to_owned()),
+                ("rounded".to_owned(), "Rounded".to_owned()),
+                ("pill".to_owned(), "Pill".to_owned()),
+            ];
+            let labels: Vec<(usize, String)> = corners.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
+            let mut index = corners
+                .iter()
+                .position(|(k, _)| *k == self.settings.corner_style)
+                .unwrap_or(1);
+            if Select::new("Corners", &mut index, &labels).width(140.0).show(ui) {
+                self.settings.corner_style = corners.get(index).map(|c| c.0.clone()).unwrap_or_default();
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+            ui.add_space(16.0);
+            if Switch::new(&mut self.settings.flat_shadows)
+                .label("Flat (no shadows)")
+                .show(ui)
+            {
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+        });
+        ui.add_space(8.0);
         Label::new("Accent and density")
             .size(Size::Sm)
             .tone(Tone::Muted)

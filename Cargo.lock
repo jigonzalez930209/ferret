@@ -1600,7 +1600,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferret-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-core",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -1659,7 +1659,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -1668,7 +1668,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "crossbeam-channel",
  "log",

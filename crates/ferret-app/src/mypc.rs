@@ -18,6 +18,13 @@ use crate::tab::Location;
 
 /// Soft two-layer elevation shadow beneath cards.
 pub fn paint_card_shadow(painter: &egui::Painter, rect: Rect, radius: impl Into<CornerRadius>, dark: bool) {
+    if painter
+        .ctx()
+        .data(|d| d.get_temp::<bool>(egui::Id::unique("ferret-flat-shadows")))
+        .unwrap_or(false)
+    {
+        return;
+    }
     let radius = radius.into();
     let (a1, a2) = if dark { (48, 28) } else { (22, 12) };
     painter.rect_filled(

@@ -63,6 +63,34 @@ pub fn to_crisol(theme: &LoadedTheme) -> Theme {
     t
 }
 
+/// The editable tokens of a crisol theme, as `#rrggbb` triples.
+pub fn tokens_of(t: &Theme) -> std::collections::BTreeMap<String, [u8; 3]> {
+    let rgb = |c: Color32| [c.r(), c.g(), c.b()];
+    [
+        ("background", t.background),
+        ("surface", t.surface),
+        ("surface_raised", t.surface_raised),
+        ("sunken", t.sunken),
+        ("text", t.text),
+        ("text_muted", t.text_muted),
+        ("accent", t.accent),
+        ("accent_text", t.accent_text),
+        ("border", t.border),
+        ("selection", t.selection),
+        ("hover", t.hover),
+        ("danger", t.danger),
+        ("warning", t.warning),
+        ("success", t.success),
+        ("done", t.done),
+        ("link", t.link),
+        ("scrollbar", t.scrollbar),
+        ("focus", t.focus),
+    ]
+    .into_iter()
+    .map(|(k, c)| (k.to_owned(), rgb(c)))
+    .collect()
+}
+
 /// Polls the user theme folder once a second; sends when it changed. No UI repaint
 /// happens unless something changed.
 pub fn watch(dir: Option<PathBuf>, waker: Waker) -> Receiver<()> {

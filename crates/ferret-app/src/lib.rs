@@ -18,6 +18,7 @@ pub mod preview;
 pub mod settings_ui;
 pub mod sizes;
 pub mod tab;
+pub mod theme_editor;
 pub mod themes;
 pub mod thumbs;
 pub mod update_ui;

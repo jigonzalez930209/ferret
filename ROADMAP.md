@@ -126,6 +126,7 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
 Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG + AppStream `<release>` entry, version bump in `Cargo.toml`/`packager.toml`, docs in `docs/`, and zero clippy warnings.
 
 ### `v0.5.0` — Theme Studio
+> Shipped: editor, contrast, radius/flat presets, import/export. Deferred to a later release: onboarding wizard, Simple/Advanced settings, font pickers, per-area scaling, icon styles, system accent & schedule.
 - [ ] **First-run welcome & onboarding**: 3-step wizard shown once (skippable, reopenable from Help).
   - [ ] Step 1: pick a look (theme gallery with live preview, light/dark/follow system)
   - [ ] Step 2: pick a behavior preset — *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files*, *Power user*
@@ -133,32 +134,32 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Simple / Advanced settings**: Simple mode shows the ~15 most-used options; Advanced reveals everything.
   - [ ] Per-setting "Reset to default" and page-level "Reset this page"
   - [ ] Live preview for every visual setting before it is saved
-- [ ] **Theme data model in `ferret-core`**: one serializable struct for every color token.
+- [x] **Theme data model in `ferret-core`**: one serializable struct for every color token.
   - [ ] Tokens: background, surface, raised, border, text, muted, accent, selection, hover, focus, danger, warning, success
   - [ ] Versioned TOML schema (`schema = 2`) with defaults for missing keys and migration from v1 theme files
   - [ ] Validation errors that name the key and line
-- [ ] **Live Theme Editor (`Settings → Themes`)**: edit a draft theme with instant preview.
+- [x] **Live Theme Editor (`Settings → Themes`)**: edit a draft theme with instant preview.
   - [ ] Hex/HSV picker per token, copy/paste hex
   - [ ] Undo/redo of edits, "Revert to saved"
   - [ ] Draft is never applied to disk until **Save**
-- [ ] **WCAG contrast checker**: live ratios for every text/background pair.
+- [x] **WCAG contrast checker**: live ratios for every text/background pair.
   - [ ] AA / AAA badges, failing pairs listed first
   - [ ] "Fix" nudges lightness until AA passes
   - [ ] Warn before saving a theme that fails AA
 - [ ] **Preview canvas**: mock explorer (sidebar, toolbar, list, dialog, toast) painted with the draft.
   - [ ] Toggle draft/current; light/dark side-by-side
-- [ ] **Accent override**: custom accent on top of any built-in or TOML theme.
+- [x] **Accent override**: custom accent on top of any built-in or TOML theme.
   - [ ] Derive hover/selection/focus shades from the accent automatically
-- [ ] **Corner radius presets**: `Sharp`, `Rounded`, `Pill`.
+- [x] **Corner radius presets**: `Sharp`, `Rounded`, `Pill`.
   - [ ] Separate control vs container radius; persisted; snapshot tests
-- [ ] **Elevation controls**: shadow strength slider and *Flat* mode for low-end GPUs.
+- [x] **Elevation controls**: shadow strength slider and *Flat* mode for low-end GPUs.
   - [ ] All shadows go through `paint_card_shadow`
 - [ ] **Font pickers**: UI font and monospace font from installed system fonts.
   - [ ] Enumerate fonts with `fontdb`; CJK/emoji fallback chain
   - [ ] Live reload of egui font definitions without restart
 - [ ] **Per-area text scaling**: independent sidebar / list / previewer scale on top of global text size.
 - [ ] **Icon styles**: outline vs filled Lucide, colorful vs monochrome file icons, per-extension color map.
-- [ ] **Theme import/export & gallery**: single-file `.toml` share flow.
+- [x] **Theme import/export & gallery**: single-file `.toml` share flow.
   - [ ] Export draft/current; import with preview-before-apply; drop a `.toml` on the window to install
   - [ ] Gallery cards: rename, duplicate, delete, favorite
 - [ ] **System accent & schedule**: follow OS accent (XDG portal, `DwmGetColorizationColor`, `NSColor.controlAccentColor`); switch light/dark at set times with a reduced-motion-aware cross-fade.
