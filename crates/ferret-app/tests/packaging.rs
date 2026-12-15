@@ -80,3 +80,21 @@ fn windows_probe_and_installer_scripts_exist() {
         assert!(root.join(rel).is_file(), "missing Windows verification file: {rel}");
     }
 }
+
+#[test]
+fn linux_appstream_metadata_matches_appimage_convention() {
+    let root = repo_root();
+    let appdata_path = root.join("packaging/linux/ferret-rs.appdata.xml");
+    assert!(appdata_path.is_file(), "ferret-rs.appdata.xml must exist");
+    let appdata = fs::read_to_string(&appdata_path).unwrap();
+    assert!(
+        appdata.contains("<launchable type=\"desktop-id\">ferret-rs.desktop</launchable>"),
+        "appdata.xml must reference ferret-rs.desktop"
+    );
+
+    let pkg_sh = fs::read_to_string(root.join("scripts/package.sh")).unwrap();
+    assert!(
+        pkg_sh.contains("usr/share/metainfo/ferret-rs.appdata.xml"),
+        "scripts/package.sh must place ferret-rs.appdata.xml at usr/share/metainfo/ferret-rs.appdata.xml for appimagetool"
+    );
+}

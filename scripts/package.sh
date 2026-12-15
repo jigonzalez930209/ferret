@@ -131,6 +131,8 @@ if command -v appimagetool >/dev/null 2>&1; then
   rm -rf "$appdir"
   mkdir -p "$appdir/usr"
   cp -a "$out/bin" "$out/share" "$appdir/usr/"
+  rm -f "$appdir/usr/share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml"
+  cp packaging/linux/ferret-rs.appdata.xml "$appdir/usr/share/metainfo/ferret-rs.appdata.xml"
   cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
