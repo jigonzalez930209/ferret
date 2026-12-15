@@ -85,6 +85,8 @@ pub struct App {
     pub batch_rename: Option<crate::batch_rename::BatchRename>,
     /// Finished rename batches, newest last (`Ctrl+Z` undoes the last).
     pub undo_stack: Vec<crate::batch_rename::Applied>,
+    /// A shared copy of `settings.file_labels` that tabs filter with; rebuilt on change.
+    pub labels_arc: Arc<std::collections::BTreeMap<String, String>>,
     pub redo_stack: Vec<crate::batch_rename::Applied>,
     pub confirm_delete: Option<Vec<PathBuf>>,
     pub settings_open: bool,
@@ -211,6 +213,7 @@ impl App {
             prompt: None,
             batch_rename: None,
             undo_stack: Vec::new(),
+            labels_arc: Arc::default(),
             redo_stack: Vec::new(),
             confirm_delete: None,
             settings_open: false,
@@ -366,6 +369,21 @@ impl App {
         self.settings.text_size = percent;
         self.apply_appearance(ctx);
         self.save_settings();
+    }
+
+    /// Gives every tab the current color labels; cheap unless the labels changed.
+    fn sync_labels(&mut self) {
+        if *self.labels_arc != self.settings.file_labels {
+            self.labels_arc = Arc::new(self.settings.file_labels.clone());
+        }
+        for tab in &mut self.tabs {
+            if !Arc::ptr_eq(&tab.labels, &self.labels_arc) {
+                tab.labels = self.labels_arc.clone();
+                if !tab.filter.is_empty() {
+                    tab.refilter();
+                }
+            }
+        }
     }
 
     /// Applies `settings.keybindings` to the live keymaps.
@@ -880,6 +898,51 @@ impl App {
                     });
                 }
             }
+            Command::SetLabel(label) => {
+                let paths = self.tab().selected_paths();
+                if !paths.is_empty() {
+                    ferret_core::labels::set(&mut self.settings.file_labels, &paths, label.as_deref());
+                    self.save_settings();
+                }
+            }
+            Command::SaveFilterAsCollection => {
+                let query = self.tab().filter.trim().to_owned();
+                if query.is_empty() {
+                    self.toasts
+                        .info("Type a filter first (for example: ext:pdf size:>1MB), then save it.");
+                } else {
+                    let root = self.current_dir();
+                    let name: String = query.chars().take(28).collect();
+                    self.settings.collections.push(settings::Collection {
+                        name: name.clone(),
+                        query,
+                        root,
+                    });
+                    self.save_settings();
+                    self.toasts.success(format!("Saved smart collection \"{name}\""));
+                }
+            }
+            Command::RunCollection(i) => {
+                if let Some(c) = self.settings.collections.get(i).cloned() {
+                    let root = c
+                        .root
+                        .clone()
+                        .or_else(dirs::home_dir)
+                        .unwrap_or_else(|| PathBuf::from("/"));
+                    self.navigate(Location::Dir(root));
+                    let hidden = self.settings.show_hidden;
+                    let waker = self.waker.clone();
+                    let tab = self.tab_mut();
+                    tab.filter = c.query.clone();
+                    tab.start_search(c.query, hidden, &waker);
+                }
+            }
+            Command::RemoveCollection(i) => {
+                if i < self.settings.collections.len() {
+                    self.settings.collections.remove(i);
+                    self.save_settings();
+                }
+            }
             Command::Undo => self.undo_last(),
             Command::Redo => self.redo_last(),
             Command::BatchRename => self.open_batch_rename(),
@@ -1305,6 +1368,7 @@ impl App {
         // A rename is one metadata call: done here so it can be recorded for undo.
         match ops::rename(&rename.path, &rename.text) {
             Ok(path) => {
+                ferret_core::labels::follow_move(&mut self.settings.file_labels, &rename.path, &path);
                 self.record_undo(vec![(rename.path.clone(), path.clone())]);
                 self.tab_mut().select_after_load = Some(path);
                 self.reload_current();
@@ -1570,6 +1634,7 @@ impl eframe::App for App {
         self.keyboard(ctx);
         self.preview_follow_selection();
         self.sync_window_geometry(ctx);
+        self.sync_labels();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

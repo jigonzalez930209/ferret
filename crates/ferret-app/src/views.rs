@@ -292,7 +292,7 @@ impl App {
         let response = ui.add(
             egui::TextEdit::singleline(&mut tab.filter)
                 .id(id)
-                .hint_text("Filter · Enter searches subfolders")
+                .hint_text("Filter (ext:pdf size:>1MB) · Enter searches subfolders")
                 // Grows with the text, but leaves the path bar at least half the room.
                 .desired_width(crate::fonts::size(ui.ctx(), 220.0).min(ui.available_width() * 0.45)),
         );
@@ -656,6 +656,18 @@ impl App {
                 radius,
                 egui::Stroke::new(1.0, t.focus),
                 egui::StrokeKind::Inside,
+            );
+        }
+        if let Some([r, g, b]) = self
+            .settings
+            .file_labels
+            .get(&*entry.path.to_string_lossy())
+            .and_then(|id| ferret_core::labels::color_of(id))
+        {
+            ui.painter().circle_filled(
+                pos2(rect.left() + 6.0, rect.center().y),
+                3.5,
+                Color32::from_rgb(r, g, b),
             );
         }
         if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
@@ -1092,6 +1104,18 @@ impl App {
                 radius,
                 egui::Stroke::new(1.0, t.focus),
                 egui::StrokeKind::Inside,
+            );
+        }
+        if let Some([r, g, b]) = self
+            .settings
+            .file_labels
+            .get(&*entry.path.to_string_lossy())
+            .and_then(|id| ferret_core::labels::color_of(id))
+        {
+            ui.painter().circle_filled(
+                pos2(rect.left() + 9.0, rect.top() + 9.0),
+                4.5,
+                Color32::from_rgb(r, g, b),
             );
         }
         let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0));

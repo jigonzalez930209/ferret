@@ -661,6 +661,34 @@ impl App {
                         .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
                 }
             }
+            if !self.settings.collections.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    Label::new("SMART COLLECTIONS")
+                        .size(Size::Sm)
+                        .tone(Tone::Muted)
+                        .show(ui);
+                });
+                ui.add_space(2.0);
+                let collections = self.settings.collections.clone();
+                for (i, c) in collections.iter().enumerate() {
+                    let row = place_row(ui, &mut self.icons, "search", &c.name, false).on_hover_text(&c.query);
+                    if row.clicked() {
+                        commands.push(Command::RunCollection(i));
+                    }
+                    let icons = &mut self.icons;
+                    row.context_menu(|ui| {
+                        let menu = Menu::new().item("search", "Run", "", Command::RunCollection(i)).item(
+                            "trash-2",
+                            "Remove Collection",
+                            "",
+                            Command::RemoveCollection(i),
+                        );
+                        commands.extend(menu.show(ui, icons));
+                    });
+                }
+            }
             if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {

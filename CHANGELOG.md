@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+### Added
+
+- **Query language** for the filter bar and recursive search: plain words, `-exclude`, `ext:pdf,docx`, `kind:image|video|audio|document|code|archive|folder`, `size:>100MB`, `modified:today|yesterday|week|month|year|>2024-01-01`, `tag:red` (new `ferret-core::query`).
+- **Smart collections**: *Save Filter as Smart Collection* stores a query in the sidebar; clicking it searches below its folder.
+- **Color labels**: seven labels (`Ctrl+Alt+1..7`, `Ctrl+Alt+0` clears; also in the command palette), shown as dots in List and Grid, filterable with `tag:` and kept when a file is renamed.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added

@@ -76,6 +76,17 @@ impl Default for CopySettings {
     }
 }
 
+/// A saved query: a smart collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Collection {
+    pub name: String,
+    /// Query text (see [`crate::query`]).
+    pub query: String,
+    /// Folder the query runs in; `None` = the home folder.
+    #[serde(default)]
+    pub root: Option<PathBuf>,
+}
+
 /// Which toolbar buttons are shown (the path bar is always there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -151,6 +162,10 @@ impl Default for SidebarSections {
 pub struct Settings {
     /// Rebound shortcuts: binding id → "Ctrl+Shift+P". Missing ids keep their default.
     pub keybindings: BTreeMap<String, String>,
+    /// Color labels: absolute path → label id (see [`crate::labels`]).
+    pub file_labels: BTreeMap<String, String>,
+    /// Saved queries shown in the sidebar.
+    pub collections: Vec<Collection>,
     pub toolbar: ToolbarItems,
     pub status_bar: StatusItems,
     pub sidebar_sections: SidebarSections,
@@ -245,6 +260,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             keybindings: BTreeMap::new(),
+            file_labels: BTreeMap::new(),
+            collections: Vec::new(),
             toolbar: ToolbarItems::default(),
             status_bar: StatusItems::default(),
             sidebar_sections: SidebarSections::default(),

@@ -1,0 +1,381 @@
+//! The filter / search query language, shared by the filter bar, recursive search and
+//! smart collections.
+//!
+//! ```text
+//! report ext:pdf,docx size:>1MB modified:week -draft tag:red kind:document
+//! ```
+//! Plain words must all appear in the name; `-word` must not. Operators:
+//! `ext:` (extensions), `kind:` (folder, file, image, video, audio, document, code,
+//! archive), `size:` (`>`, `>=`, `<`, `<=`, `=` with B/KB/MB/GB), `modified:` (`today`,
+//! `yesterday`, `week`, `month`, `year`, or `>YYYY-MM-DD` / `<YYYY-MM-DD`, UTC days),
+//! `tag:` (a color label). Unknown operators are treated as plain words.
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use crate::entry::{Entry, EntryKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cmp {
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Eq,
+}
+
+impl Cmp {
+    fn test<T: PartialOrd>(self, a: T, b: T) -> bool {
+        match self {
+            Self::Gt => a > b,
+            Self::Ge => a >= b,
+            Self::Lt => a < b,
+            Self::Le => a <= b,
+            Self::Eq => a == b,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Age {
+    /// Modified within this many seconds before now.
+    Within(u64),
+    /// Compared with an absolute time (seconds since the epoch).
+    Than(Cmp, u64),
+    /// Between two instants: yesterday.
+    Between(u64, u64),
+}
+
+/// A parsed query.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    words: Vec<String>,
+    not_words: Vec<String>,
+    exts: Vec<String>,
+    kinds: Vec<String>,
+    sizes: Vec<(Cmp, u64)>,
+    modified: Vec<Age>,
+    tags: Vec<String>,
+}
+
+impl Query {
+    pub fn parse(text: &str) -> Self {
+        let mut q = Self::default();
+        for token in text.split_whitespace() {
+            let lower = token.to_lowercase();
+            if let Some((key, value)) = lower.split_once(':')
+                && !value.is_empty()
+                && q.operator(key, value)
+            {
+                continue;
+            }
+            match lower.strip_prefix('-') {
+                Some(rest) if !rest.is_empty() => q.not_words.push(rest.to_owned()),
+                _ => q.words.push(lower),
+            }
+        }
+        q
+    }
+
+    fn operator(&mut self, key: &str, value: &str) -> bool {
+        match key {
+            "ext" => self
+                .exts
+                .extend(value.split(',').map(|e| e.trim_start_matches('.').to_owned())),
+            "kind" => self.kinds.extend(value.split(',').map(str::to_owned)),
+            "tag" => self.tags.extend(value.split(',').map(str::to_owned)),
+            "size" => match parse_size(value) {
+                Some(s) => self.sizes.push(s),
+                None => return false,
+            },
+            "modified" => match parse_age(value) {
+                Some(a) => self.modified.push(a),
+                None => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// True when the query only looks at names (so a listing needs no metadata).
+    pub fn names_only(&self) -> bool {
+        self.exts.is_empty()
+            && self.kinds.is_empty()
+            && self.sizes.is_empty()
+            && self.modified.is_empty()
+            && self.tags.is_empty()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.names_only() && self.words.is_empty() && self.not_words.is_empty()
+    }
+
+    /// The name-only part of the query: a cheap test to run before reading metadata.
+    pub fn matches_name(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.words.iter().all(|w| name.contains(w)) && !self.not_words.iter().any(|w| name.contains(w))
+    }
+
+    /// Does `entry` match? `label_of` gives the color label of a path, for `tag:`.
+    pub fn matches(&self, entry: &Entry, now: SystemTime, label_of: &dyn Fn(&Path) -> Option<String>) -> bool {
+        let name = entry.name.to_lowercase();
+        if !self.words.iter().all(|w| name.contains(w)) || self.not_words.iter().any(|w| name.contains(w)) {
+            return false;
+        }
+        if !self.exts.is_empty() && !self.exts.contains(&entry.extension()) {
+            return false;
+        }
+        if !self.kinds.is_empty() && !self.kinds.iter().any(|k| kind_matches(k, entry)) {
+            return false;
+        }
+        if !self
+            .sizes
+            .iter()
+            .all(|(cmp, v)| !entry.is_dir() && cmp.test(entry.size, *v))
+        {
+            return false;
+        }
+        if !self
+            .modified
+            .iter()
+            .all(|age| modified_matches(*age, entry.modified, now))
+        {
+            return false;
+        }
+        if !self.tags.is_empty() {
+            let label = label_of(&entry.path);
+            if !self.tags.iter().any(|t| label.as_deref() == Some(t.as_str())) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Indices of entries that match `query` (empty query → all).
+pub fn filter(
+    entries: &[Entry],
+    query: &str,
+    now: SystemTime,
+    label_of: &dyn Fn(&Path) -> Option<String>,
+) -> Vec<usize> {
+    let q = Query::parse(query);
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| q.is_empty() || q.matches(e, now, label_of))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+const KINDS: [(&str, &[&str]); 6] = [
+    (
+        "image",
+        &[
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "svg", "heic", "avif",
+        ],
+    ),
+    ("video", &["mp4", "mkv", "webm", "mov", "avi", "wmv", "flv", "m4v"]),
+    ("audio", &["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac"]),
+    (
+        "document",
+        &[
+            "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "txt", "md", "rtf",
+        ],
+    ),
+    (
+        "code",
+        &[
+            "rs", "py", "js", "ts", "c", "cpp", "h", "java", "go", "rb", "sh", "toml", "json", "yaml", "yml", "html",
+            "css",
+        ],
+    ),
+    ("archive", &["zip", "tar", "gz", "xz", "zst", "bz2", "7z", "rar"]),
+];
+
+fn kind_matches(kind: &str, entry: &Entry) -> bool {
+    match kind {
+        "folder" | "dir" => entry.kind == EntryKind::Dir,
+        "file" => entry.kind == EntryKind::File,
+        other => KINDS
+            .iter()
+            .find(|(k, _)| *k == other)
+            .is_some_and(|(_, exts)| !entry.is_dir() && exts.contains(&entry.extension().as_str())),
+    }
+}
+
+fn parse_size(value: &str) -> Option<(Cmp, u64)> {
+    let (cmp, rest) = split_cmp(value);
+    let digits_end = rest
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(rest.len());
+    let number: f64 = rest[..digits_end].parse().ok()?;
+    let unit = match &rest[digits_end..] {
+        "" | "b" => 1.0,
+        "k" | "kb" | "kib" => 1024.0,
+        "m" | "mb" | "mib" => 1024.0 * 1024.0,
+        "g" | "gb" | "gib" => 1024.0 * 1024.0 * 1024.0,
+        "t" | "tb" | "tib" => 1024.0_f64.powi(4),
+        _ => return None,
+    };
+    Some((cmp, (number * unit) as u64))
+}
+
+fn split_cmp(value: &str) -> (Cmp, &str) {
+    for (prefix, cmp) in [
+        (">=", Cmp::Ge),
+        ("<=", Cmp::Le),
+        (">", Cmp::Gt),
+        ("<", Cmp::Lt),
+        ("=", Cmp::Eq),
+    ] {
+        if let Some(rest) = value.strip_prefix(prefix) {
+            return (cmp, rest);
+        }
+    }
+    (Cmp::Eq, value)
+}
+
+fn parse_age(value: &str) -> Option<Age> {
+    const DAY: u64 = 86_400;
+    match value {
+        "today" => Some(Age::Within(0)),
+        "yesterday" => Some(Age::Between(DAY, 0)),
+        "week" => Some(Age::Within(7 * DAY)),
+        "month" => Some(Age::Within(30 * DAY)),
+        "year" => Some(Age::Within(365 * DAY)),
+        _ => {
+            let (cmp, date) = split_cmp(value);
+            if cmp == Cmp::Eq && !value.starts_with('=') {
+                // A bare date means "on that day".
+                let day = parse_date(date)?;
+                return Some(Age::Between(day, day + DAY));
+            }
+            Some(Age::Than(cmp, parse_date(date)?))
+        }
+    }
+}
+
+/// `YYYY-MM-DD` → seconds since the epoch at 00:00 UTC.
+fn parse_date(text: &str) -> Option<u64> {
+    let mut parts = text.split('-');
+    let (y, m, d): (i64, i64, i64) = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // days_from_civil
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days * 86_400).ok()
+}
+
+fn modified_matches(age: Age, modified: Option<SystemTime>, now: SystemTime) -> bool {
+    let Some(secs) = modified
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+    else {
+        return false;
+    };
+    let now_secs = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    let midnight = now_secs - now_secs % 86_400;
+    match age {
+        // "today": since the start of today (UTC).
+        Age::Within(0) => secs >= midnight,
+        Age::Within(window) => secs + window >= now_secs,
+        // "yesterday": the day before today.
+        Age::Between(86_400, 0) => secs >= midnight.saturating_sub(86_400) && secs < midnight,
+        Age::Between(from, to) => secs >= from && secs < to,
+        Age::Than(cmp, at) => cmp.test(secs, at),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    const NOW: u64 = 1_709_643_849; // 2024-03-05 13:04:09 UTC
+
+    fn at(secs: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    fn file(name: &str, size: u64, modified: u64) -> Entry {
+        Entry {
+            name: name.into(),
+            path: PathBuf::from(format!("/d/{name}")),
+            kind: EntryKind::File,
+            is_symlink: false,
+            size,
+            items: None,
+            total: None,
+            modified: Some(at(modified)),
+            hidden: false,
+        }
+    }
+
+    fn hits(query: &str, entries: &[Entry]) -> Vec<String> {
+        let none = |_: &Path| None;
+        filter(entries, query, at(NOW), &none)
+            .into_iter()
+            .map(|i| entries[i].name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn words_exclusions_ext_kind_size() {
+        let e = [
+            file("report.pdf", 2_000_000, NOW),
+            file("draft report.docx", 10, NOW),
+            file("photo.JPG", 5_000_000, NOW),
+        ];
+        assert_eq!(hits("report", &e), ["report.pdf", "draft report.docx"]);
+        assert_eq!(hits("report -draft", &e), ["report.pdf"]);
+        assert_eq!(hits("ext:pdf,docx", &e), ["report.pdf", "draft report.docx"]);
+        assert_eq!(hits("kind:image", &e), ["photo.JPG"]);
+        assert_eq!(hits("size:>1mb", &e), ["report.pdf", "photo.JPG"]);
+        assert_eq!(hits("size:<=10", &e), ["draft report.docx"]);
+        assert_eq!(hits("", &e).len(), 3);
+        assert_eq!(hits("nope:1 report", &e).len(), 0, "unknown operators are plain words");
+    }
+
+    #[test]
+    fn dates_and_tags() {
+        let day = 86_400;
+        let e = [
+            file("today", 1, NOW - 3600),
+            file("yest", 1, NOW - day),
+            file("old", 1, NOW - 40 * day),
+        ];
+        assert_eq!(hits("modified:today", &e), ["today"]);
+        assert_eq!(hits("modified:yesterday", &e), ["yest"]);
+        assert_eq!(hits("modified:week", &e), ["today", "yest"]);
+        assert_eq!(hits("modified:<2024-02-01", &e), ["old"]);
+        assert_eq!(hits("modified:2024-03-05", &e), ["today"]);
+        let red = |p: &Path| (p.file_name().is_some_and(|n| n == "old")).then(|| "red".to_owned());
+        let got: Vec<_> = filter(&e, "tag:red", at(NOW), &red)
+            .into_iter()
+            .map(|i| e[i].name.clone())
+            .collect();
+        assert_eq!(got, ["old"]);
+    }
+
+    #[test]
+    fn size_units_and_bad_values() {
+        assert_eq!(parse_size(">100mb"), Some((Cmp::Gt, 100 * 1024 * 1024)));
+        assert_eq!(parse_size("1.5kb"), Some((Cmp::Eq, 1536)));
+        assert_eq!(parse_size(">abc"), None);
+        assert_eq!(parse_date("2024-13-01"), None);
+    }
+}

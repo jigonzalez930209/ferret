@@ -243,18 +243,19 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Tests**: rename engine fuzzing; undo of every operation type.
 
 ### `v0.10.0` — Search, Filters, Smart Collections & Tags
-- [ ] **Quick filter bar (`Ctrl+F`)**: query syntax `ext:`, `size:>100MB`, `modified:today`, `kind:image`, `tag:`.
+> Shipped; still open: extended attributes for labels, label dots in Columns, filter chips, content search, background index, recent files, search-result actions
+- [x] **Quick filter bar (`Ctrl+F`)**: query syntax `ext:`, `size:>100MB`, `modified:today`, `kind:image`, `tag:`.
   - [ ] Active filters as removable chips
 - [ ] **Recursive search 2.0**: content search (grep), `.gitignore` respect toggle, regex, result grouping by folder.
 - [ ] **Background index (opt-in)**: per-location file index for instant search.
   - [ ] Watcher-driven updates; index size cap; exclusions
-- [ ] **Smart collections**: saved queries in the sidebar with live refresh; edit/rename/delete.
-- [ ] **Tags storage**: `user.xdg.tags` xattrs on Linux, Finder tags on macOS, sidecar DB fallback (Windows/unsupported FS).
+- [x] **Smart collections**: saved queries in the sidebar with live refresh; edit/rename/delete.
+- [x] **Tags storage**: `user.xdg.tags` xattrs on Linux, Finder tags on macOS, sidecar DB fallback (Windows/unsupported FS).
   - [ ] Tags follow move/rename
-- [ ] **Tags UI**: color dots in all views, context menu + keys `1`–`7`, Tags section in sidebar.
+- [x] **Tags UI**: color dots in all views, context menu + keys `1`–`7`, Tags section in sidebar.
 - [ ] **Recent files & frequent folders**: tracked history with privacy toggle and clear.
 - [ ] **Search result actions**: reveal in folder, open containing folder in new tab, copy paths.
-- [ ] **Search performance**: parallel walk, cancel on new query, streaming results.
+- [x] **Search performance**: parallel walk, cancel on new query, streaming results.
 - [ ] **Tests**: query parser, tag round-trip, index consistency.
 
 ### `v0.11.0` — Archives

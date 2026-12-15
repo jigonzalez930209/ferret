@@ -1,6 +1,7 @@
 //! One explorer tab: location, history, listing, selection, filter and search.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ferret_core::entry::{self, Entry, SortDir, SortKey};
 use ferret_core::search::{self, SearchMsg};
@@ -90,6 +91,8 @@ pub struct Tab {
     pub sized: bool,
     /// A pinned tab cannot be closed by accident (`Ctrl+W`, the close button, bulk closes).
     pub pinned: bool,
+    /// Color labels by path, for the `tag:` filter and the dots.
+    pub labels: std::sync::Arc<std::collections::BTreeMap<String, String>>,
 }
 
 impl Tab {
@@ -114,6 +117,7 @@ impl Tab {
             select_after_load: None,
             sized: false,
             pinned: false,
+            labels: Default::default(),
         }
     }
 
@@ -240,7 +244,11 @@ impl Tab {
     pub fn refilter(&mut self) {
         self.visible = match &self.search {
             Some(_) => (0..self.shown().len()).collect(),
-            None => entry::filter_entries(&self.entries, &self.filter),
+            None => {
+                let labels = &self.labels;
+                let label_of = |p: &Path| labels.get(&*p.to_string_lossy()).cloned();
+                ferret_core::query::filter(&self.entries, &self.filter, std::time::SystemTime::now(), &label_of)
+            }
         };
         if let Some(c) = self.cursor
             && c >= self.visible.len()
@@ -294,8 +302,10 @@ impl Tab {
             return;
         }
         let q = query.clone();
+        let labels = self.labels.clone();
         let job = worker::spawn("search", waker.clone(), move |out, cancel| {
-            search::search(root, &q, show_hidden, 5000, out, cancel);
+            let label_of: search::LabelOf = Arc::new(move |p: &Path| labels.get(&*p.to_string_lossy()).cloned());
+            search::search_with(root, &q, show_hidden, 5000, label_of, out, cancel);
         });
         self.search = Some(Search {
             query,
