@@ -23,6 +23,22 @@ Ferret's roadmap balances **visual polish**, **deep personalization**, **power-u
 
 ---
 
+## Product North Star: Usable by Anyone, Configurable by Everyone
+
+Ferret wins users by being **the easiest file explorer to pick up** and **the most adaptable one to grow into**. Every feature from `v0.5.0` on is judged against these principles:
+
+1. **Works great with zero setup** — sensible defaults; a new user never has to open Settings to be productive.
+2. **Feels familiar on day one** — behavior presets that mimic Windows Explorer, macOS Finder and GNOME Files (shortcuts, double-click, sorting, layout).
+3. **Progressive disclosure** — Simple settings by default, an *Advanced* toggle for power options; nothing powerful is hidden, nothing advanced is in the way.
+4. **Discoverable** — every action is reachable from a menu, the command palette and a tooltip that shows its shortcut; contextual tips explain features the first time they matter.
+5. **Everything is configurable, searchable and resettable** — each setting can be found by search, previewed live, and reset individually or as a whole.
+6. **Nothing is scary** — destructive actions go to Trash, can be undone, and say clearly what will happen before they happen.
+7. **Accessible by default** — keyboard-only use, screen readers, high contrast, large text and reduced motion are first-class, not afterthoughts.
+
+**Usability gate for every release**: a first-time user can complete the release's new workflows without documentation; every new option has a default, a tooltip, a search keyword and a reset; every new action appears in the command palette and has an undo or a confirmation.
+
+---
+
 ## Release Roadmap
 
 ### `v0.4.0` — Visual Polish, Density Presets & AppStream Cleanliness
@@ -110,6 +126,13 @@ Ferret's roadmap balances **visual polish**, **deep personalization**, **power-u
 Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG + AppStream `<release>` entry, version bump in `Cargo.toml`/`packager.toml`, docs in `docs/`, and zero clippy warnings.
 
 ### `v0.5.0` — Theme Studio
+- [ ] **First-run welcome & onboarding**: 3-step wizard shown once (skippable, reopenable from Help).
+  - [ ] Step 1: pick a look (theme gallery with live preview, light/dark/follow system)
+  - [ ] Step 2: pick a behavior preset — *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files*, *Power user*
+  - [ ] Step 3: pick density and text size with a live sample list; pin favorite folders
+- [ ] **Simple / Advanced settings**: Simple mode shows the ~15 most-used options; Advanced reveals everything.
+  - [ ] Per-setting "Reset to default" and page-level "Reset this page"
+  - [ ] Live preview for every visual setting before it is saved
 - [ ] **Theme data model in `ferret-core`**: one serializable struct for every color token.
   - [ ] Tokens: background, surface, raised, border, text, muted, accent, selection, hover, focus, danger, warning, success
   - [ ] Versioned TOML schema (`schema = 2`) with defaults for missing keys and migration from v1 theme files
@@ -141,6 +164,11 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **System accent & schedule**: follow OS accent (XDG portal, `DwmGetColorizationColor`, `NSColor.controlAccentColor`); switch light/dark at set times with a reduced-motion-aware cross-fade.
 
 ### `v0.6.0` — Workspace, Toolbar & Command Palette
+- [ ] **Contextual tips**: one-time, dismissible hints the first time a feature matters (e.g. "Press Space to preview", "Drag here to star").
+  - [ ] "Don't show tips" switch; reset tips from Help
+- [ ] **Help menu & in-app guide**: searchable help pages, "What's new" after updates, keyboard shortcut sheet.
+- [ ] **Undo toast for every destructive action**: "Moved 3 items to Trash · Undo" with a timer.
+- [ ] **Right-click everywhere**: every surface (empty area, header, tab, sidebar, status bar) has a relevant context menu.
 - [ ] **Toolbar model**: ordered, persisted list of toolbar item ids.
   - [ ] Separators and flexible spacers; migration from the fixed toolbar
 - [ ] **Toolbar customize mode**: drag items from a palette, reset to default, icon-only / icon+label.
@@ -160,6 +188,9 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Empty & loading states**: shared empty-state widget, skeleton rows, permission-denied state.
 
 ### `v0.7.0` — Keybindings & Per-Folder Profiles
+- [ ] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
+  - [ ] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
+  - [ ] Shows a diff of what will change before applying; individual settings stay editable afterwards
 - [ ] **Keybinding registry**: single source of truth with scopes (global, list, preview, dialog).
   - [ ] Serialized to `keybindings.toml`; unknown keys ignored with a warning
 - [ ] **Keybinding editor (`Settings → Shortcuts`)**: search, capture-key widget, rebind, reset one/all.
@@ -320,6 +351,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Plugin SDK**: templates in Rust, Python and JS plus docs.
 
 ### `v0.19.0` — Performance, Accessibility & Multi-Window
+- [ ] **Usability study pass**: scripted tasks with first-time users on each platform; fix every blocker found.
+- [ ] **Large-text & touch mode**: bigger hit targets, touch scrolling and long-press context menus for tablets/convertibles.
 - [ ] **100k+ entry virtualization**: incremental sort and render, no frame drops.
 - [ ] **Async icon atlas** with LRU eviction.
 - [ ] **Startup and memory budgets** enforced in CI with profiling.
@@ -332,6 +365,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **DnD parity** across Wayland, X11, Windows and macOS.
 
 ### `v0.20.0` — `1.0` Release Candidate
+- [ ] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
+- [ ] **Opt-in, privacy-first feedback**: in-app "Send feedback" that opens a prefilled GitHub issue; no telemetry by default.
 - [ ] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
 - [ ] **Code signing & notarization**: Authenticode, macOS notarization.
 - [ ] **Auto-update hardening**: signature verification and rollback.
