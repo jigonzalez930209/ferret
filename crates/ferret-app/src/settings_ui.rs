@@ -6,7 +6,6 @@ use ferret_core::props::HashAlgo;
 use ferret_core::settings::{ConflictPolicy, TEXT_SIZES, UI_SCALES, ViewMode};
 
 use crate::app::{App, SettingsPage};
-use crate::commands::SHORTCUTS;
 use crate::themes;
 
 const PAGES: [(SettingsPage, &str, &str); 5] = [
@@ -120,7 +119,7 @@ impl App {
                             .show(ui, |ui| match self.settings_page {
                                 SettingsPage::Appearance => self.page_appearance(ui),
                                 SettingsPage::Plugins => self.page_plugins(ui),
-                                SettingsPage::Shortcuts => page_shortcuts(ui),
+                                SettingsPage::Shortcuts => self.page_shortcuts(ui),
                                 SettingsPage::Copy => self.page_copy(ui),
                                 SettingsPage::General => self.page_general(ui),
                             });
@@ -755,9 +754,64 @@ impl App {
         changed
     }
 
+    /// Pick a familiar behavior; the exact changes are listed before they are applied.
+    fn presets_section(&mut self, ui: &mut egui::Ui) {
+        use ferret_core::presets::Preset;
+        let ctx = ui.ctx().clone();
+        let id = egui::Id::unique("preset-pending");
+        let pending: Option<usize> = ctx.data(|d| d.get_temp(id));
+        Label::new("Behavior preset").size(Size::Sm).tone(Tone::Muted).show(ui);
+        ui.horizontal_wrapped(|ui| {
+            for (i, preset) in Preset::ALL.iter().enumerate() {
+                if Button::new(preset.label())
+                    .size(Size::Sm)
+                    .variant(if pending == Some(i) {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    })
+                    .show(ui)
+                    .on_hover_text(preset.blurb())
+                    .clicked()
+                {
+                    ctx.data_mut(|d| d.insert_temp(id, i));
+                }
+            }
+        });
+        if let Some(preset) = pending.and_then(|i| Preset::ALL.get(i).copied()) {
+            let lines = preset.diff(&self.settings);
+            ui.label(preset.blurb());
+            if lines.is_empty() {
+                ui.label("Nothing would change: your settings already match.");
+            }
+            for line in &lines {
+                ui.label(RichText::new(format!("• {line}")).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+            }
+            ui.horizontal(|ui| {
+                if Button::new("Apply").size(Size::Sm).show(ui).clicked() {
+                    preset.apply(&mut self.settings);
+                    self.apply_appearance(&ctx);
+                    self.save_settings();
+                    self.toasts.success(format!("Applied \"{}\"", preset.label()));
+                    ctx.data_mut(|d| d.remove::<usize>(id));
+                }
+                if Button::new("Cancel")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    ctx.data_mut(|d| d.remove::<usize>(id));
+                }
+            });
+        }
+        ui.add_space(8.0);
+    }
+
     fn page_general(&mut self, ui: &mut egui::Ui) {
         Label::new("General").strong().show(ui);
         ui.add_space(6.0);
+        self.presets_section(ui);
         let mut changed = self.layout_section(ui);
         let mut hidden = self.settings.show_hidden;
         if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
@@ -820,25 +874,153 @@ impl App {
     }
 }
 
-fn page_shortcuts(ui: &mut egui::Ui) {
-    let t = theme::current(ui.ctx());
-    Label::new("Keyboard Shortcuts").strong().show(ui);
-    ui.add_space(6.0);
-    egui::Grid::new("shortcuts")
-        .num_columns(2)
-        .striped(true)
-        .spacing([24.0, 6.0])
-        .show(ui, |ui| {
-            for (keys, what) in SHORTCUTS {
-                ui.label(
-                    RichText::new(*keys)
-                        .font(crate::fonts::monospace(ui.ctx(), 12.0))
-                        .color(t.accent),
-                );
-                ui.label(*what);
-                ui.end_row();
+impl App {
+    /// Search, rebind (click the key, then press the new one) and reset shortcuts.
+    fn page_shortcuts(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        let ctx = ui.ctx().clone();
+        Label::new("Keyboard Shortcuts").strong().show(ui);
+        ui.add_space(6.0);
+        let search_id = egui::Id::unique("shortcut-search");
+        let capture_id = egui::Id::unique("shortcut-capture");
+        let mut query: String = ctx.data(|d| d.get_temp(search_id)).unwrap_or_default();
+        let mut capturing: Option<String> = ctx.data(|d| d.get_temp(capture_id));
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .hint_text("Search shortcuts")
+                    .desired_width(220.0),
+            );
+            if Button::new("Reset all")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings.keybindings.clear();
+                self.rebuild_keymaps();
+                self.save_settings();
             }
         });
+        ui.label(
+            RichText::new("Click a shortcut, then press the new keys. Esc cancels.")
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+        ui.add_space(4.0);
+        // The key pressed while capturing (Esc cancels).
+        let pressed = capturing.as_ref().and_then(|_| {
+            ui.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                })
+            })
+        });
+        let mut message: Option<String> = ctx.data(|d| d.get_temp(capture_id.with("msg")));
+        if let (Some(id), Some((key, mods))) = (capturing.clone(), pressed) {
+            if key == egui::Key::Escape {
+                capturing = None;
+            } else {
+                match crate::commands::conflict(&id, mods, key, &self.settings.keybindings) {
+                    Some(other) => {
+                        message = Some(format!(
+                            "{} is already used by \"{}\". Rebind that one first.",
+                            crate::commands::format_shortcut(mods, key),
+                            other.label
+                        ));
+                    }
+                    None => {
+                        self.settings
+                            .keybindings
+                            .insert(id, crate::commands::format_shortcut(mods, key));
+                        self.rebuild_keymaps();
+                        self.save_settings();
+                        message = None;
+                    }
+                }
+                capturing = None;
+            }
+        }
+        if let Some(m) = &message {
+            ui.label(
+                RichText::new(m)
+                    .color(t.warning)
+                    .size(crate::fonts::size(ui.ctx(), 12.0)),
+            );
+        }
+        let q = query.trim().to_ascii_lowercase();
+        let overrides = self.settings.keybindings.clone();
+        let mut reset: Option<&'static str> = None;
+        let mut start: Option<&'static str> = None;
+        egui::Grid::new("shortcuts")
+            .num_columns(3)
+            .striped(true)
+            .spacing([24.0, 6.0])
+            .show(ui, |ui| {
+                for b in crate::commands::bindings().iter().filter(|b| !b.alias) {
+                    let (mods, key) = crate::commands::effective(b, &overrides);
+                    let text = crate::commands::format_shortcut(mods, key);
+                    if !q.is_empty()
+                        && !b.label.to_ascii_lowercase().contains(&q)
+                        && !text.to_ascii_lowercase().contains(&q)
+                    {
+                        continue;
+                    }
+                    ui.label(b.label);
+                    let waiting = capturing.as_deref() == Some(b.id);
+                    let label = if waiting { "Press keys…".to_owned() } else { text };
+                    let changed = overrides.contains_key(b.id);
+                    let r = ui.add(egui::Button::new(
+                        RichText::new(label)
+                            .font(crate::fonts::monospace(ui.ctx(), 12.0))
+                            .color(if changed { t.accent } else { t.text }),
+                    ));
+                    if r.clicked() {
+                        start = Some(b.id);
+                    }
+                    if changed && ui.small_button("Reset").clicked() {
+                        reset = Some(b.id);
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                }
+            });
+        if let Some(id) = start {
+            capturing = Some(id.to_owned());
+            message = None;
+        }
+        if let Some(id) = reset {
+            self.settings.keybindings.remove(id);
+            self.rebuild_keymaps();
+            self.save_settings();
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(search_id, query);
+            match capturing {
+                Some(c) => {
+                    d.insert_temp(capture_id, c);
+                }
+                None => {
+                    d.remove::<String>(capture_id);
+                }
+            }
+            match message {
+                Some(m) => {
+                    d.insert_temp(capture_id.with("msg"), m);
+                }
+                None => {
+                    d.remove::<String>(capture_id.with("msg"));
+                }
+            }
+        });
+    }
 }
 
 /// A select of percentages; returns the one picked this frame. A value that is not

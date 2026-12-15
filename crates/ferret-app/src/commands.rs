@@ -1,4 +1,5 @@
 //! Every user action is one `Command`, reachable from menus, shortcuts and buttons.
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crisol::app::Keymap;
@@ -66,6 +67,8 @@ pub enum Command {
     Details,
     // View
     SetView(ViewMode),
+    /// The current folder's view applies to every subfolder without its own.
+    ApplyViewToSubfolders,
     SortBy(SortKey),
     ToggleHidden,
     TogglePreview,
@@ -133,47 +136,195 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+Q", "Quit"),
 ];
 
-/// Shortcuts that also work while a text field has focus.
-pub fn global_keymap() -> Keymap<Command> {
+/// Where a shortcut is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Works everywhere, even while a text field has focus.
+    Global,
+    /// Only on the file list (skipped while typing).
+    List,
+}
+
+/// One rebindable shortcut.
+#[derive(Clone, Debug)]
+pub struct Binding {
+    /// Stable id stored in `keybindings` settings.
+    pub id: &'static str,
+    pub label: &'static str,
+    pub scope: Scope,
+    pub mods: Modifiers,
+    pub key: Key,
+    pub command: Command,
+    /// Extra default keys of the same action; not shown or rebindable on their own.
+    pub alias: bool,
+}
+
+fn b(id: &'static str, label: &'static str, scope: Scope, mods: Modifiers, key: Key, command: Command) -> Binding {
+    Binding {
+        id,
+        label,
+        scope,
+        mods,
+        key,
+        command,
+        alias: false,
+    }
+}
+
+/// Every shortcut with its default key. Longer chords come first: the first match
+/// consumes the key.
+pub fn bindings() -> Vec<Binding> {
+    use Scope::{Global as G, List as L};
     let ctrl = Modifiers::COMMAND;
     let cs = Modifiers::COMMAND | Modifiers::SHIFT;
-    let mut map = Keymap::new()
-        .bind(cs, Key::T, Command::ReopenClosedTab)
-        .bind(cs, Key::D, Command::DuplicateTab)
-        .bind(cs, Key::Tab, Command::PrevTab)
-        .bind(ctrl, Key::Tab, Command::NextTab)
-        .bind(ctrl, Key::K, Command::CommandPalette)
-        .bind(cs, Key::P, Command::CommandPalette)
-        .bind(Modifiers::SHIFT, Key::Space, Command::TogglePreviewLightbox)
-        .bind(ctrl, Key::T, Command::NewTab)
-        .bind(ctrl, Key::W, Command::CloseCurrentTab)
-        .bind(ctrl, Key::L, Command::EditPath)
-        .bind(ctrl, Key::F, Command::Find)
-        .bind(ctrl, Key::R, Command::Refresh)
-        .bind(cs, Key::N, Command::NewFolder)
-        .bind(Modifiers::COMMAND | Modifiers::ALT, Key::N, Command::NewFile)
-        .bind(ctrl, Key::Num1, Command::SetView(ViewMode::List))
-        .bind(ctrl, Key::Num2, Command::SetView(ViewMode::Grid))
-        .bind(ctrl, Key::Num3, Command::SetView(ViewMode::Columns))
-        .bind(ctrl, Key::Num4, Command::SetView(ViewMode::Map))
-        .bind(cs, Key::U, Command::AnalyzeUsage(None))
-        .bind(ctrl, Key::H, Command::ToggleHidden)
-        .bind(ctrl, Key::Comma, Command::Settings)
-        .bind(ctrl, Key::Q, Command::Quit)
-        .bind(Modifiers::ALT, Key::ArrowLeft, Command::Back)
-        .bind(Modifiers::ALT, Key::ArrowRight, Command::Forward)
-        .bind(Modifiers::ALT, Key::ArrowUp, Command::Up)
-        .bind(Modifiers::ALT, Key::Home, Command::Home)
-        .bind(Modifiers::ALT, Key::Enter, Command::Details)
-        .bind(Modifiers::NONE, Key::F4, Command::OpenInTerminal(None))
-        .bind(Modifiers::NONE, Key::F9, Command::ToggleSidebar)
-        // Ctrl and the key with = and + on it, whether or not Shift is held.
-        .bind(ctrl, Key::Equals, Command::ZoomIn)
-        .bind(ctrl, Key::Plus, Command::ZoomIn)
-        .bind(cs, Key::Equals, Command::ZoomIn)
-        .bind(cs, Key::Plus, Command::ZoomIn)
-        .bind(ctrl, Key::Minus, Command::ZoomOut)
-        .bind(ctrl, Key::Num0, Command::ZoomReset);
+    let ca = Modifiers::COMMAND | Modifiers::ALT;
+    let alt = Modifiers::ALT;
+    let none = Modifiers::NONE;
+    let mut v = vec![
+        b(
+            "reopen_tab",
+            "Reopen closed tab",
+            G,
+            cs,
+            Key::T,
+            Command::ReopenClosedTab,
+        ),
+        b("duplicate_tab", "Duplicate tab", G, cs, Key::D, Command::DuplicateTab),
+        b("prev_tab", "Previous tab", G, cs, Key::Tab, Command::PrevTab),
+        b("next_tab", "Next tab", G, ctrl, Key::Tab, Command::NextTab),
+        b("palette", "Command palette", G, ctrl, Key::K, Command::CommandPalette),
+        b("palette_alt", "Command palette", G, cs, Key::P, Command::CommandPalette),
+        b(
+            "lightbox",
+            "Expand preview in lightbox",
+            G,
+            Modifiers::SHIFT,
+            Key::Space,
+            Command::TogglePreviewLightbox,
+        ),
+        b("new_tab", "New tab", G, ctrl, Key::T, Command::NewTab),
+        b("close_tab", "Close tab", G, ctrl, Key::W, Command::CloseCurrentTab),
+        b("edit_path", "Edit path", G, ctrl, Key::L, Command::EditPath),
+        b("find", "Search in this folder", G, ctrl, Key::F, Command::Find),
+        b("refresh", "Refresh", G, ctrl, Key::R, Command::Refresh),
+        b("new_folder", "New folder", G, cs, Key::N, Command::NewFolder),
+        b("new_file", "New file", G, ca, Key::N, Command::NewFile),
+        b(
+            "view_list",
+            "List view",
+            G,
+            ctrl,
+            Key::Num1,
+            Command::SetView(ViewMode::List),
+        ),
+        b(
+            "view_grid",
+            "Grid view",
+            G,
+            ctrl,
+            Key::Num2,
+            Command::SetView(ViewMode::Grid),
+        ),
+        b(
+            "view_columns",
+            "Columns view",
+            G,
+            ctrl,
+            Key::Num3,
+            Command::SetView(ViewMode::Columns),
+        ),
+        b(
+            "view_map",
+            "Disk usage map",
+            G,
+            ctrl,
+            Key::Num4,
+            Command::SetView(ViewMode::Map),
+        ),
+        b(
+            "analyze",
+            "Analyze disk usage in a new tab",
+            G,
+            cs,
+            Key::U,
+            Command::AnalyzeUsage(None),
+        ),
+        b("hidden", "Show hidden files", G, ctrl, Key::H, Command::ToggleHidden),
+        b("settings", "Settings", G, ctrl, Key::Comma, Command::Settings),
+        b("quit", "Quit", G, ctrl, Key::Q, Command::Quit),
+        b("back", "Back", G, alt, Key::ArrowLeft, Command::Back),
+        b("forward", "Forward", G, alt, Key::ArrowRight, Command::Forward),
+        b("up", "Parent folder", G, alt, Key::ArrowUp, Command::Up),
+        b("home", "Home folder", G, alt, Key::Home, Command::Home),
+        b("details", "Details", G, alt, Key::Enter, Command::Details),
+        b(
+            "terminal",
+            "Open in terminal",
+            G,
+            none,
+            Key::F4,
+            Command::OpenInTerminal(None),
+        ),
+        b("sidebar", "Toggle sidebar", G, none, Key::F9, Command::ToggleSidebar),
+        b("zoom_in", "Zoom in", G, ctrl, Key::Equals, Command::ZoomIn),
+        b("zoom_out", "Zoom out", G, ctrl, Key::Minus, Command::ZoomOut),
+        b("zoom_reset", "Reset zoom", G, ctrl, Key::Num0, Command::ZoomReset),
+        // The list.
+        b("copy_path", "Copy path", L, cs, Key::C, Command::CopyPath),
+        b("copy", "Copy", L, ctrl, Key::C, Command::Copy),
+        b("cut", "Cut", L, ctrl, Key::X, Command::Cut),
+        b("paste", "Paste", L, ctrl, Key::V, Command::Paste),
+        b("select_all", "Select all", L, ctrl, Key::A, Command::SelectAll),
+        b(
+            "open_default",
+            "Open with default application",
+            L,
+            ctrl,
+            Key::Enter,
+            Command::OpenWithDefault,
+        ),
+        b(
+            "delete_permanently",
+            "Delete permanently",
+            L,
+            Modifiers::SHIFT,
+            Key::Delete,
+            Command::DeletePermanently,
+        ),
+        b("trash", "Move to trash", L, none, Key::Delete, Command::Trash),
+        b("rename", "Rename", L, none, Key::F2, Command::Rename),
+        b("copy_to", "Copy to…", L, none, Key::F5, Command::CopyTo),
+        b("move_to", "Move to…", L, none, Key::F6, Command::MoveTo),
+        b("open", "Open", L, none, Key::Enter, Command::OpenSelection),
+        b(
+            "up_backspace",
+            "Parent folder (Backspace)",
+            L,
+            none,
+            Key::Backspace,
+            Command::Up,
+        ),
+        b(
+            "preview",
+            "Toggle previewer",
+            L,
+            none,
+            Key::Space,
+            Command::TogglePreview,
+        ),
+    ];
+    let alias = |id, mods, key, command| Binding {
+        id,
+        label: "",
+        scope: Scope::Global,
+        mods,
+        key,
+        command,
+        alias: true,
+    };
+    v.push(alias("zoom_in_plus", ctrl, Key::Plus, Command::ZoomIn));
+    v.push(alias("zoom_in_cs_eq", cs, Key::Equals, Command::ZoomIn));
+    v.push(alias("zoom_in_cs_plus", cs, Key::Plus, Command::ZoomIn));
     let digits = [
         Key::Num1,
         Key::Num2,
@@ -186,27 +337,119 @@ pub fn global_keymap() -> Keymap<Command> {
         Key::Num9,
     ];
     for (i, key) in digits.into_iter().enumerate() {
-        map = map.bind(Modifiers::ALT, key, Command::SelectTab(i));
+        v.push(alias("select_tab", alt, key, Command::SelectTab(i)));
+    }
+    v
+}
+
+/// "Ctrl+Shift+P" for a shortcut.
+pub fn format_shortcut(mods: Modifiers, key: Key) -> String {
+    let mut out = String::new();
+    if mods.command || mods.ctrl {
+        out.push_str("Ctrl+");
+    }
+    if mods.alt {
+        out.push_str("Alt+");
+    }
+    if mods.shift {
+        out.push_str("Shift+");
+    }
+    out.push_str(key.name());
+    out
+}
+
+/// Parses what [`format_shortcut`] writes.
+pub fn parse_shortcut(text: &str) -> Option<(Modifiers, Key)> {
+    let mut mods = Modifiers::NONE;
+    let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+    let key_name = parts.pop().filter(|k| !k.is_empty())?;
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "cmd" | "command" => mods |= Modifiers::COMMAND,
+            "alt" => mods |= Modifiers::ALT,
+            "shift" => mods |= Modifiers::SHIFT,
+            _ => return None,
+        }
+    }
+    let key = Key::from_name(key_name)?;
+    Some((mods, key))
+}
+
+/// The effective key of a binding: the user's override when it parses, else the default.
+pub fn effective(binding: &Binding, overrides: &BTreeMap<String, String>) -> (Modifiers, Key) {
+    overrides
+        .get(binding.id)
+        .and_then(|text| parse_shortcut(text))
+        .unwrap_or((binding.mods, binding.key))
+}
+
+/// The other binding that already uses `(mods, key)` in a scope that can clash with `id`
+/// (the global scope clashes with everything).
+pub fn conflict(id: &str, mods: Modifiers, key: Key, overrides: &BTreeMap<String, String>) -> Option<Binding> {
+    let all = bindings();
+    let scope = all.iter().find(|b| b.id == id)?.scope;
+    all.into_iter().find(|other| {
+        !other.alias
+            && other.id != id
+            && (other.scope == scope || other.scope == Scope::Global || scope == Scope::Global)
+            && effective(other, overrides) == (mods, key)
+    })
+}
+
+fn keymap(scope: Scope, overrides: &BTreeMap<String, String>) -> Keymap<Command> {
+    let all = bindings();
+    // An alias is only active while its main binding keeps the default key.
+    let moved = |id: &str| overrides.contains_key(id);
+    let mut map = Keymap::new();
+    for binding in all.iter().filter(|b| b.scope == scope) {
+        if binding.alias && (moved("zoom_in") && binding.id.starts_with("zoom_in")) {
+            continue;
+        }
+        let (mods, key) = effective(binding, overrides);
+        map = map.bind(mods, key, binding.command.clone());
     }
     map
 }
 
+/// Shortcuts that also work while a text field has focus.
+pub fn global_keymap() -> Keymap<Command> {
+    global_keymap_with(&BTreeMap::new())
+}
+
 /// Shortcuts on the file list only (skipped while typing).
 pub fn list_keymap() -> Keymap<Command> {
-    let ctrl = Modifiers::COMMAND;
-    Keymap::new()
-        .bind(Modifiers::COMMAND | Modifiers::SHIFT, Key::C, Command::CopyPath)
-        .bind(ctrl, Key::C, Command::Copy)
-        .bind(ctrl, Key::X, Command::Cut)
-        .bind(ctrl, Key::V, Command::Paste)
-        .bind(ctrl, Key::A, Command::SelectAll)
-        .bind(ctrl, Key::Enter, Command::OpenWithDefault)
-        .bind(Modifiers::SHIFT, Key::Delete, Command::DeletePermanently)
-        .bind(Modifiers::NONE, Key::Delete, Command::Trash)
-        .bind(Modifiers::NONE, Key::F2, Command::Rename)
-        .bind(Modifiers::NONE, Key::F5, Command::CopyTo)
-        .bind(Modifiers::NONE, Key::F6, Command::MoveTo)
-        .bind(Modifiers::NONE, Key::Enter, Command::OpenSelection)
-        .bind(Modifiers::NONE, Key::Backspace, Command::Up)
-        .bind(Modifiers::NONE, Key::Space, Command::TogglePreview)
+    list_keymap_with(&BTreeMap::new())
+}
+
+pub fn global_keymap_with(overrides: &BTreeMap<String, String>) -> Keymap<Command> {
+    keymap(Scope::Global, overrides)
+}
+
+pub fn list_keymap_with(overrides: &BTreeMap<String, String>) -> Keymap<Command> {
+    keymap(Scope::List, overrides)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_text_round_trips() {
+        for b in bindings().iter().filter(|b| !b.alias) {
+            let text = format_shortcut(b.mods, b.key);
+            assert_eq!(parse_shortcut(&text), Some((b.mods, b.key)), "{} = {text}", b.id);
+        }
+        assert_eq!(parse_shortcut("Ctrl+Nope"), None);
+    }
+
+    #[test]
+    fn defaults_have_no_conflicts_and_overrides_are_detected() {
+        let none = BTreeMap::new();
+        for b in bindings().iter().filter(|b| !b.alias) {
+            let c = conflict(b.id, b.mods, b.key, &none);
+            assert!(c.is_none(), "{} clashes with {:?}", b.id, c.map(|c| c.id));
+        }
+        let c = conflict("quit", Modifiers::COMMAND, Key::T, &none);
+        assert_eq!(c.map(|c| c.id), Some("new_tab"));
+    }
 }

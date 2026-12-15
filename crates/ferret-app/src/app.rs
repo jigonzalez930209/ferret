@@ -188,8 +188,8 @@ impl App {
             tabs,
             active,
             sidebar,
-            global_keys: commands::global_keymap(),
-            list_keys: commands::list_keymap(),
+            global_keys: commands::global_keymap_with(&settings.keybindings),
+            list_keys: commands::list_keymap_with(&settings.keybindings),
             user_places: places::user_places(),
             volumes: Vec::new(),
             volumes_job: None,
@@ -355,6 +355,12 @@ impl App {
         self.settings.text_size = percent;
         self.apply_appearance(ctx);
         self.save_settings();
+    }
+
+    /// Applies `settings.keybindings` to the live keymaps.
+    pub fn rebuild_keymaps(&mut self) {
+        self.global_keys = commands::global_keymap_with(&self.settings.keybindings);
+        self.list_keys = commands::list_keymap_with(&self.settings.keybindings);
     }
 
     /// Re-reads the themes folder right away (the watcher would do it within a second).
@@ -958,6 +964,17 @@ impl App {
                 }
                 self.settings.view = mode;
                 self.save_settings();
+            }
+            Command::ApplyViewToSubfolders => {
+                if let Some(dir) = self.current_dir() {
+                    let view = self.tab().view;
+                    if view != ViewMode::Map {
+                        self.settings.apply_view_to_subfolders(&dir, view);
+                        self.save_settings();
+                        self.toasts
+                            .info(format!("This view applies to all subfolders of {}", dir.display()));
+                    }
+                }
             }
             Command::SortBy(key) => {
                 if self.settings.sort_key == key {

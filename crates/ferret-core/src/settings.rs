@@ -1,5 +1,5 @@
 //! `~/.config/ferret-rs/settings.toml`: loaded once, saved atomically on change.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -149,6 +149,8 @@ impl Default for SidebarSections {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Rebound shortcuts: binding id → "Ctrl+Shift+P". Missing ids keep their default.
+    pub keybindings: BTreeMap<String, String>,
     pub toolbar: ToolbarItems,
     pub status_bar: StatusItems,
     pub sidebar_sections: SidebarSections,
@@ -182,6 +184,9 @@ pub struct Settings {
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
+    /// Folders whose view also applies to every folder below them that has no view of
+    /// its own ("Apply to all subfolders").
+    pub folder_view_inherit: BTreeSet<String>,
     pub favorites: Vec<PathBuf>,
     pub pinned_places: Vec<PathBuf>,
     pub places_order: Vec<PathBuf>,
@@ -237,6 +242,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            keybindings: BTreeMap::new(),
             toolbar: ToolbarItems::default(),
             status_bar: StatusItems::default(),
             sidebar_sections: SidebarSections::default(),
@@ -258,6 +264,7 @@ impl Default for Settings {
             sort_dir: SortDir::Asc,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
+            folder_view_inherit: BTreeSet::new(),
             favorites: Vec::new(),
             pinned_places: Vec::new(),
             places_order: Vec::new(),
@@ -279,13 +286,28 @@ impl Default for Settings {
 
 impl Settings {
     pub fn view_for(&self, dir: &Path) -> ViewMode {
-        let view = self
-            .folder_views
-            .get(&dir.to_string_lossy().into_owned())
-            .copied()
-            .unwrap_or(self.view);
+        let key = |p: &Path| p.to_string_lossy().into_owned();
+        let own = self.folder_views.get(&key(dir)).copied();
+        // The nearest ancestor that applies its view to its subfolders.
+        let inherited = || {
+            dir.ancestors().skip(1).find_map(|a| {
+                let k = key(a);
+                self.folder_view_inherit
+                    .contains(&k)
+                    .then(|| self.folder_views.get(&k).copied())
+                    .flatten()
+            })
+        };
+        let view = own.or_else(inherited).unwrap_or(self.view);
         // The map is opened on purpose, in its own tab; folders open as lists.
         if view == ViewMode::Map { ViewMode::List } else { view }
+    }
+
+    /// Makes `dir`'s current view apply to all its subfolders without a view of their own.
+    pub fn apply_view_to_subfolders(&mut self, dir: &Path, view: ViewMode) {
+        let key = dir.to_string_lossy().into_owned();
+        self.folder_views.insert(key.clone(), view);
+        self.folder_view_inherit.insert(key);
     }
 
     /// Widths of the list's Size and Modified columns, held to their limits.
@@ -651,5 +673,21 @@ mod layout_tests {
         assert!(s.status_bar.free_space && s.sidebar_sections.devices);
         let s: Settings = toml::from_str("[toolbar]\nfilter = false\n").unwrap();
         assert!(!s.toolbar.filter && s.toolbar.view_switcher);
+    }
+}
+
+#[cfg(test)]
+mod inherit_tests {
+    use super::*;
+
+    #[test]
+    fn view_is_inherited_by_subfolders_until_they_choose() {
+        let mut s = Settings::default();
+        s.apply_view_to_subfolders(Path::new("/photos"), ViewMode::Grid);
+        assert_eq!(s.view_for(Path::new("/photos/2024/trip")), ViewMode::Grid);
+        assert_eq!(s.view_for(Path::new("/docs")), ViewMode::List);
+        s.folder_views.insert("/photos/2024".into(), ViewMode::Columns);
+        assert_eq!(s.view_for(Path::new("/photos/2024")), ViewMode::Columns);
+        assert_eq!(s.view_for(Path::new("/photos/2023")), ViewMode::Grid);
     }
 }

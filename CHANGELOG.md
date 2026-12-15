@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- **Keybinding editor** (Settings → Shortcuts): search, click-to-rebind with conflict detection, per-shortcut reset and Reset all; the command palette shows your actual keys. Rebinds persist in `keybindings`.
+- **Behavior presets** (Settings → General): *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files* and *Power user*, each with a preview of the exact changes before applying.
+- **Apply This View to All Subfolders**: a folder's view can be inherited by every subfolder without its own (context menu and command palette).
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

@@ -165,7 +165,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **System accent & schedule**: follow OS accent (XDG portal, `DwmGetColorizationColor`, `NSColor.controlAccentColor`); switch light/dark at set times with a reduced-motion-aware cross-fade.
 
 ### `v0.6.0` — Workspace, Toolbar & Command Palette
-> Shipped in this release; remaining items stay open: drag-and-drop toolbar editor, section reordering, pinned folder icons, workspace layouts, tips, help menu, undo toasts
+> Shipped; still open: drag-and-drop toolbar editor, section reordering, pinned folder icons, workspace layouts, tips, help menu, undo toasts
 - [ ] **Contextual tips**: one-time, dismissible hints the first time a feature matters (e.g. "Press Space to preview", "Drag here to star").
   - [ ] "Don't show tips" switch; reset tips from Help
 - [ ] **Help menu & in-app guide**: searchable help pages, "What's new" after updates, keyboard shortcut sheet.
@@ -190,17 +190,18 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Empty & loading states**: shared empty-state widget, skeleton rows, permission-denied state.
 
 ### `v0.7.0` — Keybindings & Per-Folder Profiles
-- [ ] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
+> Shipped; still open: chord shortcuts, keymap presets/import-export, sort and column widths per folder, mouse buttons, cheat sheet
+- [x] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
   - [ ] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
   - [ ] Shows a diff of what will change before applying; individual settings stay editable afterwards
-- [ ] **Keybinding registry**: single source of truth with scopes (global, list, preview, dialog).
+- [x] **Keybinding registry**: single source of truth with scopes (global, list, preview, dialog).
   - [ ] Serialized to `keybindings.toml`; unknown keys ignored with a warning
-- [ ] **Keybinding editor (`Settings → Shortcuts`)**: search, capture-key widget, rebind, reset one/all.
+- [x] **Keybinding editor (`Settings → Shortcuts`)**: search, capture-key widget, rebind, reset one/all.
   - [ ] Conflict detection with "swap" / "replace" prompt
 - [ ] **Keymap presets**: Default, Windows Explorer, macOS Finder, Vim-style (`hjkl`, `gg`, `G`, `/`).
   - [ ] Import/export keymaps
 - [ ] **Chorded shortcuts**: sequences like `g h` (go home), `g d` (Downloads).
-- [ ] **Per-folder view profiles**: view mode, sort key/dir, hidden files, column widths per folder.
+- [x] **Per-folder view profiles**: view mode, sort key/dir, hidden files, column widths per folder.
   - [ ] Keyed by canonical path; "Apply to all subfolders"; "Forget this folder"
 - [ ] **Folder profile inheritance**: nearest ancestor profile applies when a folder has none.
 - [ ] **Profile indicator**: subtle icon in the status bar when a folder has its own profile.

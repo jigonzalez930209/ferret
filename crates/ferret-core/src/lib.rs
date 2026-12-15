@@ -9,6 +9,7 @@ pub mod format;
 pub mod ops;
 pub mod places;
 pub mod platform;
+pub mod presets;
 pub mod preview;
 pub mod props;
 pub mod search;

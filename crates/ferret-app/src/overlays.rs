@@ -196,7 +196,25 @@ impl App {
             ("Zoom In", "Ctrl++", Command::ZoomIn),
             ("Zoom Out", "Ctrl+-", Command::ZoomOut),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
+            ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
         ];
+        // Show the keys the user actually has, not the defaults.
+        let overrides = self.settings.keybindings.clone();
+        let table = crate::commands::bindings();
+        let entries: Vec<(&str, String, Command)> = entries
+            .into_iter()
+            .map(|(label, default, cmd)| {
+                let keys = table
+                    .iter()
+                    .find(|b| !b.alias && b.command == cmd)
+                    .map(|b| {
+                        let (m, k) = crate::commands::effective(b, &overrides);
+                        crate::commands::format_shortcut(m, k)
+                    })
+                    .unwrap_or_else(|| default.to_owned());
+                (label, keys, cmd)
+            })
+            .collect();
 
         let q = self.palette_query.trim().to_ascii_lowercase();
         let filtered: Vec<_> = entries
@@ -268,7 +286,7 @@ impl App {
                             ui.painter().text(
                                 sc_pos,
                                 egui::Align2::RIGHT_TOP,
-                                *shortcut,
+                                shortcut.as_str(),
                                 crate::fonts::monospace(ui.ctx(), 11.0),
                                 t.text_muted,
                             );

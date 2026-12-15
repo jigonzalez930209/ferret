@@ -957,6 +957,12 @@ impl App {
             .enabled(self.clipboard.is_some())
             .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
             .separator()
+            .item(
+                "layout-list",
+                "Apply This View to All Subfolders",
+                "",
+                Command::ApplyViewToSubfolders,
+            )
             .toggle("eye", "Show Hidden Files", "Ctrl+H", hidden, Command::ToggleHidden)
             .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
         let actions = self.plugin_actions_background();
