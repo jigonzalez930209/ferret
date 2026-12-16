@@ -3,10 +3,12 @@
 //! (listing, search, sizes, hashes, previews), reporting through channels.
 
 pub mod archive;
+pub mod cleanup;
 pub mod compare;
 pub mod diff;
 pub mod dirsize;
 pub mod documents;
+pub mod dupes;
 pub mod entry;
 pub mod error;
 pub mod format;

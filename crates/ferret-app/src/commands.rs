@@ -54,6 +54,8 @@ pub enum Command {
     ToggleGallery,
     /// The Map view's usage report of the current folder.
     UsageReport,
+    /// The Clean Up window on one of its tabs.
+    Cleanup(crate::cleanup_ui::CleanupTab),
     CloseTab(usize),
     CloseCurrentTab,
     /// Pins or unpins the current tab.

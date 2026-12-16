@@ -926,6 +926,17 @@ impl App {
                 )
                 .changed();
         });
+        ui.horizontal(|ui| {
+            ui.label("Remind me to clean up every");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.cleanup_reminder_days)
+                        .range(0..=365)
+                        .suffix(" days"),
+                )
+                .on_hover_text("0 turns the reminder off")
+                .changed();
+        });
         ui.label(
             RichText::new("Open a report from the Map view's list button or the palette (Usage Report).")
                 .color(t.text_muted)

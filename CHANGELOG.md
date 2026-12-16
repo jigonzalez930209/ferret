@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+### Added
+
+- **Clean Up window** (File -> Clean Up…, or the palette). It searches the current folder with five tabs:
+  - **Duplicates**: compares sizes, then the first and last 64 KB, then the full BLAKE3 hash, on all cores, and can be stopped. Hard links count as one file.
+    - Groups show what can be won back.
+    - Keep rules: newest, oldest, shortest path, or the copy in a chosen folder. Exactly one copy is always kept, and you can change it by hand.
+    - The other copies go to the trash, or are replaced by hard links or copy-on-write clones (Btrfs, XFS, APFS). Replacement is atomic, so a failure leaves the file as it was.
+  - **Similar pictures**: perceptual hashing groups resized or re-saved copies, shown with thumbnails.
+  - **Build files & caches**: `target/` (next to a `Cargo.toml`), `node_modules/`, `__pycache__`, pytest, mypy and Ruff caches, Gradle and Next.js output, plus package-manager caches in the home folder (Cargo, npm, pip, Yarn, pnpm, Gradle, Go). Each shows its size and a checkbox.
+  - **Empty & broken**: empty folders (the outermost one of an empty tree) and links whose target is gone.
+  - **Trash**: lists what was deleted, from where and when; restores or deletes single items, or deletes items older than N days (Linux and Windows).
+- **Trash first, with a summary**: Delete and every cleanup move items to the trash and say how much space they took ("Moved 3 items (1.2 GB) to the trash").
+- **Cleanup reminder** (opt-in): Settings -> General -> Disk usage -> "Remind me to clean up every N days".
+
 ## [0.14.0] - 2026-12-16
 
 ### Added

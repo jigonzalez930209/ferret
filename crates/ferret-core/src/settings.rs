@@ -209,6 +209,10 @@ pub struct Settings {
     pub old_files_months: u16,
     /// …and at least this many MB.
     pub old_files_min_mb: u32,
+    /// Remind to clean up every this many days (0 = never).
+    pub cleanup_reminder_days: u16,
+    /// When Clean Up was last opened (seconds since 1970).
+    pub last_cleanup: u64,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -302,6 +306,8 @@ impl Default for Settings {
             scan_one_filesystem: true,
             old_files_months: 12,
             old_files_min_mb: 10,
+            cleanup_reminder_days: 0,
+            last_cleanup: 0,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,

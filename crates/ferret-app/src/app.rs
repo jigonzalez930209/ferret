@@ -124,6 +124,8 @@ pub struct App {
     pub lightbox: crate::lightbox::Lightbox,
     pub image_jobs: Vec<crate::media_ui::ImageBatch>,
     pub usage: crate::usage_ui::UsageState,
+    pub cleanup: crate::cleanup_ui::CleanupState,
+    reminded: bool,
     /// Modification time of the folder in front, to notice changes made by other programs.
     dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
     /// The last archive action started (tests check it; nothing runs under test).
@@ -271,6 +273,8 @@ impl App {
             lightbox: Default::default(),
             image_jobs: Vec::new(),
             usage: Default::default(),
+            cleanup: Default::default(),
+            reminded: false,
             dir_stamp: None,
             last_archive_action: None,
             last_compress: None,
@@ -992,6 +996,7 @@ impl App {
             Command::ImageOp(op) => self.run_image_op(op),
             Command::ResizeImages => self.resize_images_prompt(),
             Command::ConvertImages => self.convert_images_prompt(),
+            Command::Cleanup(tab) => self.open_cleanup(tab),
             Command::UsageReport => {
                 if self.current_dir().is_some() {
                     self.usage.open = true;
@@ -1150,9 +1155,19 @@ impl App {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {
                     self.run_op(move || OpDone {
-                        result: ops::trash(&paths)
-                            .map(|()| format!("Moved {} to the trash", format::items(paths.len() as u64)))
-                            .map_err(|e| e.to_string()),
+                        result: {
+                            // Measured first: the summary says how much space it was.
+                            let bytes = ferret_core::cleanup::bytes_of(&paths, &worker::Cancel::new());
+                            ops::trash(&paths)
+                                .map(|()| {
+                                    format!(
+                                        "Moved {} ({}) to the trash",
+                                        format::items(paths.len() as u64),
+                                        format::size(bytes)
+                                    )
+                                })
+                                .map_err(|e| e.to_string())
+                        },
                         select: None,
                         rename: false,
                     });
@@ -1599,6 +1614,10 @@ impl App {
         self.poll_archives();
         self.poll_image_jobs();
         self.poll_usage();
+        self.poll_cleanup();
+        if !std::mem::replace(&mut self.reminded, true) {
+            self.cleanup_reminder();
+        }
         self.watch_current_dir();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()

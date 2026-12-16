@@ -5,6 +5,7 @@ pub mod app;
 pub mod archive_ui;
 pub mod batch_rename;
 pub mod chrome;
+pub mod cleanup_ui;
 pub mod columns;
 pub mod commands;
 pub mod copier;

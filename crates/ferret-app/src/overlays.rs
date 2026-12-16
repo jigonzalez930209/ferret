@@ -1,4 +1,5 @@
 //! Modal prompts, copy windows, dialogs and toasts.
+use crate::cleanup_ui::CleanupTab;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use ferret_core::format;
@@ -19,6 +20,7 @@ impl App {
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
         commands.extend(self.ui_preview_lightbox(&ctx));
+        commands.extend(self.ui_cleanup(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
@@ -209,6 +211,19 @@ impl App {
             ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
             ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
             ("Usage Report (Largest, Old Files, Changes)", "", Command::UsageReport),
+            ("Find Duplicate Files…", "", Command::Cleanup(CleanupTab::Duplicates)),
+            ("Find Similar Pictures…", "", Command::Cleanup(CleanupTab::Similar)),
+            (
+                "Clean Up Build Files & Caches…",
+                "",
+                Command::Cleanup(CleanupTab::Suggestions),
+            ),
+            (
+                "Find Empty Folders & Broken Links…",
+                "",
+                Command::Cleanup(CleanupTab::Leftovers),
+            ),
+            ("Manage Trash…", "", Command::Cleanup(CleanupTab::Trash)),
             ("Rotate Images Right", "", Command::ImageOp(ImageOp::RotateRight)),
             ("Rotate Images Left", "", Command::ImageOp(ImageOp::RotateLeft)),
             (

@@ -141,6 +141,18 @@ impl App {
             .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
             .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
             .enabled(self.current_dir().is_some())
+            .item(
+                "sparkles",
+                "Clean Up…",
+                "",
+                Command::Cleanup(crate::cleanup_ui::CleanupTab::Duplicates),
+            )
+            .item(
+                "trash",
+                "Manage Trash…",
+                "",
+                Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash),
+            )
             .separator()
             .item("folder-open", "Open", "Enter", Command::OpenSelection)
             .enabled(has_selection)

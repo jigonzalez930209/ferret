@@ -313,16 +313,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Performance**: parallel scanning with `folder-sizes.redb` cache reuse; cancel anytime.
 
 ### `v0.15.0` — Duplicates & Storage Cleanup
-- [ ] **Duplicate engine**: size → partial hash → full BLAKE3, hardlink-aware, cancelable.
-- [ ] **Duplicate review UI**: grouped results, preview, keep rules (newest, oldest, shortest path, in folder X).
-- [ ] **Replace with hardlinks/reflinks** option where supported.
-- [ ] **Similar images** (perceptual hash), optional.
-- [ ] **Cleanup suggestions**: `target/`, `node_modules/`, `__pycache__`, `.cache`, package caches with reclaimable size.
-- [ ] **Trash management**: view trash, restore, empty items older than N days.
-- [ ] **Empty folders & broken symlinks finder**.
-- [ ] **Trash-first deletion everywhere** with a summary of reclaimed space.
-- [ ] **Scheduled cleanup reminders** (opt-in).
-- [ ] **Tests**: duplicate detection correctness and safety of keep rules.
+> Shipped; still open: listing and restoring the trash is not available on macOS (the system offers no API for it); duplicates are previewed by revealing them in their folder rather than in the window itself.
+- [x] **Duplicate engine**: size → partial hash → full BLAKE3, hardlink-aware, cancelable.
+- [x] **Duplicate review UI**: grouped results, preview, keep rules (newest, oldest, shortest path, in folder X).
+- [x] **Replace with hardlinks/reflinks** option where supported.
+- [x] **Similar images** (perceptual hash), optional.
+- [x] **Cleanup suggestions**: `target/`, `node_modules/`, `__pycache__`, `.cache`, package caches with reclaimable size.
+- [x] **Trash management**: view trash, restore, empty items older than N days.
+- [x] **Empty folders & broken symlinks finder**.
+- [x] **Trash-first deletion everywhere** with a summary of reclaimed space.
+- [x] **Scheduled cleanup reminders** (opt-in).
+- [x] **Tests**: duplicate detection correctness and safety of keep rules.
 
 ### `v0.16.0` — Remote Filesystems & Resumable Transfers
 - [ ] **Remote VFS abstraction**: async trait in core, shared with archives.
