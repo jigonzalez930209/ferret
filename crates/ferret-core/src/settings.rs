@@ -193,6 +193,8 @@ pub struct Settings {
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
     pub show_hidden: bool,
+    /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
+    pub browse_archives: bool,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -278,6 +280,7 @@ impl Default for Settings {
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
             show_hidden: false,
+            browse_archives: true,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,

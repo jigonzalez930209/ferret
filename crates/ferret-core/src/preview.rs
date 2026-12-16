@@ -145,6 +145,31 @@ pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<
     if !meta.is_file() {
         return Err(Error::Invalid("special file cannot be previewed".into()));
     }
+    // An archive previews as the list of what is inside (top level).
+    if crate::archive::detect(path).is_some()
+        && let Ok(list) = crate::archive::list(path, None)
+    {
+        let mut entries: Vec<FolderEntry> = crate::archive::children(&list, "")
+            .into_iter()
+            .map(|e| FolderEntry {
+                items: e.is_dir.then(|| crate::archive::children(&list, &e.path).len() as u64),
+                name: e.name().to_owned(),
+                // Opening an entry from here opens the archive itself.
+                path: path.to_path_buf(),
+                is_dir: e.is_dir,
+                is_symlink: false,
+                size: e.size,
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| crate::entry::natural_cmp(&a.name, &b.name))
+        });
+        let items = entries.len() as u64;
+        entries.truncate(100);
+        return Ok(Preview::Folder { items, entries });
+    }
     if is_image(path) {
         if meta.len() > IMAGE_FILE_LIMIT {
             return Err(Error::Invalid("image too large to preview".into()));

@@ -11,6 +11,8 @@ impl App {
         let mut commands = Vec::new();
         let ctx = ui.ctx().clone();
         self.ui_copies(&ctx);
+        self.ui_archive_jobs(&ctx);
+        self.ui_compress(&ctx);
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
         commands.extend(self.ui_preview_lightbox(&ctx));
@@ -86,6 +88,18 @@ impl App {
                 "Copied with the Ferret copier.",
             ),
             PromptKind::MoveTo => ("Move To", "Destination folder", "Move", "Moved with the Ferret copier."),
+            PromptKind::ExtractTo => (
+                "Extract To",
+                "Destination folder",
+                "Extract",
+                "Created if it does not exist.",
+            ),
+            PromptKind::ArchivePassword => (
+                "Password Needed",
+                "Password",
+                "Unlock",
+                "This archive is encrypted. The password is kept until Ferret closes.",
+            ),
         };
         let error = prompt.error.clone();
         let action = NameDialog::new(title, label, &mut prompt.text)
@@ -216,6 +230,10 @@ impl App {
             ("Redo Rename", "Ctrl+Shift+Z", Command::Redo),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
             ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
+            ("Extract Here", "", Command::ExtractHere),
+            ("Extract To…", "", Command::ExtractTo),
+            ("Compress…", "", Command::CompressTo),
+            ("Test Archive", "", Command::TestArchive),
         ];
         // Show the keys the user actually has, not the defaults.
         let overrides = self.settings.keybindings.clone();

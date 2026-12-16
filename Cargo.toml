@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -51,6 +51,13 @@ sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 jiff = { version = "1", features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 tempfile = "3"
 redb = "5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "bzip2", "deflate64", "lzma", "xz", "aes-crypto", "time"] }
+tar = "0.4"
+flate2 = "1"
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "encoder", "xz"] }
+ruzstd = "0.9"
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["aes256", "bzip2", "util"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 # Disk-friendly profiles: no incremental state, no debug info (backtraces still show

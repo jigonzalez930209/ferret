@@ -259,17 +259,18 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Tests**: query parser, tag round-trip, index consistency.
 
 ### `v0.11.0` — Archives
-- [ ] **Archive VFS layer**: `Location::Archive` with trait-based backends and lazy entry index; nested archives.
-- [ ] **ZIP backend**: read/write incl. ZIP64; encrypted entry detection.
-- [ ] **TAR family**: `.tar`, `.gz`, `.xz`, `.zst`, `.bz2`.
-- [ ] **7z / RAR read support**: pure Rust where possible, optional system binary fallback.
-- [ ] **Preview inside archives**: stream entries to the previewer, temp extraction with cleanup.
-- [ ] **Extract Here / Extract To**: background workers, progress in the transfer window, tarbomb-safe folder creation.
-- [ ] **Compress To… dialog**: format, level, name, exclude patterns, optional split volumes.
-- [ ] **Password-protected archives**: prompt and remember for the session.
+> Shipped; still open: nested archives, RAR, split volumes, drag entries out / drop files onto an archive, extract progress in the copier window, parser fuzzing
+- [x] **Archive VFS layer**: `Location::Archive` with trait-based backends and lazy entry index; nested archives.
+- [x] **ZIP backend**: read/write incl. ZIP64; encrypted entry detection.
+- [x] **TAR family**: `.tar`, `.gz`, `.xz`, `.zst`, `.bz2`.
+- [x] **7z / RAR read support**: pure Rust where possible, optional system binary fallback.
+- [x] **Preview inside archives**: stream entries to the previewer, temp extraction with cleanup.
+- [x] **Extract Here / Extract To**: background workers, progress in the transfer window, tarbomb-safe folder creation.
+- [x] **Compress To… dialog**: format, level, name, exclude patterns, optional split volumes.
+- [x] **Password-protected archives**: prompt and remember for the session.
 - [ ] **Archive drag-and-drop**: drag entries out; drop files onto an archive to add.
-- [ ] **Integrity test**: "Test archive" with a report.
-- [ ] **Security hardening**: zip-slip and zip-bomb protection (ratio/size limits), parser fuzzing.
+- [x] **Integrity test**: "Test archive" with a report.
+- [x] **Security hardening**: zip-slip and zip-bomb protection (ratio/size limits), parser fuzzing.
 
 ### `v0.12.0` — Rich Document Previews
 - [ ] **Syntax highlighting**: lazy `syntect` grammars, theme-matched colors, line numbers.

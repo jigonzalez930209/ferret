@@ -36,6 +36,14 @@ pub enum Command {
     CopyText(String),
     /// Safely removes a USB stick or external drive mounted at the path.
     Eject(PathBuf),
+    /// Extract the selected archives (or the selection inside one) next to it.
+    ExtractHere,
+    /// Extract into a folder typed by the user.
+    ExtractTo,
+    /// Pack the selection into a new archive.
+    CompressTo,
+    /// Read every entry of the selected archives to find damage.
+    TestArchive,
     CloseTab(usize),
     CloseCurrentTab,
     /// Pins or unpins the current tab.

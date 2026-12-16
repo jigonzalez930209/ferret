@@ -190,7 +190,8 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
-        let can_up = self.tab().location.dir().and_then(Path::parent).is_some();
+        let can_up =
+            self.tab().location.dir().and_then(Path::parent).is_some() || self.tab().location.archive().is_some();
         let tb = self.settings.toolbar;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -402,6 +403,43 @@ impl App {
                                     }
                                 }
                                 if !last && path.parent().is_some() {
+                                    ui.label(RichText::new("/").color(t.text_muted));
+                                }
+                            }
+                        }
+                        Location::Archive(archive, inner) => {
+                            // Folder of the archive › archive › folders inside it.
+                            let mut crumbs: Vec<(String, Location)> = Vec::new();
+                            if let Some(parent) = archive.parent() {
+                                let label = parent
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| "/".into());
+                                crumbs.push((label, Location::Dir(parent.to_path_buf())));
+                            }
+                            let name = archive
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            crumbs.push((name, Location::Archive(archive.clone(), String::new())));
+                            let mut acc = String::new();
+                            for part in inner.split('/').filter(|p| !p.is_empty()) {
+                                if !acc.is_empty() {
+                                    acc.push('/');
+                                }
+                                acc.push_str(part);
+                                crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
+                            }
+                            let n = crumbs.len();
+                            for (i, (label, target)) in crumbs.into_iter().enumerate() {
+                                let last = i + 1 == n;
+                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                                let btn =
+                                    ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
+                                if !last && btn.clicked() {
+                                    commands.push(Command::Go(target));
+                                }
+                                if !last {
                                     ui.label(RichText::new("/").color(t.text_muted));
                                 }
                             }
@@ -851,6 +889,23 @@ impl App {
 
     /// Context menu for one or more selected items.
     pub fn item_menu_def(&self, entry: &Entry) -> Menu {
+        if self.tab().location.archive().is_some() {
+            // Inside an archive: open, and ways to get the files out.
+            let open = if entry.is_dir() {
+                Menu::new().item("folder-open", "Open", "Enter", Command::Open(entry.path.clone()))
+            } else {
+                Menu::new().item(
+                    "external-link",
+                    "Open with Default App",
+                    "Enter",
+                    Command::Open(entry.path.clone()),
+                )
+            };
+            return open
+                .separator()
+                .item("package-open", "Extract Here", "", Command::ExtractHere)
+                .item("folder-output", "Extract To…", "", Command::ExtractTo);
+        }
         let selection = self.tab().selected_entries().into_iter().cloned().collect::<Vec<_>>();
         let actions = self.plugin_actions_for(&selection);
         let starred = self.settings.is_favorite(&entry.path);
@@ -923,6 +978,14 @@ impl App {
             );
         }
         m = m.item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
+        m = m.separator();
+        if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
+            m = m
+                .item("package-open", "Extract Here", "", Command::ExtractHere)
+                .item("folder-output", "Extract To…", "", Command::ExtractTo)
+                .item("shield-check", "Test Archive", "", Command::TestArchive);
+        }
+        m = m.item("package", "Compress…", "", Command::CompressTo);
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {

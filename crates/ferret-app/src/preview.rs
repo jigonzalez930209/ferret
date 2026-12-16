@@ -169,6 +169,26 @@ impl App {
             [one] => Some(one.clone()),
             _ => None,
         };
+        // Inside an archive, files are previewed from a temporary copy (folders are not).
+        let in_archive = self.tab().location.archive().map(|(a, _)| a.to_path_buf());
+        let target = match (&in_archive, target) {
+            // Big entries are not unpacked just to preview them.
+            (Some(_), Some(t))
+                if self
+                    .tab()
+                    .shown()
+                    .iter()
+                    .any(|e| e.path == t && (e.is_dir() || e.size > 128 << 20)) =>
+            {
+                None
+            }
+            (_, t) => t,
+        };
+        let archive_job = in_archive.and_then(|a| {
+            let inner = crate::tab::archive_inner(&a, target.as_ref()?)?;
+            let password = self.archives.passwords.get(&a).cloned();
+            Some((a, inner, password))
+        });
         let dark = self.is_dark();
         if target == self.preview.path && dark == self.preview.dark {
             return;
@@ -192,6 +212,15 @@ impl App {
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
             let plugin = self.enabled_plugins().find(|p| p.previews(&ext)).cloned();
             self.preview.job = Some(worker::spawn("preview", self.waker.clone(), move |out, cancel| {
+                let path = match archive_job {
+                    Some((archive, inner, password)) => {
+                        match ferret_core::archive::materialize(&archive, &inner, password.as_deref()) {
+                            Ok(real) => real,
+                            Err(_) => return,
+                        }
+                    }
+                    None => path,
+                };
                 if let Some(loaded) = load(path, dark, plugin, cancel)
                     && !cancel.is_cancelled()
                 {

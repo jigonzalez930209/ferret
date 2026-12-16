@@ -35,6 +35,8 @@ pub enum PromptKind {
     NewFile,
     CopyTo,
     MoveTo,
+    ExtractTo,
+    ArchivePassword,
 }
 
 pub struct Prompt {
@@ -115,6 +117,10 @@ pub struct App {
     pub last_terminal_launch: Option<PathBuf>,
     /// The last drive asked to eject (tests check it; nothing is ejected under test).
     pub last_eject: Option<PathBuf>,
+    pub archives: crate::archive_ui::ArchiveState,
+    /// The last archive action started (tests check it; nothing runs under test).
+    pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
+    pub last_compress: Option<PathBuf>,
     /// The last unmounted device asked to open (tests check it).
     pub last_mount: Option<PathBuf>,
     mount_job: Option<Job<Result<PathBuf, String>>>,
@@ -243,6 +249,9 @@ impl App {
             last_window_launch: None,
             last_terminal_launch: None,
             last_eject: None,
+            archives: Default::default(),
+            last_archive_action: None,
+            last_compress: None,
             last_mount: None,
             mount_job: None,
             suppress_window_spawn,
@@ -288,7 +297,7 @@ impl App {
         self.tab_mut().reload(hidden, &favorites, &waker);
     }
 
-    fn reload_all(&mut self) {
+    pub(crate) fn reload_all(&mut self) {
         let hidden = self.settings.show_hidden;
         let favorites = self.settings.favorites.clone();
         for tab in &mut self.tabs {
@@ -723,6 +732,29 @@ impl App {
     }
 
     pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
+        // Inside an archive everything is read-only: say how to get the files out.
+        if self.tab().location.archive().is_some()
+            && matches!(
+                command,
+                Command::NewFolder
+                    | Command::NewFile
+                    | Command::Rename
+                    | Command::BatchRename
+                    | Command::Cut
+                    | Command::Copy
+                    | Command::Paste
+                    | Command::CopyTo
+                    | Command::MoveTo
+                    | Command::Trash
+                    | Command::DeletePermanently
+                    | Command::CompressTo
+                    | Command::SetLabel(_)
+            )
+        {
+            self.toasts
+                .info("Archives are read-only here: use Extract Here or Extract To… to get files out");
+            return;
+        }
         match command {
             Command::Go(Location::Dir(path)) if self.volumes.iter().any(|v| v.unmounted && v.mount == path) => {
                 self.mount_and_open(path);
@@ -762,6 +794,21 @@ impl App {
                     tab.go(next, false);
                     self.restore_view();
                     self.reload_current();
+                }
+            }
+            Command::Up if self.tab().location.archive().is_some() => {
+                if let Some((archive, inner)) = self.tab().location.archive() {
+                    let archive = archive.to_path_buf();
+                    let up = match inner.rsplit_once('/') {
+                        Some((parent, _)) => Location::Archive(archive, parent.to_owned()),
+                        None if !inner.is_empty() => Location::Archive(archive, String::new()),
+                        None => {
+                            let parent = archive.parent().map(Path::to_path_buf).unwrap_or_default();
+                            self.tab_mut().select_after_load = Some(archive);
+                            Location::Dir(parent)
+                        }
+                    };
+                    self.navigate(up);
                 }
             }
             Command::Up => {
@@ -889,6 +936,10 @@ impl App {
                     rename: false,
                 });
             }
+            Command::ExtractHere => self.extract_here(),
+            Command::ExtractTo => self.extract_to_prompt(),
+            Command::CompressTo => self.open_compress(),
+            Command::TestArchive => self.test_archives(),
             Command::CopyText(text) => {
                 ctx.copy_text(text.clone());
                 self.toasts.info(format!("Copied {text}"));
@@ -1284,8 +1335,21 @@ impl App {
     /// from the listing, so no file-system call happens here.
     pub fn open(&mut self, path: PathBuf) {
         let is_dir = self.tab().shown().iter().find(|e| e.path == path).map(|e| e.is_dir());
+        if let Some((archive, _)) = self.tab().location.archive() {
+            let archive = archive.to_path_buf();
+            let inner = crate::tab::archive_inner(&archive, &path).unwrap_or_default();
+            if is_dir == Some(true) {
+                self.navigate(Location::Archive(archive, inner));
+            } else {
+                self.open_archive_entry(archive, inner);
+            }
+            return;
+        }
         if is_dir == Some(true) {
             self.navigate(Location::Dir(path));
+        } else if self.settings.browse_archives && ferret_core::archive::detect(&path).is_some() {
+            // Archives open like folders (read-only); "Open with Default App" still works.
+            self.navigate(Location::Archive(path, String::new()));
         } else {
             self.open_default(&path);
         }
@@ -1334,6 +1398,11 @@ impl App {
 
     pub fn submit_prompt(&mut self) {
         let Some(prompt) = self.prompt.take() else { return };
+        match prompt.kind {
+            PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
+            PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
+            _ => {}
+        }
         let Some(dir) = self.current_dir() else { return };
         let text = prompt.text.trim().to_owned();
         match prompt.kind {
@@ -1359,6 +1428,7 @@ impl App {
                     }
                 });
             }
+            PromptKind::ExtractTo | PromptKind::ArchivePassword => {}
             PromptKind::CopyTo | PromptKind::MoveTo => {
                 let dest = PathBuf::from(&text);
                 if !dest.is_dir() {
@@ -1454,6 +1524,7 @@ impl App {
         while let Ok(v) = self.volume_changes.try_recv() {
             self.volumes = v;
         }
+        self.poll_archives();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {

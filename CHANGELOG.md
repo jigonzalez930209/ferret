@@ -6,6 +6,20 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- **Browse archives like folders** (read-only): `.zip` (and `.jar`, `.epub`, `.cbz`), `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst` and `.7z`. Double-click an archive to enter it; the breadcrumb shows *folder / archive / inside*, Up leaves it and selects the archive. Pure Rust, no external tools (new `ferret-core::archive`).
+- **Open and preview files inside archives**: they are unpacked to a private temporary folder first (entries over 128 MB are not unpacked just to preview). Selecting an archive previews its top-level contents.
+- **Extract Here / Extract To…** from the context menu and the command palette, for whole archives or the selection inside one. *Extract Here* never spills: an archive with several top-level items gets its own folder.
+- **Compress…**: ZIP, TAR.GZ, TAR.XZ or TAR, four compression levels, and "leave out" patterns (`*.log, node_modules`). Written to a temporary file and renamed into place when complete.
+- **Test Archive**: reads every entry (with CRC checks) and reports damaged ones.
+- **Encrypted archives**: ZIP (ZipCrypto and AES) and 7z ask for the password and remember it until Ferret closes; a wrong password asks again.
+- **Progress cards** for extract / compress / test jobs in the bottom-left corner, with a cancel button.
+- **Hardened extraction**: names that escape the target (`../`, absolute paths, drive letters) are refused, links and devices in archives are never recreated, files are never written through a planted link, and zip bombs stop at an expansion ratio, entry count and total size limit.
+- Setting `browse_archives` (on by default) to open archives with the default app instead.
+
 ### Changed
 
 - **Copier redesign**: a large percentage and progress bar that changes color by state (running, paused, waiting, done, failed), From/To lines that stay readable, four stat tiles (speed, average, elapsed, files), a filled speed chart with its peak, the current file with its own bar, status icons in the file list, a conflict card that compares both files and puts the four choices in one row, and *Open Folder* when the copy is done.

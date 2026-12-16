@@ -28,8 +28,17 @@ sysinfo.workspace = true
 jiff.workspace = true
 redb.workspace = true
 tempfile.workspace = true
+zip.workspace = true
+tar.workspace = true
+flate2.workspace = true
+bzip2.workspace = true
+lzma-rust2.workspace = true
+ruzstd.workspace = true
+sevenz-rust2.workspace = true
 
 [dev-dependencies]
+zip.workspace = true
+tar.workspace = true
 
 [lints]
 workspace = true

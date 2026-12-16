@@ -18,6 +18,9 @@ pub enum Location {
     Starred,
     /// Windows-style My PC overview (quick places + devices).
     MyPc,
+    /// Inside an archive file, read-only: the archive and a folder in it (`""` = top,
+    /// `a/b` with `/`). Entries carry virtual paths `archive/inner/name`.
+    Archive(PathBuf, String),
 }
 
 impl Location {
@@ -42,8 +45,96 @@ impl Location {
             Self::Recent => "Recent".into(),
             Self::Starred => "Starred".into(),
             Self::MyPc => "My PC".into(),
+            Self::Archive(archive, inner) => {
+                let name = archive
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                match inner.rsplit('/').next() {
+                    Some(last) if !inner.is_empty() => last.to_owned(),
+                    _ => name,
+                }
+            }
         }
     }
+
+    /// The archive and folder in it, when inside one.
+    pub fn archive(&self) -> Option<(&Path, &str)> {
+        match self {
+            Self::Archive(a, inner) => Some((a, inner)),
+            _ => None,
+        }
+    }
+}
+
+/// The entry name inside an archive for a virtual path `archive/inner/name`.
+pub fn archive_inner(archive: &Path, virtual_path: &Path) -> Option<String> {
+    let rel = virtual_path.strip_prefix(archive).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Archive listings, kept while the archive file does not change.
+type Listing = std::sync::Arc<Vec<ferret_core::archive::ArchiveEntry>>;
+static ARCHIVES: std::sync::Mutex<Vec<(PathBuf, Option<std::time::SystemTime>, Listing)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The archive's entries (cached), or a message for the error view.
+pub fn archive_listing(archive: &Path, password: Option<&str>) -> Result<Listing, ferret_core::archive::ArchiveError> {
+    let stamp = std::fs::metadata(archive).and_then(|m| m.modified()).ok();
+    if let Ok(cache) = ARCHIVES.lock()
+        && let Some((_, _, list)) = cache.iter().find(|(p, t, _)| p == archive && *t == stamp)
+    {
+        return Ok(list.clone());
+    }
+    let list = std::sync::Arc::new(ferret_core::archive::list(archive, password)?);
+    if let Ok(mut cache) = ARCHIVES.lock() {
+        cache.retain(|(p, _, _)| p != archive);
+        // A handful of recent archives is plenty.
+        if cache.len() >= 8 {
+            cache.remove(0);
+        }
+        cache.push((archive.to_path_buf(), stamp, list.clone()));
+    }
+    Ok(list)
+}
+
+/// Entries shown for a folder inside an archive.
+pub fn archive_entries(archive: &Path, inner: &str, password: Option<&str>) -> Result<Vec<Entry>, String> {
+    let list = archive_listing(archive, password).map_err(|e| e.to_string())?;
+    let base = if inner.is_empty() {
+        archive.to_path_buf()
+    } else {
+        archive.join(inner)
+    };
+    let children = ferret_core::archive::children(&list, inner);
+    Ok(children
+        .iter()
+        .map(|e| {
+            let name = e.name().to_owned();
+            let items = e
+                .is_dir
+                .then(|| ferret_core::archive::children(&list, &e.path).len() as u64);
+            Entry {
+                hidden: name.starts_with('.'),
+                path: base.join(&name),
+                name,
+                kind: if e.is_dir {
+                    ferret_core::entry::EntryKind::Dir
+                } else {
+                    ferret_core::entry::EntryKind::File
+                },
+                is_symlink: false,
+                size: if e.is_dir { 0 } else { e.size },
+                items,
+                total: e.is_dir.then_some(e.size),
+                modified: e.modified,
+            }
+        })
+        .collect())
 }
 
 pub enum ListMsg {
@@ -67,6 +158,8 @@ pub struct Rename {
 
 pub struct Tab {
     pub location: Location,
+    /// Password for the archive this tab is inside, for this session only.
+    pub archive_password: Option<String>,
     pub back: Vec<Location>,
     pub forward: Vec<Location>,
     pub entries: Vec<Entry>,
@@ -99,6 +192,7 @@ impl Tab {
     pub fn new(location: Location, view: ViewMode) -> Self {
         Self {
             location,
+            archive_password: None,
             back: Vec::new(),
             forward: Vec::new(),
             entries: Vec::new(),
@@ -157,6 +251,7 @@ impl Tab {
             return;
         }
         let favorites = favorites.to_vec();
+        let password = self.archive_password.clone();
         self.sized = false;
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
             let result = match &location {
@@ -170,6 +265,7 @@ impl Tab {
                     .filter_map(|p| Entry::from_path(p, true).ok())
                     .collect()),
                 Location::MyPc => Ok(Vec::new()),
+                Location::Archive(archive, inner) => archive_entries(archive, inner, password.as_deref()),
             };
             out.send(ListMsg::Loaded(result));
         }));
