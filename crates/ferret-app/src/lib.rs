@@ -12,6 +12,7 @@ pub mod commands;
 pub mod copier;
 pub mod details;
 pub mod dnd;
+pub mod floating;
 pub mod fonts;
 pub mod lightbox;
 pub mod map;
