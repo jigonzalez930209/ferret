@@ -248,6 +248,13 @@ impl App {
                 Command::TogglePreview,
             )
             .toggle("panel-left", "Sidebar", "F9", self.sidebar, Command::ToggleSidebar)
+            .toggle(
+                "columns-2",
+                "Split Folders",
+                "F3",
+                self.other.is_some(),
+                Command::ToggleSplit,
+            )
             .separator()
             .item("zoom-in", "Zoom In", "Ctrl++", Command::ZoomIn)
             .item("zoom-out", "Zoom Out", "Ctrl+-", Command::ZoomOut)
