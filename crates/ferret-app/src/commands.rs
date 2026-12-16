@@ -211,7 +211,14 @@ pub fn bindings() -> Vec<Binding> {
         b("prev_tab", "Previous tab", G, cs, Key::Tab, Command::PrevTab),
         b("next_tab", "Next tab", G, ctrl, Key::Tab, Command::NextTab),
         b("palette", "Command palette", G, ctrl, Key::K, Command::CommandPalette),
-        b("palette_alt", "Command palette", G, cs, Key::P, Command::CommandPalette),
+        b(
+            "palette_alt",
+            "Command palette (alternate key)",
+            G,
+            cs,
+            Key::P,
+            Command::CommandPalette,
+        ),
         b(
             "lightbox",
             "Expand preview in lightbox",
@@ -320,12 +327,19 @@ pub fn bindings() -> Vec<Binding> {
             Command::DeletePermanently,
         ),
         b("trash", "Move to trash", L, none, Key::Delete, Command::Trash),
-        b("label_clear", "Clear label", L, ca, Key::Num0, Command::SetLabel(None)),
+        b(
+            "label_clear",
+            "Clear label",
+            L,
+            none,
+            Key::Num0,
+            Command::SetLabel(None),
+        ),
         b(
             "label_red",
             "Label: Red",
             L,
-            ca,
+            none,
             Key::Num1,
             Command::SetLabel(Some("red".into())),
         ),
@@ -333,7 +347,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_orange",
             "Label: Orange",
             L,
-            ca,
+            none,
             Key::Num2,
             Command::SetLabel(Some("orange".into())),
         ),
@@ -341,7 +355,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_yellow",
             "Label: Yellow",
             L,
-            ca,
+            none,
             Key::Num3,
             Command::SetLabel(Some("yellow".into())),
         ),
@@ -349,7 +363,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_green",
             "Label: Green",
             L,
-            ca,
+            none,
             Key::Num4,
             Command::SetLabel(Some("green".into())),
         ),
@@ -357,7 +371,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_blue",
             "Label: Blue",
             L,
-            ca,
+            none,
             Key::Num5,
             Command::SetLabel(Some("blue".into())),
         ),
@@ -365,7 +379,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_purple",
             "Label: Purple",
             L,
-            ca,
+            none,
             Key::Num6,
             Command::SetLabel(Some("purple".into())),
         ),
@@ -373,7 +387,7 @@ pub fn bindings() -> Vec<Binding> {
             "label_gray",
             "Label: Gray",
             L,
-            ca,
+            none,
             Key::Num7,
             Command::SetLabel(Some("gray".into())),
         ),
@@ -477,17 +491,48 @@ pub fn effective(binding: &Binding, overrides: &BTreeMap<String, String>) -> (Mo
         .unwrap_or((binding.mods, binding.key))
 }
 
-/// The other binding that already uses `(mods, key)` in a scope that can clash with `id`
-/// (the global scope clashes with everything).
+/// Whether pressing `pressed` would trigger a binding of `pattern`, the way egui matches
+/// shortcuts: Ctrl/Cmd must be equal, Alt and Shift of the pattern must be held, extra
+/// Alt / Shift are ignored.
+pub fn triggers(pattern: Modifiers, pressed: Modifiers) -> bool {
+    pressed.matches_logically(pattern)
+}
+
+/// The other binding that `(mods, key)` would clash with in a scope that can clash with
+/// `id` (the global scope clashes with everything): the same key, and either chord
+/// would also fire the other one.
 pub fn conflict(id: &str, mods: Modifiers, key: Key, overrides: &BTreeMap<String, String>) -> Option<Binding> {
     let all = bindings();
-    let scope = all.iter().find(|b| b.id == id)?.scope;
-    all.into_iter().find(|other| {
-        !other.alias
-            && other.id != id
-            && (other.scope == scope || other.scope == Scope::Global || scope == Scope::Global)
-            && effective(other, overrides) == (mods, key)
-    })
+    // The order keys are tried in: global bindings first, then the list's.
+    let order = |b: &Binding| {
+        let idx = all
+            .iter()
+            .position(|x| x.id == b.id && x.command == b.command)
+            .unwrap_or(0);
+        (b.scope != Scope::Global, idx)
+    };
+    let me = all.iter().find(|b| b.id == id)?.clone();
+    let my_pos = order(&me);
+    all.iter()
+        .find(|other| {
+            if other.alias || other.id == id || other.command == me.command {
+                return false;
+            }
+            if !(other.scope == me.scope || other.scope == Scope::Global || me.scope == Scope::Global) {
+                return false;
+            }
+            let (om, ok) = effective(other, overrides);
+            if ok != key {
+                return false;
+            }
+            // Whichever binding is tried first fires for the other's chord too.
+            if order(other) < my_pos {
+                triggers(om, mods)
+            } else {
+                triggers(mods, om)
+            }
+        })
+        .cloned()
 }
 
 fn keymap(scope: Scope, overrides: &BTreeMap<String, String>) -> Keymap<Command> {
@@ -534,6 +579,31 @@ mod tests {
             assert_eq!(parse_shortcut(&text), Some((b.mods, b.key)), "{} = {text}", b.id);
         }
         assert_eq!(parse_shortcut("Ctrl+Nope"), None);
+    }
+
+    /// Bindings are tried in order (global, then list); a key must reach its own
+    /// binding and not an earlier one that egui's logical matching also accepts.
+    #[test]
+    fn no_default_shortcut_is_shadowed_by_an_earlier_one() {
+        let all = bindings();
+        let ordered: Vec<&Binding> = all
+            .iter()
+            .filter(|b| b.scope == Scope::Global)
+            .chain(all.iter().filter(|b| b.scope == Scope::List))
+            .collect();
+        for (i, b) in ordered.iter().enumerate() {
+            if let Some(earlier) = ordered[..i]
+                .iter()
+                .find(|a| a.key == b.key && a.command != b.command && triggers(a.mods, b.mods))
+            {
+                panic!(
+                    "{} ({}) is shadowed by {}",
+                    b.id,
+                    format_shortcut(b.mods, b.key),
+                    earlier.id
+                );
+            }
+        }
     }
 
     #[test]

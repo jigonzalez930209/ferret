@@ -113,6 +113,8 @@ pub struct App {
     pub anim: crate::anim::Animations,
     pub last_window_launch: Option<PathBuf>,
     pub last_terminal_launch: Option<PathBuf>,
+    /// The last drive asked to eject (tests check it; nothing is ejected under test).
+    pub last_eject: Option<PathBuf>,
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
@@ -237,6 +239,7 @@ impl App {
             anim: crate::anim::Animations::default(),
             last_window_launch: None,
             last_terminal_launch: None,
+            last_eject: None,
             suppress_window_spawn,
             update: None,
             auto_update: None,
@@ -851,6 +854,7 @@ impl App {
             Command::OpenInTerminal(path) => self.open_in_terminal(path),
             Command::Eject(mount) => {
                 let name = mount.display().to_string();
+                self.last_eject = Some(mount.clone());
                 if self.suppress_window_spawn {
                     return;
                 }
@@ -1513,6 +1517,32 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // While Settings › Shortcuts waits for a new key, the key belongs to it alone:
+        // take it out of the input so neither the dialog (Esc) nor anything else sees it.
+        let capture_id = egui::Id::unique("shortcut-capture");
+        if self.settings_open && ctx.data(|d| d.get_temp::<String>(capture_id)).is_some() {
+            let pressed = ctx.input_mut(|i| {
+                let key = i.events.iter().find_map(|e| match e {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                });
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)));
+                if let Some((key, _)) = key {
+                    i.keys_down.remove(&key);
+                }
+                key
+            });
+            if let Some(pressed) = pressed {
+                ctx.data_mut(|d| d.insert_temp(capture_id.with("key"), pressed));
+            }
+            return;
+        }
         let modal =
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
         if modal {

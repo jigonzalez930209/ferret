@@ -58,7 +58,7 @@ fn place_row_with_sense(
 ) -> egui::Response {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT * density_factor(ui.ctx())).max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     let radius = crisol::style::get(ui.ctx()).control();
     if selected {
@@ -87,7 +87,7 @@ fn place_row_with_sense(
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT * density_factor(ui.ctx())).max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let radius = crisol::style::get(ui.ctx()).control();
     let fill = if response.hovered() {
@@ -761,7 +761,7 @@ impl App {
         let selected = current == Some(v.mount.as_path());
         let w = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
-        let radius = egui::CornerRadius::same(7);
+        let radius = crisol::style::get(ui.ctx()).container();
 
         crate::mypc::paint_card_shadow(ui.painter(), rect, radius, dark);
         let bg = if selected {
@@ -854,16 +854,13 @@ impl App {
 
     pub fn ui_tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
+        let pinned: Vec<bool> = self.tabs.iter().map(|t| t.pinned).collect();
         let labels: Vec<(String, bool, bool)> = self
             .tabs
             .iter()
             .map(|t| {
                 (
-                    if t.pinned {
-                        format!("● {}", t.location.label())
-                    } else {
-                        t.location.label()
-                    },
+                    t.location.label(),
                     t.view == ferret_core::settings::ViewMode::Map,
                     t.location == Location::MyPc,
                 )
@@ -872,8 +869,11 @@ impl App {
         // A map tab says so with its icon.
         let items: Vec<TabItem<'_>> = labels
             .iter()
-            .map(|(l, map, mypc)| {
-                let icon = if *map {
+            .zip(&pinned)
+            .map(|((l, map, mypc), pinned)| {
+                let icon = if *pinned {
+                    "pin"
+                } else if *map {
                     "chart-pie"
                 } else if *mypc {
                     "monitor"

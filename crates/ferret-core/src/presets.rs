@@ -58,7 +58,7 @@ impl Preset {
         let mut out = Vec::new();
         let mut line = |name: &str, a: String, b: String| {
             if a != b {
-                out.push(format!("{name}: {a} → {b}"));
+                out.push(format!("{name}: {a} -> {b}"));
             }
         };
         line(

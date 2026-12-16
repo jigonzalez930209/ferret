@@ -21,9 +21,8 @@ const TILE: Vec2 = Vec2::new(112.0, 118.0);
 
 /// Height of a list row: 28 points, taller when the text is larger.
 fn list_row(ctx: &egui::Context) -> f32 {
-    (LIST_ROW * crate::chrome::density_factor(ctx))
-        .round()
-        .max((crate::fonts::size(ctx, 13.0) * 2.15).round())
+    // The density scales the row, including the floor that keeps large text readable.
+    (LIST_ROW.max(crate::fonts::size(ctx, 13.0) * 2.15) * crate::chrome::density_factor(ctx)).round()
 }
 
 /// Size of a grid tile: grows with larger text so two lines of name still fit.
@@ -309,7 +308,8 @@ impl App {
             let q = tab.filter.clone();
             tab.start_search(q, hidden, &waker);
         }
-        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Esc makes the field lose focus in the same frame, so check both.
+        if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             tab.filter.clear();
             tab.search = None;
             tab.refilter();

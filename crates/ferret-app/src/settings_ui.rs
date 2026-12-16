@@ -614,7 +614,7 @@ impl App {
                                     let badge = if ver == &entry.version {
                                         format!("Installed {ver}")
                                     } else {
-                                        format!("Update {ver} → {}", entry.version)
+                                        format!("Update {ver} -> {}", entry.version)
                                     };
                                     Badge::new(&badge).tone(Tone::Accent).show(ui);
                                 }
@@ -908,18 +908,13 @@ impl App {
                 .size(crate::fonts::size(ui.ctx(), 11.5)),
         );
         ui.add_space(4.0);
-        // The key pressed while capturing (Esc cancels).
-        let pressed = capturing.as_ref().and_then(|_| {
-            ui.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } => Some((*key, *modifiers)),
-                    _ => None,
-                })
+        // The key pressed while capturing (Esc cancels), taken from the input by
+        // `App::keyboard` before the dialog could react to it.
+        let pressed: Option<(egui::Key, egui::Modifiers)> = capturing.as_ref().and_then(|_| {
+            ctx.data_mut(|d| {
+                let key = d.get_temp::<(egui::Key, egui::Modifiers)>(capture_id.with("key"));
+                d.remove::<(egui::Key, egui::Modifiers)>(capture_id.with("key"));
+                key
             })
         });
         let mut message: Option<String> = ctx.data(|d| d.get_temp(capture_id.with("msg")));

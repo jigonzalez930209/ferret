@@ -265,7 +265,7 @@ impl App {
     ) {
         let t = theme::current(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let radius = CornerRadius::same(8);
+        let radius = crisol::style::get(ui.ctx()).container();
 
         paint_card_shadow(ui.painter(), rect, radius, dark);
         let bg = if response.hovered() { t.hover } else { t.surface_raised };
@@ -342,7 +342,7 @@ impl App {
         let t = theme::current(ui.ctx());
         let selected = self.selected_device.as_ref() == Some(&v.mount);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let radius = CornerRadius::same(10);
+        let radius = crisol::style::get(ui.ctx()).container();
 
         paint_card_shadow(ui.painter(), rect, radius, dark);
         let bg = if selected {
@@ -583,7 +583,7 @@ impl App {
                 // Summary card.
                 let card_w = ui.available_width();
                 let (card_rect, _) = ui.allocate_exact_size(vec2(card_w, 86.0), Sense::hover());
-                let radius = CornerRadius::same(8);
+                let radius = crisol::style::get(ui.ctx()).container();
                 paint_card_shadow(ui.painter(), card_rect, radius, dark);
                 ui.painter().rect(
                     card_rect,

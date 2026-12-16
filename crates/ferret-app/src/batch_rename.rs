@@ -254,7 +254,7 @@ fn preview_table(ui: &mut egui::Ui, plans: &[Plan]) {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     ui.label(RichText::new(&old).color(t.text_muted));
-                    ui.label("→");
+                    ui.label("->");
                     let color = if p.problem.is_some() { t.danger } else { t.text };
                     let mut text = RichText::new(&p.new_name).color(color);
                     if p.new_name != old {
