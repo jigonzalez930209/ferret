@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-16
+
+### Fixed
+
+- **Linux packages**: the AppImage's app metadata file is now named after the app's id, as the current AppImage tooling requires. This stopped the v0.18.0 Linux packages, so v0.18.0 was never published; 0.18.1 contains everything in 0.18.0.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added

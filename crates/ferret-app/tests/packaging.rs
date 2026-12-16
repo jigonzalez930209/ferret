@@ -92,9 +92,13 @@ fn linux_appstream_metadata_matches_appimage_convention() {
         "appdata.xml must reference ferret-rs.desktop"
     );
 
+    // appstreamcli (run by appimagetool) fails on a metainfo file not named after its
+    // component id, so every package installs it under that name.
+    assert!(appdata.contains("<id>io.github.jigonzalez930209.ferret</id>"));
     let pkg_sh = fs::read_to_string(root.join("scripts/package.sh")).unwrap();
+    assert!(pkg_sh.contains("share/metainfo/io.github.jigonzalez930209.ferret.appdata.xml"));
     assert!(
-        pkg_sh.contains("usr/share/metainfo/ferret-rs.appdata.xml"),
-        "scripts/package.sh must place ferret-rs.appdata.xml at usr/share/metainfo/ferret-rs.appdata.xml for appimagetool"
+        !pkg_sh.contains("metainfo/ferret-rs.appdata.xml"),
+        "the AppImage must not rename it after the desktop file"
     );
 }
