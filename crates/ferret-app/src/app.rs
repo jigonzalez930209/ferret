@@ -35,6 +35,10 @@ pub enum PromptKind {
     NewFile,
     CopyTo,
     MoveTo,
+    ExtractTo,
+    ArchivePassword,
+    ResizeImages,
+    ConvertImages,
 }
 
 pub struct Prompt {
@@ -82,16 +86,29 @@ pub struct App {
     pub details: Option<Details>,
     pub copies: Vec<CopyUi>,
     pub prompt: Option<Prompt>,
+    pub batch_rename: Option<crate::batch_rename::BatchRename>,
+    /// Finished rename batches, newest last (`Ctrl+Z` undoes the last).
+    pub undo_stack: Vec<crate::batch_rename::Applied>,
+    /// A shared copy of `settings.file_labels` that tabs filter with; rebuilt on change.
+    pub labels_arc: Arc<std::collections::BTreeMap<String, String>>,
+    pub redo_stack: Vec<crate::batch_rename::Applied>,
     pub confirm_delete: Option<Vec<PathBuf>>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
+    /// The theme being edited in Settings → Themes, applied live until saved.
+    pub theme_draft: Option<crate::theme_editor::Draft>,
     pub theme_errors: Vec<String>,
     theme_changes: Receiver<()>,
     pub plugins: Vec<Plugin>,
     pub plugin_errors: Vec<String>,
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
     pub plugin_output: Option<(String, String)>,
+    /// A plugin action waiting for the user to answer its permission request.
+    pub plugin_consent: Option<(String, String)>,
+    pub batch: Option<crate::plugin_v2::Batch>,
+    pub widgets: crate::plugin_v2::WidgetState,
+    pub automation: crate::automation_ui::AutomationState,
     pub plugin_catalog: plugins::CatalogState,
     pub toasts: Toasts,
     pub path_edit: Option<String>,
@@ -105,6 +122,39 @@ pub struct App {
     pub anim: crate::anim::Animations,
     pub last_window_launch: Option<PathBuf>,
     pub last_terminal_launch: Option<PathBuf>,
+    /// The last drive asked to eject (tests check it; nothing is ejected under test).
+    pub last_eject: Option<PathBuf>,
+    pub archives: crate::archive_ui::ArchiveState,
+    pub preview_tools: crate::preview_tools::PreviewTools,
+    pub lightbox: crate::lightbox::Lightbox,
+    pub image_jobs: Vec<crate::media_ui::ImageBatch>,
+    pub usage: crate::usage_ui::UsageState,
+    pub cleanup: crate::cleanup_ui::CleanupState,
+    pub remote: crate::remote_ui::RemoteState,
+    /// Commands behind toast buttons ("Open" on a drive just plugged in).
+    pub toast_actions: Vec<(crisol::components::ToastId, Command)>,
+    /// Details of the drive shown in My PC: its mount, then what lsblk and SMART say.
+    pub device_info: Option<(
+        PathBuf,
+        ferret_core::devices::DeviceInfo,
+        Option<ferret_core::devices::Health>,
+    )>,
+    device_info_job: Option<
+        Job<(
+            PathBuf,
+            ferret_core::devices::DeviceInfo,
+            Option<ferret_core::devices::Health>,
+        )>,
+    >,
+    reminded: bool,
+    /// Modification time of the folder in front, to notice changes made by other programs.
+    dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
+    /// The last archive action started (tests check it; nothing runs under test).
+    pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
+    pub last_compress: Option<PathBuf>,
+    /// The last unmounted device asked to open (tests check it).
+    pub last_mount: Option<PathBuf>,
+    mount_job: Option<Job<Result<PathBuf, String>>>,
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
@@ -140,7 +190,11 @@ impl App {
                 .open_tabs
                 .iter()
                 .filter(|t| t.location.is_dir())
-                .map(|t| Tab::new(Location::Dir(t.location.clone()), t.view))
+                .map(|t| {
+                    let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
+                    tab.pinned = t.pinned;
+                    tab
+                })
                 .collect();
             if restored.is_empty() {
                 let view = settings.view_for(&home);
@@ -174,6 +228,15 @@ impl App {
             config_dir.as_ref().map(|d| d.join("folder-sizes.redb"))
         };
         let sizes = crate::sizes::Sizes::start(index_path, waker.clone());
+        let thumb_dir = if suppress_window_spawn {
+            config_dir.as_ref().map(|d| d.join("thumbnails"))
+        } else {
+            ferret_core::thumbcache::ThumbCache::default_dir()
+        };
+        let thumb_disk = ferret_core::thumbcache::ThumbCache::new(
+            thumb_dir.unwrap_or_else(|| std::env::temp_dir().join("ferret-thumbnails")),
+            settings.thumb_cache_mb,
+        );
         let dnd_bus_dir = config_dir.as_ref().map(|d| d.join("dnd"));
         let dnd = crate::dnd::DndState::new(dnd_bus_dir, !suppress_window_spawn, waker.clone());
         let mut app = Self {
@@ -186,8 +249,8 @@ impl App {
             tabs,
             active,
             sidebar,
-            global_keys: commands::global_keymap(),
-            list_keys: commands::list_keymap(),
+            global_keys: commands::global_keymap_with(&settings.keybindings),
+            list_keys: commands::list_keymap_with(&settings.keybindings),
             user_places: places::user_places(),
             volumes: Vec::new(),
             volumes_job: None,
@@ -195,19 +258,28 @@ impl App {
             selected_device: None,
             clipboard: None,
             preview: PreviewState::default(),
-            thumbs: Thumbs::new(waker),
+            thumbs: Thumbs::new(waker, thumb_disk),
             details: None,
             copies: Vec::new(),
             prompt: None,
+            batch_rename: None,
+            undo_stack: Vec::new(),
+            labels_arc: Arc::default(),
+            redo_stack: Vec::new(),
             confirm_delete: None,
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,
+            theme_draft: None,
             theme_errors,
             plugins,
             plugin_errors,
             plugin_jobs: Vec::new(),
             plugin_output: None,
+            plugin_consent: None,
+            batch: None,
+            widgets: Default::default(),
+            automation: Default::default(),
             plugin_catalog: plugins::CatalogState::default(),
             toasts: Toasts::new(),
             path_edit: None,
@@ -220,6 +292,23 @@ impl App {
             anim: crate::anim::Animations::default(),
             last_window_launch: None,
             last_terminal_launch: None,
+            last_eject: None,
+            archives: Default::default(),
+            preview_tools: Default::default(),
+            lightbox: Default::default(),
+            image_jobs: Vec::new(),
+            usage: Default::default(),
+            cleanup: Default::default(),
+            remote: Default::default(),
+            toast_actions: Vec::new(),
+            device_info: None,
+            device_info_job: None,
+            reminded: false,
+            dir_stamp: None,
+            last_archive_action: None,
+            last_compress: None,
+            last_mount: None,
+            mount_job: None,
             suppress_window_spawn,
             update: None,
             auto_update: None,
@@ -232,6 +321,7 @@ impl App {
             dnd,
         };
         app.apply_appearance(ctx);
+        app.apply_plugin_policies();
         app.reload_current();
         app.refresh_volumes();
         app.start_auto_update();
@@ -263,11 +353,86 @@ impl App {
         self.tab_mut().reload(hidden, &favorites, &waker);
     }
 
-    fn reload_all(&mut self) {
+    pub(crate) fn reload_all(&mut self) {
         let hidden = self.settings.show_hidden;
         let favorites = self.settings.favorites.clone();
         for tab in &mut self.tabs {
             tab.reload(hidden, &favorites, &self.waker);
+        }
+    }
+
+    /// Opens a plugged-in device that is not mounted yet: mounts it in the background,
+    /// then navigates there (see `poll`).
+    fn mount_and_open(&mut self, device: PathBuf) {
+        let dev = device.to_string_lossy().into_owned();
+        self.last_mount = Some(device);
+        if self.suppress_window_spawn {
+            return;
+        }
+        self.toasts.info(format!("Mounting {dev}…"));
+        self.mount_job = Some(worker::spawn("mount", self.waker.clone(), move |out, _| {
+            out.send(ferret_core::platform::mount_device(&dev).map_err(|e| format!("Cannot open {dev}: {e}")));
+        }));
+    }
+
+    /// Starts reading the details of the drive at `vol` (lsblk, mount options, SMART).
+    pub(crate) fn load_device_info(&mut self, vol: &Volume) {
+        if self.device_info_job.is_some() || self.device_info.as_ref().is_some_and(|(m, _, _)| *m == vol.mount) {
+            return;
+        }
+        let vol = vol.clone();
+        self.device_info_job = Some(worker::spawn("device-info", self.waker.clone(), move |out, _| {
+            let info = ferret_core::devices::info(&vol);
+            // SMART reads the whole disk, not the partition.
+            let disk = ferret_core::platform::parent_disk(&info.device);
+            let health = ferret_core::devices::health(&disk);
+            out.send((vol.mount.clone(), info, health));
+        }));
+    }
+
+    /// Tabs showing a folder on a drive about to go away move to My PC.
+    pub fn leave_mount(&mut self, mount: &Path) {
+        for tab in &mut self.tabs {
+            if let Location::Dir(dir) = &tab.location
+                && dir.starts_with(mount)
+            {
+                tab.location = Location::MyPc;
+                tab.selected.clear();
+            }
+        }
+        if self.selected_device.as_deref() == Some(mount) {
+            self.selected_device = None;
+        }
+        // The folder watcher and listings of the active tab follow the new location.
+        if self.tab().location == Location::MyPc {
+            self.navigate(Location::MyPc);
+        }
+    }
+
+    /// A removable drive just appeared: say so, with a button to open it.
+    pub fn announce_plugged(&mut self, old: &[Volume], new: &[Volume]) {
+        if old.is_empty() || !self.settings.notify_devices {
+            return;
+        }
+        for v in ferret_core::devices::plugged_in(old, new) {
+            let (title, cmd) = if v.unmounted {
+                (
+                    format!("{} plugged in", v.label),
+                    Command::Go(Location::Dir(v.mount.clone())),
+                )
+            } else {
+                (
+                    format!("{} is ready", v.label),
+                    Command::Go(Location::Dir(v.mount.clone())),
+                )
+            };
+            let id = self.toasts.add(
+                Toast::new(ToastKind::Info, title)
+                    .description(format!("{} · {}", format::size(v.total), v.fs_type))
+                    .action("Open")
+                    .duration(8.0),
+            );
+            self.toast_actions.push((id, cmd));
         }
     }
 
@@ -301,7 +466,13 @@ impl App {
     /// the settings.
     pub fn apply_appearance(&mut self, ctx: &egui::Context) {
         let density = style::Density::from_setting(&self.settings.density);
-        let mut workbench = style::get(ctx).with_density(density);
+        let base = match self.settings.corner_style.as_str() {
+            "sharp" => style::WorkbenchStyle::sharp(),
+            "pill" => style::WorkbenchStyle::rounded(),
+            _ => style::WorkbenchStyle::default(),
+        };
+        let mut workbench = base.with_density(density);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows));
         workbench.text_scale = self.settings.text_scale();
         style::set(ctx, workbench);
         // The interface scale is the app's own setting: eframe's Ctrl+/- zoom would
@@ -318,13 +489,14 @@ impl App {
             .and_then(ferret_core::theme_file::parse_hex);
         self.theme
             .set_accent(ctx, accent.map(|[r, g, b]| Color32::from_rgb(r, g, b)));
+        let draft = self.theme_draft.as_ref().map(|d| themes::to_crisol(&d.as_theme()));
         let custom = self
             .settings
             .theme
             .strip_prefix("custom:")
             .and_then(|id| self.custom_themes.iter().find(|t| t.id == id))
             .map(themes::to_crisol);
-        self.theme.set_custom(ctx, custom);
+        self.theme.set_custom(ctx, draft.or(custom));
     }
 
     /// Sets the interface scale (percent), applies and saves it.
@@ -345,6 +517,35 @@ impl App {
         self.settings.text_size = percent;
         self.apply_appearance(ctx);
         self.save_settings();
+    }
+
+    /// Gives every tab the current color labels; cheap unless the labels changed.
+    fn sync_labels(&mut self) {
+        if *self.labels_arc != self.settings.file_labels {
+            self.labels_arc = Arc::new(self.settings.file_labels.clone());
+        }
+        for tab in &mut self.tabs {
+            if !Arc::ptr_eq(&tab.labels, &self.labels_arc) {
+                tab.labels = self.labels_arc.clone();
+                if !tab.filter.is_empty() {
+                    tab.refilter();
+                }
+            }
+        }
+    }
+
+    /// Applies `settings.keybindings` to the live keymaps.
+    pub fn rebuild_keymaps(&mut self) {
+        self.global_keys = commands::global_keymap_with(&self.settings.keybindings);
+        self.list_keys = commands::list_keymap_with(&self.settings.keybindings);
+    }
+
+    /// Re-reads the themes folder right away (the watcher would do it within a second).
+    pub fn reload_custom_themes(&mut self) {
+        let dir = self.themes_dir();
+        let (themes, errors) = themes::load_all(dir.as_deref());
+        self.custom_themes = themes;
+        self.theme_errors = errors;
     }
 
     pub fn set_builtin_theme(&mut self, ctx: &egui::Context, id: ThemeId) {
@@ -381,11 +582,34 @@ impl App {
     }
 
     /// Runs a blocking file operation on a worker.
-    fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
+    pub(crate) fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
         self.op_jobs
             .push(worker::spawn("op", self.waker.clone(), move |out, _| {
                 out.send(f());
             }));
+    }
+
+    /// Reloads the folder in front (and measures its sizes again, reusing the
+    /// unchanged subfolders) when another program changed it.
+    fn watch_current_dir(&mut self) {
+        let Some(dir) = self.current_dir() else {
+            self.dir_stamp = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        if let Some((d, _, at)) = &self.dir_stamp
+            && *d == dir
+            && now.duration_since(*at) < std::time::Duration::from_millis(1500)
+        {
+            return;
+        }
+        let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        let changed = matches!(&self.dir_stamp, Some((d, m, _)) if *d == dir && *m != mtime);
+        self.dir_stamp = Some((dir, mtime, now));
+        if changed && self.tab().loading.is_none() && self.tab().rename.is_none() {
+            self.sizes.forget();
+            self.reload_all();
+        }
     }
 
     pub(crate) fn current_dir(&self) -> Option<PathBuf> {
@@ -442,6 +666,7 @@ impl App {
                 t.location.dir().map(|d| settings::SavedTab {
                     location: d.to_path_buf(),
                     view: t.view,
+                    pinned: t.pinned,
                 })
             })
             .collect();
@@ -501,6 +726,9 @@ impl App {
         spec.verify = c.verify.then_some(c.hash);
         spec.conflict = c.conflict;
         spec.buffer_size = (c.buffer_kib.clamp(64, 64 * 1024) as usize) * 1024;
+        spec.resume = c.resume;
+        spec.retries = c.retries.min(10);
+        spec.limit = (c.limit_mb > 0).then(|| u64::from(c.limit_mb) * 1_000_000);
         self.copies
             .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
     }
@@ -647,7 +875,33 @@ impl App {
     }
 
     pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
+        // Inside an archive everything is read-only: say how to get the files out.
+        if self.tab().location.archive().is_some()
+            && matches!(
+                command,
+                Command::NewFolder
+                    | Command::NewFile
+                    | Command::Rename
+                    | Command::BatchRename
+                    | Command::Cut
+                    | Command::Copy
+                    | Command::Paste
+                    | Command::CopyTo
+                    | Command::MoveTo
+                    | Command::Trash
+                    | Command::DeletePermanently
+                    | Command::CompressTo
+                    | Command::SetLabel(_)
+            )
+        {
+            self.toasts
+                .info("Archives are read-only here: use Extract Here or Extract To… to get files out");
+            return;
+        }
         match command {
+            Command::Go(Location::Dir(path)) if self.volumes.iter().any(|v| v.unmounted && v.mount == path) => {
+                self.mount_and_open(path);
+            }
             Command::Go(location) => self.navigate(location),
             Command::Open(path) => self.open(path),
             Command::OpenSelection => {
@@ -685,6 +939,21 @@ impl App {
                     self.reload_current();
                 }
             }
+            Command::Up if self.tab().location.archive().is_some() => {
+                if let Some((archive, inner)) = self.tab().location.archive() {
+                    let archive = archive.to_path_buf();
+                    let up = match inner.rsplit_once('/') {
+                        Some((parent, _)) => Location::Archive(archive, parent.to_owned()),
+                        None if !inner.is_empty() => Location::Archive(archive, String::new()),
+                        None => {
+                            let parent = archive.parent().map(Path::to_path_buf).unwrap_or_default();
+                            self.tab_mut().select_after_load = Some(archive);
+                            Location::Dir(parent)
+                        }
+                    };
+                    self.navigate(up);
+                }
+            }
             Command::Up => {
                 if let Some(parent) = self.current_dir().and_then(|d| d.parent().map(Path::to_path_buf)) {
                     self.navigate(Location::Dir(parent));
@@ -713,11 +982,55 @@ impl App {
                 );
                 self.focus_path_edit = true;
             }
+            Command::Find if self.preview_tools.hovered && self.preview.loaded.is_some() => {
+                self.preview_tools.search.get_or_insert_with(String::new);
+            }
             Command::Find => self.focus_filter = true,
+            Command::CompareFiles => self.open_diff(),
             Command::NewTab => {
                 let location = self.tab().location.clone();
                 self.open_tab(location);
             }
+            Command::TogglePinTab => {
+                let tab = self.tab_mut();
+                tab.pinned = !tab.pinned;
+                self.sync_session_state();
+                self.save_settings();
+            }
+            Command::CloseOtherTabs | Command::CloseTabsToRight => {
+                let keep = self.active;
+                let right_only = command == Command::CloseTabsToRight;
+                let mut i = self.tabs.len();
+                while i > 0 {
+                    i -= 1;
+                    let skip = i == keep || self.tabs[i].pinned || (right_only && i < keep);
+                    if skip {
+                        continue;
+                    }
+                    let removed = self.tabs.remove(i);
+                    self.closed_tabs.push((removed.location, removed.view));
+                    if i < self.active {
+                        self.active -= 1;
+                    }
+                }
+                self.closed_tabs.truncate(16);
+                self.sync_session_state();
+                self.save_settings();
+            }
+            Command::MoveTabLeft | Command::MoveTabRight => {
+                let to = if command == Command::MoveTabLeft {
+                    self.active.checked_sub(1)
+                } else {
+                    Some(self.active + 1).filter(|n| *n < self.tabs.len())
+                };
+                if let Some(to) = to {
+                    self.tabs.swap(self.active, to);
+                    self.active = to;
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::DuplicateTab => {
                 let location = self.tab().location.clone();
                 let view = self.tab().view;
@@ -755,6 +1068,74 @@ impl App {
             Command::OpenInNewTab(path) => self.open_tab(Location::Dir(path)),
             Command::OpenInNewWindow(path) => self.open_in_new_window(path),
             Command::OpenInTerminal(path) => self.open_in_terminal(path),
+            Command::Eject(mount) => {
+                let name = mount.display().to_string();
+                self.last_eject = Some(mount.clone());
+                self.leave_mount(&mount);
+                if self.suppress_window_spawn {
+                    return;
+                }
+                self.toasts.info(format!("Ejecting {name}…"));
+                self.run_op(move || OpDone {
+                    result: ferret_core::platform::eject(&mount)
+                        .map(|()| format!("{name} can be removed safely"))
+                        .map_err(|e| {
+                            // Say who keeps it busy, so they can be closed.
+                            let who = ferret_core::devices::describe_holders(&ferret_core::devices::holders(&mount));
+                            if who.is_empty() {
+                                format!("Cannot eject {name}: {e}")
+                            } else {
+                                format!("Cannot eject {name}: {who}. Close them and try again.")
+                            }
+                        }),
+                    select: None,
+                    rename: false,
+                });
+            }
+            Command::ExtractHere => self.extract_here(),
+            Command::ExtractTo => self.extract_to_prompt(),
+            Command::CompressTo => self.open_compress(),
+            Command::TestArchive => self.test_archives(),
+            Command::ImageOp(op) => self.run_image_op(op),
+            Command::ResizeImages => self.resize_images_prompt(),
+            Command::ConvertImages => self.convert_images_prompt(),
+            Command::Cleanup(tab) => self.open_cleanup(tab),
+            Command::AutomationRules => self.open_rules(),
+            Command::ConnectServer(profile) => self.open_connect(profile),
+            Command::ConnectProfile(i) => {
+                if let Some(p) = self.settings.remote_profiles.get(i).cloned() {
+                    self.connect(p, None);
+                }
+            }
+            Command::ConnectDiscovered(uri) => {
+                self.open_connect(None);
+                if let Some(d) = &mut self.remote.dialog {
+                    d.profile = ferret_core::remote::Profile::parse(&uri).unwrap_or_default();
+                    d.address = uri;
+                }
+            }
+            Command::OpenDevice(uri, name) => self.connect_uri(uri, name, None),
+            Command::DisconnectServer(uri) => self.disconnect(uri),
+            Command::RemoveProfile(i) => self.remove_profile(i),
+            Command::UsageReport => {
+                if self.current_dir().is_some() {
+                    self.usage.open = true;
+                    if self.tab().view != ViewMode::Map {
+                        self.handle(ctx, Command::SetView(ViewMode::Map));
+                    }
+                }
+            }
+            Command::ToggleGallery => {
+                self.settings.gallery = !self.settings.gallery;
+                if self.settings.gallery && self.tab().view != ViewMode::Grid {
+                    self.handle(ctx, Command::SetView(ViewMode::Grid));
+                }
+                self.save_settings();
+            }
+            Command::CopyText(text) => {
+                ctx.copy_text(text.clone());
+                self.toasts.info(format!("Copied {text}"));
+            }
             Command::CloseTab(i) => self.close_tab(ctx, i),
             Command::CloseCurrentTab => self.close_tab(ctx, self.active),
             Command::SelectTab(i) => {
@@ -786,6 +1167,55 @@ impl App {
                     });
                 }
             }
+            Command::SetLabel(label) => {
+                let paths = self.tab().selected_paths();
+                if !paths.is_empty() {
+                    ferret_core::labels::set(&mut self.settings.file_labels, &paths, label.as_deref());
+                    self.save_settings();
+                }
+            }
+            Command::SaveFilterAsCollection => {
+                let query = self.tab().filter.trim().to_owned();
+                if query.is_empty() {
+                    self.toasts
+                        .info("Type a filter first (for example: ext:pdf size:>1MB), then save it.");
+                } else {
+                    let root = self.current_dir();
+                    let name: String = query.chars().take(28).collect();
+                    self.settings.collections.push(settings::Collection {
+                        name: name.clone(),
+                        query,
+                        root,
+                    });
+                    self.save_settings();
+                    self.toasts.success(format!("Saved smart collection \"{name}\""));
+                }
+            }
+            Command::RunCollection(i) => {
+                if let Some(c) = self.settings.collections.get(i).cloned() {
+                    let root = c
+                        .root
+                        .clone()
+                        .or_else(dirs::home_dir)
+                        .unwrap_or_else(|| PathBuf::from("/"));
+                    self.navigate(Location::Dir(root));
+                    let hidden = self.settings.show_hidden;
+                    let waker = self.waker.clone();
+                    let tab = self.tab_mut();
+                    tab.filter = c.query.clone();
+                    tab.start_search(c.query, hidden, &waker);
+                }
+            }
+            Command::RemoveCollection(i) => {
+                if i < self.settings.collections.len() {
+                    self.settings.collections.remove(i);
+                    self.save_settings();
+                }
+            }
+            Command::Undo => self.undo_last(),
+            Command::Redo => self.redo_last(),
+            Command::BatchRename => self.open_batch_rename(),
+            Command::Rename if self.tab().selected.len() > 1 => self.open_batch_rename(),
             Command::Rename => {
                 if let [entry] = self.tab().selected_entries().as_slice() {
                     let rename = Rename {
@@ -845,9 +1275,19 @@ impl App {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {
                     self.run_op(move || OpDone {
-                        result: ops::trash(&paths)
-                            .map(|()| format!("Moved {} to the trash", format::items(paths.len() as u64)))
-                            .map_err(|e| e.to_string()),
+                        result: {
+                            // Measured first: the summary says how much space it was.
+                            let bytes = ferret_core::cleanup::bytes_of(&paths, &worker::Cancel::new());
+                            ops::trash(&paths)
+                                .map(|()| {
+                                    format!(
+                                        "Moved {} ({}) to the trash",
+                                        format::items(paths.len() as u64),
+                                        format::size(bytes)
+                                    )
+                                })
+                                .map_err(|e| e.to_string())
+                        },
                         select: None,
                         rename: false,
                     });
@@ -922,6 +1362,17 @@ impl App {
                 }
                 self.settings.view = mode;
                 self.save_settings();
+            }
+            Command::ApplyViewToSubfolders => {
+                if let Some(dir) = self.current_dir() {
+                    let view = self.tab().view;
+                    if view != ViewMode::Map {
+                        self.settings.apply_view_to_subfolders(&dir, view);
+                        self.save_settings();
+                        self.toasts
+                            .info(format!("This view applies to all subfolders of {}", dir.display()));
+                    }
+                }
             }
             Command::SortBy(key) => {
                 if self.settings.sort_key == key {
@@ -1010,6 +1461,41 @@ impl App {
         }
     }
 
+    /// Selects, in this tab, what differs from the next tab's folder: files only here,
+    /// newer here, or of a different size. The toast tells what was found.
+    fn compare_with_next_tab(&mut self) {
+        use ferret_core::compare::{Diff, compare};
+        if self.tabs.len() < 2 {
+            self.toasts.info("Open a second tab to compare folders.");
+            return;
+        }
+        let other = (self.active + 1) % self.tabs.len();
+        let diffs = compare(&self.tabs[self.active].entries, &self.tabs[other].entries);
+        let count = |d: Diff| diffs.iter().filter(|(_, x)| *x == d).count();
+        let (only_here, only_there) = (count(Diff::OnlyLeft), count(Diff::OnlyRight));
+        let (newer, older, size) = (
+            count(Diff::LeftNewer),
+            count(Diff::RightNewer),
+            count(Diff::SizeDiffers),
+        );
+        let here: std::collections::BTreeSet<&str> = diffs
+            .iter()
+            .filter(|(_, d)| matches!(d, Diff::OnlyLeft | Diff::LeftNewer | Diff::SizeDiffers))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        let selected: std::collections::BTreeSet<PathBuf> = self.tabs[self.active]
+            .entries
+            .iter()
+            .filter(|e| here.contains(e.name.as_str()))
+            .map(|e| e.path.clone())
+            .collect();
+        self.tabs[self.active].selected = selected;
+        self.toasts.info(format!(
+            "Compared with tab {}: {only_here} only here, {only_there} only there, {newer} newer here, {older} newer there, {size} different size",
+            other + 1
+        ));
+    }
+
     fn open_tab(&mut self, location: Location) {
         let view = location
             .dir()
@@ -1027,6 +1513,10 @@ impl App {
             self.sync_session_state();
             self.save_settings();
             apply_window_action(ctx, WindowAction::Close);
+            return;
+        }
+        if self.tabs.get(i).is_some_and(|t| t.pinned) {
+            self.toasts.info("This tab is pinned. Unpin it to close it.");
             return;
         }
         if i < self.tabs.len() {
@@ -1047,8 +1537,21 @@ impl App {
     /// from the listing, so no file-system call happens here.
     pub fn open(&mut self, path: PathBuf) {
         let is_dir = self.tab().shown().iter().find(|e| e.path == path).map(|e| e.is_dir());
+        if let Some((archive, _)) = self.tab().location.archive() {
+            let archive = archive.to_path_buf();
+            let inner = crate::tab::archive_inner(&archive, &path).unwrap_or_default();
+            if is_dir == Some(true) {
+                self.navigate(Location::Archive(archive, inner));
+            } else {
+                self.open_archive_entry(archive, inner);
+            }
+            return;
+        }
         if is_dir == Some(true) {
             self.navigate(Location::Dir(path));
+        } else if self.settings.browse_archives && ferret_core::archive::detect(&path).is_some() {
+            // Archives open like folders (read-only); "Open with Default App" still works.
+            self.navigate(Location::Archive(path, String::new()));
         } else {
             self.open_default(&path);
         }
@@ -1097,6 +1600,13 @@ impl App {
 
     pub fn submit_prompt(&mut self) {
         let Some(prompt) = self.prompt.take() else { return };
+        match prompt.kind {
+            PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
+            PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
+            PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
+            PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
+            _ => {}
+        }
         let Some(dir) = self.current_dir() else { return };
         let text = prompt.text.trim().to_owned();
         match prompt.kind {
@@ -1122,6 +1632,10 @@ impl App {
                     }
                 });
             }
+            PromptKind::ExtractTo
+            | PromptKind::ArchivePassword
+            | PromptKind::ResizeImages
+            | PromptKind::ConvertImages => {}
             PromptKind::CopyTo | PromptKind::MoveTo => {
                 let dest = PathBuf::from(&text);
                 if !dest.is_dir() {
@@ -1154,18 +1668,18 @@ impl App {
         if rename.text.trim() == current || rename.text.trim().is_empty() {
             return;
         }
-        self.run_op(move || match ops::rename(&rename.path, &rename.text) {
-            Ok(path) => OpDone {
-                result: Ok(String::new()),
-                select: Some(path),
-                rename: false,
-            },
-            Err(e) => OpDone {
-                result: Err(e.to_string()),
-                select: None,
-                rename: false,
-            },
-        });
+        // A rename is one metadata call: done here so it can be recorded for undo.
+        match ops::rename(&rename.path, &rename.text) {
+            Ok(path) => {
+                ferret_core::labels::follow_move(&mut self.settings.file_labels, &rename.path, &path);
+                self.record_undo(vec![(rename.path.clone(), path.clone())]);
+                self.tab_mut().select_after_load = Some(path);
+                self.reload_current();
+            }
+            Err(e) => {
+                self.toasts.error(e.to_string());
+            }
+        }
     }
 
     pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
@@ -1215,7 +1729,41 @@ impl App {
             self.volumes_job = None;
         }
         while let Ok(v) = self.volume_changes.try_recv() {
-            self.volumes = v;
+            let old = std::mem::replace(&mut self.volumes, v);
+            let new = self.volumes.clone();
+            self.announce_plugged(&old, &new);
+        }
+        self.poll_archives();
+        self.poll_image_jobs();
+        self.poll_usage();
+        self.poll_cleanup();
+        self.poll_remote();
+        self.poll_batch();
+        self.poll_widgets();
+        self.poll_automation();
+        if let Some(job) = &self.device_info_job
+            && let Some(info) = job.drain().pop()
+        {
+            self.device_info = Some(info);
+            self.device_info_job = None;
+        }
+        if !std::mem::replace(&mut self.reminded, true) {
+            self.cleanup_reminder();
+        }
+        self.watch_current_dir();
+        if let Some(job) = &self.mount_job
+            && let Some(result) = job.drain().pop()
+        {
+            self.mount_job = None;
+            match result {
+                Ok(at) => {
+                    self.navigate(Location::Dir(at));
+                    self.refresh_volumes();
+                }
+                Err(e) => {
+                    self.toasts.error(e);
+                }
+            }
         }
         let mut finished = Vec::new();
         self.op_jobs.retain(|job| {
@@ -1302,6 +1850,35 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        // While Settings › Shortcuts waits for a new key, the key belongs to it alone:
+        // take it out of the input so neither the dialog (Esc) nor anything else sees it.
+        let capture_id = egui::Id::unique("shortcut-capture");
+        if self.settings_open && ctx.data(|d| d.get_temp::<String>(capture_id)).is_some() {
+            let pressed = ctx.input_mut(|i| {
+                let key = i.events.iter().find_map(|e| match e {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                });
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)));
+                if let Some((key, _)) = key {
+                    i.keys_down.remove(&key);
+                }
+                key
+            });
+            if let Some(pressed) = pressed {
+                ctx.data_mut(|d| d.insert_temp(capture_id.with("key"), pressed));
+            }
+            return;
+        }
+        if self.lightbox_keys(ctx) {
+            return;
+        }
         let modal =
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
         if modal {
@@ -1423,6 +2000,7 @@ impl eframe::App for App {
         self.keyboard(ctx);
         self.preview_follow_selection();
         self.sync_window_geometry(ctx);
+        self.sync_labels();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -1523,15 +2101,16 @@ fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>> {
     let spawned = std::thread::Builder::new()
         .name("ferret-volumes".into())
         .spawn(move || {
-            let key = |volumes: &[Volume]| -> Vec<(PathBuf, String, String)> {
+            let key = |volumes: &[Volume]| -> Vec<(PathBuf, String, String, bool)> {
                 volumes
                     .iter()
-                    .map(|v| (v.mount.clone(), v.label.clone(), v.fs_type.clone()))
+                    .map(|v| (v.mount.clone(), v.label.clone(), v.fs_type.clone(), v.unmounted))
                     .collect()
             };
             let mut last = key(&places::volumes());
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                // A plugged-in device shows up within a second.
+                std::thread::sleep(std::time::Duration::from_secs(1));
                 let now = places::volumes();
                 let now_key = key(&now);
                 if now_key != last {

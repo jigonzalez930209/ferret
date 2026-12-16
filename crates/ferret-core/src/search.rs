@@ -1,9 +1,11 @@
 //! Recursive name search, streamed in batches.
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::entry::Entry;
+use crate::query::Query;
 use crate::worker::{Cancel, Emitter};
 
 pub enum SearchMsg {
@@ -13,10 +15,27 @@ pub enum SearchMsg {
     Done,
 }
 
+/// Gives the color label of a path (for `tag:` in queries).
+pub type LabelOf = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
 /// Breadth-first search below `root` for names containing `query` (case-insensitive).
 /// Does not follow symlinked folders. Stops after `limit` matches.
 pub fn search(root: PathBuf, query: &str, show_hidden: bool, limit: usize, out: &Emitter<SearchMsg>, cancel: &Cancel) {
-    let q = query.to_lowercase();
+    search_with(root, query, show_hidden, limit, Arc::new(|_| None), out, cancel);
+}
+
+/// [`search`] with the full query language (`ext:`, `size:`, `modified:`, `tag:` …).
+pub fn search_with(
+    root: PathBuf,
+    query: &str,
+    show_hidden: bool,
+    limit: usize,
+    label_of: LabelOf,
+    out: &Emitter<SearchMsg>,
+    cancel: &Cancel,
+) {
+    let query = Query::parse(query);
+    let now = std::time::SystemTime::now();
     let mut queue = std::collections::VecDeque::from([root]);
     let mut batch = Vec::new();
     let mut found = 0usize;
@@ -37,8 +56,9 @@ pub fn search(root: PathBuf, query: &str, show_hidden: bool, limit: usize, out: 
             if item.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 queue.push_back(path.clone());
             }
-            if name.to_lowercase().contains(&q)
+            if query.matches_name(&name)
                 && let Ok(entry) = Entry::from_path(&path, false)
+                && query.matches(&entry, now, &*label_of)
             {
                 batch.push(entry);
                 found += 1;

@@ -214,6 +214,12 @@ impl App {
                     self.anim.ripple(rescan.rect.center(), t.accent, ui.input(|i| i.time));
                     commands.push(Command::Rescan);
                 }
+                let report = IconButton::new("clipboard-list", "Usage report: kinds, largest and old files, changes")
+                    .active(self.usage.open)
+                    .show(ui, &mut self.icons);
+                if report.clicked() {
+                    self.usage.open = !self.usage.open;
+                }
                 ui.add_space(4.0);
                 let (div, _) = ui.allocate_exact_size(vec2(1.0, 16.0), Sense::hover());
                 ui.painter()
@@ -333,6 +339,10 @@ impl App {
             });
         }
         ui.add_space(6.0);
+        if self.usage.open {
+            self.ui_usage_report(ui, &dir, commands);
+            return;
+        }
 
         let body = ui.available_rect_before_wrap();
         let legend_width = if body.width() > 760.0 {

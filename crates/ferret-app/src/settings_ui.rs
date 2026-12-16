@@ -6,7 +6,6 @@ use ferret_core::props::HashAlgo;
 use ferret_core::settings::{ConflictPolicy, TEXT_SIZES, UI_SCALES, ViewMode};
 
 use crate::app::{App, SettingsPage};
-use crate::commands::SHORTCUTS;
 use crate::themes;
 
 const PAGES: [(SettingsPage, &str, &str); 5] = [
@@ -120,7 +119,7 @@ impl App {
                             .show(ui, |ui| match self.settings_page {
                                 SettingsPage::Appearance => self.page_appearance(ui),
                                 SettingsPage::Plugins => self.page_plugins(ui),
-                                SettingsPage::Shortcuts => page_shortcuts(ui),
+                                SettingsPage::Shortcuts => self.page_shortcuts(ui),
                                 SettingsPage::Copy => self.page_copy(ui),
                                 SettingsPage::General => self.page_general(ui),
                             });
@@ -202,6 +201,35 @@ impl App {
             );
         }
         ui.add_space(8.0);
+        self.theme_editor_ui(ui);
+        ui.add_space(8.0);
+        Label::new("Shape and depth").size(Size::Sm).tone(Tone::Muted).show(ui);
+        ui.horizontal_wrapped(|ui| {
+            let corners = [
+                ("sharp".to_owned(), "Sharp".to_owned()),
+                ("rounded".to_owned(), "Rounded".to_owned()),
+                ("pill".to_owned(), "Pill".to_owned()),
+            ];
+            let labels: Vec<(usize, String)> = corners.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
+            let mut index = corners
+                .iter()
+                .position(|(k, _)| *k == self.settings.corner_style)
+                .unwrap_or(1);
+            if Select::new("Corners", &mut index, &labels).width(140.0).show(ui) {
+                self.settings.corner_style = corners.get(index).map(|c| c.0.clone()).unwrap_or_default();
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+            ui.add_space(16.0);
+            if Switch::new(&mut self.settings.flat_shadows)
+                .label("Flat (no shadows)")
+                .show(ui)
+            {
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+        });
+        ui.add_space(8.0);
         Label::new("Accent and density")
             .size(Size::Sm)
             .tone(Tone::Muted)
@@ -236,8 +264,8 @@ impl App {
             ui.add_space(16.0);
             let options = [
                 ("compact".to_owned(), "Compact".to_owned()),
-                ("default".to_owned(), "Default".to_owned()),
-                ("comfortable".to_owned(), "Comfortable".to_owned()),
+                ("default".to_owned(), "Cozy".to_owned()),
+                ("comfortable".to_owned(), "Spacious".to_owned()),
             ];
             let mut density = self.settings.density.clone();
             let labels: Vec<(usize, String)> = options.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
@@ -336,6 +364,21 @@ impl App {
                     .size(crate::fonts::size(ui.ctx(), 11.5))
                     .color(t.text_muted),
                 );
+                let available = ferret_plugins::sandbox::available();
+                let mut sandbox = self.settings.plugin_sandbox;
+                let label = if available {
+                    "Run plugins in a sandbox (read-only files, no internet unless allowed)"
+                } else {
+                    "Run plugins in a sandbox (needs bubblewrap, not found)"
+                };
+                if ui
+                    .add_enabled(available, egui::Checkbox::new(&mut sandbox, label))
+                    .changed()
+                {
+                    self.settings.plugin_sandbox = sandbox;
+                    self.save_settings();
+                    self.apply_plugin_policies();
+                }
                 ui.add_space(6.0);
                 if self.plugins.is_empty() {
                     ui.label(
@@ -346,6 +389,7 @@ impl App {
                 let plugins = self.plugins.clone();
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;
+                let mut grant_change: Option<(String, Vec<ferret_plugins::Permission>)> = None;
                 for p in &plugins {
                     let m = &p.manifest;
                     let removable = is_user_installed(p);
@@ -403,9 +447,55 @@ impl App {
                                         .color(t.text_muted),
                                 );
                             }
+                            let asked = m.consent_needed();
+                            if !asked.is_empty() {
+                                let decided = self.settings.plugin_grants.get(&m.id).cloned();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(if decided.is_some() {
+                                            "Allowed to:"
+                                        } else {
+                                            "Will ask to:"
+                                        })
+                                        .size(crate::fonts::size(ui.ctx(), 11.5))
+                                        .color(t.text_muted),
+                                    );
+                                    for perm in &asked {
+                                        let name = crate::plugin_v2::permission_name(*perm);
+                                        let mut on = decided.as_ref().is_some_and(|d| d.iter().any(|g| g == name));
+                                        if ui.checkbox(&mut on, perm.describe()).changed() {
+                                            let mut now: Vec<ferret_plugins::Permission> = asked
+                                                .iter()
+                                                .copied()
+                                                .filter(|p| {
+                                                    decided.as_ref().is_some_and(|d| {
+                                                        d.iter().any(|g| g == crate::plugin_v2::permission_name(*p))
+                                                    })
+                                                })
+                                                .collect();
+                                            if on {
+                                                now.push(*perm);
+                                            } else {
+                                                now.retain(|p| p != perm);
+                                            }
+                                            grant_change = Some((m.id.clone(), now));
+                                        }
+                                    }
+                                });
+                            }
                             let mut points = Vec::new();
                             for a in &m.actions {
-                                points.push(format!("menu: {}", a.title));
+                                let mut s = format!("menu: {}", a.title);
+                                if a.toolbar {
+                                    s.push_str(" (toolbar)");
+                                }
+                                if a.batch {
+                                    s.push_str(" (batch)");
+                                }
+                                points.push(s);
+                            }
+                            for w in &m.widgets {
+                                points.push(format!("widget: {}", w.title));
                             }
                             for pv in &m.previewers {
                                 points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
@@ -433,6 +523,9 @@ impl App {
                             .color(t.danger)
                             .size(crate::fonts::size(ui.ctx(), 11.5)),
                     );
+                }
+                if let Some((id, granted)) = grant_change {
+                    self.set_plugin_grants(&id, &granted);
                 }
                 if changed {
                     self.save_settings();
@@ -586,7 +679,7 @@ impl App {
                                     let badge = if ver == &entry.version {
                                         format!("Installed {ver}")
                                     } else {
-                                        format!("Update {ver} → {}", entry.version)
+                                        format!("Update {ver} -> {}", entry.version)
                                     };
                                     Badge::new(&badge).tone(Tone::Accent).show(ui);
                                 }
@@ -665,6 +758,60 @@ impl App {
         changed |= Select::new("Close when done", &mut self.settings.copy.auto_close_secs, &closes)
             .width(200.0)
             .show(ui);
+        let mut limits = vec![
+            (0u32, "No limit".to_owned()),
+            (1, "1 MB/s".to_owned()),
+            (5, "5 MB/s".to_owned()),
+            (10, "10 MB/s".to_owned()),
+            (25, "25 MB/s".to_owned()),
+            (50, "50 MB/s".to_owned()),
+            (100, "100 MB/s".to_owned()),
+        ];
+        let current = self.settings.copy.limit_mb;
+        if !limits.iter().any(|(mb, _)| *mb == current) {
+            limits.push((current, format!("{current} MB/s")));
+        }
+        changed |= Select::new("Speed limit", &mut self.settings.copy.limit_mb, &limits)
+            .width(200.0)
+            .show(ui);
+        let retries = [
+            (0u32, "Don't retry".to_owned()),
+            (1, "Once".to_owned()),
+            (3, "3 times".to_owned()),
+            (5, "5 times".to_owned()),
+        ];
+        changed |= Select::new("Retry on errors", &mut self.settings.copy.retries, &retries)
+            .width(200.0)
+            .show(ui);
+        changed |= ui
+            .checkbox(
+                &mut self.settings.copy.resume,
+                "Continue interrupted copies where they stopped",
+            )
+            .on_hover_text("A file that failed keeps its partial copy; copying it again continues it")
+            .changed();
+        ui.add_space(8.0);
+        ui.label(RichText::new("Devices & servers").strong());
+        changed |= ui
+            .checkbox(&mut self.settings.notify_devices, "Tell me when a drive is plugged in")
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut self.settings.discover_servers,
+                "Show servers on this network in My PC",
+            )
+            .on_hover_text("Looks for SMB, SFTP, WebDAV and FTP servers that announce themselves (mDNS)")
+            .changed();
+        ui.horizontal(|ui| {
+            ui.label("Give up connecting after");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.remote_timeout_secs)
+                        .range(5..=120)
+                        .suffix(" s"),
+                )
+                .changed();
+        });
         ui.label(
             RichText::new(
                 "Files are written to a temporary .ferret-part file and renamed when complete. \
@@ -679,14 +826,122 @@ impl App {
         }
     }
 
+    /// Toolbar buttons, status bar segments and sidebar sections to show.
+    fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        Label::new("Toolbar").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let tb = &mut self.settings.toolbar;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut tb.navigation).label("Back / Forward / Up").show(ui);
+            changed |= Switch::new(&mut tb.filter).label("Filter").show(ui);
+            changed |= Switch::new(&mut tb.view_switcher).label("View switcher").show(ui);
+            changed |= Switch::new(&mut tb.previewer).label("Previewer").show(ui);
+            changed |= Switch::new(&mut tb.settings).label("Settings").show(ui);
+            changed |= Switch::new(&mut tb.terminal).label("Terminal").show(ui);
+            changed |= Switch::new(&mut tb.new_folder).label("New folder").show(ui);
+        });
+        ui.add_space(6.0);
+        Label::new("Status bar").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let sb = &mut self.settings.status_bar;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut sb.item_count).label("Item count").show(ui);
+            changed |= Switch::new(&mut sb.selection).label("Selection size").show(ui);
+            changed |= Switch::new(&mut sb.free_space).label("Free space").show(ui);
+            changed |= Switch::new(&mut sb.clipboard).label("Clipboard").show(ui);
+            changed |= Switch::new(&mut sb.transfers).label("Transfer progress").show(ui);
+            changed |= Switch::new(&mut sb.hints).label("Shortcut hints").show(ui);
+        });
+        ui.add_space(6.0);
+        Label::new("Sidebar sections").size(Size::Sm).tone(Tone::Muted).show(ui);
+        let sec = &mut self.settings.sidebar_sections;
+        ui.horizontal_wrapped(|ui| {
+            changed |= Switch::new(&mut sec.starred).label("Starred").show(ui);
+            changed |= Switch::new(&mut sec.devices).label("Devices").show(ui);
+        });
+        if Button::new("Reset layout")
+            .size(Size::Sm)
+            .variant(ButtonVariant::Ghost)
+            .show(ui)
+            .clicked()
+        {
+            self.settings.toolbar = Default::default();
+            self.settings.status_bar = Default::default();
+            self.settings.sidebar_sections = Default::default();
+            changed = true;
+        }
+        ui.add_space(8.0);
+        changed
+    }
+
+    /// Pick a familiar behavior; the exact changes are listed before they are applied.
+    fn presets_section(&mut self, ui: &mut egui::Ui) {
+        use ferret_core::presets::Preset;
+        let ctx = ui.ctx().clone();
+        let id = egui::Id::unique("preset-pending");
+        let pending: Option<usize> = ctx.data(|d| d.get_temp(id));
+        Label::new("Behavior preset").size(Size::Sm).tone(Tone::Muted).show(ui);
+        ui.horizontal_wrapped(|ui| {
+            for (i, preset) in Preset::ALL.iter().enumerate() {
+                if Button::new(preset.label())
+                    .size(Size::Sm)
+                    .variant(if pending == Some(i) {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    })
+                    .show(ui)
+                    .on_hover_text(preset.blurb())
+                    .clicked()
+                {
+                    ctx.data_mut(|d| d.insert_temp(id, i));
+                }
+            }
+        });
+        if let Some(preset) = pending.and_then(|i| Preset::ALL.get(i).copied()) {
+            let lines = preset.diff(&self.settings);
+            ui.label(preset.blurb());
+            if lines.is_empty() {
+                ui.label("Nothing would change: your settings already match.");
+            }
+            for line in &lines {
+                ui.label(RichText::new(format!("• {line}")).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+            }
+            ui.horizontal(|ui| {
+                if Button::new("Apply").size(Size::Sm).show(ui).clicked() {
+                    preset.apply(&mut self.settings);
+                    self.apply_appearance(&ctx);
+                    self.save_settings();
+                    self.toasts.success(format!("Applied \"{}\"", preset.label()));
+                    ctx.data_mut(|d| d.remove::<usize>(id));
+                }
+                if Button::new("Cancel")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    ctx.data_mut(|d| d.remove::<usize>(id));
+                }
+            });
+        }
+        ui.add_space(8.0);
+    }
+
     fn page_general(&mut self, ui: &mut egui::Ui) {
         Label::new("General").strong().show(ui);
         ui.add_space(6.0);
-        let mut changed = false;
+        self.presets_section(ui);
+        let mut changed = self.layout_section(ui);
         let mut hidden = self.settings.show_hidden;
         if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
+        changed |= Switch::new(&mut self.settings.list_zebra)
+            .label("Alternate row shading in List view")
+            .show(ui);
+        changed |= Switch::new(&mut self.settings.list_dividers)
+            .label("Row dividers in List view")
+            .show(ui);
         changed |= Switch::new(&mut self.settings.show_preview)
             .label("Show the previewer")
             .show(ui);
@@ -713,6 +968,8 @@ impl App {
                 changed = true;
             }
         });
+        changed |= self.media_section(ui);
+        changed |= self.usage_section(ui);
         if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
             ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
@@ -738,25 +995,289 @@ impl App {
     }
 }
 
-fn page_shortcuts(ui: &mut egui::Ui) {
-    let t = theme::current(ui.ctx());
-    Label::new("Keyboard Shortcuts").strong().show(ui);
-    ui.add_space(6.0);
-    egui::Grid::new("shortcuts")
-        .num_columns(2)
-        .striped(true)
-        .spacing([24.0, 6.0])
-        .show(ui, |ui| {
-            for (keys, what) in SHORTCUTS {
-                ui.label(
-                    RichText::new(*keys)
-                        .font(crate::fonts::monospace(ui.ctx(), 12.0))
-                        .color(t.accent),
-                );
-                ui.label(*what);
-                ui.end_row();
+impl App {
+    /// Disk usage reports: exclusions and what counts as an old file.
+    fn usage_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let t = theme::current(ui.ctx());
+        let mut changed = false;
+        ui.add_space(10.0);
+        Label::new("Disk usage").size(Size::Sm).tone(Tone::Muted).show(ui);
+        changed |= Switch::new(&mut self.settings.scan_one_filesystem)
+            .label("Reports stay on one drive (skip other mounted drives)")
+            .show(ui);
+        ui.label("Leave out of reports, one per line (name, *.pattern or /path):");
+        let id = egui::Id::unique("scan-exclude-text");
+        let mut text = ui
+            .ctx()
+            .data(|d| d.get_temp::<String>(id))
+            .unwrap_or_else(|| self.settings.scan_exclude.join("\n"));
+        let r = ui.add(
+            egui::TextEdit::multiline(&mut text)
+                .desired_rows(3)
+                .hint_text("node_modules\n*.iso\n~/VirtualBox VMs")
+                .desired_width(360.0),
+        );
+        if r.changed() {
+            self.settings.scan_exclude = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect();
+            changed = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(id, text));
+        ui.horizontal(|ui| {
+            ui.label("Old files: unused for");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.old_files_months)
+                        .range(1..=120)
+                        .suffix(" months"),
+                )
+                .changed();
+            ui.label("and at least");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.old_files_min_mb)
+                        .range(0..=100_000)
+                        .suffix(" MB"),
+                )
+                .changed();
+        });
+        ui.horizontal(|ui| {
+            ui.label("Remind me to clean up every");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.cleanup_reminder_days)
+                        .range(0..=365)
+                        .suffix(" days"),
+                )
+                .on_hover_text("0 turns the reminder off")
+                .changed();
+        });
+        ui.label(
+            RichText::new("Open a report from the Map view's list button or the palette (Usage Report).")
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+        changed
+    }
+
+    /// Pictures & video: gallery, saved thumbnails, slideshow, ffmpeg status.
+    fn media_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let t = theme::current(ui.ctx());
+        let mut changed = false;
+        ui.add_space(10.0);
+        Label::new("Pictures & video").size(Size::Sm).tone(Tone::Muted).show(ui);
+        if Switch::new(&mut self.settings.gallery)
+            .label("Gallery: large thumbnails in Grid view")
+            .show(ui)
+        {
+            changed = true;
+        }
+        ui.horizontal(|ui| {
+            ui.label("Saved thumbnails up to");
+            let r = ui.add(
+                egui::DragValue::new(&mut self.settings.thumb_cache_mb)
+                    .range(0..=8192)
+                    .speed(16)
+                    .suffix(" MB"),
+            );
+            if r.changed() {
+                self.thumbs.set_disk_limit(self.settings.thumb_cache_mb);
+                changed = true;
+            }
+            // Measured at most every two seconds: the folder may hold thousands of files.
+            let id = egui::Id::unique("thumb-disk-size");
+            let now = ui.input(|i| i.time);
+            let used = match ui.ctx().data(|d| d.get_temp::<(f64, u64)>(id)) {
+                Some((at, bytes)) if now - at < 2.0 => bytes,
+                _ => {
+                    let bytes = self.thumbs.disk_size();
+                    ui.ctx().data_mut(|d| d.insert_temp(id, (now, bytes)));
+                    bytes
+                }
+            };
+            ui.label(RichText::new(format!("({} used)", ferret_core::format::size(used))).color(t.text_muted));
+            if Button::new("Clear")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                match self.thumbs.clear_disk() {
+                    Ok(()) => self.toasts.success("Saved thumbnails cleared"),
+                    Err(e) => self.toasts.error(format!("Cannot clear thumbnails: {e}")),
+                };
             }
         });
+        ui.horizontal(|ui| {
+            ui.label("Slideshow: each picture for");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.slideshow_secs)
+                        .range(1..=60)
+                        .suffix(" s"),
+                )
+                .changed();
+        });
+        let (msg, color) = if ferret_core::media::has_tool("ffmpeg") {
+            (
+                "ffmpeg found: video thumbnails, HEIC / AVIF and media details are on.",
+                t.text_muted,
+            )
+        } else {
+            (
+                "Install ffmpeg for video thumbnails, HEIC / AVIF and media details.",
+                t.warning,
+            )
+        };
+        ui.label(RichText::new(msg).color(color).size(crate::fonts::size(ui.ctx(), 11.5)));
+        changed
+    }
+
+    /// Search, rebind (click the key, then press the new one) and reset shortcuts.
+    fn page_shortcuts(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        let ctx = ui.ctx().clone();
+        Label::new("Keyboard Shortcuts").strong().show(ui);
+        ui.add_space(6.0);
+        let search_id = egui::Id::unique("shortcut-search");
+        let capture_id = egui::Id::unique("shortcut-capture");
+        let mut query: String = ctx.data(|d| d.get_temp(search_id)).unwrap_or_default();
+        let mut capturing: Option<String> = ctx.data(|d| d.get_temp(capture_id));
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .hint_text("Search shortcuts")
+                    .desired_width(220.0),
+            );
+            if Button::new("Reset all")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings.keybindings.clear();
+                self.rebuild_keymaps();
+                self.save_settings();
+            }
+        });
+        ui.label(
+            RichText::new("Click a shortcut, then press the new keys. Esc cancels.")
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+        ui.add_space(4.0);
+        // The key pressed while capturing (Esc cancels), taken from the input by
+        // `App::keyboard` before the dialog could react to it.
+        let pressed: Option<(egui::Key, egui::Modifiers)> = capturing.as_ref().and_then(|_| {
+            ctx.data_mut(|d| {
+                let key = d.get_temp::<(egui::Key, egui::Modifiers)>(capture_id.with("key"));
+                d.remove::<(egui::Key, egui::Modifiers)>(capture_id.with("key"));
+                key
+            })
+        });
+        let mut message: Option<String> = ctx.data(|d| d.get_temp(capture_id.with("msg")));
+        if let (Some(id), Some((key, mods))) = (capturing.clone(), pressed) {
+            if key == egui::Key::Escape {
+                capturing = None;
+            } else {
+                match crate::commands::conflict(&id, mods, key, &self.settings.keybindings) {
+                    Some(other) => {
+                        message = Some(format!(
+                            "{} is already used by \"{}\". Rebind that one first.",
+                            crate::commands::format_shortcut(mods, key),
+                            other.label
+                        ));
+                    }
+                    None => {
+                        self.settings
+                            .keybindings
+                            .insert(id, crate::commands::format_shortcut(mods, key));
+                        self.rebuild_keymaps();
+                        self.save_settings();
+                        message = None;
+                    }
+                }
+                capturing = None;
+            }
+        }
+        if let Some(m) = &message {
+            ui.label(
+                RichText::new(m)
+                    .color(t.warning)
+                    .size(crate::fonts::size(ui.ctx(), 12.0)),
+            );
+        }
+        let q = query.trim().to_ascii_lowercase();
+        let overrides = self.settings.keybindings.clone();
+        let mut reset: Option<&'static str> = None;
+        let mut start: Option<&'static str> = None;
+        egui::Grid::new("shortcuts")
+            .num_columns(3)
+            .striped(true)
+            .spacing([24.0, 6.0])
+            .show(ui, |ui| {
+                for b in crate::commands::bindings().iter().filter(|b| !b.alias) {
+                    let (mods, key) = crate::commands::effective(b, &overrides);
+                    let text = crate::commands::format_shortcut(mods, key);
+                    if !q.is_empty()
+                        && !b.label.to_ascii_lowercase().contains(&q)
+                        && !text.to_ascii_lowercase().contains(&q)
+                    {
+                        continue;
+                    }
+                    ui.label(b.label);
+                    let waiting = capturing.as_deref() == Some(b.id);
+                    let label = if waiting { "Press keys…".to_owned() } else { text };
+                    let changed = overrides.contains_key(b.id);
+                    let r = ui.add(egui::Button::new(
+                        RichText::new(label)
+                            .font(crate::fonts::monospace(ui.ctx(), 12.0))
+                            .color(if changed { t.accent } else { t.text }),
+                    ));
+                    if r.clicked() {
+                        start = Some(b.id);
+                    }
+                    if changed && ui.small_button("Reset").clicked() {
+                        reset = Some(b.id);
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                }
+            });
+        if let Some(id) = start {
+            capturing = Some(id.to_owned());
+            message = None;
+        }
+        if let Some(id) = reset {
+            self.settings.keybindings.remove(id);
+            self.rebuild_keymaps();
+            self.save_settings();
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(search_id, query);
+            match capturing {
+                Some(c) => {
+                    d.insert_temp(capture_id, c);
+                }
+                None => {
+                    d.remove::<String>(capture_id);
+                }
+            }
+            match message {
+                Some(m) => {
+                    d.insert_temp(capture_id.with("msg"), m);
+                }
+                None => {
+                    d.remove::<String>(capture_id.with("msg"));
+                }
+            }
+        });
+    }
 }
 
 /// A select of percentages; returns the one picked this frame. A value that is not

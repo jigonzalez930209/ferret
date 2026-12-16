@@ -31,7 +31,8 @@ fn main() {
             "image {}×{} (thumbnail {}×{})",
             img.source_width, img.source_height, img.width, img.height
         ),
-        Preview::Binary { head } => println!("{head}"),
+        Preview::Binary { head, .. } => println!("{head}"),
+        Preview::Audio => println!("audio file"),
         Preview::Folder { items, entries } => {
             let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
             println!("{items} items: {}", names.join(", "));

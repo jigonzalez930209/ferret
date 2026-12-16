@@ -425,6 +425,10 @@ impl App {
         let Some(p) = self.enabled_plugins().find(|p| p.manifest.id == plugin).cloned() else {
             return;
         };
+        if self.needs_consent(&p) {
+            self.plugin_consent = Some((plugin.to_owned(), action.to_owned()));
+            return;
+        }
         let action_def = p.manifest.actions.iter().find(|a| a.id == action).cloned();
         let paths = match action_def.map(|a| a.when) {
             Some(When::Background) => self
@@ -436,6 +440,10 @@ impl App {
             _ => self.tab().selected_paths(),
         };
         let action = action.to_owned();
+        if p.manifest.actions.iter().any(|a| a.id == action && a.batch) && paths.len() > 1 {
+            self.start_batch(p, action, paths);
+            return;
+        }
         let id = p.manifest.id.clone();
         self.toasts.loading(format!("{} running…", p.manifest.name));
         self.plugin_jobs
@@ -493,6 +501,7 @@ impl App {
         let (plugins, errors) = discover();
         self.plugins = plugins;
         self.plugin_errors = errors;
+        self.apply_plugin_policies();
     }
 
     pub fn refresh_plugin_catalog(&mut self) {

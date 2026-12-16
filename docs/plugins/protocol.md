@@ -1,7 +1,37 @@
 # Protocol reference
 
-Protocol version **1** (`api = 1` in the manifest). The environment variable
-`FERRET_PLUGIN_API` holds the version spoken by the running Ferret.
+Protocol version **2** (`api = 2` in the manifest). Ferret still loads `api = 1`
+plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
+spoken by the running Ferret.
+
+## What is new in API 2
+
+- **Capability negotiation.** Every request carries
+  `params.ferret = {"api": 2, "capabilities": [...]}`. A manifest can list the
+  capabilities it cannot work without in `requires`. An older Ferret that lacks one
+  refuses the plugin with "update Ferret" instead of failing later. Capabilities:
+  `actions`, `previewers`, `blocks`, `frames`, `pages`, `toolbar`, `widgets`,
+  `batch`, `permissions` and `sandbox`.
+- **Permissions** (`permissions = ["write", "network", "exec"]`). Reading files is
+  always allowed. Each other permission is asked once, the first time an action
+  runs, and can be revoked in Settings → Plugins.
+- **Sandbox.** On Linux with bubblewrap, plugins run confined:
+  - The whole file system is read-only. `/tmp` is private, except
+    `/tmp/ferret-plugin-frames` for preview images. The plugin's own folder stays
+    writable.
+  - No network.
+  - Memory, file size and open files are capped.
+  - `write` makes the selected files' folders writable, and `network` restores
+    the network.
+  - Without bubblewrap, plugins run as before. Settings → Plugins says so.
+- **Toolbar buttons** (`toolbar = true` and `icon = "<lucide name>"` on an action).
+- **Batch actions** (`batch = true`): with several files selected, Ferret calls the
+  action once per file, with a progress bar and Cancel.
+- **My PC widgets** (`[[widgets]]`): cards filled by `widget/render`, refreshed every
+  minute while My PC is shown.
+
+Ready-made templates in Python, JavaScript and Rust are in
+[`plugins/templates`](https://github.com/jigonzalez930209/ferret/tree/main/plugins/templates).
 
 ## Manifest (`plugin.toml`)
 
@@ -11,10 +41,13 @@ Protocol version **1** (`api = 1` in the manifest). The environment variable
 | `name` | string | yes | Shown in Settings |
 | `version` | string | yes | Shown in Settings |
 | `description` | string | no | Shown in Settings |
-| `api` | integer | yes | Must be `1` |
+| `api` | integer | yes | `2` (or `1` for the original protocol) |
 | `command` | array of strings | yes | Program and arguments, run with the plugin folder as working directory |
 | `actions` | array of tables | no | Context-menu actions (below) |
 | `previewers` | array of tables | no | Previewers (below) |
+| `requires` | array of strings | no | Capabilities it needs (API 2) |
+| `permissions` | array of `read` \| `write` \| `network` \| `exec` | no | What it asks to do (API 2) |
+| `widgets` | array of tables | no | My PC cards: `id`, `title`, optional `icon` (API 2) |
 
 Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
@@ -26,6 +59,9 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 | `title` | string | | Menu label |
 | `when` | `file` \| `dir` \| `any` \| `background` | `file` | `file`: only files are selected. `dir`: only folders. `any`: anything. `background`: right-click on empty space; receives the current folder. |
 | `extensions` | array of strings | `[]` | Lower case, no dot. Empty means every file. |
+| `icon` | string | none | [Lucide](https://lucide.dev/icons) icon name for the toolbar button |
+| `toolbar` | bool | `false` | Also show it as a toolbar button |
+| `batch` | bool | `false` | One call per selected file, with progress and Cancel |
 
 ### `[[previewers]]`
 
@@ -53,6 +89,14 @@ writes a single response line to stdout and exits.
 ```json
 {"jsonrpc":"2.0","id":1,"method":"preview/render","params":{"path":"/home/me/data.csv"}}
 ```
+
+### `widget/render` (API 2)
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"widget/render","params":{"widget":"today","dark":true}}
+```
+
+The card shows `message` large and `text` below it.
 
 ### Response
 

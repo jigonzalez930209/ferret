@@ -6,6 +6,206 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-16
+
+### Added
+
+- **Plugin API 2** (API 1 plugins keep working):
+  - Every request says what this Ferret can do. A plugin can `require` capabilities, and an older Ferret refuses it with a clear "update Ferret" instead of failing later.
+  - New in the manifest: permissions, toolbar buttons, batch actions and My PC widgets.
+- **Plugin sandbox** (Linux, with bubblewrap):
+  - Plugins read files but cannot change them, have no network, see a private `/tmp`, and have capped memory, file size and open files.
+  - Permissions they ask for (change files, use the internet) are asked once, the first time an action runs, and can be revoked in Settings → Plugins.
+- **Toolbar buttons and batch actions**: a plugin action can sit in the toolbar. With many files selected, a batch action runs once per file with a progress bar and Cancel.
+- **Widgets in My PC**: plugins can fill cards there, refreshed every minute.
+- **Automation Rules** (File menu or the palette): "when a file arrives in this folder, and it matches, do this".
+  - Conditions: type, name, kind, size and age.
+  - Actions: sort into folders by type, move, copy, extract archives, move to the trash, or run a plugin action.
+  - Preview shows exactly what would happen before anything moves. Watching rules wait until new files stop changing, and skip partial downloads.
+  - The log keeps every step, survives restarts, and each step can be undone. A ready-made "Tidy Downloads by type" rule is one click away.
+- **Plugin SDK templates** in Python, JavaScript and Rust (`plugins/templates`), with updated protocol docs. Each template has an action, a previewer and a widget.
+
+## [0.17.0] - 2026-12-16
+
+### Added
+
+- **Eject 2.0**:
+  - Tabs showing a folder on the drive move to My PC before it goes.
+  - When the drive is busy, the message names the programs using it ("Used by vlc and bash"), so you know what to close.
+- **Network drives eject too**: SMB/NFS mounts and GVFS servers get the eject button; servers and phones also have Disconnect in My PC.
+- **Device details** in My PC's side panel:
+  - Device, model, serial, label, UUID, file system, mount point and mount options, each with a copy button.
+  - Badges for read-only, encrypted (LUKS/BitLocker) and SMART health (temperature, days in use, wear), shown when `smartctl` may read the disk.
+- **Phones, cameras & cloud** in My PC:
+  - Android phones (MTP), cameras (PTP), iPhones and Google Drive/OneDrive accounts that GVFS knows about, opened with one click.
+  - A hint for a phone that shows up empty.
+- **Plugged-in notices**: a toast when a removable drive appears, with an Open button. It can be turned off in Settings.
+
+## [0.16.0] - 2026-12-16
+
+### Added
+
+- **Connect to Server** (File menu, My PC or the palette) for SFTP, Windows shares (SMB), WebDAV/WebDAVS (Nextcloud, ownCloud) and FTP/FTPS:
+  - Paste an address (`sftp://user@host/folder`, `smb://nas/share`…) or fill in the fields.
+  - SFTP uses your SSH keys and agent, and checks the server's identity through SSH's known hosts.
+  - Passwords are passed once and never saved.
+  - Servers are mounted through GVFS, so browsing, previews, thumbnails and the copier work on them as on any folder, reading only what they need.
+  - Clear errors (wrong password, unknown server, refused connection) and a timeout you can set.
+- **Network Locations in My PC**:
+  - Shows connected servers (Open, Disconnect).
+  - Shows saved connections (Connect, Edit, Remove).
+  - Shows servers announcing themselves on the local network (mDNS).
+  - Tabs inside a server that is disconnected go back home.
+- **Resumable transfers**:
+  - A copy that fails keeps its partial file and the next copy continues it. The last MB is checked against the source first, and only an unchanged source is continued.
+  - Read and write errors are retried (by default 3 times, with a growing pause) from where they stopped.
+- **Speed limit**: set a default in Settings, and change it live in the copier window while copying.
+
+## [0.15.0] - 2026-12-16
+
+### Added
+
+- **Clean Up window** (File -> Clean Up…, or the palette). It searches the current folder with five tabs:
+  - **Duplicates**: compares sizes, then the first and last 64 KB, then the full BLAKE3 hash, on all cores, and can be stopped. Hard links count as one file.
+    - Groups show what can be won back.
+    - Keep rules: newest, oldest, shortest path, or the copy in a chosen folder. Exactly one copy is always kept, and you can change it by hand.
+    - The other copies go to the trash, or are replaced by hard links or copy-on-write clones (Btrfs, XFS, APFS). Replacement is atomic, so a failure leaves the file as it was.
+  - **Similar pictures**: perceptual hashing groups resized or re-saved copies, shown with thumbnails.
+  - **Build files & caches**: `target/` (next to a `Cargo.toml`), `node_modules/`, `__pycache__`, pytest, mypy and Ruff caches, Gradle and Next.js output, plus package-manager caches in the home folder (Cargo, npm, pip, Yarn, pnpm, Gradle, Go). Each shows its size and a checkbox.
+  - **Empty & broken**: empty folders (the outermost one of an empty tree) and links whose target is gone.
+  - **Trash**: lists what was deleted, from where and when; restores or deletes single items, or deletes items older than N days (Linux and Windows).
+- **Trash first, with a summary**: Delete and every cleanup move items to the trash and say how much space they took ("Moved 3 items (1.2 GB) to the trash").
+- **Cleanup reminder** (opt-in): Settings -> General -> Disk usage -> "Remind me to clean up every N days".
+
+## [0.14.0] - 2026-12-16
+
+### Added
+
+- **Usage report** (Map view's list button, or palette "Usage Report"): one walk of the folder on all cores that shows:
+  - **File kinds**: Code, Documents, Pictures, Video, Audio, Archives, Binaries and Other as a stacked bar and a legend with bytes, file counts and shares. Unticking a kind leaves it out of the bar and the file lists.
+  - **Largest files**: the top 20, with Reveal (opens the folder with the file selected) and Trash.
+  - **Old files**: large files not used for N months (12 months and 10 MB by default, set in Settings -> General -> Disk usage).
+  - **Changes**: what grew, shrank, appeared or went away in the folder since its previous report.
+  - **Export CSV / JSON**: saved to Downloads.
+- **Scan exclusions**: reports skip names (`node_modules`), patterns (`*.iso`) and paths (`~/VMs`), and by default stay on one drive.
+- Hard-linked files count once, so totals match `du` (Cargo `target/` folders no longer double up).
+- **Folders reload on their own** when another program changes them. Folder sizes are then measured again, re-reading only the subfolders that changed.
+
+## [0.13.0] - 2026-12-16
+
+### Added
+
+- **Video thumbnails**: grid tiles and the previewer show a frame of videos (through `ffmpegthumbnailer` or `ffmpeg` when installed) with a play glyph and the video's length.
+- **Saved thumbnails**: thumbnails are kept on disk between runs, keyed by path, modification time and size; least-recently-used ones are dropped past the limit (Settings -> General -> Pictures & video, default 512 MB, with a Clear button).
+- **Media details**: the previewer lists a photo's EXIF (camera, lens, exposure, date, GPS with an "Open map" link) and an audio or video file's container, duration, bit rate, tags and streams (through `ffprobe`), with "Copy all".
+- **Image quick actions**: Rotate Right / Left, Flip, Strip Metadata (in place), Resize… (new `name-1920px` files) and Convert… (PNG, JPEG, WebP, BMP, TIFF, GIF; originals kept) on the selected images, from the context menu or the palette, as one batch with a progress card that can be stopped.
+- **Lightbox 2.0**: Shift+Space on a picture or video opens a full-window viewer at full resolution: Left / Right (or the side arrows) browse the folder's pictures, wheel zoom, drag to pan, double-click for 100 %, F fit / fill, S slideshow (seconds per picture in Settings), Esc closes.
+- **HEIC / AVIF / JPEG XL** previews and thumbnails through `ffmpeg` when it was built with those decoders.
+- **Gallery view**: a large-thumbnail Grid mode for photo folders (palette "Toggle Gallery", or Settings).
+- **Animated GIF and WebP** play in the previewer.
+
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- **Previewer line numbers and search**: text and code show a line-number gutter; `Ctrl+F` over the previewer (or its search button) finds text, counts matches and steps through them with Enter / Shift+Enter.
+- **HTML rendered view**: HTML files preview as readable headings, paragraphs, lists and code (scripts and styles dropped), with a toggle to the highlighted source; Markdown gets the same toggle.
+- **Load more**: long text previews end with a "Load more" button that reads four times further into the file.
+- **Hex viewer**: binary files show 4 KB pages with offset, hex and ASCII columns, page buttons and a jump-to-offset field (`0x1f00`, `1f00h` or decimal).
+- **Checksums**: compute SHA-256 and BLAKE3 from the previewer, copy either, and paste a checksum to verify it (case-insensitive).
+- **Copy as Markdown**: copies the previewed code as a fenced block tagged with its language.
+- **Compare two files (`Alt+D`)**: unified or side-by-side line diff of the two selected files, with the changed words highlighted; the older file is the "before" side.
+- PDF, Office/OpenDocument and SVG previews are provided by the official plugins (Settings -> Plugins -> Official Plugins).
+
+### Fixed
+
+- Searching in the preview no longer pins the scroll position to the current match.
+
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- **Browse archives like folders** (read-only): `.zip` (and `.jar`, `.epub`, `.cbz`), `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst` and `.7z`. Double-click an archive to enter it; the breadcrumb shows *folder / archive / inside*, Up leaves it and selects the archive. Pure Rust, no external tools (new `ferret-core::archive`).
+- **Open and preview files inside archives**: they are unpacked to a private temporary folder first (entries over 128 MB are not unpacked just to preview). Selecting an archive previews its top-level contents.
+- **Extract Here / Extract To…** from the context menu and the command palette, for whole archives or the selection inside one. *Extract Here* never spills: an archive with several top-level items gets its own folder.
+- **Compress…**: ZIP, TAR.GZ, TAR.XZ or TAR, four compression levels, and "leave out" patterns (`*.log, node_modules`). Written to a temporary file and renamed into place when complete.
+- **Test Archive**: reads every entry (with CRC checks) and reports damaged ones.
+- **Encrypted archives**: ZIP (ZipCrypto and AES) and 7z ask for the password and remember it until Ferret closes; a wrong password asks again.
+- **Progress cards** for extract / compress / test jobs in the bottom-left corner, with a cancel button.
+- **Hardened extraction**: names that escape the target (`../`, absolute paths, drive letters) are refused, links and devices in archives are never recreated, files are never written through a planted link, and zip bombs stop at an expansion ratio, entry count and total size limit.
+- Setting `browse_archives` (on by default) to open archives with the default app instead.
+
+### Changed
+
+- **Copier redesign**: a large percentage and progress bar that changes color by state (running, paused, waiting, done, failed), From/To lines that stay readable, four stat tiles (speed, average, elapsed, files), a filled speed chart with its peak, the current file with its own bar, status icons in the file list, a conflict card that compares both files and puts the four choices in one row, and *Open Folder* when the copy is done.
+- **Hide** now leaves a compact card in the bottom-left corner with the progress bar, speed and time left; clicking it brings the window back.
+
+### Fixed
+
+- **Absurd copy speeds.** The speed used to measure writes into the system's RAM cache (GB/s on a USB stick, then a long freeze at the end of each file); the copier now flushes every 16 MB, so speed and time left are the disk's own. Skipped and failed files no longer count toward the speed; time spent paused or answering a conflict no longer lowers the average; the speed is measured over the last 3 seconds instead of jumping every half second; and it drops to zero when the copy ends.
+
+- **Plugged-in USB drives always show up.** Drives that the system does not mount on its own (no automounter, automount off, NTFS on a bare disk…) now appear in the sidebar and My PC as *not mounted*; clicking one mounts it (udisks, then gio, no root needed) and opens it. Eject on such a card powers the drive off. Drives appear within a second of being plugged in.
+- USB sticks and USB SSDs that do not set the "removable media" flag are now recognised as USB (bus and hot-plug flags from `lsblk`), so they get the USB badge and the Eject button.
+- More file systems are listed: `iso9660` and `udf` (discs, ISO sticks), `hfsplus`, `msdos`, `bcachefs`, `nfs4`, `smb3`, `sshfs`.
+- A drive is named by its own label ("MY STICK") rather than its mount folder (`/mnt/usb-Kingston_DataTraveler…`).
+
+## [0.10.0] - 2026-12-15
+
+### Added
+
+- **Query language** for the filter bar and recursive search: plain words, `-exclude`, `ext:pdf,docx`, `kind:image|video|audio|document|code|archive|folder`, `size:>100MB`, `modified:today|yesterday|week|month|year|>2024-01-01`, `tag:red` (new `ferret-core::query`).
+- **Smart collections**: *Save Filter as Smart Collection* stores a query in the sidebar; clicking it searches below its folder.
+- **Color labels**: seven labels (keys `1`–`7` on the list, `0` clears; also in the command palette), shown as dots in List and Grid, filterable with `tag:` and kept when a file is renamed.
+
+## [0.9.0] - 2026-12-15
+
+### Added
+
+- **Batch rename** (select several files, `F2`): template with `{name}` `{ext}` `{n:03}` `{mtime:YYYY-MM-DD}` `{parent}`, find/replace with optional regex, case transforms (lower, UPPER, Title, snake, kebab, camel), tidy spaces, strip accents, counter start/step, and a live before → after table that flags empty, invalid, reserved, duplicate and already-existing names.
+- **Safe renames**: swaps and chains go through temporary names and the whole batch rolls back if one step fails (new `ferret-core::rename`).
+- **Undo / Redo of renames**: `Ctrl+Z` / `Ctrl+Shift+Z` for single and batch renames.
+
+## [0.8.0] - 2026-12-15
+
+### Added
+
+- **Pinned tabs**: `Ctrl+P` pins a tab (marked with ●); pinned tabs refuse to close and survive bulk closes; pinning is saved in the session.
+- **Tab commands** (palette): Close Other Tabs, Close Tabs to the Right, Move Tab Left/Right (`Ctrl+Shift+PageUp/PageDown`).
+- **Compare Folder with Next Tab**: selects what is only here, newer here or of a different size, and reports the differences (new `ferret-core::compare`).
+
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- **Keybinding editor** (Settings → Shortcuts): search, click-to-rebind with conflict detection, per-shortcut reset and Reset all; the command palette shows your actual keys. Rebinds persist in `keybindings`.
+- **Behavior presets** (Settings → General): *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files* and *Power user*, each with a preview of the exact changes before applying.
+- **Apply This View to All Subfolders**: a folder's view can be inherited by every subfolder without its own (context menu and command palette).
+
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- **Layout customization** (Settings → General): choose which toolbar buttons (navigation, filter, view switcher, previewer, settings, terminal, new folder), status bar segments and sidebar sections (Starred, Devices) are shown, with "Reset layout".
+- **Command palette** also opens with `Ctrl+Shift+P`.
+
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- **Live theme editor** (Settings → Themes): edit every color token of a draft theme with instant preview, undo/redo, WCAG contrast ratios with AA/AAA badges, a one-click **Fix contrast**, and Save to the themes folder.
+- **Theme export & import**: *Copy as TOML*, and *Import…* to paste a `.toml`, preview its colors and install it (never overwrites an existing theme).
+- **Corner presets** (Sharp / Rounded / Pill) and a **Flat (no shadows)** mode.
+
+## [0.4.0] - 2026-12-15
+
+### Added
+
+- **Density presets**: Settings → Appearance now offers **Compact**, **Cozy** and **Spacious**; the preset scales List rows, Grid tiles and sidebar rows.
+- **List refinements**: selection pill with an accent bar, animated hover (respects reduced motion), optional zebra shading and row dividers (Settings → General).
+- **My PC**: drive-kind badges (NVMe / SSD / HDD / USB / Network), a **Copy Mount Point** action, and animated Treemap cell hover.
+- **Eject button**: USB drives get a safe-eject button on their sidebar and My PC cards (and an **Eject** context-menu entry): `udisksctl`/`gio`/`umount` on Linux, `diskutil` on macOS, Shell eject on Windows.
+- **Grid thumbnails**: framed image thumbnails with a soft shadow and aspect-safe letterboxing, plus file-extension badges.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

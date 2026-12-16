@@ -37,7 +37,7 @@ pub enum MdBlock {
     Rule,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -69,11 +69,15 @@ pub enum Preview {
     /// No visual preview: the first bytes as a hex dump.
     Binary {
         head: String,
+        /// File size, for the hex viewer.
+        size: u64,
     },
     Folder {
         items: u64,
         entries: Vec<FolderEntry>,
     },
+    /// An audio file: its details are shown instead of its bytes.
+    Audio,
 }
 
 fn syntaxes() -> &'static SyntaxSet {
@@ -97,7 +101,37 @@ pub fn is_image(path: &Path) -> bool {
 }
 
 /// Loads the preview of `path`. `dark` picks the highlighting theme.
+/// How much of a text file to read, and whether to show Markdown / HTML as source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadOptions {
+    pub text_limit: usize,
+    pub source: bool,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self {
+            text_limit: TEXT_LIMIT,
+            source: false,
+        }
+    }
+}
+
 pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<Preview> {
+    load_with(path, dark, max_image, LoadOptions::default(), cancel)
+}
+
+/// Whether the file has a rendered view and a source view (Markdown, HTML).
+pub fn has_source_view(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(ext.as_str(), "md" | "markdown" | "html" | "htm" | "xhtml")
+}
+
+pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, cancel: &Cancel) -> Result<Preview> {
     let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
     if meta.is_dir() {
         let read = fs::read_dir(path).map_err(|e| Error::io(path, e))?;
@@ -145,16 +179,50 @@ pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<
     if !meta.is_file() {
         return Err(Error::Invalid("special file cannot be previewed".into()));
     }
+    // An archive previews as the list of what is inside (top level).
+    if crate::archive::detect(path).is_some()
+        && let Ok(list) = crate::archive::list(path, None)
+    {
+        let mut entries: Vec<FolderEntry> = crate::archive::children(&list, "")
+            .into_iter()
+            .map(|e| FolderEntry {
+                items: e.is_dir.then(|| crate::archive::children(&list, &e.path).len() as u64),
+                name: e.name().to_owned(),
+                // Opening an entry from here opens the archive itself.
+                path: path.to_path_buf(),
+                is_dir: e.is_dir,
+                is_symlink: false,
+                size: e.size,
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| crate::entry::natural_cmp(&a.name, &b.name))
+        });
+        let items = entries.len() as u64;
+        entries.truncate(100);
+        return Ok(Preview::Folder { items, entries });
+    }
     if is_image(path) {
         if meta.len() > IMAGE_FILE_LIMIT {
             return Err(Error::Invalid("image too large to preview".into()));
         }
         return thumbnail(path, max_image).map(Preview::Image);
     }
+    if crate::media::is_audio(path) {
+        return Ok(Preview::Audio);
+    }
+    if crate::media::is_video(path) || crate::media::is_ffmpeg_image(path) {
+        return crate::media::ffmpeg_frame(path, max_image)
+            .map(Preview::Image)
+            .map_err(Error::Invalid);
+    }
     let mut file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
-    let mut bytes = Vec::with_capacity(TEXT_LIMIT.min(meta.len() as usize));
+    let limit = opts.text_limit.max(4096);
+    let mut bytes = Vec::with_capacity(limit.min(meta.len() as usize));
     (&mut file)
-        .take(TEXT_LIMIT as u64)
+        .take(limit as u64)
         .read_to_end(&mut bytes)
         .map_err(|e| Error::io(path, e))?;
     if cancel.is_cancelled() {
@@ -164,6 +232,7 @@ pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<
     if looks_binary(&bytes) {
         return Ok(Preview::Binary {
             head: hex_dump(bytes.get(..256).unwrap_or(&bytes)),
+            size: meta.len(),
         });
     }
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
@@ -178,10 +247,16 @@ pub fn load(path: &Path, dark: bool, max_image: u32, cancel: &Cancel) -> Result<
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ext == "md" || ext == "markdown" {
-        return Ok(Preview::Markdown(markdown(&text)));
+    if !opts.source {
+        if ext == "md" || ext == "markdown" {
+            return Ok(Preview::Markdown(markdown(&text)));
+        }
+        if matches!(ext.as_str(), "html" | "htm" | "xhtml") {
+            return Ok(Preview::Markdown(crate::documents::html_blocks(&text)));
+        }
     }
-    highlight(path, &text, dark, truncated, cancel)
+    let line_limit = LINE_LIMIT.saturating_mul(limit / TEXT_LIMIT).max(LINE_LIMIT);
+    highlight(path, &text, dark, truncated, line_limit, cancel)
 }
 
 fn looks_binary(bytes: &[u8]) -> bool {
@@ -190,7 +265,7 @@ fn looks_binary(bytes: &[u8]) -> bool {
         || std::str::from_utf8(head).is_err() && String::from_utf8_lossy(head).matches('\u{FFFD}').count() > 8
 }
 
-fn hex_dump(bytes: &[u8]) -> String {
+pub fn hex_dump(bytes: &[u8]) -> String {
     bytes
         .chunks(16)
         .enumerate()
@@ -206,7 +281,14 @@ fn hex_dump(bytes: &[u8]) -> String {
         .join("\n")
 }
 
-fn highlight(path: &Path, text: &str, dark: bool, truncated: bool, cancel: &Cancel) -> Result<Preview> {
+fn highlight(
+    path: &Path,
+    text: &str,
+    dark: bool,
+    truncated: bool,
+    line_limit: usize,
+    cancel: &Cancel,
+) -> Result<Preview> {
     let set = syntaxes();
     let syntax = set
         .find_syntax_for_file(path)
@@ -223,7 +305,7 @@ fn highlight(path: &Path, text: &str, dark: bool, truncated: bool, cancel: &Canc
     let mut highlighter = theme(dark).map(|t| HighlightLines::new(syntax, t));
     let mut more = truncated;
     for (i, line) in syntect::util::LinesWithEndings::from(text).enumerate() {
-        if i >= LINE_LIMIT {
+        if i >= line_limit {
             more = true;
             break;
         }

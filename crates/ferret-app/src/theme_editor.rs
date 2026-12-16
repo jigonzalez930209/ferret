@@ -1,0 +1,387 @@
+//! The live theme editor in Settings → Themes: edit every color token of a draft theme
+//! with instant preview, a WCAG contrast check, undo/redo, and export / import of
+//! single-file `.toml` themes.
+use std::collections::BTreeMap;
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, RichText};
+use crisol::{Theme, theme};
+use ferret_core::theme_file::{self, CONTRAST_PAIRS, LoadedTheme, TOKENS, Wcag};
+
+use crate::app::App;
+use crate::themes;
+
+/// A theme being edited. Applied live; written to disk only on Save.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    pub name: String,
+    pub dark: bool,
+    pub colors: BTreeMap<String, [u8; 3]>,
+    /// Id of the theme file this draft edits (`None` = a new theme).
+    pub editing: Option<String>,
+    undo: Vec<BTreeMap<String, [u8; 3]>>,
+    redo: Vec<BTreeMap<String, [u8; 3]>>,
+    dragging: bool,
+}
+
+impl Draft {
+    /// A draft that starts as an exact copy of `theme`.
+    pub fn from_theme(name: &str, theme: &Theme, editing: Option<String>) -> Self {
+        Self {
+            name: name.to_owned(),
+            dark: theme.is_dark(),
+            colors: themes::tokens_of(theme),
+            editing,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dragging: false,
+        }
+    }
+
+    pub fn as_theme(&self) -> LoadedTheme {
+        LoadedTheme {
+            id: "draft".into(),
+            file: theme_file::ThemeFile {
+                name: self.name.clone(),
+                dark: self.dark,
+                colors: self
+                    .colors
+                    .iter()
+                    .map(|(k, v)| (k.clone(), theme_file::to_hex(*v)))
+                    .collect(),
+            },
+            colors: self.colors.clone(),
+        }
+    }
+
+    pub fn to_toml(&self) -> String {
+        theme_file::render(&self.name, self.dark, &self.colors)
+    }
+
+    /// Contrast failures: (foreground token, background token, ratio).
+    pub fn failures(&self) -> Vec<(&'static str, &'static str, f64)> {
+        CONTRAST_PAIRS
+            .iter()
+            .filter_map(|&(fg, bg)| {
+                let ratio = theme_file::contrast_ratio(*self.colors.get(fg)?, *self.colors.get(bg)?);
+                (Wcag::of(ratio) == Wcag::Fail).then_some((fg, bg, ratio))
+            })
+            .collect()
+    }
+
+    /// Raises every failing pair to AA by moving the foreground color. Pairs are
+    /// re-read after each change, and the pass repeats because one fix can affect another.
+    pub fn fix_contrast(&mut self) {
+        self.push_undo();
+        for _ in 0..4 {
+            for &(fg, bg) in &CONTRAST_PAIRS {
+                let (Some(f), Some(b)) = (self.colors.get(fg).copied(), self.colors.get(bg).copied()) else {
+                    continue;
+                };
+                if theme_file::contrast_ratio(f, b) >= 4.5 {
+                    continue;
+                }
+                let fixed = theme_file::fix_contrast(f, b, 4.5);
+                self.colors.insert(fg.to_owned(), fixed);
+                // Text on the accent can be out of reach for either extreme (a mid-tone
+                // accent): then the accent itself moves, never the page background. It
+                // stays readable on the page: lighter on a dark page, darker on a light one.
+                if bg == "accent" && theme_file::contrast_ratio(fixed, b) < 4.5 {
+                    let page = self.colors.get("background").copied().unwrap_or([0; 3]);
+                    let dark_page = theme_file::luminance(page) < 0.5;
+                    let (text, end): ([u8; 3], [u8; 3]) = if dark_page {
+                        ([0; 3], [255; 3])
+                    } else {
+                        ([255; 3], [0; 3])
+                    };
+                    let mut accent = b;
+                    for step in 0..=50 {
+                        let k = f64::from(step) / 50.0;
+                        accent = std::array::from_fn(|i| {
+                            (f64::from(b[i]) + (f64::from(end[i]) - f64::from(b[i])) * k).round() as u8
+                        });
+                        if theme_file::contrast_ratio(text, accent) >= 4.5 {
+                            break;
+                        }
+                    }
+                    self.colors.insert(fg.to_owned(), text);
+                    self.colors.insert(bg.to_owned(), accent);
+                }
+            }
+        }
+    }
+
+    fn push_undo(&mut self) {
+        if self.undo.last() != Some(&self.colors) {
+            self.undo.push(self.colors.clone());
+            self.undo.truncate(100);
+        }
+        self.redo.clear();
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.colors, prev));
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.colors, next));
+        }
+    }
+}
+
+fn label_of(token: &str) -> String {
+    let mut s = token.replace('_', " ");
+    if let Some(first) = s.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    s
+}
+
+impl App {
+    /// The editor section of the Themes page.
+    pub fn theme_editor_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let t = theme::current(&ctx);
+        Label::new("Theme editor").size(Size::Sm).tone(Tone::Muted).show(ui);
+        if self.theme_draft.is_none() {
+            ui.horizontal(|ui| {
+                if Button::new("New theme from current").show(ui).clicked() {
+                    let current = theme::current(&ctx);
+                    self.theme_draft = Some(Draft::from_theme("My theme", &current, None));
+                    self.apply_appearance(&ctx);
+                }
+                self.theme_import_ui(ui);
+            });
+            return;
+        }
+        let mut changed = false;
+        let mut action = None;
+        if let Some(draft) = &mut self.theme_draft {
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(180.0));
+                let mut dark = draft.dark;
+                if Switch::new(&mut dark).label("Dark").show(ui) {
+                    draft.dark = dark;
+                    changed = true;
+                }
+            });
+            let before = draft.colors.clone();
+            egui::Grid::new("theme-editor-grid")
+                .num_columns(4)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    for (i, token) in TOKENS.iter().enumerate() {
+                        let Some(rgb) = draft.colors.get_mut(*token) else {
+                            continue;
+                        };
+                        ui.label(label_of(token));
+                        ui.color_edit_button_srgb(rgb);
+                        if i % 2 == 1 {
+                            ui.end_row();
+                        }
+                    }
+                });
+            let down = ui.input(|i| i.pointer.any_down());
+            if before != draft.colors {
+                if !draft.dragging {
+                    let after = std::mem::replace(&mut draft.colors, before);
+                    draft.push_undo();
+                    draft.colors = after;
+                }
+                draft.dragging = down;
+                changed = true;
+            } else if !down {
+                draft.dragging = false;
+            }
+            ui.add_space(6.0);
+            Label::new("Contrast (WCAG)").size(Size::Sm).tone(Tone::Muted).show(ui);
+            for (fg, bg) in CONTRAST_PAIRS {
+                let (Some(f), Some(b)) = (draft.colors.get(fg), draft.colors.get(bg)) else {
+                    continue;
+                };
+                let ratio = theme_file::contrast_ratio(*f, *b);
+                let level = Wcag::of(ratio);
+                let color = if level == Wcag::Fail { t.danger } else { t.success };
+                ui.label(
+                    RichText::new(format!(
+                        "{} on {}: {ratio:.1}:1  {}",
+                        label_of(fg),
+                        label_of(bg),
+                        level.label()
+                    ))
+                    .color(color)
+                    .size(crate::fonts::size(ui.ctx(), 12.0)),
+                );
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let failing = !draft.failures().is_empty();
+                if ui.add_enabled(failing, egui::Button::new("Fix contrast")).clicked() {
+                    draft.fix_contrast();
+                    changed = true;
+                }
+                if ui
+                    .add_enabled(!draft.undo.is_empty(), egui::Button::new("Undo"))
+                    .clicked()
+                {
+                    draft.undo();
+                    changed = true;
+                }
+                if ui
+                    .add_enabled(!draft.redo.is_empty(), egui::Button::new("Redo"))
+                    .clicked()
+                {
+                    draft.redo();
+                    changed = true;
+                }
+                if ui.button("Copy as TOML").clicked() {
+                    ui.ctx().copy_text(draft.to_toml());
+                    action = Some(Action::Copied);
+                }
+                if ui.button("Save").clicked() {
+                    action = Some(Action::Save);
+                }
+                if ui.button("Cancel").clicked() {
+                    action = Some(Action::Cancel);
+                }
+            });
+            if !draft.failures().is_empty() {
+                ui.label(
+                    RichText::new("Some pairs fail AA (4.5:1). You can still save, but text may be hard to read.")
+                        .color(t.warning)
+                        .size(crate::fonts::size(ui.ctx(), 11.5)),
+                );
+            }
+        }
+        match action {
+            Some(Action::Copied) => {
+                self.toasts.info("Theme copied as TOML");
+            }
+            Some(Action::Cancel) => {
+                self.theme_draft = None;
+                changed = true;
+            }
+            Some(Action::Save) => self.save_draft(&ctx),
+            None => {}
+        }
+        if changed {
+            self.apply_appearance(&ctx);
+        }
+    }
+
+    fn save_draft(&mut self, ctx: &egui::Context) {
+        let (Some(draft), Some(dir)) = (self.theme_draft.clone(), self.themes_dir()) else {
+            return;
+        };
+        let result = match &draft.editing {
+            Some(id) => std::fs::write(dir.join(format!("{id}.toml")), draft.to_toml()).map(|()| id.clone()),
+            None => theme_file::save(&dir, &draft.name, draft.dark, &draft.colors),
+        };
+        match result {
+            Ok(id) => {
+                self.theme_draft = None;
+                self.reload_custom_themes();
+                self.set_custom_theme(ctx, &id);
+                self.toasts.success(format!("Saved theme \"{}\"", draft.name));
+            }
+            Err(e) => {
+                self.toasts.error(format!("Cannot save theme: {e}"));
+            }
+        }
+    }
+
+    /// Paste a theme's TOML, preview it, then install it.
+    fn theme_import_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let id = egui::Id::unique("theme-import-text");
+        let mut text: String = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+        let open: bool = ctx.data(|d| d.get_temp(id.with("open"))).unwrap_or(false);
+        if Button::new("Import…").variant(ButtonVariant::Ghost).show(ui).clicked() {
+            ctx.data_mut(|d| d.insert_temp(id.with("open"), !open));
+        }
+        if !open {
+            return;
+        }
+        ui.end_row();
+        ui.vertical(|ui| {
+            ui.label("Paste the contents of a .toml theme to preview it:");
+            ui.add(
+                egui::TextEdit::multiline(&mut text)
+                    .desired_rows(5)
+                    .desired_width(360.0)
+                    .code_editor(),
+            );
+            match theme_file::parse("imported", &text) {
+                Ok(parsed) if !text.trim().is_empty() => {
+                    // Preview before applying: a card, nothing is changed yet.
+                    ui.label(format!(
+                        "Preview: \"{}\" ({})",
+                        parsed.file.name,
+                        if parsed.file.dark { "dark" } else { "light" }
+                    ));
+                    let swatch = themes::to_crisol(&parsed);
+                    ui.horizontal(|ui| {
+                        for c in [swatch.background, swatch.surface, swatch.accent, swatch.text] {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 18.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 3.0, c);
+                        }
+                    });
+                    if ui.button("Install theme").clicked()
+                        && let Some(dir) = self.themes_dir()
+                    {
+                        match theme_file::save(&dir, &parsed.file.name, parsed.file.dark, &parsed.colors) {
+                            Ok(new_id) => {
+                                self.reload_custom_themes();
+                                self.toasts
+                                    .success(format!("Installed \"{}\" ({new_id})", parsed.file.name));
+                                text.clear();
+                                ctx.data_mut(|d| d.insert_temp(id.with("open"), false));
+                            }
+                            Err(e) => {
+                                self.toasts.error(format!("Cannot install theme: {e}"));
+                            }
+                        }
+                    }
+                }
+                Err(e) if !text.trim().is_empty() => {
+                    ui.label(RichText::new(e).color(theme::current(&ctx).danger));
+                }
+                _ => {}
+            }
+        });
+        ctx.data_mut(|d| d.insert_temp(id, text));
+    }
+}
+
+enum Action {
+    Copied,
+    Save,
+    Cancel,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draft_contrast_fix_undo_and_toml() {
+        let mut draft = Draft::from_theme("T", &Theme::dark(), None);
+        draft.fix_contrast();
+        assert!(draft.failures().is_empty(), "{:?} {:?}", draft.failures(), draft.colors);
+        draft.colors.insert("text".into(), [30, 30, 30]);
+        let bg = draft.colors["background"];
+        assert!(!draft.failures().is_empty(), "dark text on {bg:?} fails");
+        draft.fix_contrast();
+        assert!(draft.failures().is_empty());
+        draft.undo();
+        assert_eq!(draft.colors["text"], [30, 30, 30], "undo restores the failing color");
+        draft.redo();
+        assert!(draft.failures().is_empty());
+        let parsed = theme_file::parse("t", &draft.to_toml()).unwrap();
+        assert_eq!(parsed.colors["text"], draft.colors["text"]);
+    }
+}

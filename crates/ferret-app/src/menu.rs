@@ -83,6 +83,22 @@ impl Menu {
         self
     }
 
+    /// Like [`Self::item`], added only when `show` is true.
+    pub fn item_if(
+        self,
+        show: bool,
+        icon: &'static str,
+        label: impl Into<String>,
+        key: &'static str,
+        command: Command,
+    ) -> Self {
+        if show {
+            self.item(icon, label, key, command)
+        } else {
+            self
+        }
+    }
+
     pub fn separator(mut self) -> Self {
         if !self.entries.is_empty() && self.entries.last() != Some(&Entry::Separator) {
             self.entries.push(Entry::Separator);

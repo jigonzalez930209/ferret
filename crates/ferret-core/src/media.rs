@@ -1,0 +1,405 @@
+//! Video and audio support through optional tools, and image metadata.
+//!
+//! Frames come from `ffmpegthumbnailer` or `ffmpeg`, stream details from `ffprobe`;
+//! when none is installed, videos keep their file icon. HEIC / AVIF images go
+//! through `ffmpeg` too when the built-in decoders cannot read them. EXIF is read
+//! directly.
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+
+use crate::preview::Image;
+
+pub const VIDEO_EXT: &[&str] = &[
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "mpeg", "3gp", "ts", "mts", "ogv",
+];
+pub const AUDIO_EXT: &[&str] = &[
+    "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "ape",
+];
+/// Images the built-in decoders cannot read; ffmpeg can when built with them.
+pub const FFMPEG_IMAGE_EXT: &[&str] = &["heic", "heif", "avif", "jxl"];
+
+fn ext_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+pub fn is_video(path: &Path) -> bool {
+    VIDEO_EXT.contains(&ext_of(path).as_str())
+}
+
+pub fn is_audio(path: &Path) -> bool {
+    AUDIO_EXT.contains(&ext_of(path).as_str())
+}
+
+pub fn is_ffmpeg_image(path: &Path) -> bool {
+    FFMPEG_IMAGE_EXT.contains(&ext_of(path).as_str())
+}
+
+/// Whether a command-line tool is installed (checked once per run).
+pub fn has_tool(name: &'static str) -> bool {
+    static FOUND: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
+    let map = FOUND.get_or_init(Default::default);
+    if let Ok(m) = map.lock()
+        && let Some(&known) = m.get(name)
+    {
+        return known;
+    }
+    let found = Command::new(name)
+        .arg(if name == "ffmpegthumbnailer" { "-h" } else { "-version" })
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok();
+    if let Ok(mut m) = map.lock() {
+        m.insert(name, found);
+    }
+    found
+}
+
+fn decode_png(bytes: &[u8]) -> Result<Image, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let rgba = img.into_rgba8();
+    Ok(Image {
+        width: rgba.width(),
+        height: rgba.height(),
+        source_width: rgba.width(),
+        source_height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// One frame of a video (or a HEIC / AVIF image) as an image no larger than `max`.
+pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
+    if is_video(path) && has_tool("ffmpegthumbnailer") {
+        let out = Command::new("ffmpegthumbnailer")
+            .arg("-i")
+            .arg(path)
+            .args(["-o", "-", "-c", "png", "-t", "10%", "-s", &max.to_string()])
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() && !out.stdout.is_empty() {
+            return decode_png(&out.stdout);
+        }
+    }
+    if !has_tool("ffmpeg") {
+        return Err("install ffmpeg to see video thumbnails".into());
+    }
+    let scale = format!("scale=w={max}:h={max}:force_original_aspect_ratio=decrease");
+    // A second in skips black intros; very short clips fall back to the first frame.
+    for seek in if is_video(path) { &["1", "0"][..] } else { &["0"][..] } {
+        let out = Command::new("ffmpeg")
+            .args(["-v", "error", "-nostdin", "-ss", seek, "-i"])
+            .arg(path)
+            .args([
+                "-frames:v",
+                "1",
+                "-vf",
+                &scale,
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() && !out.stdout.is_empty() {
+            return decode_png(&out.stdout);
+        }
+    }
+    Err("no frame could be decoded".into())
+}
+
+/// Whether a thumbnail can be made: images, videos, and HEIC / AVIF through ffmpeg.
+pub fn has_thumbnail(path: &Path) -> bool {
+    crate::preview::is_image(path) || is_video(path) || is_ffmpeg_image(path)
+}
+
+/// A thumbnail of any supported file, with the length of a video.
+pub fn thumbnail_any(path: &Path, max: u32) -> Result<(Image, Option<f64>), String> {
+    if is_video(path) {
+        let frame = ffmpeg_frame(path, max)?;
+        return Ok((frame, duration(path)));
+    }
+    match crate::preview::thumbnail(path, max) {
+        Ok(img) => Ok((img, None)),
+        Err(_) if is_ffmpeg_image(path) => ffmpeg_frame(path, max).map(|i| (i, None)),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Details of an audio or video file, or of an image's EXIF.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaInfo {
+    pub duration: Option<f64>,
+    /// `(section, key, value)` rows in display order.
+    pub rows: Vec<(String, String, String)>,
+    /// Latitude, longitude from GPS tags.
+    pub gps: Option<(f64, f64)>,
+}
+
+impl MediaInfo {
+    /// Everything as text, for "Copy all".
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        let mut section = "";
+        for (s, k, v) in &self.rows {
+            if s != section {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&format!("[{s}]\n"));
+                section = s;
+            }
+            out.push_str(&format!("{k}: {v}\n"));
+        }
+        out
+    }
+
+    pub fn map_link(&self) -> Option<String> {
+        self.gps.map(|(lat, lon)| {
+            format!("https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=16/{lat:.6}/{lon:.6}")
+        })
+    }
+}
+
+/// `3:05`, `1:02:03`.
+pub fn format_duration(secs: f64) -> String {
+    let s = secs.max(0.0).round() as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Duration in seconds via ffprobe.
+pub fn duration(path: &Path) -> Option<f64> {
+    if !has_tool("ffprobe") {
+        return None;
+    }
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+        ])
+        .arg(path)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+/// Streams, container and tags of an audio / video file via ffprobe.
+pub fn probe(path: &Path) -> Result<MediaInfo, String> {
+    if !has_tool("ffprobe") {
+        return Err("install ffmpeg (ffprobe) to see media details".into());
+    }
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .arg(path)
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("ffprobe could not read this file".into());
+    }
+    parse_probe(&out.stdout)
+}
+
+pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
+    use serde_json::Value;
+    let v: Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    let mut info = MediaInfo::default();
+    let s = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    if let Some(format) = v.get("format") {
+        info.duration = format.get("duration").and_then(|d| s(d).parse().ok());
+        let mut push = |k: &str, val: String| info.rows.push(("File".into(), k.into(), val));
+        if let Some(name) = format.get("format_long_name") {
+            push("Container", s(name));
+        }
+        if let Some(d) = info.duration {
+            push("Duration", format_duration(d));
+        }
+        if let Some(rate) = format.get("bit_rate").and_then(|b| s(b).parse::<u64>().ok()) {
+            push("Bit rate", format!("{} kb/s", rate / 1000));
+        }
+        if let Some(tags) = format.get("tags").and_then(Value::as_object) {
+            let mut keys: Vec<_> = tags.keys().collect();
+            keys.sort_by_key(|k| {
+                ["title", "artist", "album", "album_artist", "date", "track", "genre"]
+                    .iter()
+                    .position(|p| p.eq_ignore_ascii_case(k))
+                    .unwrap_or(99)
+            });
+            for k in keys {
+                if let Some(val) = tags.get(k) {
+                    let mut key = k.replace('_', " ");
+                    if let Some(first) = key.get(..1) {
+                        key = first.to_uppercase() + key.get(1..).unwrap_or("");
+                    }
+                    info.rows.push(("Tags".into(), key, s(val)));
+                }
+            }
+        }
+    }
+    for (i, stream) in v
+        .get("streams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let kind = stream.get("codec_type").map(&s).unwrap_or_default();
+        let section = format!("Stream {} ({kind})", i + 1);
+        let mut push = |k: &str, val: String| info.rows.push((section.clone(), k.into(), val));
+        if let Some(c) = stream.get("codec_long_name").or_else(|| stream.get("codec_name")) {
+            push("Codec", s(c));
+        }
+        if let (Some(w), Some(h)) = (stream.get("width"), stream.get("height")) {
+            push("Size", format!("{} × {}", s(w), s(h)));
+        }
+        if let Some(rate) = stream.get("avg_frame_rate").map(&s)
+            && let Some((n, d)) = rate.split_once('/')
+            && let (Ok(n), Ok(d)) = (n.parse::<f64>(), d.parse::<f64>())
+            && d > 0.0
+            && n > 0.0
+        {
+            push("Frame rate", format!("{:.3} fps", n / d).replace(".000", ""));
+        }
+        if let Some(r) = stream.get("sample_rate") {
+            push("Sample rate", format!("{} Hz", s(r)));
+        }
+        if let Some(c) = stream.get("channel_layout").or_else(|| stream.get("channels")) {
+            push("Channels", s(c));
+        }
+        if let Some(lang) = stream.get("tags").and_then(|t| t.get("language")) {
+            push("Language", s(lang));
+        }
+    }
+    Ok(info)
+}
+
+/// EXIF fields of a photo, camera first, with GPS as decimal degrees.
+pub fn exif(path: &Path) -> Result<MediaInfo, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let data = exif::Reader::new()
+        .read_from_container(&mut BufReader::new(file))
+        .map_err(|_| "no EXIF data".to_string())?;
+    let mut info = MediaInfo::default();
+    let order = [
+        exif::Tag::Make,
+        exif::Tag::Model,
+        exif::Tag::LensModel,
+        exif::Tag::DateTimeOriginal,
+        exif::Tag::ExposureTime,
+        exif::Tag::FNumber,
+        exif::Tag::PhotographicSensitivity,
+        exif::Tag::FocalLength,
+        exif::Tag::Flash,
+        exif::Tag::Orientation,
+        exif::Tag::PixelXDimension,
+        exif::Tag::PixelYDimension,
+        exif::Tag::Software,
+        exif::Tag::Artist,
+        exif::Tag::Copyright,
+    ];
+    for tag in order {
+        if let Some(f) = data.get_field(tag, exif::In::PRIMARY) {
+            let value = f.display_value().with_unit(&data).to_string();
+            info.rows
+                .push(("Camera".into(), tag.to_string(), value.trim_matches('"').to_owned()));
+        }
+    }
+    let coord = |tag: exif::Tag, reference: exif::Tag| -> Option<f64> {
+        let f = data.get_field(tag, exif::In::PRIMARY)?;
+        let exif::Value::Rational(parts) = &f.value else {
+            return None;
+        };
+        let [d, m, s] = parts.as_slice() else { return None };
+        let mut deg = d.to_f64() + m.to_f64() / 60.0 + s.to_f64() / 3600.0;
+        let r = data
+            .get_field(reference, exif::In::PRIMARY)?
+            .display_value()
+            .to_string();
+        if r.contains('S') || r.contains('W') {
+            deg = -deg;
+        }
+        Some(deg)
+    };
+    if let (Some(lat), Some(lon)) = (
+        coord(exif::Tag::GPSLatitude, exif::Tag::GPSLatitudeRef),
+        coord(exif::Tag::GPSLongitude, exif::Tag::GPSLongitudeRef),
+    ) {
+        info.gps = Some((lat, lon));
+        info.rows
+            .push(("Location".into(), "GPS".into(), format!("{lat:.6}, {lon:.6}")));
+    }
+    if info.rows.is_empty() {
+        return Err("no EXIF data".into());
+    }
+    Ok(info)
+}
+
+/// Metadata for any media file: EXIF for photos, ffprobe for audio / video.
+pub fn info(path: &Path) -> Result<MediaInfo, String> {
+    if is_video(path) || is_audio(path) {
+        probe(path)
+    } else {
+        exif(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_and_probe_json() {
+        assert_eq!(format_duration(65.4), "1:05");
+        assert_eq!(format_duration(3723.0), "1:02:03");
+        let json = br#"{"streams":[{"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"avg_frame_rate":"30/1"},
+            {"codec_type":"audio","codec_name":"aac","sample_rate":"48000","channel_layout":"stereo","tags":{"language":"eng"}}],
+            "format":{"format_long_name":"QuickTime / MOV","duration":"125.5","bit_rate":"4000000","tags":{"genre":"Doc","title":"Trip"}}}"#;
+        let info = parse_probe(json).unwrap_or_default();
+        assert_eq!(info.duration, Some(125.5));
+        let text = info.to_text();
+        assert!(text.contains("Duration: 2:06"), "{text}");
+        assert!(text.contains("Size: 1920 × 1080"), "{text}");
+        assert!(text.contains("Frame rate: 30 fps"), "{text}");
+        assert!(text.contains("Channels: stereo"), "{text}");
+        // Title sorts before genre.
+        assert!(
+            text.find("Title").unwrap_or(0) < text.find("Genre").unwrap_or(0),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn map_link() {
+        let info = MediaInfo {
+            gps: Some((40.4168, -3.7038)),
+            ..Default::default()
+        };
+        assert!(
+            info.map_link()
+                .unwrap_or_default()
+                .contains("mlat=40.416800&mlon=-3.703800")
+        );
+    }
+}

@@ -1,0 +1,31 @@
+# A Ferret plugin (API 2). Copy this folder into your plugins folder
+# (~/.local/share/ferret-rs/plugins on Linux), rename the id, and enable it in
+# Settings -> Plugins.
+api = 2
+id = "my-js-plugin"
+name = "My JavaScript Plugin"
+version = "0.1.0"
+description = "Template: an action, a previewer and a My PC widget."
+command = ["node", "main.js"]
+# Ferret refuses to load the plugin, with a clear message, if it lacks any of these.
+requires = ["actions", "widgets", "batch"]
+# Asked once, the first time an action runs. Reading files is always allowed.
+permissions = ["write"]
+
+[[actions]]
+id = "shout"
+title = "Make an Upper-Case Copy"
+when = "file"
+extensions = ["txt", "md"]
+icon = "case-upper"
+toolbar = true
+# Called once per selected file, with a progress bar and Cancel.
+batch = true
+
+[[previewers]]
+extensions = ["note"]
+
+[[widgets]]
+id = "today"
+title = "Today"
+icon = "calendar"

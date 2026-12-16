@@ -15,6 +15,28 @@ use crate::tab::Location;
 
 pub const ROW_HEIGHT: f32 = 26.0;
 
+/// A small round eject button for removable drives; true when clicked.
+pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::Pos2, mount: &Path) -> bool {
+    let t = theme::current(ui.ctx());
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(22.0));
+    let response = ui
+        .interact(rect, ui.scope_id().with(("eject", mount)), Sense::click())
+        .on_hover_text("Eject safely")
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() {
+        ui.painter().circle_filled(center, 11.0, t.accent.gamma_multiply(0.22));
+    }
+    let color = if response.hovered() { t.accent } else { t.text_muted };
+    icons.paint(ui, "eject", center, 14.0, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Eject"));
+    response.clicked()
+}
+
+/// Multiplier for row heights and paddings from the density preset.
+pub fn density_factor(ctx: &egui::Context) -> f32 {
+    crisol::style::get(ctx).density.factor()
+}
+
 /// One sidebar row: icon + label, selected when it is the current location.
 pub fn place_row(
     ui: &mut egui::Ui,
@@ -36,7 +58,7 @@ fn place_row_with_sense(
 ) -> egui::Response {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = ROW_HEIGHT.max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     let radius = crisol::style::get(ui.ctx()).control();
     if selected {
@@ -65,7 +87,7 @@ fn place_row_with_sense(
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = ROW_HEIGHT.max((crate::fonts::size(ui.ctx(), 13.0) * 1.95).round());
+    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let radius = crisol::style::get(ui.ctx()).control();
     let fill = if response.hovered() {
@@ -119,6 +141,20 @@ impl App {
             .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
             .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
             .enabled(self.current_dir().is_some())
+            .item("server", "Connect to Server…", "", Command::ConnectServer(None))
+            .item("wand-sparkles", "Automation Rules…", "", Command::AutomationRules)
+            .item(
+                "sparkles",
+                "Clean Up…",
+                "",
+                Command::Cleanup(crate::cleanup_ui::CleanupTab::Duplicates),
+            )
+            .item(
+                "trash",
+                "Manage Trash…",
+                "",
+                Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash),
+            )
             .separator()
             .item("folder-open", "Open", "Enter", Command::OpenSelection)
             .enabled(has_selection)
@@ -511,7 +547,7 @@ impl App {
                 .iter()
                 .filter(|p| !places.iter().any(|pl| &pl.path == *p))
                 .collect();
-            if !folders.is_empty() {
+            if !folders.is_empty() && self.settings.sidebar_sections.starred {
                 ui.add_space(6.0);
                 let header_resp = ui
                     .horizontal(|ui| {
@@ -639,7 +675,35 @@ impl App {
                         .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
                 }
             }
-            if !self.volumes.is_empty() {
+            if !self.settings.collections.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    Label::new("SMART COLLECTIONS")
+                        .size(Size::Sm)
+                        .tone(Tone::Muted)
+                        .show(ui);
+                });
+                ui.add_space(2.0);
+                let collections = self.settings.collections.clone();
+                for (i, c) in collections.iter().enumerate() {
+                    let row = place_row(ui, &mut self.icons, "search", &c.name, false).on_hover_text(&c.query);
+                    if row.clicked() {
+                        commands.push(Command::RunCollection(i));
+                    }
+                    let icons = &mut self.icons;
+                    row.context_menu(|ui| {
+                        let menu = Menu::new().item("search", "Run", "", Command::RunCollection(i)).item(
+                            "trash-2",
+                            "Remove Collection",
+                            "",
+                            Command::RemoveCollection(i),
+                        );
+                        commands.extend(menu.show(ui, icons));
+                    });
+                }
+            }
+            if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
@@ -648,15 +712,18 @@ impl App {
                 ui.add_space(2.0);
                 let volumes = self.volumes.clone();
                 for v in &volumes {
-                    let resp = self.volume_card(ui, v, current.as_deref());
-                    self.dnd.register_rect(
-                        ui,
-                        resp.rect,
-                        DropAction::MoveInto(v.mount.clone()),
-                        PRIORITY_ITEM,
-                        radius,
-                        &v.label,
-                    );
+                    let resp = self.volume_card(ui, v, current.as_deref(), &mut commands);
+                    // Nothing can be dropped on a device that is not mounted yet.
+                    if !v.unmounted {
+                        self.dnd.register_rect(
+                            ui,
+                            resp.rect,
+                            DropAction::MoveInto(v.mount.clone()),
+                            PRIORITY_ITEM,
+                            radius,
+                            &v.label,
+                        );
+                    }
                     if resp.clicked() {
                         commands.push(Command::Go(Location::Dir(v.mount.clone())));
                     }
@@ -664,17 +731,26 @@ impl App {
                     resp.context_menu(|ui| {
                         let menu = Menu::new()
                             .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
-                            .item(
+                            .item_if(
+                                !v.unmounted,
                                 "square-plus",
                                 "Open in New Tab",
                                 "",
                                 Command::OpenInNewTab(v.mount.clone()),
                             )
-                            .item(
+                            .item_if(
+                                !v.unmounted,
                                 "terminal",
                                 "Open in Terminal",
                                 "",
                                 Command::OpenInTerminal(Some(v.mount.clone())),
+                            )
+                            .item_if(
+                                v.kind == ferret_core::places::DriveKind::Usb,
+                                "eject",
+                                "Eject",
+                                "",
+                                Command::Eject(v.mount.clone()),
                             )
                             .separator()
                             .item(
@@ -697,13 +773,14 @@ impl App {
         ui: &mut egui::Ui,
         v: &ferret_core::places::Volume,
         current: Option<&Path>,
+        commands: &mut Vec<Command>,
     ) -> egui::Response {
         let t = theme::current(ui.ctx());
         let dark = self.is_dark();
         let selected = current == Some(v.mount.as_path());
         let w = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
-        let radius = egui::CornerRadius::same(7);
+        let radius = crisol::style::get(ui.ctx()).container();
 
         crate::mypc::paint_card_shadow(ui.painter(), rect, radius, dark);
         let bg = if selected {
@@ -720,7 +797,11 @@ impl App {
         };
         ui.painter().rect(rect, radius, bg, stroke, egui::StrokeKind::Inside);
 
-        let icon = if v.is_removable { "usb" } else { "hard-drive" };
+        let icon = match v.kind {
+            ferret_core::places::DriveKind::Usb => "usb",
+            ferret_core::places::DriveKind::Network => "network",
+            _ => "hard-drive",
+        };
         let icon_color = if selected { t.accent } else { t.text_muted };
         self.icons.paint(
             ui,
@@ -739,7 +820,12 @@ impl App {
         let pct_g = ui
             .painter()
             .layout_no_wrap(pct, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
-        let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0).max(20.0);
+        let ejectable = matches!(
+            v.kind,
+            ferret_core::places::DriveKind::Usb | ferret_core::places::DriveKind::Network
+        ) || v.is_removable;
+        let eject_room = if ejectable { 22.0 } else { 0.0 };
+        let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0 - eject_room).max(20.0);
         let title_g = crate::fonts::one_line(
             ui,
             &v.label,
@@ -750,7 +836,7 @@ impl App {
         ui.painter()
             .galley(egui::pos2(rect.left() + 30.0, rect.top() + 8.0), title_g, t.text);
         ui.painter().galley(
-            egui::pos2(rect.right() - pct_g.size().x - 8.0, rect.top() + 9.0),
+            egui::pos2(rect.right() - pct_g.size().x - 8.0 - eject_room, rect.top() + 9.0),
             pct_g,
             t.text_muted,
         );
@@ -763,7 +849,11 @@ impl App {
 
         let info_g = crate::fonts::one_line(
             ui,
-            &format!("{} free of {}", format::size(v.free), format::size(v.total)),
+            &if v.unmounted {
+                format!("{} · not mounted, click to open", format::size(v.total))
+            } else {
+                format!("{} free of {}", format::size(v.free), format::size(v.total))
+            },
             crate::fonts::proportional(ui.ctx(), 10.5),
             t.text_muted,
             (rect.width() - 20.0).max(20.0),
@@ -774,11 +864,23 @@ impl App {
             t.text_muted,
         );
 
+        if ejectable
+            && eject_button(
+                ui,
+                &mut self.icons,
+                egui::pos2(rect.right() - 17.0, rect.top() + 16.0),
+                &v.mount,
+            )
+        {
+            commands.push(Command::Eject(v.mount.clone()));
+        }
+
         response.on_hover_text(format!("{} ({})", v.mount.display(), v.fs_type))
     }
 
     pub fn ui_tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
+        let pinned: Vec<bool> = self.tabs.iter().map(|t| t.pinned).collect();
         let labels: Vec<(String, bool, bool)> = self
             .tabs
             .iter()
@@ -793,8 +895,11 @@ impl App {
         // A map tab says so with its icon.
         let items: Vec<TabItem<'_>> = labels
             .iter()
-            .map(|(l, map, mypc)| {
-                let icon = if *map {
+            .zip(&pinned)
+            .map(|((l, map, mypc), pinned)| {
+                let icon = if *pinned {
+                    "pin"
+                } else if *map {
                     "chart-pie"
                 } else if *mypc {
                     "monitor"
@@ -854,11 +959,15 @@ impl App {
 
     pub fn ui_status_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
+        let st = self.settings.status_bar;
         let tab = self.tab();
         let mut left = Vec::new();
         if tab.location == Location::MyPc {
-            left.push(StatusItem::new(format!("{} devices", self.volumes.len())));
-            if let Some(mount) = &self.selected_device
+            if st.item_count {
+                left.push(StatusItem::new(format!("{} devices", self.volumes.len())));
+            }
+            if st.free_space
+                && let Some(mount) = &self.selected_device
                 && let Some(vol) = self.volumes.iter().find(|v| &v.mount == mount)
             {
                 left.push(StatusItem::new(format!(
@@ -878,11 +987,11 @@ impl App {
                     format!(" · searching ({} folders)", search.visited)
                 }
             )));
-        } else {
+        } else if st.item_count {
             left.push(StatusItem::new(format::items(tab.visible.len() as u64)));
         }
         let selected = tab.selected_entries();
-        if !selected.is_empty() {
+        if st.selection && !selected.is_empty() {
             let bytes: u64 = selected.iter().map(|e| e.size).sum();
             left.push(StatusItem::new(format!(
                 "{} selected · {}",
@@ -890,7 +999,9 @@ impl App {
                 format::size(bytes)
             )));
         }
-        if let Some(clip) = &self.clipboard {
+        if st.clipboard
+            && let Some(clip) = &self.clipboard
+        {
             left.push(StatusItem::new(format!(
                 "{} {} on clipboard",
                 format::items(clip.paths.len() as u64),
@@ -898,8 +1009,13 @@ impl App {
             )));
         }
         let running = self.copies.iter().filter(|c| !c.finished()).count();
-        let mut right = vec![StatusItem::new("Space Preview · F5 Copy · Ctrl+, Settings")];
-        if running > 0 {
+        let mut right = Vec::new();
+        if st.hints {
+            right.push(StatusItem::new(
+                "Space Preview · F5 Copy · Ctrl+K Commands · Ctrl+, Settings",
+            ));
+        }
+        if st.transfers && running > 0 {
             let p = self
                 .copies
                 .iter()

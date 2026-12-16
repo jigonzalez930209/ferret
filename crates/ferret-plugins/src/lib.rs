@@ -5,6 +5,12 @@
 //! JSON-RPC 2.0 request line to its stdin and reads one response line from stdout.
 //! Calls run on worker threads with a timeout; a plugin that hangs is killed. Output is
 //! capped and shown as plain text. Plugins are off until the user enables them.
+//!
+//! API 2 adds capability negotiation (`requires` in the manifest, `params.ferret` in
+//! every request), permissions, toolbar and batch actions, My PC widgets and the
+//! [`sandbox`]. API 1 plugins keep working unchanged.
+pub mod sandbox;
+
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,7 +20,22 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this build.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
+/// Oldest protocol version still accepted.
+pub const MIN_API_VERSION: u32 = 1;
+/// What this build can do for a plugin; a manifest may `require` any of them.
+pub const CAPABILITIES: &[&str] = &[
+    "actions",
+    "previewers",
+    "blocks",
+    "frames",
+    "pages",
+    "toolbar",
+    "widgets",
+    "batch",
+    "permissions",
+    "sandbox",
+];
 /// Longest response line accepted.
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 /// Maximum `plugin.toml` manifest size.
@@ -94,6 +115,58 @@ pub struct Action {
     /// Only for these extensions (lower case, no dot); empty = all.
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Lucide icon name, for a toolbar button.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Also show it as a toolbar button (API 2).
+    #[serde(default)]
+    pub toolbar: bool,
+    /// Called once per selected file, with a progress bar and Cancel (API 2).
+    #[serde(default)]
+    pub batch: bool,
+}
+
+/// What a plugin may do beyond reading the files it is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Permission {
+    /// Read any file (always allowed, read-only).
+    Read,
+    /// Change files in the folder it is run on.
+    Write,
+    /// Use the network.
+    Network,
+    /// Run other programs.
+    Exec,
+}
+
+impl Permission {
+    pub const ALL: [Self; 4] = [Self::Read, Self::Write, Self::Network, Self::Exec];
+
+    /// For the consent prompt: what it lets the plugin do.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Read => "Read your files",
+            Self::Write => "Change files in the folder you run it on",
+            Self::Network => "Use the internet",
+            Self::Exec => "Run other programs",
+        }
+    }
+
+    /// Whether the user is asked before granting it.
+    pub fn needs_consent(self) -> bool {
+        !matches!(self, Self::Read)
+    }
+}
+
+/// A card in My PC filled by the plugin (`widget/render`, API 2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Widget {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +190,23 @@ pub struct Manifest {
     pub actions: Vec<Action>,
     #[serde(default)]
     pub previewers: Vec<Previewer>,
+    /// Capabilities it cannot work without (see [`CAPABILITIES`]).
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+}
+
+impl Manifest {
+    /// Permissions to ask the user for.
+    pub fn consent_needed(&self) -> Vec<Permission> {
+        let mut p: Vec<Permission> = self.permissions.iter().copied().filter(|p| p.needs_consent()).collect();
+        p.sort();
+        p.dedup();
+        p
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -139,6 +229,8 @@ pub enum PluginError {
 pub struct Plugin {
     pub manifest: Manifest,
     pub dir: PathBuf,
+    /// How its calls are confined; set by the app from the user's choices.
+    pub policy: sandbox::Policy,
 }
 
 impl Plugin {
@@ -151,11 +243,25 @@ impl Plugin {
         let text = std::fs::read_to_string(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
         let manifest: Manifest =
             toml::from_str(&text).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
-        if manifest.api != API_VERSION {
+        if !(MIN_API_VERSION..=API_VERSION).contains(&manifest.api) {
             return Err(PluginError::Manifest(
                 file,
-                format!("api {} is not supported (need {API_VERSION})", manifest.api),
+                format!(
+                    "api {} is not supported (this Ferret speaks {MIN_API_VERSION} to {API_VERSION})",
+                    manifest.api
+                ),
             ));
+        }
+        if let Some(missing) = manifest.requires.iter().find(|c| !CAPABILITIES.contains(&c.as_str())) {
+            return Err(PluginError::Manifest(
+                file,
+                format!("needs \"{missing}\", which this version of Ferret does not have: update Ferret"),
+            ));
+        }
+        for widget in &manifest.widgets {
+            if !is_valid_id(&widget.id) {
+                return Err(PluginError::Manifest(file, "widget id must be [A-Za-z0-9_-]+".into()));
+            }
         }
         if manifest.command.is_empty() || manifest.command[0].trim().is_empty() || manifest.command[0].contains('\0') {
             return Err(PluginError::Manifest(file, "command is empty or invalid".into()));
@@ -171,6 +277,7 @@ impl Plugin {
         Ok(Self {
             manifest,
             dir: dir.to_path_buf(),
+            policy: sandbox::Policy::default(),
         })
     }
 
@@ -200,12 +307,39 @@ impl Plugin {
 
     /// Runs one request and returns the `result` object.
     pub fn call(&self, method: &str, params: serde_json::Value, timeout: Duration) -> Result<Response, PluginError> {
+        self.call_on(method, params, &[], timeout)
+    }
+
+    /// Like [`Plugin::call`], for a request about `paths` (the folders a sandboxed
+    /// plugin with write permission may change).
+    pub fn call_on(
+        &self,
+        method: &str,
+        mut params: serde_json::Value,
+        paths: &[PathBuf],
+        timeout: Duration,
+    ) -> Result<Response, PluginError> {
         let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
+        // Capability negotiation: every request says what this Ferret offers.
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert(
+                "ferret".into(),
+                serde_json::json!({"api": API_VERSION, "capabilities": CAPABILITIES}),
+            );
+        }
+        let wrapper = self.policy.wrapper(&self.dir, paths);
         let safe_env: Vec<(std::ffi::OsString, std::ffi::OsString)> =
             std::env::vars_os().filter(|(k, _)| is_safe_env_var(k)).collect();
         let spawn = |exe: &std::ffi::OsStr| {
-            Command::new(exe)
-                .args(args)
+            let mut cmd = match wrapper.split_first() {
+                Some((first, rest)) => {
+                    let mut c = Command::new(first);
+                    c.args(rest).arg(exe);
+                    c
+                }
+                None => Command::new(exe),
+            };
+            cmd.args(args)
                 .current_dir(&self.dir)
                 .env_clear()
                 .envs(safe_env.iter().map(|(k, v)| (k, v)))
@@ -217,7 +351,21 @@ impl Plugin {
         };
         let resolved = self.resolve_program(program);
         // Windows installs Python as `python` (or the `py` launcher), not `python3`.
-        let mut child = match spawn(&resolved) {
+        // "Text file busy": a program just written (an update, an install) can be
+        // briefly unrunnable while another thread starts a process. Try again shortly.
+        let spawn_retrying = |exe: &std::ffi::OsStr| {
+            let mut attempt = 0;
+            loop {
+                match spawn(exe) {
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
+                        attempt += 1;
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    other => return other,
+                }
+            }
+        };
+        let mut child = match spawn_retrying(&resolved) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && program == "python3" => {
                 spawn(std::ffi::OsStr::new("python")).or_else(|_| spawn(std::ffi::OsStr::new("py")))
             }
@@ -280,18 +428,29 @@ impl Plugin {
 
     /// `action/run` with the selected paths (or the current folder).
     pub fn run_action(&self, action: &str, paths: &[PathBuf], timeout: Duration) -> Result<Response, PluginError> {
-        self.call(
+        self.call_on(
             "action/run",
             serde_json::json!({"action": action, "paths": paths}),
+            paths,
+            timeout,
+        )
+    }
+
+    /// `widget/render`: the text or blocks of a My PC card.
+    pub fn render_widget(&self, widget: &str, dark: bool, timeout: Duration) -> Result<Response, PluginError> {
+        self.call(
+            "widget/render",
+            serde_json::json!({"widget": widget, "dark": dark}),
             timeout,
         )
     }
 
     /// `preview/render` for one file.
     pub fn render_preview(&self, path: &Path, dark: bool, timeout: Duration) -> Result<Response, PluginError> {
-        self.call(
+        self.call_on(
             "preview/render",
             serde_json::json!({"path": path, "dark": dark}),
+            &[],
             timeout,
         )
     }

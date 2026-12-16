@@ -1,0 +1,839 @@
+//! The Clean Up window: duplicate files, similar pictures, build outputs and caches,
+//! empty folders and broken links, and the trash. Everything removed goes to the
+//! trash first, with a summary of the space won back.
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, RichText};
+use crisol::theme;
+use ferret_core::cleanup::{self, Leftovers, Suggestion, TrashEntry};
+use ferret_core::dupes::{self, FindOptions, Group, KeepRule, Resolve, Stage};
+use ferret_core::format;
+use ferret_core::settings::ViewMode;
+use ferret_core::usage::Exclusions;
+use ferret_core::worker::{self, Job};
+
+use crate::app::App;
+use crate::commands::Command;
+use crate::tab::Location;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CleanupTab {
+    #[default]
+    Duplicates,
+    Similar,
+    Suggestions,
+    Leftovers,
+    Trash,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RuleChoice {
+    #[default]
+    Newest,
+    Oldest,
+    ShortestPath,
+    InFolder,
+}
+
+pub enum CleanMsg {
+    Stage(Stage),
+    Groups(Option<Vec<Group>>),
+    Similar(Option<Vec<Vec<PathBuf>>>),
+    Suggestions(Vec<Suggestion>),
+    Leftovers(Leftovers),
+    Trash(Result<Vec<TrashEntry>, String>),
+    /// An action finished: summary, or error.
+    Done(Result<String, String>),
+}
+
+pub struct CleanupState {
+    pub open: bool,
+    pub tab: CleanupTab,
+    /// The folder searched.
+    pub root: PathBuf,
+    pub job: Option<Job<CleanMsg>>,
+    pub stage: Option<Stage>,
+    pub groups: Option<Vec<Group>>,
+    /// Kept copy per group (index into its files).
+    pub keep: Vec<usize>,
+    pub rule: RuleChoice,
+    pub keep_folder: String,
+    pub resolve: Resolve,
+    pub min_kb: u64,
+    pub similar: Option<Vec<Vec<PathBuf>>>,
+    pub suggestions: Option<Vec<Suggestion>>,
+    pub home_caches: bool,
+    pub checked: BTreeSet<PathBuf>,
+    pub leftovers: Option<Leftovers>,
+    pub trash: Option<Result<Vec<TrashEntry>, String>>,
+    pub trash_days: u32,
+}
+
+impl Default for CleanupState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: CleanupTab::Duplicates,
+            root: PathBuf::new(),
+            job: None,
+            stage: None,
+            groups: None,
+            keep: Vec::new(),
+            rule: RuleChoice::Newest,
+            keep_folder: String::new(),
+            resolve: Resolve::Trash,
+            min_kb: 1,
+            similar: None,
+            suggestions: None,
+            home_caches: true,
+            checked: BTreeSet::new(),
+            leftovers: None,
+            trash: None,
+            trash_days: 30,
+        }
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn when(secs: i64) -> String {
+    format::absolute(std::time::UNIX_EPOCH + Duration::from_secs(secs.max(0) as u64))
+}
+
+impl App {
+    /// Opens the window on `tab` for the current folder (the home folder elsewhere).
+    pub fn open_cleanup(&mut self, tab: CleanupTab) {
+        let root = self
+            .current_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let c = &mut self.cleanup;
+        if c.root != root {
+            c.groups = None;
+            c.similar = None;
+            c.suggestions = None;
+            c.leftovers = None;
+            c.checked.clear();
+        }
+        c.root = root;
+        c.open = true;
+        c.tab = tab;
+        if tab == CleanupTab::Trash {
+            self.load_trash();
+        }
+        self.settings.last_cleanup = now_secs().max(0) as u64;
+        self.save_settings();
+    }
+
+    fn rule(&self) -> KeepRule {
+        match self.cleanup.rule {
+            RuleChoice::Newest => KeepRule::Newest,
+            RuleChoice::Oldest => KeepRule::Oldest,
+            RuleChoice::ShortestPath => KeepRule::ShortestPath,
+            RuleChoice::InFolder => KeepRule::InFolder(PathBuf::from(self.cleanup.keep_folder.trim())),
+        }
+    }
+
+    fn apply_rule(&mut self) {
+        let rule = self.rule();
+        if let Some(groups) = &self.cleanup.groups {
+            self.cleanup.keep = groups.iter().map(|g| dupes::keep_index(g, &rule)).collect();
+        }
+    }
+
+    fn spawn_clean(&mut self, f: impl FnOnce(&worker::Emitter<CleanMsg>, &worker::Cancel) + Send + 'static) {
+        self.cleanup.stage = None;
+        self.cleanup.job = Some(worker::spawn("cleanup", self.waker.clone(), f));
+    }
+
+    pub fn find_duplicates(&mut self) {
+        let roots = vec![self.cleanup.root.clone()];
+        let opts = FindOptions {
+            min_size: self.cleanup.min_kb.max(1) * 1024,
+            hidden: self.settings.show_hidden,
+            exclusions: Exclusions {
+                patterns: self.settings.scan_exclude.clone(),
+                one_filesystem: true,
+            },
+        };
+        self.cleanup.groups = None;
+        self.spawn_clean(move |out, cancel| {
+            let progress = |s: Stage| {
+                out.send(CleanMsg::Stage(s));
+            };
+            out.send(CleanMsg::Groups(dupes::find(&roots, &opts, cancel, &progress)));
+        });
+    }
+
+    pub fn find_similar(&mut self) {
+        let root = self.cleanup.root.clone();
+        let hidden = self.settings.show_hidden;
+        self.cleanup.similar = None;
+        self.spawn_clean(move |out, cancel| {
+            let mut pictures = Vec::new();
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let name = e.file_name();
+                    if !hidden && name.to_string_lossy().starts_with('.') {
+                        continue;
+                    }
+                    match e.file_type() {
+                        Ok(t) if t.is_dir() => stack.push(e.path()),
+                        Ok(t) if t.is_file() && ferret_core::preview::is_image(&e.path()) => pictures.push(e.path()),
+                        _ => {}
+                    }
+                }
+                if pictures.len() > 5000 {
+                    break;
+                }
+            }
+            out.send(CleanMsg::Similar(dupes::similar_images(&pictures, 6, cancel)));
+        });
+    }
+
+    pub fn find_suggestions(&mut self) {
+        let root = self.cleanup.root.clone();
+        let home = self.cleanup.home_caches;
+        self.cleanup.suggestions = None;
+        self.spawn_clean(move |out, cancel| {
+            out.send(CleanMsg::Suggestions(cleanup::suggestions(&root, home, cancel)));
+        });
+    }
+
+    pub fn find_leftovers(&mut self) {
+        let root = self.cleanup.root.clone();
+        let hidden = self.settings.show_hidden;
+        self.cleanup.leftovers = None;
+        self.spawn_clean(move |out, cancel| {
+            out.send(CleanMsg::Leftovers(cleanup::leftovers(&root, hidden, cancel)));
+        });
+    }
+
+    pub fn load_trash(&mut self) {
+        self.spawn_clean(|out, _| {
+            out.send(CleanMsg::Trash(cleanup::trash_list()));
+        });
+    }
+
+    /// Moves `paths` to the trash on a worker and reports the space they took.
+    pub fn trash_with_summary(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.spawn_clean(move |out, cancel| {
+            let bytes = cleanup::bytes_of(&paths, cancel);
+            let r = ferret_core::ops::trash(&paths)
+                .map(|()| {
+                    format!(
+                        "Moved {} ({}) to the trash",
+                        format::items(paths.len() as u64),
+                        format::size(bytes)
+                    )
+                })
+                .map_err(|e| e.to_string());
+            out.send(CleanMsg::Done(r));
+        });
+    }
+
+    /// Removes every copy that is not kept: to the trash, or replaced by links.
+    pub fn resolve_duplicates(&mut self) {
+        let Some(groups) = self.cleanup.groups.clone() else {
+            return;
+        };
+        let keep = self.cleanup.keep.clone();
+        let how = self.cleanup.resolve;
+        let mut pairs = Vec::new();
+        for (g, &k) in groups.iter().zip(&keep) {
+            let Some(kept) = g.files.get(k) else { continue };
+            for (i, f) in g.files.iter().enumerate() {
+                if i != k {
+                    pairs.push((kept.path.clone(), f.path.clone(), g.size));
+                }
+            }
+        }
+        if how == Resolve::Trash {
+            let paths = pairs.into_iter().map(|(_, d, _)| d).collect();
+            self.trash_with_summary(paths);
+        } else {
+            self.spawn_clean(move |out, _| {
+                let (mut ok, mut freed, mut failed) = (0usize, 0u64, Vec::new());
+                for (kept, dup, size) in pairs {
+                    match dupes::replace(&kept, &dup, how) {
+                        Ok(()) => {
+                            ok += 1;
+                            freed += size;
+                        }
+                        Err(e) => failed.push(format!("{}: {e}", dup.display())),
+                    }
+                }
+                let r = if failed.is_empty() {
+                    Ok(format!("Linked {ok} duplicates, {} won back", format::size(freed)))
+                } else {
+                    Err(format!("{ok} linked, {} failed: {}", failed.len(), failed.join("; ")))
+                };
+                out.send(CleanMsg::Done(r));
+            });
+        }
+        self.cleanup.groups = None;
+    }
+
+    pub fn poll_cleanup(&mut self) {
+        let Some(job) = &self.cleanup.job else { return };
+        let mut finished = false;
+        for msg in job.drain() {
+            let c = &mut self.cleanup;
+            match msg {
+                CleanMsg::Stage(s) => c.stage = Some(s),
+                CleanMsg::Groups(g) => {
+                    finished = true;
+                    c.groups = Some(g.unwrap_or_default());
+                    self.apply_rule();
+                }
+                CleanMsg::Similar(s) => {
+                    finished = true;
+                    c.similar = Some(s.unwrap_or_default());
+                }
+                CleanMsg::Suggestions(s) => {
+                    finished = true;
+                    c.checked = s.iter().map(|x| x.path.clone()).collect();
+                    c.suggestions = Some(s);
+                }
+                CleanMsg::Leftovers(l) => {
+                    finished = true;
+                    c.leftovers = Some(l);
+                }
+                CleanMsg::Trash(t) => {
+                    finished = true;
+                    c.trash = Some(t);
+                }
+                CleanMsg::Done(r) => {
+                    finished = true;
+                    match r {
+                        Ok(s) => self.toasts.success(s),
+                        Err(e) => self.toasts.error(e),
+                    };
+                    self.sizes.forget();
+                    self.reload_all();
+                    // Lists that may now be out of date.
+                    let c = &mut self.cleanup;
+                    c.suggestions = None;
+                    c.leftovers = None;
+                    if c.tab == CleanupTab::Trash || c.trash.is_some() {
+                        c.trash = None;
+                    }
+                }
+            }
+        }
+        if finished {
+            self.cleanup.job = None;
+            self.cleanup.stage = None;
+        }
+    }
+
+    /// A reminder toast when cleanups are due (Settings: every N days, 0 = off).
+    pub fn cleanup_reminder(&mut self) {
+        let days = u64::from(self.settings.cleanup_reminder_days);
+        if days == 0 || self.suppress_window_spawn {
+            return;
+        }
+        let now = now_secs().max(0) as u64;
+        if self.settings.last_cleanup == 0 {
+            self.settings.last_cleanup = now;
+            self.save_settings();
+        } else if now.saturating_sub(self.settings.last_cleanup) > days * 86_400 {
+            self.toasts.info(format!(
+                "It has been over {days} days since the last cleanup. Open \"Clean Up\" from the File menu."
+            ));
+            self.settings.last_cleanup = now;
+            self.save_settings();
+        }
+    }
+
+    pub fn ui_cleanup(&mut self, ctx: &egui::Context) -> Vec<Command> {
+        let mut commands = Vec::new();
+        if !self.cleanup.open {
+            return commands;
+        }
+        let mut open = true;
+        egui::Window::new("Clean Up")
+            .id(egui::Id::unique("ferret-cleanup"))
+            .frame(crisol::dialog_frame(ctx))
+            .default_size([820.0, 560.0])
+            .collapsible(false)
+            .resizable(true)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                let t = theme::current(ui.ctx());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("In").color(t.text_muted));
+                    ui.label(RichText::new(self.cleanup.root.display().to_string()).strong());
+                });
+                ui.horizontal(|ui| {
+                    let tabs = [
+                        (CleanupTab::Duplicates, "Duplicates"),
+                        (CleanupTab::Similar, "Similar pictures"),
+                        (CleanupTab::Suggestions, "Build files & caches"),
+                        (CleanupTab::Leftovers, "Empty & broken"),
+                        (CleanupTab::Trash, "Trash"),
+                    ];
+                    for (tab, label) in tabs {
+                        if ui.selectable_value(&mut self.cleanup.tab, tab, label).clicked() && tab == CleanupTab::Trash
+                        {
+                            self.load_trash();
+                        }
+                    }
+                });
+                ui.separator();
+                if let Some(job) = &self.cleanup.job {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        let text = match self.cleanup.stage {
+                            Some(Stage::Hashing(done, total)) => {
+                                format!("Comparing contents… {} of {}", format::size(done), format::size(total))
+                            }
+                            _ => "Working…".to_owned(),
+                        };
+                        ui.label(text);
+                        if Button::new("Stop")
+                            .size(Size::Sm)
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                        {
+                            job.cancel.cancel();
+                        }
+                    });
+                    ui.ctx().request_repaint_after(Duration::from_millis(150));
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.cleanup.tab {
+                        CleanupTab::Duplicates => self.dupes_tab(ui, &mut commands),
+                        CleanupTab::Similar => self.similar_tab(ui, &mut commands),
+                        CleanupTab::Suggestions => self.suggestions_tab(ui),
+                        CleanupTab::Leftovers => self.leftovers_tab(ui),
+                        CleanupTab::Trash => self.trash_tab(ui),
+                    });
+            });
+        if !open {
+            self.cleanup.open = false;
+            if let Some(job) = &self.cleanup.job {
+                job.cancel.cancel();
+            }
+        }
+        commands
+    }
+
+    fn show_in_folder(&mut self, path: &Path, commands: &mut Vec<Command>) {
+        if let Some(parent) = path.parent() {
+            self.tab_mut().select_after_load = Some(path.to_path_buf());
+            commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
+            if self.tab().view == ViewMode::Map {
+                commands.push(Command::SetView(ViewMode::List));
+            }
+        }
+    }
+
+    fn dupes_tab(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.label("Files of at least");
+            ui.add(
+                egui::DragValue::new(&mut self.cleanup.min_kb)
+                    .range(1..=10_000_000)
+                    .suffix(" KB"),
+            );
+            if Button::new(if self.cleanup.groups.is_some() {
+                "Search again"
+            } else {
+                "Find duplicates"
+            })
+            .size(Size::Sm)
+            .variant(ButtonVariant::Primary)
+            .show(ui)
+            .clicked()
+            {
+                self.find_duplicates();
+            }
+        });
+        let Some(groups) = self.cleanup.groups.clone() else {
+            ui.label(
+                RichText::new("Compares sizes, then the start and end of files, then their whole content (BLAKE3).")
+                    .color(t.text_muted),
+            );
+            return;
+        };
+        if groups.is_empty() {
+            ui.label("No duplicate files found.");
+            return;
+        }
+        let waste: u64 = groups.iter().map(Group::reclaimable).sum();
+        ui.label(
+            RichText::new(format!(
+                "{} groups · {} can be won back",
+                groups.len(),
+                format::size(waste)
+            ))
+            .strong(),
+        );
+        ui.horizontal(|ui| {
+            let before = (self.cleanup.rule, self.cleanup.keep_folder.clone());
+            ui.label("Keep:");
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Newest, "Newest");
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Oldest, "Oldest");
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::ShortestPath, "Shortest path");
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::InFolder, "In folder:");
+            if self.cleanup.rule == RuleChoice::InFolder {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cleanup.keep_folder)
+                        .hint_text("/path/to/keep")
+                        .desired_width(200.0),
+                );
+            }
+            if before != (self.cleanup.rule, self.cleanup.keep_folder.clone()) {
+                self.apply_rule();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("The other copies:");
+            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Trash, "Move to trash");
+            ui.selectable_value(&mut self.cleanup.resolve, Resolve::HardLink, "Replace with hard links");
+            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Reflink, "Replace with clones");
+            let label = match self.cleanup.resolve {
+                Resolve::Trash => "Clean up duplicates",
+                _ => "Replace duplicates",
+            };
+            if Button::new(label)
+                .size(Size::Sm)
+                .variant(ButtonVariant::Primary)
+                .show(ui)
+                .clicked()
+            {
+                self.resolve_duplicates();
+            }
+        });
+        ui.add_space(6.0);
+        let mut show = None;
+        for (gi, g) in groups.iter().enumerate().take(500) {
+            egui::Frame::new()
+                .fill(t.surface)
+                .corner_radius(crisol::style::get(ui.ctx()).container())
+                .inner_margin(6)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(format!("{} × {} copies", format::size(g.size), g.files.len()))
+                            .color(t.text_muted),
+                    );
+                    for (fi, f) in g.files.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let kept = self.cleanup.keep.get(gi) == Some(&fi);
+                            if ui.radio(kept, "").on_hover_text("Keep this copy").clicked()
+                                && let Some(k) = self.cleanup.keep.get_mut(gi)
+                            {
+                                *k = fi;
+                            }
+                            let color = if kept { t.success } else { t.text };
+                            let mut name = f.path.display().to_string();
+                            if !f.links.is_empty() {
+                                name.push_str(&format!("  (+{} hard links)", f.links.len()));
+                            }
+                            ui.label(RichText::new(name).color(color));
+                            ui.label(RichText::new(when(f.modified as i64)).color(t.text_muted));
+                            if ui.small_button("Show").clicked() {
+                                show = Some(f.path.clone());
+                            }
+                        });
+                    }
+                });
+            ui.add_space(4.0);
+        }
+        if let Some(p) = show {
+            self.show_in_folder(&p, commands);
+        }
+    }
+
+    fn similar_tab(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let t = theme::current(ui.ctx());
+        if Button::new("Find similar pictures")
+            .size(Size::Sm)
+            .variant(ButtonVariant::Primary)
+            .show(ui)
+            .clicked()
+        {
+            self.find_similar();
+        }
+        let Some(groups) = self.cleanup.similar.clone() else {
+            ui.label(
+                RichText::new("Finds pictures that look alike (resized, re-saved or lightly edited copies).")
+                    .color(t.text_muted),
+            );
+            return;
+        };
+        if groups.is_empty() {
+            ui.label("No similar pictures found.");
+        }
+        let mut show = None;
+        let mut trash = None;
+        for g in &groups {
+            egui::Frame::new()
+                .fill(t.surface)
+                .corner_radius(crisol::style::get(ui.ctx()).container())
+                .inner_margin(6)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        for p in g {
+                            ui.vertical(|ui| {
+                                ui.set_width(140.0);
+                                if let Some(tex) = self.thumbs.get(p) {
+                                    let size = tex.size_vec2();
+                                    let scale = (130.0 / size.x).min(90.0 / size.y);
+                                    ui.image((tex.id(), size * scale));
+                                } else {
+                                    ui.add_space(90.0);
+                                }
+                                let name = p
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_default();
+                                ui.label(RichText::new(name).size(crate::fonts::size(ui.ctx(), 11.0)))
+                                    .on_hover_text(p.display().to_string());
+                                ui.horizontal(|ui| {
+                                    if ui.small_button("Show").clicked() {
+                                        show = Some(p.clone());
+                                    }
+                                    if ui.small_button("Trash").clicked() {
+                                        trash = Some(p.clone());
+                                    }
+                                });
+                            });
+                        }
+                    });
+                });
+            ui.add_space(4.0);
+        }
+        if let Some(p) = show {
+            self.show_in_folder(&p, commands);
+        }
+        if let Some(p) = trash {
+            if let Some(groups) = &mut self.cleanup.similar {
+                for g in groups.iter_mut() {
+                    g.retain(|x| *x != p);
+                }
+                groups.retain(|g| g.len() > 1);
+            }
+            self.trash_with_summary(vec![p]);
+        }
+    }
+
+    fn suggestions_tab(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        ui.horizontal(|ui| {
+            Switch::new(&mut self.cleanup.home_caches)
+                .label("Include package caches in the home folder")
+                .show(ui);
+            if Button::new("Find")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Primary)
+                .show(ui)
+                .clicked()
+            {
+                self.find_suggestions();
+            }
+        });
+        let Some(list) = self.cleanup.suggestions.clone() else {
+            ui.label(
+                RichText::new(
+                    "Looks for build outputs (target/, node_modules/, __pycache__…) and download caches that \
+                     are rebuilt or downloaded again when needed.",
+                )
+                .color(t.text_muted),
+            );
+            return;
+        };
+        if list.is_empty() {
+            ui.label("Nothing to clean here.");
+            return;
+        }
+        let picked: u64 = list
+            .iter()
+            .filter(|s| self.cleanup.checked.contains(&s.path))
+            .map(|s| s.bytes)
+            .sum();
+        egui::Grid::new("cleanup-suggestions")
+            .num_columns(3)
+            .spacing([14.0, 4.0])
+            .striped(true)
+            .show(ui, |ui| {
+                for s in &list {
+                    let mut on = self.cleanup.checked.contains(&s.path);
+                    if ui.checkbox(&mut on, s.path.display().to_string()).changed() {
+                        if on {
+                            self.cleanup.checked.insert(s.path.clone());
+                        } else {
+                            self.cleanup.checked.remove(&s.path);
+                        }
+                    }
+                    ui.label(RichText::new(format::size(s.bytes)).strong());
+                    ui.label(RichText::new(s.what).color(t.text_muted));
+                    ui.end_row();
+                }
+            });
+        ui.add_space(6.0);
+        if Button::new(&format!("Move {} to the trash", format::size(picked)))
+            .variant(ButtonVariant::Primary)
+            .show(ui)
+            .clicked()
+        {
+            let paths: Vec<PathBuf> = self.cleanup.checked.iter().cloned().collect();
+            self.trash_with_summary(paths);
+        }
+        ui.label(
+            RichText::new("The space comes back when the trash is emptied (see the Trash tab).")
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+    }
+
+    fn leftovers_tab(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        if Button::new("Find empty folders and broken links")
+            .size(Size::Sm)
+            .variant(ButtonVariant::Primary)
+            .show(ui)
+            .clicked()
+        {
+            self.find_leftovers();
+        }
+        let Some(left) = self.cleanup.leftovers.clone() else {
+            return;
+        };
+        if left.empty_dirs.is_empty() && left.broken_links.is_empty() {
+            ui.label("No empty folders or broken links.");
+            return;
+        }
+        for (title, list) in [
+            ("Empty folders", &left.empty_dirs),
+            ("Broken links", &left.broken_links),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{title} ({})", list.len())).strong());
+                if ui.small_button("Move all to the trash").clicked() {
+                    self.trash_with_summary(list.clone());
+                }
+            });
+            for p in list.iter().take(1000) {
+                ui.label(RichText::new(p.display().to_string()).color(t.text_muted));
+            }
+        }
+    }
+
+    fn trash_tab(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        if !cleanup::TRASH_MANAGEMENT {
+            ui.label("Listing and restoring the trash is not available on this system.");
+            return;
+        }
+        let items = match &self.cleanup.trash {
+            None => {
+                ui.label("Loading…");
+                return;
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(t.danger));
+                return;
+            }
+            Some(Ok(items)) => items.clone(),
+        };
+        let old = cleanup::older_than(&items, self.cleanup.trash_days, now_secs());
+        ui.horizontal(|ui| {
+            ui.label(format!("{} in the trash.", format::items(items.len() as u64)));
+            ui.label("Empty items deleted over");
+            ui.add(
+                egui::DragValue::new(&mut self.cleanup.trash_days)
+                    .range(0..=3650)
+                    .suffix(" days"),
+            );
+            ui.label("ago:");
+            if Button::new(&format!("Delete {} for good", format::items(old.len() as u64)))
+                .size(Size::Sm)
+                .variant(ButtonVariant::Destructive)
+                .show(ui)
+                .clicked()
+                && !old.is_empty()
+            {
+                self.spawn_clean(move |out, _| {
+                    let n = old.len();
+                    out.send(CleanMsg::Done(
+                        cleanup::trash_purge(&old)
+                            .map(|()| format!("Deleted {} from the trash", format::items(n as u64))),
+                    ));
+                });
+            }
+        });
+        ui.add_space(6.0);
+        let mut restore = None;
+        let mut purge = None;
+        egui::Grid::new("trash-items")
+            .num_columns(4)
+            .spacing([14.0, 4.0])
+            .striped(true)
+            .show(ui, |ui| {
+                for item in items.iter().take(2000) {
+                    ui.label(&item.name).on_hover_text(item.original.display().to_string());
+                    ui.label(
+                        RichText::new(
+                            item.original
+                                .parent()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default(),
+                        )
+                        .color(t.text_muted),
+                    );
+                    ui.label(RichText::new(when(item.deleted)).color(t.text_muted));
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Restore").clicked() {
+                            restore = Some(item.clone());
+                        }
+                        if ui.small_button("Delete").clicked() {
+                            purge = Some(item.clone());
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        if let Some(item) = restore {
+            self.spawn_clean(move |out, _| {
+                let name = item.name.clone();
+                out.send(CleanMsg::Done(
+                    cleanup::trash_restore(&[item]).map(|()| format!("Restored {name}")),
+                ));
+            });
+        }
+        if let Some(item) = purge {
+            self.spawn_clean(move |out, _| {
+                let name = item.name.clone();
+                out.send(CleanMsg::Done(
+                    cleanup::trash_purge(&[item]).map(|()| format!("Deleted {name} for good")),
+                ));
+            });
+        }
+    }
+}

@@ -1,5 +1,6 @@
 //! The central area: toolbar (history, breadcrumbs, filter, view switch) and the
 //! list, grid and column views. Painting reads only the listing already in memory.
+use ferret_core::image_ops::ImageOp;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -21,13 +22,32 @@ const TILE: Vec2 = Vec2::new(112.0, 118.0);
 
 /// Height of a list row: 28 points, taller when the text is larger.
 fn list_row(ctx: &egui::Context) -> f32 {
-    LIST_ROW.max((crate::fonts::size(ctx, 13.0) * 2.15).round())
+    // The density scales the row, including the floor that keeps large text readable.
+    (LIST_ROW.max(crate::fonts::size(ctx, 13.0) * 2.15) * crate::chrome::density_factor(ctx)).round()
 }
 
 /// Size of a grid tile: grows with larger text so two lines of name still fit.
 fn tile(ctx: &egui::Context) -> Vec2 {
     let scale = crisol::style::get(ctx).text_scale().max(1.0);
-    vec2((TILE.x * scale).round(), (TILE.y * scale).round())
+    if gallery(ctx) {
+        let side = (GALLERY_TILE * scale).round();
+        return vec2(side, side + (40.0 * scale).round());
+    }
+    let density = crate::chrome::density_factor(ctx);
+    vec2(
+        (TILE.x * scale).round(),
+        (TILE.y * scale * (0.5 + 0.5 * density)).round(),
+    )
+}
+/// Gallery tiles: a large square picture over the name.
+const GALLERY_TILE: f32 = 220.0;
+
+fn gallery_id() -> egui::Id {
+    egui::Id::unique("ferret-gallery")
+}
+
+fn gallery(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(gallery_id())).unwrap_or(false)
 }
 const COLUMN_WIDTH: f32 = 230.0;
 /// Space between a cell's text and the column lines.
@@ -185,54 +205,84 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
-        let can_up = self.tab().location.dir().and_then(Path::parent).is_some();
+        let can_up =
+            self.tab().location.dir().and_then(Path::parent).is_some() || self.tab().location.archive().is_some();
+        let tb = self.settings.toolbar;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if IconButton::new("chevron-left", "Back (Alt+Left)")
-                .enabled(can_back)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Back);
-            }
-            if IconButton::new("chevron-right", "Forward (Alt+Right)")
-                .enabled(can_fwd)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Forward);
-            }
-            if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
-                .enabled(can_up)
-                .show(ui, &mut self.icons)
-                .clicked()
-            {
-                commands.push(Command::Up);
+            if tb.navigation {
+                if IconButton::new("chevron-left", "Back (Alt+Left)")
+                    .enabled(can_back)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Back);
+                }
+                if IconButton::new("chevron-right", "Forward (Alt+Right)")
+                    .enabled(can_fwd)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Forward);
+                }
+                if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
+                    .enabled(can_up)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    commands.push(Command::Up);
+                }
             }
             ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if IconButton::new("settings", "Settings (Ctrl+,)")
-                    .show(ui, &mut self.icons)
-                    .clicked()
+                if tb.settings
+                    && IconButton::new("settings", "Settings (Ctrl+,)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
                 {
                     commands.push(Command::Settings);
                 }
                 let preview = self.settings.show_preview;
-                if IconButton::new("panel-right", "Previewer (Space)")
-                    .active(preview)
-                    .show(ui, &mut self.icons)
-                    .clicked()
+                if tb.previewer
+                    && IconButton::new("panel-right", "Previewer (Space)")
+                        .active(preview)
+                        .show(ui, &mut self.icons)
+                        .clicked()
                 {
                     commands.push(Command::TogglePreview);
                 }
+                if tb.terminal
+                    && IconButton::new("terminal", "Open in terminal (F4)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::OpenInTerminal(None));
+                }
+                if tb.new_folder
+                    && IconButton::new("folder-plus", "New folder (Ctrl+Shift+N)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    commands.push(Command::NewFolder);
+                }
+                for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
+                    if IconButton::new(&icon, &title).show(ui, &mut self.icons).clicked() {
+                        commands.push(Command::RunPluginAction { plugin, action });
+                    }
+                }
                 let view = self.tab().view;
-                for (mode, icon, tip) in [
-                    (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
-                    (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
-                    (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
-                    (ViewMode::List, "list", "List (Ctrl+1)"),
-                ] {
+                for (mode, icon, tip) in tb
+                    .view_switcher
+                    .then_some([
+                        (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
+                        (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
+                        (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
+                        (ViewMode::List, "list", "List (Ctrl+1)"),
+                    ])
+                    .into_iter()
+                    .flatten()
+                {
                     if IconButton::new(icon, tip)
                         .active(view == mode)
                         .show(ui, &mut self.icons)
@@ -242,8 +292,10 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                self.filter_field(ui);
-                ui.add_space(6.0);
+                if tb.filter {
+                    self.filter_field(ui);
+                    ui.add_space(6.0);
+                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
             });
         });
@@ -260,7 +312,7 @@ impl App {
         let response = ui.add(
             egui::TextEdit::singleline(&mut tab.filter)
                 .id(id)
-                .hint_text("Filter · Enter searches subfolders")
+                .hint_text("Filter (ext:pdf size:>1MB) · Enter searches subfolders")
                 // Grows with the text, but leaves the path bar at least half the room.
                 .desired_width(crate::fonts::size(ui.ctx(), 220.0).min(ui.available_width() * 0.45)),
         );
@@ -277,7 +329,8 @@ impl App {
             let q = tab.filter.clone();
             tab.start_search(q, hidden, &waker);
         }
-        if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Esc makes the field lose focus in the same frame, so check both.
+        if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             tab.filter.clear();
             tab.search = None;
             tab.refilter();
@@ -370,6 +423,43 @@ impl App {
                                     }
                                 }
                                 if !last && path.parent().is_some() {
+                                    ui.label(RichText::new("/").color(t.text_muted));
+                                }
+                            }
+                        }
+                        Location::Archive(archive, inner) => {
+                            // Folder of the archive › archive › folders inside it.
+                            let mut crumbs: Vec<(String, Location)> = Vec::new();
+                            if let Some(parent) = archive.parent() {
+                                let label = parent
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| "/".into());
+                                crumbs.push((label, Location::Dir(parent.to_path_buf())));
+                            }
+                            let name = archive
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            crumbs.push((name, Location::Archive(archive.clone(), String::new())));
+                            let mut acc = String::new();
+                            for part in inner.split('/').filter(|p| !p.is_empty()) {
+                                if !acc.is_empty() {
+                                    acc.push('/');
+                                }
+                                acc.push_str(part);
+                                crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
+                            }
+                            let n = crumbs.len();
+                            for (i, (label, target)) in crumbs.into_iter().enumerate() {
+                                let last = i + 1 == n;
+                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                                let btn =
+                                    ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
+                                if !last && btn.clicked() {
+                                    commands.push(Command::Go(target));
+                                }
+                                if !last {
                                     ui.label(RichText::new("/").color(t.text_muted));
                                 }
                             }
@@ -578,10 +668,33 @@ impl App {
             .as_ref()
             .is_some_and(|c| c.cut && c.paths.contains(&entry.path));
         let radius = crisol::style::get(ui.ctx()).control();
+        // Zebra and divider options sit under the selection / hover fills.
+        if self.settings.list_zebra && row % 2 == 1 && !selected {
+            ui.painter().rect_filled(rect, 0.0, t.hover.gamma_multiply(0.35));
+        }
+        if self.settings.list_dividers {
+            ui.painter().hline(
+                rect.x_range(),
+                rect.bottom() - 0.5,
+                egui::Stroke::new(1.0, t.border.gamma_multiply(0.4)),
+            );
+        }
+        // Selection is a pill inset from the row edges; hover fades in and out.
+        let pill = rect.shrink2(vec2(3.0, 1.0));
+        let hover_t = ui.ctx().animate_bool_with_time(
+            ui.scope_id().with(("row-hover", &entry.path)),
+            response.hovered() && !selected,
+            if self.theme.reduced_motion() { 0.0 } else { 0.12 },
+        );
         if selected {
-            ui.painter().rect_filled(rect, radius, t.selection);
-        } else if response.hovered() {
-            ui.painter().rect_filled(rect, radius, t.hover);
+            ui.painter().rect_filled(pill, radius, t.selection);
+            let bar = Rect::from_min_size(
+                pos2(pill.left() + 1.0, pill.top() + 5.0),
+                vec2(3.0, (pill.height() - 10.0).max(2.0)),
+            );
+            ui.painter().rect_filled(bar, 2.0, t.accent);
+        } else if hover_t > 0.0 {
+            ui.painter().rect_filled(pill, radius, t.hover.gamma_multiply(hover_t));
         }
         let ui_now = ui.input(|i| i.time);
         if let Some(alpha) = self.anim.pulse_alpha(&entry.path, ui_now, self.theme.reduced_motion()) {
@@ -601,6 +714,18 @@ impl App {
                 radius,
                 egui::Stroke::new(1.0, t.focus),
                 egui::StrokeKind::Inside,
+            );
+        }
+        if let Some([r, g, b]) = self
+            .settings
+            .file_labels
+            .get(&*entry.path.to_string_lossy())
+            .and_then(|id| ferret_core::labels::color_of(id))
+        {
+            ui.painter().circle_filled(
+                pos2(rect.left() + 6.0, rect.center().y),
+                3.5,
+                Color32::from_rgb(r, g, b),
             );
         }
         if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
@@ -784,6 +909,23 @@ impl App {
 
     /// Context menu for one or more selected items.
     pub fn item_menu_def(&self, entry: &Entry) -> Menu {
+        if self.tab().location.archive().is_some() {
+            // Inside an archive: open, and ways to get the files out.
+            let open = if entry.is_dir() {
+                Menu::new().item("folder-open", "Open", "Enter", Command::Open(entry.path.clone()))
+            } else {
+                Menu::new().item(
+                    "external-link",
+                    "Open with Default App",
+                    "Enter",
+                    Command::Open(entry.path.clone()),
+                )
+            };
+            return open
+                .separator()
+                .item("package-open", "Extract Here", "", Command::ExtractHere)
+                .item("folder-output", "Extract To…", "", Command::ExtractTo);
+        }
         let selection = self.tab().selected_entries().into_iter().cloned().collect::<Vec<_>>();
         let actions = self.plugin_actions_for(&selection);
         let starred = self.settings.is_favorite(&entry.path);
@@ -856,6 +998,29 @@ impl App {
             );
         }
         m = m.item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
+        m = m.separator();
+        if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
+            m = m
+                .item("package-open", "Extract Here", "", Command::ExtractHere)
+                .item("folder-output", "Extract To…", "", Command::ExtractTo)
+                .item("shield-check", "Test Archive", "", Command::TestArchive);
+        }
+        m = m.item("package", "Compress…", "", Command::CompressTo);
+        if !entry.is_dir() && ferret_core::image_ops::editable(&entry.path) {
+            m = m
+                .separator()
+                .item("rotate-cw", "Rotate Right", "", Command::ImageOp(ImageOp::RotateRight))
+                .item("rotate-ccw", "Rotate Left", "", Command::ImageOp(ImageOp::RotateLeft))
+                .item(
+                    "arrow-left-right",
+                    "Flip Horizontally",
+                    "",
+                    Command::ImageOp(ImageOp::FlipHorizontal),
+                )
+                .item("scaling", "Resize…", "", Command::ResizeImages)
+                .item("file-image", "Convert…", "", Command::ConvertImages)
+                .item("eraser", "Strip Metadata", "", Command::ImageOp(ImageOp::StripMetadata));
+        }
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {
@@ -902,6 +1067,12 @@ impl App {
             .enabled(self.clipboard.is_some())
             .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
             .separator()
+            .item(
+                "layout-list",
+                "Apply This View to All Subfolders",
+                "",
+                Command::ApplyViewToSubfolders,
+            )
             .toggle("eye", "Show Hidden Files", "Ctrl+H", hidden, Command::ToggleHidden)
             .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
         let actions = self.plugin_actions_background();
@@ -958,6 +1129,13 @@ impl App {
     }
 
     fn grid_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let big = self.settings.gallery;
+        ui.ctx().data_mut(|d| d.insert_temp(gallery_id(), big));
+        self.thumbs.set_size(if big {
+            crate::thumbs::GALLERY_SIZE
+        } else {
+            crate::thumbs::SIZE
+        });
         let width = ui.available_width();
         let per_row = ((width / (tile(ui.ctx()).x + 8.0)).floor() as usize).max(1);
         ui.ctx()
@@ -1033,27 +1211,82 @@ impl App {
                 egui::StrokeKind::Inside,
             );
         }
-        let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0));
-        let thumb = if ferret_core::preview::is_image(&entry.path) {
+        if let Some([r, g, b]) = self
+            .settings
+            .file_labels
+            .get(&*entry.path.to_string_lossy())
+            .and_then(|id| ferret_core::labels::color_of(id))
+        {
+            ui.painter().circle_filled(
+                pos2(rect.left() + 9.0, rect.top() + 9.0),
+                4.5,
+                Color32::from_rgb(r, g, b),
+            );
+        }
+        let big = gallery(ui.ctx());
+        let icon_rect = if big {
+            Rect::from_min_size(rect.min + vec2(8.0, 8.0), Vec2::splat(rect.width() - 16.0))
+        } else {
+            Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0))
+        };
+        let icon_side = if big { 96.0 } else { 48.0 };
+        let thumb = if ferret_core::media::has_thumbnail(&entry.path) {
             self.thumbs.get(&entry.path)
         } else {
             None
         };
         if let Some(tex) = thumb {
+            // Framed thumbnail: a soft shadow, a letterbox backdrop the image fits
+            // into without distortion, and a crisp border.
             let size = tex.size_vec2();
-            let scale = (64.0 / size.x).min(64.0 / size.y);
-            let r = Rect::from_center_size(icon_rect.center(), size * scale);
+            let frame = icon_rect.shrink(1.0);
+            let dark = !light;
+            crate::mypc::paint_card_shadow(ui.painter(), frame, 4, dark);
+            ui.painter().rect_filled(frame, 4, t.surface);
+            let scale = ((frame.width() - 4.0) / size.x).min((frame.height() - 4.0) / size.y);
+            let r = Rect::from_center_size(frame.center(), size * scale);
             ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
-        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 48.0) {
+            ui.painter()
+                .rect_stroke(frame, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            if ferret_core::media::is_video(&entry.path) {
+                paint_video_marks(ui, r, self.thumbs.duration(&entry.path));
+            }
+        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
             ui.painter().image(
                 tex.id(),
-                Rect::from_center_size(icon_rect.center(), Vec2::splat(48.0)),
+                Rect::from_center_size(icon_rect.center(), Vec2::splat(icon_side)),
                 crisol::FULL_UV,
                 Color32::WHITE,
             );
         }
+        // File-extension badge on the icon's bottom-right corner.
+        if !entry.is_dir()
+            && let Some(ext) = entry.path.extension().map(|e| e.to_string_lossy().to_uppercase())
+            && !ext.is_empty()
+            && ext.chars().count() <= 5
+        {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(ext, crate::fonts::proportional(ui.ctx(), 9.5), t.text_muted);
+            let pill = Rect::from_min_size(
+                pos2(
+                    icon_rect.right() - galley.size().x - 8.0,
+                    icon_rect.bottom() - galley.size().y - 3.0,
+                ),
+                galley.size() + vec2(8.0, 3.0),
+            );
+            ui.painter().rect_filled(pill, 4, t.surface_raised);
+            ui.painter()
+                .rect_stroke(pill, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            ui.painter().galley(pill.min + vec2(4.0, 1.5), galley, t.text_muted);
+        }
+        let name_top = if big {
+            icon_rect.bottom() + 6.0
+        } else {
+            rect.top() + 80.0
+        };
         let name_rect = Rect::from_min_max(
-            pos2(rect.left() + 4.0, rect.top() + 80.0),
+            pos2(rect.left() + 4.0, name_top),
             pos2(rect.right() - 4.0, rect.bottom() - 2.0),
         );
         if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
@@ -1321,6 +1554,37 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
         out.push((label, acc.clone()));
     }
     out
+}
+
+/// A play glyph in the middle of a video thumbnail and its length in the corner.
+fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
+    let p = ui.painter();
+    let c = r.center();
+    let radius = (r.width().min(r.height()) * 0.2).clamp(9.0, 26.0);
+    p.circle_filled(c, radius, Color32::from_black_alpha(140));
+    let s = radius * 0.5;
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            pos2(c.x - s * 0.7, c.y - s),
+            pos2(c.x + s, c.y),
+            pos2(c.x - s * 0.7, c.y + s),
+        ],
+        Color32::WHITE,
+        egui::Stroke::NONE,
+    ));
+    if let Some(d) = duration {
+        let galley = p.layout_no_wrap(
+            ferret_core::media::format_duration(d),
+            crate::fonts::proportional(ui.ctx(), 9.5),
+            Color32::WHITE,
+        );
+        let badge = Rect::from_min_size(
+            pos2(r.right() - galley.size().x - 8.0, r.bottom() - galley.size().y - 6.0),
+            galley.size() + vec2(6.0, 3.0),
+        );
+        p.rect_filled(badge, 3, Color32::from_black_alpha(170));
+        p.galley(badge.min + vec2(3.0, 1.5), galley, Color32::WHITE);
+    }
 }
 
 #[cfg(test)]

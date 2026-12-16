@@ -2,19 +2,36 @@
 //! cheap and pure (sorting, filtering, formatting) or meant to run on a worker thread
 //! (listing, search, sizes, hashes, previews), reporting through channels.
 
+pub mod archive;
+pub mod cleanup;
+pub mod compare;
+pub mod devices;
+pub mod diff;
 pub mod dirsize;
+pub mod documents;
+pub mod dupes;
 pub mod entry;
 pub mod error;
 pub mod format;
+pub mod image_ops;
+pub mod labels;
+pub mod media;
 pub mod ops;
 pub mod places;
 pub mod platform;
+pub mod presets;
 pub mod preview;
 pub mod props;
+pub mod query;
+pub mod remote;
+pub mod rename;
+pub mod rules;
 pub mod search;
 pub mod settings;
 pub mod theme_file;
+pub mod thumbcache;
 pub mod treemap;
+pub mod usage;
 pub mod usage_chart;
 pub mod worker;
 

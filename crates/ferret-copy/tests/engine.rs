@@ -298,3 +298,147 @@ fn clamps_huge_buffer_size_and_blocks_dotdot_self_copy() {
             .any(|e| matches!(e, Event::Log(l) if l.contains("into itself")))
     );
 }
+
+/// Skipped files count for the bar but not for the speed: skipping 200 MB in an
+/// instant used to show GB/s.
+#[test]
+fn skipped_bytes_do_not_inflate_the_speed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    for i in 0..4 {
+        let big = vec![1u8; 50 << 20];
+        fs::write(src.join(format!("big{i}")), &big).unwrap();
+        fs::write(dst.join(format!("big{i}")), "already there").unwrap();
+    }
+    let mut spec = JobSpec::new(Op::Copy, (0..4).map(|i| src.join(format!("big{i}"))).collect(), dst);
+    spec.conflict = ConflictPolicy::Skip;
+    let (summary, events) = finish(&start(spec, noop_waker()), |_| (Resolution::Skip, true));
+    assert_eq!(summary.skipped, 4);
+    for e in &events {
+        if let Event::Progress(p) = e {
+            assert!(
+                p.speed == 0.0 && p.average == 0.0,
+                "nothing was written, yet speed {}",
+                p.speed
+            );
+        }
+    }
+    let last = events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::Progress(p) => Some(*p),
+            _ => None,
+        })
+        .unwrap();
+    assert!((last.fraction() - 1.0).abs() < 1e-6, "the bar still reaches 100%");
+}
+
+/// The speed is never reported from a sliver of time, and drops to zero at the end.
+#[test]
+fn speed_is_sane_and_ends_at_zero() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("big.bin");
+    fs::write(&src, vec![3u8; 64 << 20]).unwrap();
+    let dst = tmp.path().join("out");
+    fs::create_dir_all(&dst).unwrap();
+    let started = std::time::Instant::now();
+    let (_, events) = finish(&start(JobSpec::new(Op::Copy, vec![src], dst), noop_waker()), |_| {
+        (Resolution::Skip, false)
+    });
+    let took = started.elapsed().as_secs_f64();
+    let progress: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Progress(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    let last = progress.last().unwrap();
+    assert_eq!(last.speed, 0.0, "finished: not moving");
+    // No reading can be faster than the whole copy done in the time the engine had,
+    // with a wide margin for the timer (the old code could report 100× this).
+    let ceiling = (64u64 << 20) as f64 / took * 4.0 + 1.0;
+    for p in &progress {
+        assert!(
+            p.speed <= ceiling.max(p.average * 4.0),
+            "speed {} above {ceiling}",
+            p.speed
+        );
+    }
+}
+
+#[test]
+fn resumes_a_partial_copy_and_restarts_a_bad_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("big.bin");
+    let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+    fs::write(&src, &data).unwrap();
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let dst = dest.join("big.bin");
+    // An earlier attempt left 2 MB behind.
+    let part = ferret_copy::part_path(&src, &fs::metadata(&src).unwrap(), &dst);
+    fs::write(&part, &data[..2_000_000]).unwrap();
+    let spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    let (summary, events) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(summary.failed, 0);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.starts_with("Resuming"))),
+        "{events:?}"
+    );
+    assert_eq!(fs::read(&dst).unwrap(), data);
+    assert!(!part.exists(), "the part became the file");
+    // A part whose tail does not match the source starts over.
+    fs::remove_file(&dst).unwrap();
+    let mut wrong = data[..1_500_000].to_vec();
+    let n = wrong.len();
+    wrong[n - 10] ^= 0xff;
+    fs::write(&part, &wrong).unwrap();
+    let spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    let (_, events) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.starts_with("Resuming")))
+    );
+    assert_eq!(fs::read(&dst).unwrap(), data);
+    // A changed source does not continue an old part.
+    let changed = ferret_copy::part_path(&src, &fs::metadata(&src).unwrap(), &dest.join("other.bin"));
+    assert_ne!(changed, part);
+}
+
+#[test]
+fn speed_limit_slows_the_copy_and_can_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("file.bin");
+    fs::write(&src, vec![1u8; 1_500_000]).unwrap();
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let mut spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    spec.buffer_size = 64 * 1024;
+    spec.limit = Some(1_000_000);
+    let started = std::time::Instant::now();
+    let (summary, _) = finish(&start(spec, noop_waker()), no_conflicts);
+    let took = started.elapsed();
+    assert_eq!(summary.failed, 0);
+    assert!(took >= Duration::from_millis(1300), "limited to 1 MB/s: {took:?}");
+    // Lifting the limit mid-way finishes quickly.
+    fs::remove_file(dest.join("file.bin")).unwrap();
+    let mut spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    spec.buffer_size = 64 * 1024;
+    spec.limit = Some(100_000);
+    let handle = start(spec, noop_waker());
+    std::thread::sleep(Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    handle.set_limit(None);
+    let (summary, _) = finish(&handle, no_conflicts);
+    assert_eq!(summary.failed, 0);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(fs::read(dest.join("file.bin")).unwrap().len(), 1_500_000);
+}

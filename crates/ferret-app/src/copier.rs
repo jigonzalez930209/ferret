@@ -33,6 +33,10 @@ pub struct CopyUi {
     pub closed: bool,
     /// When the countdown to closing started (egui time), after a clean finish.
     pub closing_since: Option<f64>,
+    /// "Open Folder" was clicked: the app navigates to `dest`.
+    pub open_folder_requested: bool,
+    /// Speed limit in MB/s (0 = none), changeable while copying.
+    pub limit_mb: u32,
 }
 
 impl CopyUi {
@@ -40,7 +44,9 @@ impl CopyUi {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let (op, dest, sources) = (spec.op, spec.dest_dir.clone(), spec.sources.clone());
         let algo = spec.verify.unwrap_or_default();
+        let limit_mb = spec.limit.map_or(0, |l| (l / 1_000_000).max(1) as u32);
         Self {
+            limit_mb,
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             handle: ferret_copy::start(spec, waker),
             op,
@@ -59,6 +65,7 @@ impl CopyUi {
             algo,
             closed: false,
             closing_since: None,
+            open_folder_requested: false,
         }
     }
 
@@ -113,49 +120,126 @@ impl CopyUi {
         finished
     }
 
+    /// For tests driving a conflict without clicking.
+    pub fn resolve_for_test(&mut self, r: Resolution) {
+        self.resolve(r);
+    }
+
     fn resolve(&mut self, r: Resolution) {
         self.handle.resolve(r, self.apply_all);
         self.conflict = None;
     }
 }
 
-fn state_badge(ui: &mut egui::Ui, state: &FileState) {
-    let (label, tone) = match state {
-        FileState::Pending => ("Pending", Tone::Muted),
-        FileState::Copying => ("Copying", Tone::Accent),
-        FileState::Verifying => ("Verifying", Tone::Accent),
-        FileState::Done => ("Done", Tone::Neutral),
-        FileState::Verified => ("Hash OK", Tone::Custom(theme::current(ui.ctx()).success)),
-        FileState::Skipped => ("Skipped", Tone::Warning),
-        FileState::Failed(_) => ("Error", Tone::Danger),
-    };
-    let r = Badge::new(label).tone(tone).show(ui);
-    if let FileState::Failed(e) = state {
-        r.on_hover_text(e);
+/// The state's icon and color in the file list.
+fn state_look(state: &FileState, t: &theme::Theme) -> (&'static str, Color32, &'static str) {
+    match state {
+        FileState::Pending => ("circle-dashed", t.text_muted, "Waiting"),
+        FileState::Copying => ("loader-circle", t.accent, "Copying"),
+        FileState::Verifying => ("gauge", t.accent, "Verifying"),
+        FileState::Done => ("check", t.success, "Done"),
+        FileState::Verified => ("check-check", t.success, "Copied and verified"),
+        FileState::Skipped => ("skip-forward", t.warning, "Skipped"),
+        FileState::Failed(_) => ("circle-x", t.danger, "Failed"),
     }
 }
 
-fn sparkline(ui: &mut egui::Ui, speeds: &VecDeque<f64>, color: Color32, grid: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-    ui.painter()
-        .rect_stroke(rect, 4.0, Stroke::new(1.0, grid), egui::StrokeKind::Inside);
+fn name_of(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// The job's color: accent while running, amber paused, green done, red on trouble.
+fn tone(copy: &CopyUi, t: &theme::Theme) -> Color32 {
+    match &copy.summary {
+        Some(s) if s.cancelled || s.failed > 0 => t.danger,
+        Some(_) => t.success,
+        None if copy.paused || copy.conflict.is_some() => t.warning,
+        None => t.accent,
+    }
+}
+
+/// A rounded progress bar; a soft highlight sweeps across while `moving`.
+fn paint_bar(ui: &egui::Ui, rect: egui::Rect, fraction: f32, fill: Color32, track: Color32, moving: bool) {
+    let radius = rect.height() / 2.0;
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, track);
+    let fraction = fraction.clamp(0.0, 1.0);
+    if fraction <= 0.0 {
+        return;
+    }
+    let width = (rect.width() * fraction).max(rect.height());
+    let filled = egui::Rect::from_min_size(rect.min, vec2(width, rect.height()));
+    painter.rect_filled(filled, radius, fill);
+    if moving {
+        let time = ui.input(|i| i.time) as f32;
+        let band = 90.0_f32.min(filled.width());
+        let x = filled.left() - band + ((time * 0.7).fract()) * (filled.width() + band);
+        let glow = egui::Rect::from_min_size(pos2(x, filled.top()), vec2(band, filled.height()));
+        ui.painter()
+            .with_clip_rect(filled)
+            .rect_filled(glow, radius, Color32::from_white_alpha(36));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    }
+}
+
+/// Speed over time as a filled area, newest on the right.
+fn sparkline(ui: &mut egui::Ui, speeds: &VecDeque<f64>, color: Color32, t: &theme::Theme) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
+    let radius = crisol::style::get(ui.ctx()).container();
+    ui.painter().rect_filled(rect, radius, t.hover);
     let max = speeds.iter().copied().fold(1.0, f64::max);
     if speeds.len() < 2 {
         return;
     }
-    let step = rect.width() / (HISTORY - 1) as f32;
-    let start = rect.right() - step * (speeds.len() - 1) as f32;
+    let inner = rect.shrink2(vec2(2.0, 6.0));
+    let step = inner.width() / (HISTORY - 1) as f32;
+    let start = inner.right() - step * (speeds.len() - 1) as f32;
     let points: Vec<egui::Pos2> = speeds
         .iter()
         .enumerate()
         .map(|(i, s)| {
             pos2(
                 start + i as f32 * step,
-                rect.bottom() - 3.0 - (s / max) as f32 * (rect.height() - 6.0),
+                inner.bottom() - (s / max) as f32 * inner.height(),
             )
         })
         .collect();
-    ui.painter().add(egui::Shape::line(points, Stroke::new(1.5, color)));
+    let area = color.gamma_multiply(0.18);
+    for pair in points.windows(2) {
+        if let [a, b] = pair {
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![*a, *b, pos2(b.x, rect.bottom()), pos2(a.x, rect.bottom())],
+                area,
+                Stroke::NONE,
+            ));
+        }
+    }
+    ui.painter().add(egui::Shape::line(points, Stroke::new(1.6, color)));
+    ui.painter().text(
+        rect.left_top() + vec2(8.0, 5.0),
+        egui::Align2::LEFT_TOP,
+        format!("peak {}", format::speed(max)),
+        crate::fonts::proportional(ui.ctx(), 10.0),
+        t.text_muted,
+    );
+}
+
+/// A small labelled value, one of the row under the bar.
+fn stat(ui: &mut egui::Ui, width: f32, label: &str, value: &str, t: &theme::Theme) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
+    let radius = crisol::style::get(ui.ctx()).container();
+    ui.painter().rect_filled(rect, radius, t.hover);
+    ui.painter().text(
+        rect.left_top() + vec2(10.0, 7.0),
+        egui::Align2::LEFT_TOP,
+        label,
+        crate::fonts::proportional(ui.ctx(), 10.5),
+        t.text_muted,
+    );
+    let value_g = crate::fonts::one_line(ui, value, crate::fonts::monospace(ui.ctx(), 13.0), t.text, width - 20.0);
+    ui.painter().galley(rect.left_top() + vec2(10.0, 22.0), value_g, t.text);
 }
 
 impl App {
@@ -163,29 +247,50 @@ impl App {
         let verify_algo = self.settings.copy.hash;
         let auto_close = self.settings.copy.auto_close_secs;
         let now = ctx.input(|i| i.time);
+        let mut open_folder = None;
+        let icons = &mut self.icons;
+        let mut hidden_slot = 0;
         for copy in &mut self.copies {
-            if copy.hidden || copy.closed {
+            if copy.closed {
                 continue;
             }
             if copy.finished_cleanly() && copy.closing_since.is_none() {
                 copy.closing_since = Some(now);
             }
             let closes_in = copy.closes_in(now, auto_close);
+            if copy.hidden {
+                // Hidden jobs live in the bottom-left corner; a click brings them back.
+                mini_card(ctx, icons, copy, hidden_slot);
+                hidden_slot += 1;
+                if closes_in.is_some_and(|left| left <= 0.0) {
+                    copy.closed = true;
+                }
+                continue;
+            }
             let mut open = true;
-            let title = match copy.op {
-                Op::Copy => "Ferret Copier",
-                Op::Move => "Ferret Mover",
+            let files = copy.files.len().max(copy.sources.len());
+            let title = match (copy.op, &copy.summary) {
+                (Op::Copy, None) => format!("Copying {}", format::items(files as u64)),
+                (Op::Move, None) => format!("Moving {}", format::items(files as u64)),
+                (_, Some(s)) if s.cancelled => "Transfer cancelled".to_owned(),
+                (_, Some(s)) if s.failed > 0 => "Finished with errors".to_owned(),
+                (_, Some(_)) => "Transfer complete".to_owned(),
             };
             let shown = egui::Window::new(title)
                 .id(egui::Id::unique(("ferret-copy", copy.id)))
                 .frame(crisol::dialog_frame(ctx))
                 .collapsible(false)
                 .resizable(true)
-                .default_width(520.0)
+                .default_width(540.0)
+                .min_width(440.0)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center() + egui::vec2(0.0, (copy.id % 4) as f32 * 24.0))
                 .open(&mut open)
-                .show(ctx, |ui| copy_body(ui, copy, verify_algo, closes_in));
+                .show(ctx, |ui| copy_body(ui, icons, copy, verify_algo, closes_in));
+            if copy.open_folder_requested {
+                copy.open_folder_requested = false;
+                open_folder = Some(copy.dest.clone());
+            }
             if let Some(left) = closes_in {
                 // Pointing at the window keeps it: the countdown starts again on leaving.
                 let hovered = shown.as_ref().is_some_and(|w| w.response.contains_pointer());
@@ -206,150 +311,297 @@ impl App {
             }
         }
         self.copies.retain(|c| !c.closed);
+        if let Some(dir) = open_folder {
+            self.navigate(crate::tab::Location::Dir(dir));
+        }
     }
 }
 
-fn copy_body(ui: &mut egui::Ui, copy: &mut CopyUi, verify_algo: HashAlgo, closes_in: Option<f64>) {
+/// The compact card of a hidden job, stacked in the bottom-left corner over the
+/// sidebar: what it does, how far, how fast. Clicking it shows the full window again.
+fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, slot: usize) {
+    const W: f32 = 268.0;
+    const H: f32 = 62.0;
+    let t = theme::current(ctx);
+    let p = copy.progress;
+    let color = tone(copy, &t);
+    // Above the status bar, one card per hidden job.
+    let offset = vec2(10.0, -34.0 - slot as f32 * (H + 8.0));
+    egui::Area::new(egui::Id::unique(("ferret-copy-mini", copy.id)))
+        .anchor(egui::Align2::LEFT_BOTTOM, offset)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let (rect, response) = ui.allocate_exact_size(vec2(W, H), Sense::click());
+            let radius = crisol::style::get(ctx).container();
+            let dark = t.background.r() < 128;
+            crate::mypc::paint_card_shadow(ui.painter(), rect, radius, dark);
+            let bg = if response.hovered() { t.hover } else { t.surface_raised };
+            ui.painter()
+                .rect(rect, radius, bg, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+            // A colored edge says at a glance: running, paused, done or failed.
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
+                egui::CornerRadius {
+                    nw: radius.nw,
+                    sw: radius.sw,
+                    ne: 0,
+                    se: 0,
+                },
+                color,
+            );
+            let icon = match (&copy.summary, copy.op) {
+                (Some(s), _) if s.failed > 0 || s.cancelled => "circle-x",
+                (Some(_), _) => "circle-check",
+                (None, _) if copy.paused => "pause",
+                (None, Op::Copy) => "copy",
+                (None, Op::Move) => "folder-input",
+            };
+            icons.paint(ui, icon, rect.left_top() + vec2(22.0, 20.0), 16.0, color);
+            let status = match &copy.summary {
+                Some(s) if s.cancelled => "Cancelled".to_owned(),
+                Some(s) if s.failed > 0 => format!("{} failed", s.failed),
+                Some(_) => "Done".to_owned(),
+                None if copy.paused => format!("Paused · {:.0}%", p.fraction() * 100.0),
+                None if copy.conflict.is_some() => "Needs your answer".to_owned(),
+                None => format!("{:.0}%", p.fraction() * 100.0),
+            };
+            let verb = if copy.op == Op::Copy { "Copying to" } else { "Moving to" };
+            let title = crate::fonts::one_line(
+                ui,
+                &format!("{verb} {}", name_of(&copy.dest)),
+                crate::fonts::proportional(ctx, 12.5),
+                t.text,
+                W - 110.0,
+            );
+            ui.painter().galley(rect.left_top() + vec2(38.0, 10.0), title, t.text);
+            ui.painter().text(
+                pos2(rect.right() - 12.0, rect.top() + 11.0),
+                egui::Align2::RIGHT_TOP,
+                status,
+                crate::fonts::proportional(ctx, 12.0),
+                color,
+            );
+            let bar = egui::Rect::from_min_size(rect.left_top() + vec2(38.0, 33.0), vec2(W - 50.0, 6.0));
+            paint_bar(
+                ui,
+                bar,
+                p.fraction(),
+                color,
+                t.border,
+                copy.summary.is_none() && !copy.paused,
+            );
+            let detail = match (&copy.summary, p.eta) {
+                (Some(_), _) => format!("{} · {}", format::size(p.done_bytes), format::duration(p.elapsed)),
+                (None, Some(eta)) if p.speed > 0.0 => {
+                    format!("{} · {} left", format::speed(p.speed), format::duration(eta))
+                }
+                _ => format!("{} of {}", format::size(p.done_bytes), format::size(p.total_bytes)),
+            };
+            ui.painter().text(
+                rect.left_top() + vec2(38.0, 44.0),
+                egui::Align2::LEFT_TOP,
+                detail,
+                crate::fonts::proportional(ctx, 10.5),
+                t.text_muted,
+            );
+            if response.on_hover_text("Show the transfer").clicked() {
+                copy.hidden = false;
+            }
+        });
+}
+
+fn copy_body(
+    ui: &mut egui::Ui,
+    icons: &mut crisol::Icons,
+    copy: &mut CopyUi,
+    verify_algo: HashAlgo,
+    closes_in: Option<f64>,
+) {
     let t = theme::current(ui.ctx());
     let p = copy.progress;
-    ui.horizontal(|ui| {
-        let verb = if copy.op == Op::Copy { "Copying" } else { "Moving" };
-        let status = match &copy.summary {
-            Some(s) if s.cancelled => "Cancelled".to_owned(),
-            Some(_) => "Finished".to_owned(),
-            None if copy.paused => "Paused".to_owned(),
-            None => format!(
-                "{verb} {} of {}",
-                format::size(p.done_bytes),
-                format::size(p.total_bytes)
-            ),
-        };
-        ui.label(RichText::new(status).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(format::speed(p.speed))
-                    .font(crate::fonts::monospace(ui.ctx(), 13.0))
-                    .color(t.accent),
-            );
-        });
-    });
+    let color = tone(copy, &t);
+    let running = copy.summary.is_none();
+    let width = ui.available_width();
+
+    // Where from, where to, and the big number.
     let source = copy
         .sources
         .first()
         .and_then(|s| s.parent())
         .map(|s| s.display().to_string())
         .unwrap_or_default();
-    ui.label(
-        RichText::new(format!("{source}  ->  {}", copy.dest.display()))
-            .font(crate::fonts::monospace(ui.ctx(), 11.5))
-            .color(t.text_muted),
-    );
-    ui.add_space(6.0);
-    let eta = p.eta.map(format::duration).unwrap_or_else(|| "--:--".into());
-    ui.add(
-        egui::ProgressBar::new(p.fraction())
-            .text(format!(
-                "{:.0}% · {} · ETA {eta}",
-                p.fraction() * 100.0,
-                format::items(p.done_files as u64)
-            ))
-            .fill(if copy.paused { t.warning } else { t.accent }),
-    );
-    if let Some(i) = p.current
-        && let Some(f) = copy.files.get(i)
-        && p.current_size > 0
-    {
-        let name = f
-            .src
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        ui.add(
-            egui::ProgressBar::new(p.current_done as f32 / p.current_size as f32)
-                .desired_height(6.0)
-                .text(RichText::new(name).size(crate::fonts::size(ui.ctx(), 11.0))),
-        );
-    }
     ui.horizontal(|ui| {
-        let row = |ui: &mut egui::Ui, k: &str, v: String| {
-            ui.label(
-                RichText::new(k)
-                    .size(crate::fonts::size(ui.ctx(), 11.5))
-                    .color(t.text_muted),
-            );
-            ui.label(RichText::new(v).font(crate::fonts::monospace(ui.ctx(), 11.5)));
-            ui.add_space(10.0);
-        };
-        row(ui, "Average", format::speed(p.average));
-        row(ui, "Elapsed", format::duration(p.elapsed));
-        row(ui, "Files", format!("{}/{}", p.done_files, p.total_files));
-    });
-    sparkline(ui, &copy.speeds, t.accent, t.border);
-
-    if let Some(conflict) = copy.conflict.clone() {
-        ui.add_space(6.0);
-        let name = conflict
-            .dst
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let newer = match (conflict.src_modified, conflict.dst_modified) {
-            (Some(s), Some(d)) if s > d => " · source is newer",
-            (Some(s), Some(d)) if s < d => " · target is newer",
-            _ => "",
-        };
-        let message = format!(
-            "Conflict: {name} ({} vs {}){newer}",
-            format::size(conflict.src_size),
-            format::size(conflict.dst_size)
-        );
-        Banner::new(&message).tone(Tone::Warning).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (label, r) in [
-                    ("Replace", Resolution::Overwrite),
-                    ("Replace if newer", Resolution::OverwriteIfNewer),
-                    ("Skip", Resolution::Skip),
-                    ("Keep both", Resolution::Rename),
-                ] {
-                    if Button::new(label).size(Size::Sm).show(ui).clicked() {
-                        copy.resolve(r);
-                    }
-                }
-                Checkbox::new(&mut copy.apply_all).label("Apply to all").show(ui);
-            });
-        });
-    }
-
-    ui.add_space(6.0);
-    egui::ScrollArea::vertical()
-        .max_height(180.0)
-        .auto_shrink([false, true])
-        .show_rows(ui, 24.0, copy.files.len(), |ui, range| {
-            for f in range.filter_map(|i| copy.files.get(i)) {
+        let (badge, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+        ui.painter()
+            .circle_filled(badge.center(), 20.0, color.gamma_multiply(0.16));
+        let icon = if copy.op == Op::Copy { "copy" } else { "folder-input" };
+        icons.paint(ui, icon, badge.center(), 18.0, color);
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            let room = width - 150.0;
+            for (label, path) in [("From", source.as_str()), ("To", &copy.dest.display().to_string())] {
                 ui.horizontal(|ui| {
-                    ui.set_height(22.0);
-                    let name = f
-                        .src
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    ui.label(RichText::new(name).size(crate::fonts::size(ui.ctx(), 12.5)))
-                        .on_hover_text(f.src.display().to_string());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        state_badge(ui, &f.state);
-                        if f.size > 0 {
-                            ui.label(
-                                RichText::new(format::size(f.size))
-                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                    .color(t.text_muted),
-                            );
-                        }
-                    });
+                    ui.add_sized(
+                        vec2(34.0, 18.0),
+                        egui::Label::new(
+                            RichText::new(label)
+                                .size(crate::fonts::size(ui.ctx(), 11.0))
+                                .color(t.text_muted),
+                        ),
+                    );
+                    let g = crate::fonts::one_line(ui, path, crate::fonts::proportional(ui.ctx(), 12.5), t.text, room);
+                    let (r, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
+                    ui.painter().galley(r.min, g, t.text);
+                    resp.on_hover_text(path);
                 });
             }
         });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("{:.0}%", p.fraction() * 100.0))
+                    .size(crate::fonts::size(ui.ctx(), 26.0))
+                    .color(color)
+                    .strong(),
+            );
+        });
+    });
+    ui.add_space(10.0);
+
+    let (bar, _) = ui.allocate_exact_size(vec2(width, 10.0), Sense::hover());
+    paint_bar(
+        ui,
+        bar,
+        p.fraction(),
+        color,
+        t.border,
+        running && !copy.paused && copy.conflict.is_none(),
+    );
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        let small_size = crate::fonts::size(ui.ctx(), 11.5);
+        let small = |s: String| RichText::new(s).size(small_size).color(t.text_muted);
+        ui.label(small(format!(
+            "{} of {}",
+            format::size(p.done_bytes),
+            format::size(p.total_bytes)
+        )));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let right = match (&copy.summary, p.eta) {
+                (Some(s), _) if s.cancelled => "Cancelled".to_owned(),
+                (Some(_), _) => format!("Took {}", format::duration(p.elapsed)),
+                (None, _) if copy.paused => "Paused".to_owned(),
+                (None, _) if copy.conflict.is_some() => "Waiting for your answer".to_owned(),
+                (None, Some(eta)) => format!("About {} left", format::duration(eta)),
+                (None, None) => "Estimating…".to_owned(),
+            };
+            ui.label(small(right));
+        });
+    });
+    ui.add_space(8.0);
+
+    // Speed, average, elapsed, files.
+    let gap = 8.0;
+    let tile = (width - gap * 3.0) / 4.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        let speed = if running && !copy.paused {
+            format::speed(p.speed)
+        } else {
+            "–".to_owned()
+        };
+        stat(ui, tile, "Speed", &speed, &t);
+        stat(ui, tile, "Average", &format::speed(p.average), &t);
+        stat(ui, tile, "Elapsed", &format::duration(p.elapsed), &t);
+        stat(ui, tile, "Files", &format!("{} / {}", p.done_files, p.total_files), &t);
+    });
+    ui.add_space(8.0);
+    sparkline(ui, &copy.speeds, color, &t);
+
+    // The file being copied, with its own progress.
+    if running
+        && let Some(i) = p.current
+        && let Some(f) = copy.files.get(i)
+        && p.current_size > 0
+    {
+        ui.add_space(8.0);
+        let frac = p.current_done as f32 / p.current_size as f32;
+        ui.horizontal(|ui| {
+            let g = crate::fonts::one_line(
+                ui,
+                &name_of(&f.src),
+                crate::fonts::proportional(ui.ctx(), 12.0),
+                t.text,
+                width - 120.0,
+            );
+            let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+            ui.painter().galley(r.min, g, t.text);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!("{:.0}% of {}", frac * 100.0, format::size(p.current_size)))
+                        .size(crate::fonts::size(ui.ctx(), 11.0))
+                        .color(t.text_muted),
+                );
+            });
+        });
+        let (r, _) = ui.allocate_exact_size(vec2(width, 4.0), Sense::hover());
+        paint_bar(ui, r, frac, color.gamma_multiply(0.7), t.border, false);
+    }
+
+    if let Some(conflict) = copy.conflict.clone() {
+        ui.add_space(10.0);
+        conflict_card(ui, icons, copy, &conflict, &t);
+    }
+
+    ui.add_space(10.0);
+    egui::ScrollArea::vertical()
+        .max_height(170.0)
+        .auto_shrink([false, true])
+        .show_rows(ui, 26.0, copy.files.len(), |ui, range| {
+            for f in range.filter_map(|i| copy.files.get(i)) {
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+                if resp.hovered() {
+                    ui.painter().rect_filled(rect, 6.0, t.hover);
+                }
+                let (icon, c, tip) = state_look(&f.state, &t);
+                icons.paint(ui, icon, pos2(rect.left() + 14.0, rect.center().y), 14.0, c);
+                let size = if f.size > 0 {
+                    format::size(f.size)
+                } else {
+                    String::new()
+                };
+                let size_g = ui
+                    .painter()
+                    .layout_no_wrap(size, crate::fonts::monospace(ui.ctx(), 11.0), t.text_muted);
+                let name_room = rect.width() - 40.0 - size_g.size().x - 16.0;
+                let name_g = crate::fonts::one_line(
+                    ui,
+                    &name_of(&f.src),
+                    crate::fonts::proportional(ui.ctx(), 12.5),
+                    if matches!(f.state, FileState::Pending) {
+                        t.text_muted
+                    } else {
+                        t.text
+                    },
+                    name_room,
+                );
+                let y = rect.center().y;
+                ui.painter()
+                    .galley(pos2(rect.left() + 30.0, y - name_g.size().y / 2.0), name_g, t.text);
+                ui.painter().galley(
+                    pos2(rect.right() - 8.0 - size_g.size().x, y - size_g.size().y / 2.0),
+                    size_g,
+                    t.text_muted,
+                );
+                let hover = match &f.state {
+                    FileState::Failed(e) => format!("{tip}: {e}"),
+                    _ => format!("{tip} · {}", f.src.display()),
+                };
+                resp.on_hover_text(hover);
+            }
+        });
+
     if !copy.log.is_empty() {
-        egui::CollapsingHeader::new(RichText::new(format!("Log ({})", copy.log.len())).color(t.danger))
+        egui::CollapsingHeader::new(RichText::new(format!("Problems ({})", copy.log.len())).color(t.danger))
             .id_salt(("copy-log", copy.id))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(100.0).show(ui, |ui| {
@@ -359,8 +611,9 @@ fn copy_body(ui: &mut egui::Ui, copy: &mut CopyUi, verify_algo: HashAlgo, closes
                 });
             });
     }
+
+    ui.add_space(6.0);
     ui.separator();
-    // The outcome gets its own line, so it never runs into the controls below.
     if let Some(s) = &copy.summary {
         ui.horizontal(|ui| {
             ui.label(
@@ -384,8 +637,7 @@ fn copy_body(ui: &mut egui::Ui, copy: &mut CopyUi, verify_algo: HashAlgo, closes
         });
     }
     ui.horizontal(|ui| {
-        let running = copy.summary.is_none();
-        let label = format!("Verify {} after copying", verify_algo.label());
+        let label = format!("Verify with {}", verify_algo.label());
         if Checkbox::new(&mut copy.verify).label(&label).enabled(running).show(ui) {
             copy.algo = verify_algo;
             copy.handle.set_verify(copy.verify.then_some(verify_algo));
@@ -400,17 +652,45 @@ fn copy_body(ui: &mut egui::Ui, copy: &mut CopyUi, verify_algo: HashAlgo, closes
                     copy.handle.cancel();
                 }
                 let pause = if copy.paused { "Resume" } else { "Pause" };
-                if Button::new(pause).variant(ButtonVariant::Primary).show(ui).clicked() {
+                if Button::new(pause).variant(ButtonVariant::Secondary).show(ui).clicked() {
                     if copy.paused {
                         copy.handle.resume()
                     } else {
                         copy.handle.pause()
                     }
                 }
+                let limits = [
+                    (0u32, "Full speed".to_owned()),
+                    (1, "1 MB/s".to_owned()),
+                    (5, "5 MB/s".to_owned()),
+                    (10, "10 MB/s".to_owned()),
+                    (25, "25 MB/s".to_owned()),
+                    (50, "50 MB/s".to_owned()),
+                ];
+                let before = copy.limit_mb;
+                egui::ComboBox::from_id_salt(("copy-limit", copy.id))
+                    .width(96.0)
+                    .selected_text(
+                        limits
+                            .iter()
+                            .find(|(mb, _)| *mb == copy.limit_mb)
+                            .map_or_else(|| format!("{} MB/s", copy.limit_mb), |(_, l)| l.clone()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (mb, label) in &limits {
+                            ui.selectable_value(&mut copy.limit_mb, *mb, label);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Speed limit: leave room for other work on the disk or network");
+                if copy.limit_mb != before {
+                    copy.handle
+                        .set_limit((copy.limit_mb > 0).then(|| u64::from(copy.limit_mb) * 1_000_000));
+                }
                 if Button::new("Hide")
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
-                    .on_hover_text("Keep running; reopen from the status bar")
+                    .on_hover_text("Keep it running in the bottom-left corner")
                     .clicked()
                 {
                     copy.hidden = true;
@@ -419,7 +699,78 @@ fn copy_body(ui: &mut egui::Ui, copy: &mut CopyUi, verify_algo: HashAlgo, closes
                 if Button::new("Close").variant(ButtonVariant::Primary).show(ui).clicked() {
                     copy.closed = true;
                 }
+                if Button::new("Open Folder")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    copy.open_folder_requested = true;
+                    copy.closed = true;
+                }
             }
         });
     });
+}
+
+/// "This file already exists": what each side is, and the choices in one row.
+fn conflict_card(
+    ui: &mut egui::Ui,
+    icons: &mut crisol::Icons,
+    copy: &mut CopyUi,
+    conflict: &Conflict,
+    t: &theme::Theme,
+) {
+    let radius = crisol::style::get(ui.ctx()).container();
+    egui::Frame::new()
+        .fill(t.warning.gamma_multiply(0.10))
+        .stroke(Stroke::new(1.0, t.warning.gamma_multiply(0.5)))
+        .corner_radius(radius)
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                icons.paint(ui, "triangle-alert", r.center(), 16.0, t.warning);
+                ui.label(
+                    RichText::new(format!("\"{}\" already exists", name_of(&conflict.dst)))
+                        .strong()
+                        .color(t.text),
+                );
+            });
+            let when = |m: Option<std::time::SystemTime>| {
+                m.map(|m| format::relative(m, std::time::SystemTime::now()))
+                    .unwrap_or_else(|| "?".into())
+            };
+            let (newer_src, newer_dst) = match (conflict.src_modified, conflict.dst_modified) {
+                (Some(s), Some(d)) if s > d => (" · newer", ""),
+                (Some(s), Some(d)) if s < d => ("", " · newer"),
+                _ => ("", ""),
+            };
+            for (label, size, modified, newer) in [
+                ("Incoming", conflict.src_size, conflict.src_modified, newer_src),
+                ("Existing", conflict.dst_size, conflict.dst_modified, newer_dst),
+            ] {
+                ui.label(
+                    RichText::new(format!("{label}: {} · {}{newer}", format::size(size), when(modified)))
+                        .size(crate::fonts::size(ui.ctx(), 11.5))
+                        .color(t.text_muted),
+                );
+            }
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                for (label, r, variant) in [
+                    ("Replace", Resolution::Overwrite, ButtonVariant::Primary),
+                    ("Keep Both", Resolution::Rename, ButtonVariant::Secondary),
+                    ("Skip", Resolution::Skip, ButtonVariant::Secondary),
+                    ("Replace if Newer", Resolution::OverwriteIfNewer, ButtonVariant::Ghost),
+                ] {
+                    if Button::new(label).variant(variant).size(Size::Sm).show(ui).clicked() {
+                        copy.resolve(r);
+                    }
+                }
+            });
+            Checkbox::new(&mut copy.apply_all)
+                .label("Do this for every conflict")
+                .show(ui);
+        });
 }

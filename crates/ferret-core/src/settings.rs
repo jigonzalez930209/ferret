@@ -1,5 +1,5 @@
 //! `~/.config/ferret-rs/settings.toml`: loaded once, saved atomically on change.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -62,6 +62,12 @@ pub struct CopySettings {
     pub buffer_kib: u32,
     /// Seconds a copier window stays open after a clean finish; 0 keeps it open.
     pub auto_close_secs: u32,
+    /// Continue interrupted copies where they stopped.
+    pub resume: bool,
+    /// Attempts after a read or write error.
+    pub retries: u32,
+    /// Speed limit in MB/s (0 = none).
+    pub limit_mb: u32,
 }
 
 impl Default for CopySettings {
@@ -72,6 +78,90 @@ impl Default for CopySettings {
             conflict: ConflictPolicy::Ask,
             buffer_kib: 1024,
             auto_close_secs: 4,
+            resume: true,
+            retries: 3,
+            limit_mb: 0,
+        }
+    }
+}
+
+/// A saved query: a smart collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Collection {
+    pub name: String,
+    /// Query text (see [`crate::query`]).
+    pub query: String,
+    /// Folder the query runs in; `None` = the home folder.
+    #[serde(default)]
+    pub root: Option<PathBuf>,
+}
+
+/// Which toolbar buttons are shown (the path bar is always there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolbarItems {
+    /// Back / Forward / Up.
+    pub navigation: bool,
+    pub filter: bool,
+    pub view_switcher: bool,
+    pub previewer: bool,
+    pub settings: bool,
+    pub terminal: bool,
+    pub new_folder: bool,
+}
+
+impl Default for ToolbarItems {
+    fn default() -> Self {
+        Self {
+            navigation: true,
+            filter: true,
+            view_switcher: true,
+            previewer: true,
+            settings: true,
+            terminal: false,
+            new_folder: false,
+        }
+    }
+}
+
+/// Which status bar segments are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatusItems {
+    pub item_count: bool,
+    pub selection: bool,
+    pub free_space: bool,
+    pub clipboard: bool,
+    pub transfers: bool,
+    pub hints: bool,
+}
+
+impl Default for StatusItems {
+    fn default() -> Self {
+        Self {
+            item_count: true,
+            selection: true,
+            free_space: true,
+            clipboard: true,
+            transfers: true,
+            hints: true,
+        }
+    }
+}
+
+/// Which optional sidebar sections are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarSections {
+    pub starred: bool,
+    pub devices: bool,
+}
+
+impl Default for SidebarSections {
+    fn default() -> Self {
+        Self {
+            starred: true,
+            devices: true,
         }
     }
 }
@@ -79,13 +169,30 @@ impl Default for CopySettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Rebound shortcuts: binding id → "Ctrl+Shift+P". Missing ids keep their default.
+    pub keybindings: BTreeMap<String, String>,
+    /// Color labels: absolute path → label id (see [`crate::labels`]).
+    pub file_labels: BTreeMap<String, String>,
+    /// Saved queries shown in the sidebar.
+    pub collections: Vec<Collection>,
+    pub toolbar: ToolbarItems,
+    pub status_bar: StatusItems,
+    pub sidebar_sections: SidebarSections,
     /// crisol theme id ("github-dark") or `custom:<file stem>`.
     pub theme: String,
     pub follow_system: bool,
     pub reduced_motion: bool,
     pub accent: Option<String>,
-    /// "compact" | "default" | "comfortable".
+    /// "compact" | "default" | "comfortable" (shown as Compact / Cozy / Spacious).
     pub density: String,
+    /// "sharp" | "rounded" | "pill": corner roundness of controls and cards.
+    pub corner_style: String,
+    /// Draw no drop shadows (flat look, cheaper on low-end GPUs).
+    pub flat_shadows: bool,
+    /// Alternate row shading in the List view.
+    pub list_zebra: bool,
+    /// Thin divider lines between List rows.
+    pub list_dividers: bool,
     /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
     pub text_size: u16,
     /// Widths of the list's Size and Modified columns, in points (the name column
@@ -95,12 +202,51 @@ pub struct Settings {
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
     pub show_hidden: bool,
+    /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
+    pub browse_archives: bool,
+    /// Large thumbnails in Grid view (a photo gallery).
+    pub gallery: bool,
+    /// Disk space for saved thumbnails, in MB (0 = none are saved).
+    pub thumb_cache_mb: u32,
+    /// Seconds per picture in the lightbox slideshow.
+    pub slideshow_secs: u8,
+    /// Left out of usage reports: names (`node_modules`), patterns (`*.iso`) or paths.
+    pub scan_exclude: Vec<String>,
+    /// Usage reports stay on the drive they start on.
+    pub scan_one_filesystem: bool,
+    /// "Old files": not used for this many months…
+    pub old_files_months: u16,
+    /// …and at least this many MB.
+    pub old_files_min_mb: u32,
+    /// Remind to clean up every this many days (0 = never).
+    pub cleanup_reminder_days: u16,
+    /// When Clean Up was last opened (seconds since 1970).
+    pub last_cleanup: u64,
+    /// Run plugins confined (bubblewrap on Linux) when possible.
+    pub plugin_sandbox: bool,
+    /// Memory cap for sandboxed plugins, in MB.
+    pub plugin_memory_mb: u64,
+    /// Permissions answered per plugin id (present = the user was asked).
+    pub plugin_grants: std::collections::BTreeMap<String, Vec<String>>,
+    /// Automation rules.
+    pub rules: Vec<crate::rules::Rule>,
+    /// A toast when a drive or phone is plugged in.
+    pub notify_devices: bool,
+    /// Saved server connections (no passwords).
+    pub remote_profiles: Vec<crate::remote::Profile>,
+    /// Look for servers on the local network (mDNS) in My PC.
+    pub discover_servers: bool,
+    /// Seconds to wait for a server before giving up.
+    pub remote_timeout_secs: u32,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
+    /// Folders whose view also applies to every folder below them that has no view of
+    /// its own ("Apply to all subfolders").
+    pub folder_view_inherit: BTreeSet<String>,
     pub favorites: Vec<PathBuf>,
     pub pinned_places: Vec<PathBuf>,
     pub places_order: Vec<PathBuf>,
@@ -133,6 +279,8 @@ pub struct SavedTab {
     pub location: PathBuf,
     #[serde(default)]
     pub view: ViewMode,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The text sizes offered, in percent. crisol scales text between 75 % and 150 %.
@@ -156,20 +304,49 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            keybindings: BTreeMap::new(),
+            file_labels: BTreeMap::new(),
+            collections: Vec::new(),
+            toolbar: ToolbarItems::default(),
+            status_bar: StatusItems::default(),
+            sidebar_sections: SidebarSections::default(),
             theme: "github-dark".into(),
             follow_system: false,
             reduced_motion: false,
             accent: None,
             density: "default".into(),
+            corner_style: "rounded".into(),
+            flat_shadows: false,
+            list_zebra: false,
+            list_dividers: false,
             text_size: 100,
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
             show_hidden: false,
+            browse_archives: true,
+            gallery: false,
+            thumb_cache_mb: 512,
+            slideshow_secs: 4,
+            scan_exclude: Vec::new(),
+            scan_one_filesystem: true,
+            old_files_months: 12,
+            old_files_min_mb: 10,
+            cleanup_reminder_days: 0,
+            last_cleanup: 0,
+            plugin_sandbox: true,
+            plugin_memory_mb: 4096,
+            plugin_grants: Default::default(),
+            rules: Vec::new(),
+            notify_devices: true,
+            remote_profiles: Vec::new(),
+            discover_servers: true,
+            remote_timeout_secs: 20,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
+            folder_view_inherit: BTreeSet::new(),
             favorites: Vec::new(),
             pinned_places: Vec::new(),
             places_order: Vec::new(),
@@ -191,13 +368,28 @@ impl Default for Settings {
 
 impl Settings {
     pub fn view_for(&self, dir: &Path) -> ViewMode {
-        let view = self
-            .folder_views
-            .get(&dir.to_string_lossy().into_owned())
-            .copied()
-            .unwrap_or(self.view);
+        let key = |p: &Path| p.to_string_lossy().into_owned();
+        let own = self.folder_views.get(&key(dir)).copied();
+        // The nearest ancestor that applies its view to its subfolders.
+        let inherited = || {
+            dir.ancestors().skip(1).find_map(|a| {
+                let k = key(a);
+                self.folder_view_inherit
+                    .contains(&k)
+                    .then(|| self.folder_views.get(&k).copied())
+                    .flatten()
+            })
+        };
+        let view = own.or_else(inherited).unwrap_or(self.view);
         // The map is opened on purpose, in its own tab; folders open as lists.
         if view == ViewMode::Map { ViewMode::List } else { view }
+    }
+
+    /// Makes `dir`'s current view apply to all its subfolders without a view of their own.
+    pub fn apply_view_to_subfolders(&mut self, dir: &Path, view: ViewMode) {
+        let key = dir.to_string_lossy().into_owned();
+        self.folder_views.insert(key.clone(), view);
+        self.folder_view_inherit.insert(key);
     }
 
     /// Widths of the list's Size and Modified columns, held to their limits.
@@ -462,10 +654,12 @@ mod tests {
                 SavedTab {
                     location: PathBuf::from("/tmp"),
                     view: ViewMode::Grid,
+                    pinned: false,
                 },
                 SavedTab {
                     location: PathBuf::from("/var"),
                     view: ViewMode::Map,
+                    pinned: false,
                 },
             ],
             active_tab: 1,
@@ -549,5 +743,35 @@ mod tests {
         save_to(&settings, &path).unwrap();
         let loaded = load_from(&path);
         assert_eq!(loaded.ordered_place_paths(&defaults), vec![proj, docs, desk, dl]);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_files_get_default_layout() {
+        let s: Settings = toml::from_str("theme = \"dracula\"\n").unwrap();
+        assert!(s.toolbar.navigation && !s.toolbar.terminal);
+        assert!(s.status_bar.free_space && s.sidebar_sections.devices);
+        let s: Settings = toml::from_str("[toolbar]\nfilter = false\n").unwrap();
+        assert!(!s.toolbar.filter && s.toolbar.view_switcher);
+    }
+}
+
+#[cfg(test)]
+mod inherit_tests {
+    use super::*;
+
+    #[test]
+    fn view_is_inherited_by_subfolders_until_they_choose() {
+        let mut s = Settings::default();
+        s.apply_view_to_subfolders(Path::new("/photos"), ViewMode::Grid);
+        assert_eq!(s.view_for(Path::new("/photos/2024/trip")), ViewMode::Grid);
+        assert_eq!(s.view_for(Path::new("/docs")), ViewMode::List);
+        s.folder_views.insert("/photos/2024".into(), ViewMode::Columns);
+        assert_eq!(s.view_for(Path::new("/photos/2024")), ViewMode::Columns);
+        assert_eq!(s.view_for(Path::new("/photos/2023")), ViewMode::Grid);
     }
 }

@@ -227,7 +227,7 @@ impl App {
                 } => {
                     ui.label(
                         RichText::new(format!(
-                            "Current: {}  →  New version: {}",
+                            "Current: {}  ->  New version: {}",
                             current_version_label(),
                             format_version(&manifest.version)
                         ))
@@ -273,7 +273,7 @@ impl App {
                 } => {
                     let version_line = match target_version {
                         Some(next) => format!(
-                            "Current: {}  →  Updating to: {}",
+                            "Current: {}  ->  Updating to: {}",
                             current_version_label(),
                             format_version(next)
                         ),

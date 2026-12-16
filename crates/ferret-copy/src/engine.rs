@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -31,8 +32,14 @@ pub struct Engine {
     policy: ConflictPolicy,
     progress: Progress,
     started: Instant,
+    /// Time not spent copying: paused, or waiting for a conflict answer.
     paused_for: Duration,
-    window: (Instant, u64),
+    /// Start of the speed-limit window and the bytes sent in it.
+    throttle: (Instant, u64),
+    /// Bytes really written (skipped / failed files excluded): the speed counts only these.
+    moved: u64,
+    /// `(when, moved)` samples of the last few seconds, for the current speed.
+    samples: VecDeque<(Instant, u64)>,
     last_emit: Instant,
     states: Vec<FileState>,
 }
@@ -49,7 +56,9 @@ impl Engine {
             progress: Progress::default(),
             started: now,
             paused_for: Duration::ZERO,
-            window: (now, 0),
+            throttle: (Instant::now(), 0),
+            moved: 0,
+            samples: VecDeque::new(),
             last_emit: now,
             states: Vec::new(),
         }
@@ -79,6 +88,7 @@ impl Engine {
                 Control::Cancel => return Err(Cancelled),
                 Control::Pause => self.pause()?,
                 Control::SetVerify(v) => self.spec.verify = v,
+                Control::SetLimit(l) => self.set_limit(l),
                 Control::Resume | Control::Resolve { .. } => {}
             }
         }
@@ -93,45 +103,95 @@ impl Engine {
                 Ok(Control::Resume) => break,
                 Ok(Control::Cancel) | Err(_) => return Err(Cancelled),
                 Ok(Control::SetVerify(v)) => self.spec.verify = v,
+                Ok(Control::SetLimit(l)) => self.set_limit(l),
                 Ok(_) => {}
             }
         }
         self.paused_for += since.elapsed();
-        self.window = (Instant::now(), self.progress.done_bytes);
+        self.restart_speed();
         self.emit(Event::Paused(false));
         Ok(())
+    }
+
+    fn set_limit(&mut self, limit: Option<u64>) {
+        self.spec.limit = limit.filter(|&l| l > 0);
+        self.throttle = (Instant::now(), 0);
+    }
+
+    /// Sleeps as needed so the copy stays under the speed limit.
+    fn throttle(&mut self, bytes: u64) {
+        let Some(limit) = self.spec.limit else { return };
+        let (since, sent) = &mut self.throttle;
+        *sent += bytes;
+        let due = Duration::from_secs_f64(*sent as f64 / limit as f64);
+        let elapsed = since.elapsed();
+        if due > elapsed {
+            std::thread::sleep(due - elapsed);
+        }
+        // A fresh window every few seconds, so a limit change applies quickly.
+        if since.elapsed() > Duration::from_secs(4) {
+            self.throttle = (Instant::now(), 0);
+        }
+    }
+
+    /// Bytes already in place from an earlier attempt: counted as done, not as speed.
+    fn account_resumed(&mut self, bytes: u64) {
+        self.progress.done_bytes += bytes;
+        self.progress.current_done += bytes;
     }
 
     fn account(&mut self, bytes: u64) {
         self.progress.done_bytes += bytes;
         self.progress.current_done += bytes;
-        let now = Instant::now();
-        let span = now.duration_since(self.window.0);
-        if span >= Duration::from_millis(500) {
-            let inst = (self.progress.done_bytes - self.window.1) as f64 / span.as_secs_f64();
-            self.progress.speed = if self.progress.speed == 0.0 {
-                inst
-            } else {
-                0.6 * inst + 0.4 * self.progress.speed
-            };
-            self.window = (now, self.progress.done_bytes);
-        }
-        if now.duration_since(self.last_emit) >= Duration::from_millis(100) {
+        self.moved += bytes;
+        if self.last_emit.elapsed() >= Duration::from_millis(100) {
             self.emit_progress();
         }
     }
 
+    /// After a pause or a wait, the speed starts over instead of averaging the gap in.
+    fn restart_speed(&mut self) {
+        self.samples.clear();
+        self.samples.push_back((Instant::now(), self.moved));
+    }
+
+    /// The current speed: bytes written over the last `SPEED_WINDOW`.
+    fn update_speed(&mut self, now: Instant) {
+        const SPEED_WINDOW: Duration = Duration::from_secs(3);
+        self.samples.push_back((now, self.moved));
+        // Keep one sample at or before the window start so the span is a full window.
+        while self.samples.len() > 2
+            && self
+                .samples
+                .get(1)
+                .is_some_and(|(t, _)| now.duration_since(*t) >= SPEED_WINDOW)
+        {
+            self.samples.pop_front();
+        }
+        if let Some(&(t0, b0)) = self.samples.front() {
+            let span = now.duration_since(t0).as_secs_f64();
+            // Too short a span gives wild numbers: wait for a quarter second of data.
+            if span >= 0.25 {
+                self.progress.speed = (self.moved - b0) as f64 / span;
+            }
+        }
+    }
+
     fn emit_progress(&mut self) {
-        self.last_emit = Instant::now();
+        let now = Instant::now();
+        self.last_emit = now;
+        self.update_speed(now);
         let active = self.started.elapsed().saturating_sub(self.paused_for);
         self.progress.elapsed = active;
-        if active.as_secs_f64() > 0.05 {
-            self.progress.average = self.progress.done_bytes as f64 / active.as_secs_f64();
+        if active.as_secs_f64() >= 0.25 {
+            self.progress.average = self.moved as f64 / active.as_secs_f64();
         }
-        let rate = if self.progress.speed > 0.0 {
-            self.progress.speed
+        // The ETA follows the long-run average once there is some history (steadier than
+        // the instant speed), and the instant speed before that.
+        let rate = if active >= Duration::from_secs(5) && self.progress.average > 0.0 {
+            0.5 * self.progress.average + 0.5 * self.progress.speed
         } else {
-            self.progress.average
+            self.progress.speed.max(self.progress.average)
         };
         let left = self.progress.total_bytes.saturating_sub(self.progress.done_bytes);
         self.progress.eta = (rate > 1.0).then(|| Duration::from_secs_f64(left as f64 / rate));
@@ -149,6 +209,10 @@ impl Engine {
             }
         };
         self.emit_progress();
+        // Finished: nothing is moving any more.
+        self.progress.speed = 0.0;
+        self.progress.eta = Some(Duration::ZERO);
+        self.emit(Event::Progress(self.progress));
         self.emit(Event::Finished(summary));
     }
 
@@ -218,7 +282,7 @@ impl Engine {
         self.progress.total_files = items.len();
         self.progress.total_bytes = items.iter().map(|i| i.size).sum();
         self.started = Instant::now();
-        self.window = (self.started, 0);
+        self.restart_speed();
 
         for &i in &renamed {
             self.set_state(i, FileState::Done);
@@ -354,7 +418,12 @@ impl Engine {
                     src_modified: src_meta.modified().ok(),
                     dst_modified: dst_meta.modified().ok(),
                 }));
-                self.wait_resolution()?
+                let since = Instant::now();
+                let answer = self.wait_resolution();
+                // Time spent waiting for the user is not copy time.
+                self.paused_for += since.elapsed();
+                self.restart_speed();
+                answer?
             }
         };
         Ok(match resolution {
@@ -396,19 +465,58 @@ impl Engine {
                 Ok(Control::Cancel) | Err(_) => return Err(TransferError::Cancelled),
                 Ok(Control::Pause) => self.pause().map_err(|_| TransferError::Cancelled)?,
                 Ok(Control::SetVerify(v)) => self.spec.verify = v,
+                Ok(Control::SetLimit(l)) => self.set_limit(l),
                 Ok(Control::Resume) => {}
             }
         }
     }
 
     fn copy_file(&mut self, src: &Path, dst: &Path) -> Result<(), TransferError> {
-        let (part, output) = create_part_file(dst).map_err(TransferError::io)?;
-        let result = self.copy_into(src, output);
+        let src_meta = fs::metadata(src).map_err(TransferError::io)?;
+        let (part, output, mut offset) = if self.spec.resume {
+            open_resumable(src, &src_meta, dst).map_err(TransferError::io)?
+        } else {
+            let (p, f) = create_part_file(dst).map_err(TransferError::io)?;
+            (p, f, 0)
+        };
+        if offset > 0 {
+            self.emit(Event::Log(format!(
+                "Resuming {} at {}",
+                dst.display(),
+                ferret_core::format::size(offset)
+            )));
+            self.account_resumed(offset);
+        }
+        let mut output = Some(output);
+        let mut attempt = 0;
+        let result = loop {
+            let out = match output.take() {
+                Some(f) => f,
+                None => OpenOptions::new().write(true).open(&part).map_err(TransferError::io)?,
+            };
+            let mut written = offset;
+            match self.copy_into(src, out, &mut written) {
+                Err(TransferError::Io(e)) if attempt < self.spec.retries => {
+                    attempt += 1;
+                    let wait = Duration::from_millis(500 << attempt.min(4));
+                    self.emit(Event::Log(format!(
+                        "{}: {e}. Retrying ({attempt} of {})",
+                        src.display(),
+                        self.spec.retries
+                    )));
+                    self.sleep_polling(wait).map_err(|_| TransferError::Cancelled)?;
+                    offset = written;
+                }
+                other => break other,
+            }
+        };
         match result {
             Ok(()) => fs::rename(&part, dst).map_err(|e| {
                 let _ = fs::remove_file(&part);
                 TransferError::io(e)
             }),
+            // A failed copy keeps its part so the next attempt continues it.
+            Err(TransferError::Io(e)) if self.spec.resume => Err(TransferError::Io(e)),
             Err(e) => {
                 let _ = fs::remove_file(&part);
                 Err(e)
@@ -416,10 +524,32 @@ impl Engine {
         }
     }
 
-    fn copy_into(&mut self, src: &Path, mut output: fs::File) -> Result<(), TransferError> {
+    /// Waits, still answering pause and cancel.
+    fn sleep_polling(&mut self, wait: Duration) -> Result<(), Cancelled> {
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            self.poll()?;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
+    /// Copies `src` into `output` from `*offset` on; `*offset` follows what is written,
+    /// so a retry continues where this attempt stopped.
+    fn copy_into(&mut self, src: &Path, mut output: fs::File, offset: &mut u64) -> Result<(), TransferError> {
+        use std::io::Seek;
         let mut input = fs::File::open(src).map_err(TransferError::io)?;
         let meta = input.metadata().map_err(TransferError::io)?;
+        if *offset > 0 {
+            input.seek(io::SeekFrom::Start(*offset)).map_err(TransferError::io)?;
+            output.set_len(*offset).map_err(TransferError::io)?;
+            output.seek(io::SeekFrom::Start(*offset)).map_err(TransferError::io)?;
+        }
         let mut buf = vec![0u8; self.spec.buffer_size.clamp(4096, 64 * 1024 * 1024)];
+        // The OS accepts writes into RAM far faster than a USB stick takes them, then
+        // stalls on the final flush: the speed would read GB/s, then freeze. Flushing
+        // every few MB keeps the cache small, so the speed and the ETA are the disk's.
+        let mut unflushed: u64 = 0;
         loop {
             self.poll().map_err(|_| TransferError::Cancelled)?;
             let n = match input.read(&mut buf) {
@@ -431,7 +561,14 @@ impl Engine {
             output
                 .write_all(buf.get(..n).unwrap_or_default())
                 .map_err(TransferError::io)?;
+            unflushed += n as u64;
+            if unflushed >= FLUSH_EVERY {
+                output.sync_data().map_err(TransferError::io)?;
+                unflushed = 0;
+            }
+            *offset += n as u64;
             self.account(n as u64);
+            self.throttle(n as u64);
         }
         output.sync_all().map_err(TransferError::io)?;
         let _ = output.set_permissions(strip_special_bits(meta.permissions()));
@@ -441,6 +578,9 @@ impl Engine {
         Ok(())
     }
 }
+
+/// Bytes written between flushes to the disk (see `copy_into`).
+const FLUSH_EVERY: u64 = 16 << 20;
 
 static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -464,6 +604,44 @@ fn create_part_file(dst: &Path) -> io::Result<(PathBuf, fs::File)> {
         "could not allocate unique temporary file",
     ))
 }
+
+/// The partial copy of `src` at `dst`, named after the source's path, size and
+/// modification time so only an unchanged source continues it. Returns where to
+/// continue.
+fn open_resumable(src: &Path, meta: &fs::Metadata, dst: &Path) -> io::Result<(PathBuf, fs::File, u64)> {
+    use std::io::Seek;
+    let part = crate::part_path(src, meta, dst);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&part)?;
+    let mut have = file.metadata()?.len();
+    if have > meta.len() {
+        have = 0;
+    }
+    // The tail written last may not have reached the disk: check it against the source.
+    if have > 0 {
+        let check = have.min(RESUME_CHECK);
+        let start = have - check;
+        let mut a = vec![0u8; check as usize];
+        let mut b = vec![0u8; check as usize];
+        let mut source = fs::File::open(src)?;
+        source.seek(io::SeekFrom::Start(start))?;
+        file.seek(io::SeekFrom::Start(start))?;
+        let same = source.read_exact(&mut a).is_ok() && file.read_exact(&mut b).is_ok() && a == b;
+        if !same {
+            have = 0;
+        }
+    }
+    file.set_len(have)?;
+    file.seek(io::SeekFrom::Start(have))?;
+    Ok((part, file, have))
+}
+
+/// Bytes compared before continuing a partial copy.
+const RESUME_CHECK: u64 = 1 << 20;
 
 fn strip_special_bits(perms: fs::Permissions) -> fs::Permissions {
     #[cfg(unix)]

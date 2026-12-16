@@ -85,6 +85,130 @@ pub fn parse(id: &str, text: &str) -> Result<LoadedTheme, String> {
     })
 }
 
+/// `#rrggbb` for a color.
+pub fn to_hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// WCAG relative luminance of an sRGB color (0.0 black … 1.0 white).
+pub fn luminance([r, g, b]: [u8; 3]) -> f64 {
+    let lin = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// WCAG contrast ratio between two colors, 1.0 – 21.0.
+pub fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// WCAG conformance level of a contrast ratio for normal text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wcag {
+    Fail,
+    Aa,
+    Aaa,
+}
+
+impl Wcag {
+    pub fn of(ratio: f64) -> Self {
+        if ratio >= 7.0 {
+            Self::Aaa
+        } else if ratio >= 4.5 {
+            Self::Aa
+        } else {
+            Self::Fail
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fail => "Fail",
+            Self::Aa => "AA",
+            Self::Aaa => "AAA",
+        }
+    }
+}
+
+/// Text/background pairs a theme must keep readable: (foreground, background).
+pub const CONTRAST_PAIRS: [(&str, &str); 5] = [
+    ("text", "background"),
+    ("text", "surface"),
+    ("text_muted", "background"),
+    ("accent", "background"),
+    ("accent_text", "accent"),
+];
+
+/// Blends `fg` toward whichever of white / black contrasts more with `bg`, in 2 % steps,
+/// until it reaches `target` contrast (or the extreme, if the pair cannot reach it).
+pub fn fix_contrast(fg: [u8; 3], bg: [u8; 3], target: f64) -> [u8; 3] {
+    let end: [u8; 3] = if contrast_ratio([255; 3], bg) >= contrast_ratio([0; 3], bg) {
+        [255; 3]
+    } else {
+        [0; 3]
+    };
+    let mut out = fg;
+    for step in 0..=50 {
+        let k = f64::from(step) / 50.0;
+        out = std::array::from_fn(|i| (f64::from(fg[i]) + (f64::from(end[i]) - f64::from(fg[i])) * k).round() as u8);
+        if contrast_ratio(out, bg) >= target {
+            break;
+        }
+    }
+    out
+}
+
+/// Serializes a theme to the single-file TOML format shared by export and save.
+pub fn render(name: &str, dark: bool, colors: &BTreeMap<String, [u8; 3]>) -> String {
+    let mut out = format!(
+        "name = {}\ndark = {dark}\n\n[colors]\n",
+        toml::Value::String(name.to_owned())
+    );
+    for token in TOKENS {
+        if let Some(rgb) = colors.get(token) {
+            out.push_str(&format!("{token} = \"{}\"\n", to_hex(*rgb)));
+        }
+    }
+    out
+}
+
+/// A file-system safe id from a display name (`"My Theme!"` → `"my-theme"`).
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-').to_owned();
+    if out.is_empty() { "theme".into() } else { out }
+}
+
+/// Writes a theme into `dir` as `<slug>.toml`, never overwriting another theme.
+/// Returns the id it was stored under.
+pub fn save(dir: &Path, name: &str, dark: bool, colors: &BTreeMap<String, [u8; 3]>) -> std::io::Result<String> {
+    fs::create_dir_all(dir)?;
+    let base = slug(name);
+    let mut id = base.clone();
+    let mut n = 2;
+    while dir.join(format!("{id}.toml")).exists() {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    fs::write(dir.join(format!("{id}.toml")), render(name, dark, colors))?;
+    Ok(id)
+}
+
 pub fn themes_dir() -> Option<PathBuf> {
     Some(crate::settings::config_dir()?.join("themes"))
 }
@@ -138,6 +262,29 @@ pub fn fingerprint(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contrast_math() {
+        assert!((contrast_ratio([0, 0, 0], [255, 255, 255]) - 21.0).abs() < 0.01);
+        assert_eq!(Wcag::of(4.5), Wcag::Aa);
+        assert_eq!(Wcag::of(3.0), Wcag::Fail);
+        let fixed = fix_contrast([110, 110, 110], [100, 100, 100], 4.5);
+        assert!(contrast_ratio(fixed, [100, 100, 100]) >= 4.5);
+    }
+
+    #[test]
+    fn render_round_trips_and_saves_without_overwriting() {
+        let mut colors = BTreeMap::new();
+        colors.insert("accent".to_owned(), [1, 2, 3]);
+        let text = render("My \"Theme\"", false, &colors);
+        let parsed = parse("x", &text).unwrap();
+        assert_eq!(parsed.file.name, "My \"Theme\"");
+        assert_eq!(parsed.colors["accent"], [1, 2, 3]);
+        assert_eq!(slug("My Theme!"), "my-theme");
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(save(dir.path(), "My Theme", true, &colors).unwrap(), "my-theme");
+        assert_eq!(save(dir.path(), "My Theme", true, &colors).unwrap(), "my-theme-2");
+    }
 
     #[test]
     fn parse_and_load() {

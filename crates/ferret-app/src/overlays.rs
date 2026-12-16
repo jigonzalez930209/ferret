@@ -1,7 +1,9 @@
 //! Modal prompts, copy windows, dialogs and toasts.
+use crate::cleanup_ui::CleanupTab;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use ferret_core::format;
+use ferret_core::image_ops::ImageOp;
 
 use crate::app::{App, PromptKind};
 use crate::commands::Command;
@@ -11,16 +13,38 @@ impl App {
         let mut commands = Vec::new();
         let ctx = ui.ctx().clone();
         self.ui_copies(&ctx);
+        self.ui_archive_jobs(&ctx);
+        self.ui_image_jobs(&ctx);
+        self.ui_compress(&ctx);
+        self.ui_diff(&ctx);
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
         commands.extend(self.ui_preview_lightbox(&ctx));
+        commands.extend(self.ui_cleanup(&ctx));
+        self.ui_connect(&ctx);
+        commands.extend(self.ui_plugin_consent(&ctx));
+        self.ui_batch(&ctx);
+        commands.extend(self.ui_automation(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
+        self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
         self.ui_about(&ctx);
-        let _ = self.toasts.show(&ctx, &mut self.icons);
+        for event in self.toasts.show(&ctx, &mut self.icons) {
+            match event {
+                crisol::components::ToastEvent::Action(id) => {
+                    if let Some(i) = self.toast_actions.iter().position(|(t, _)| *t == id) {
+                        commands.push(self.toast_actions.remove(i).1);
+                    }
+                }
+                crisol::components::ToastEvent::Closed(id) | crisol::components::ToastEvent::Expired(id) => {
+                    self.toast_actions.retain(|(t, _)| *t != id)
+                }
+                _ => {}
+            }
+        }
         if let Some(path) = self.anim.paint_overlays(&ctx, self.theme.reduced_motion()) {
             commands.push(Command::OpenInNewWindow(path));
         }
@@ -85,6 +109,30 @@ impl App {
                 "Copied with the Ferret copier.",
             ),
             PromptKind::MoveTo => ("Move To", "Destination folder", "Move", "Moved with the Ferret copier."),
+            PromptKind::ExtractTo => (
+                "Extract To",
+                "Destination folder",
+                "Extract",
+                "Created if it does not exist.",
+            ),
+            PromptKind::ArchivePassword => (
+                "Password Needed",
+                "Password",
+                "Unlock",
+                "This archive is encrypted. The password is kept until Ferret closes.",
+            ),
+            PromptKind::ResizeImages => (
+                "Resize Images",
+                "Longest side in pixels",
+                "Resize",
+                "Saved as new files (name-1920px.jpg); smaller images keep their size.",
+            ),
+            PromptKind::ConvertImages => (
+                "Convert Images",
+                "Format: png, jpg, webp, bmp, tiff or gif",
+                "Convert",
+                "Saved next to the originals, which are kept.",
+            ),
         };
         let error = prompt.error.clone();
         let action = NameDialog::new(title, label, &mut prompt.text)
@@ -169,8 +217,50 @@ impl App {
             ("Next Tab", "Ctrl+Tab", Command::NextTab),
             ("Previous Tab", "Ctrl+Shift+Tab", Command::PrevTab),
             ("Close Tab", "Ctrl+W", Command::CloseCurrentTab),
+            ("Pin / Unpin Tab", "Ctrl+P", Command::TogglePinTab),
+            ("Close Other Tabs", "", Command::CloseOtherTabs),
+            ("Close Tabs to the Right", "", Command::CloseTabsToRight),
+            ("Move Tab Left", "", Command::MoveTabLeft),
+            ("Move Tab Right", "", Command::MoveTabRight),
+            ("Compare Folder with Next Tab", "", Command::CompareWithNextTab),
             ("View as List", "Ctrl+1", Command::SetView(ViewMode::List)),
             ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
+            ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
+            ("Usage Report (Largest, Old Files, Changes)", "", Command::UsageReport),
+            (
+                "Connect to Server… (SFTP, SMB, WebDAV, FTP)",
+                "",
+                Command::ConnectServer(None),
+            ),
+            (
+                "Automation Rules… (organize Downloads, auto-extract)",
+                "",
+                Command::AutomationRules,
+            ),
+            ("Find Duplicate Files…", "", Command::Cleanup(CleanupTab::Duplicates)),
+            ("Find Similar Pictures…", "", Command::Cleanup(CleanupTab::Similar)),
+            (
+                "Clean Up Build Files & Caches…",
+                "",
+                Command::Cleanup(CleanupTab::Suggestions),
+            ),
+            (
+                "Find Empty Folders & Broken Links…",
+                "",
+                Command::Cleanup(CleanupTab::Leftovers),
+            ),
+            ("Manage Trash…", "", Command::Cleanup(CleanupTab::Trash)),
+            ("Rotate Images Right", "", Command::ImageOp(ImageOp::RotateRight)),
+            ("Rotate Images Left", "", Command::ImageOp(ImageOp::RotateLeft)),
+            (
+                "Flip Images Horizontally",
+                "",
+                Command::ImageOp(ImageOp::FlipHorizontal),
+            ),
+            ("Flip Images Vertically", "", Command::ImageOp(ImageOp::FlipVertical)),
+            ("Strip Image Metadata", "", Command::ImageOp(ImageOp::StripMetadata)),
+            ("Resize Images…", "", Command::ResizeImages),
+            ("Convert Images…", "", Command::ConvertImages),
             ("View as Columns", "Ctrl+3", Command::SetView(ViewMode::Columns)),
             ("View Disk Usage Map", "Ctrl+4", Command::SetView(ViewMode::Map)),
             (
@@ -195,8 +285,43 @@ impl App {
             ("About Ferret…", "", Command::About),
             ("Zoom In", "Ctrl++", Command::ZoomIn),
             ("Zoom Out", "Ctrl+-", Command::ZoomOut),
+            ("Save Filter as Smart Collection", "", Command::SaveFilterAsCollection),
+            ("Label: Red", "", Command::SetLabel(Some("red".into()))),
+            ("Label: Orange", "", Command::SetLabel(Some("orange".into()))),
+            ("Label: Yellow", "", Command::SetLabel(Some("yellow".into()))),
+            ("Label: Green", "", Command::SetLabel(Some("green".into()))),
+            ("Label: Blue", "", Command::SetLabel(Some("blue".into()))),
+            ("Label: Purple", "", Command::SetLabel(Some("purple".into()))),
+            ("Label: Gray", "", Command::SetLabel(Some("gray".into()))),
+            ("Clear Label", "", Command::SetLabel(None)),
+            ("Batch Rename Selection…", "F2", Command::BatchRename),
+            ("Undo Rename", "Ctrl+Z", Command::Undo),
+            ("Redo Rename", "Ctrl+Shift+Z", Command::Redo),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
+            ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
+            ("Extract Here", "", Command::ExtractHere),
+            ("Extract To…", "", Command::ExtractTo),
+            ("Compress…", "", Command::CompressTo),
+            ("Test Archive", "", Command::TestArchive),
+            ("Compare Two Files", "Alt+D", Command::CompareFiles),
         ];
+        // Show the keys the user actually has, not the defaults.
+        let overrides = self.settings.keybindings.clone();
+        let table = crate::commands::bindings();
+        let entries: Vec<(&str, String, Command)> = entries
+            .into_iter()
+            .map(|(label, default, cmd)| {
+                let keys = table
+                    .iter()
+                    .find(|b| !b.alias && b.command == cmd)
+                    .map(|b| {
+                        let (m, k) = crate::commands::effective(b, &overrides);
+                        crate::commands::format_shortcut(m, k)
+                    })
+                    .unwrap_or_else(|| default.to_owned());
+                (label, keys, cmd)
+            })
+            .collect();
 
         let q = self.palette_query.trim().to_ascii_lowercase();
         let filtered: Vec<_> = entries
@@ -268,7 +393,7 @@ impl App {
                             ui.painter().text(
                                 sc_pos,
                                 egui::Align2::RIGHT_TOP,
-                                *shortcut,
+                                shortcut.as_str(),
                                 crate::fonts::monospace(ui.ctx(), 11.0),
                                 t.text_muted,
                             );
