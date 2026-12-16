@@ -262,6 +262,24 @@ pub struct Settings {
     pub map_mode: String,
     pub open_tabs: Vec<SavedTab>,
     pub active_tab: usize,
+    /// Two folders side by side. The second pane keeps its own tabs.
+    #[serde(default)]
+    pub split_open: bool,
+    /// Width of the left pane, in percent of the pair (22–78).
+    #[serde(default = "default_split_ratio")]
+    pub split_ratio: u8,
+    /// The pane that receives keys is the one on the right.
+    #[serde(default)]
+    pub focused_right: bool,
+    /// Tabs of the pane that is not the one `open_tabs` describes.
+    #[serde(default)]
+    pub other_tabs: Vec<SavedTab>,
+    #[serde(default)]
+    pub other_active: usize,
+}
+
+fn default_split_ratio() -> u8 {
+    50
 }
 
 /// Default widths of the list's Size and Modified columns.
@@ -362,6 +380,11 @@ impl Default for Settings {
             map_mode: "treemap".into(),
             open_tabs: Vec::new(),
             active_tab: 0,
+            split_open: false,
+            split_ratio: default_split_ratio(),
+            focused_right: false,
+            other_tabs: Vec::new(),
+            other_active: 0,
         }
     }
 }

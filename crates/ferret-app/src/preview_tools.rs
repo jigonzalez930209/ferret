@@ -443,14 +443,13 @@ impl App {
                 .unwrap_or_default()
         };
         let title = format!("{}  vs  {}", name(&w.old), name(&w.new));
-        egui::Window::new(title)
-            .id(egui::Id::unique("ferret-diff"))
-            .frame(crisol::dialog_frame(ctx))
-            .default_size([880.0, 560.0])
-            .collapsible(false)
-            .resizable(true)
-            .open(&mut open)
-            .show(ctx, |ui| {
+        crate::floating::show(
+            ctx,
+            egui::Id::unique("ferret-diff"),
+            &title,
+            &mut open,
+            |w| w.default_size([880.0, 560.0]).resizable(true),
+            |ui| {
                 let mono = crate::fonts::monospace(ui.ctx(), 12.0);
                 match &w.result {
                     Err(e) => {
@@ -517,7 +516,8 @@ impl App {
                         });
                     }
                 }
-            });
+            },
+        );
         if !open {
             self.preview_tools.diff = None;
         }

@@ -275,6 +275,8 @@ impl App {
                 Command::TogglePreviewLightbox,
             ),
             ("Toggle Sidebar", "F9", Command::ToggleSidebar),
+            ("Split into Two Folders", "F3", Command::ToggleSplit),
+            ("Use the Other Folder", "F8", Command::FocusOtherPane),
             ("Toggle Hidden Files", "Ctrl+H", Command::ToggleHidden),
             ("Search in Folder", "Ctrl+F", Command::Find),
             ("Edit Path", "Ctrl+L", Command::EditPath),

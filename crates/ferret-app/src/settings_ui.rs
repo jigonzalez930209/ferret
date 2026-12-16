@@ -87,6 +87,61 @@ fn paint_truncated_title(ui: &mut egui::Ui, text: &str, max_width: f32, color: C
         .galley(egui::pos2(rect.left(), rect.center().y - size.y / 2.0), galley, color);
 }
 
+/// Labelled switches in as many columns as fit. A narrow pane uses one column
+/// and the label wraps, so nothing runs off the side of the dialog.
+fn switch_grid(ui: &mut egui::Ui, items: &mut [(&mut bool, &str)]) -> bool {
+    if items.is_empty() {
+        return false;
+    }
+    let gap = 12.0;
+    let min_cell = 200.0;
+    let width = ui.available_width();
+    let width = if width.is_finite() && width > 1.0 {
+        width
+    } else {
+        min_cell
+    };
+    let cols = ((width + gap) / (min_cell + gap)).floor().max(1.0) as usize;
+    let cols = cols.min(items.len());
+    let cell = (width - gap * (cols - 1) as f32) / cols as f32;
+    let mut changed = false;
+    for chunk in items.chunks_mut(cols) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (value, label) in chunk {
+                ui.allocate_ui_with_layout(
+                    vec2(cell, 22.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_max_width(cell);
+                        changed |= labelled_switch(ui, value, label);
+                    },
+                );
+            }
+        });
+    }
+    changed
+}
+
+/// The 36 pt switch plus a label that wraps inside whatever width is left.
+fn labelled_switch(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
+    let mut changed = crisol::switch(ui, value, label);
+    let rest = ui.available_width().max(24.0);
+    ui.scope(|ui| {
+        ui.set_max_width(rest);
+        let response = ui.add(
+            egui::Label::new(RichText::new(label).size(crate::fonts::size(ui.ctx(), 13.0)))
+                .wrap_mode(egui::TextWrapMode::Wrap)
+                .sense(Sense::click()),
+        );
+        if response.clicked() {
+            *value = !*value;
+            changed = true;
+        }
+    });
+    changed
+}
+
 impl App {
     pub fn ui_settings(&mut self, ctx: &egui::Context) {
         if !self.settings_open {
@@ -100,8 +155,10 @@ impl App {
             .width(width)
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {
+                    // The rail shrinks with the dialog so the switches still have a column.
+                    let rail = (170.0 * scale).min((ui.available_width() - 200.0).max(112.0));
                     ui.vertical(|ui| {
-                        ui.set_width(170.0 * scale);
+                        ui.set_width(rail);
                         for (page, icon, label) in PAGES {
                             if crate::chrome::place_row(ui, &mut self.icons, icon, label, self.settings_page == page)
                                 .clicked()
@@ -112,16 +169,24 @@ impl App {
                     });
                     ui.separator();
                     ui.vertical(|ui| {
+                        let content = ui.available_width();
                         ui.set_min_height(440.0);
                         egui::ScrollArea::vertical()
                             .max_height(520.0)
+                            .max_width(content)
                             .auto_shrink([false, true])
-                            .show(ui, |ui| match self.settings_page {
-                                SettingsPage::Appearance => self.page_appearance(ui),
-                                SettingsPage::Plugins => self.page_plugins(ui),
-                                SettingsPage::Shortcuts => self.page_shortcuts(ui),
-                                SettingsPage::Copy => self.page_copy(ui),
-                                SettingsPage::General => self.page_general(ui),
+                            .show(ui, |ui| {
+                                let w = ui.available_width();
+                                if w.is_finite() && w > 1.0 {
+                                    ui.set_width(w);
+                                }
+                                match self.settings_page {
+                                    SettingsPage::Appearance => self.page_appearance(ui),
+                                    SettingsPage::Plugins => self.page_plugins(ui),
+                                    SettingsPage::Shortcuts => self.page_shortcuts(ui),
+                                    SettingsPage::Copy => self.page_copy(ui),
+                                    SettingsPage::General => self.page_general(ui),
+                                }
                             });
                     });
                 });
@@ -137,15 +202,12 @@ impl App {
         Label::new("Themes & Appearance").strong().show(ui);
         ui.add_space(6.0);
         let mut follow = self.theme.follow_system();
-        if Switch::new(&mut follow)
-            .label("Follow the system light / dark mode")
-            .show(ui)
-        {
+        if switch_grid(ui, &mut [(&mut follow, "Follow the system light / dark mode")]) {
             self.theme.set_follow_system(&ctx, follow);
             self.save_settings();
         }
         let mut reduced = self.theme.reduced_motion();
-        if Switch::new(&mut reduced).label("Reduce motion").show(ui) {
+        if switch_grid(ui, &mut [(&mut reduced, "Reduce motion")]) {
             self.theme.set_reduced_motion(&ctx, reduced);
             self.save_settings();
         }
@@ -220,15 +282,11 @@ impl App {
                 self.apply_appearance(&ctx);
                 self.save_settings();
             }
-            ui.add_space(16.0);
-            if Switch::new(&mut self.settings.flat_shadows)
-                .label("Flat (no shadows)")
-                .show(ui)
-            {
-                self.apply_appearance(&ctx);
-                self.save_settings();
-            }
         });
+        if switch_grid(ui, &mut [(&mut self.settings.flat_shadows, "Flat (no shadows)")]) {
+            self.apply_appearance(&ctx);
+            self.save_settings();
+        }
         ui.add_space(8.0);
         Label::new("Accent and density")
             .size(Size::Sm)
@@ -715,9 +773,13 @@ impl App {
         let t = theme::current(ui.ctx());
         Label::new("Copy Engine").strong().show(ui);
         ui.add_space(6.0);
-        let mut changed = Switch::new(&mut self.settings.copy.verify)
-            .label("Verify every file with a checksum after copying")
-            .show(ui);
+        let mut changed = switch_grid(
+            ui,
+            &mut [(
+                &mut self.settings.copy.verify,
+                "Verify every file with a checksum after copying",
+            )],
+        );
         let algos = [
             (HashAlgo::Blake3, "BLAKE3 (fast)".to_owned()),
             (HashAlgo::Sha256, "SHA-256".to_owned()),
@@ -831,33 +893,36 @@ impl App {
         let mut changed = false;
         Label::new("Toolbar").size(Size::Sm).tone(Tone::Muted).show(ui);
         let tb = &mut self.settings.toolbar;
-        ui.horizontal_wrapped(|ui| {
-            changed |= Switch::new(&mut tb.navigation).label("Back / Forward / Up").show(ui);
-            changed |= Switch::new(&mut tb.filter).label("Filter").show(ui);
-            changed |= Switch::new(&mut tb.view_switcher).label("View switcher").show(ui);
-            changed |= Switch::new(&mut tb.previewer).label("Previewer").show(ui);
-            changed |= Switch::new(&mut tb.settings).label("Settings").show(ui);
-            changed |= Switch::new(&mut tb.terminal).label("Terminal").show(ui);
-            changed |= Switch::new(&mut tb.new_folder).label("New folder").show(ui);
-        });
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut tb.navigation, "Back / Forward / Up"),
+                (&mut tb.filter, "Filter"),
+                (&mut tb.view_switcher, "View switcher"),
+                (&mut tb.previewer, "Previewer"),
+                (&mut tb.settings, "Settings"),
+                (&mut tb.terminal, "Terminal"),
+                (&mut tb.new_folder, "New folder"),
+            ],
+        );
         ui.add_space(6.0);
         Label::new("Status bar").size(Size::Sm).tone(Tone::Muted).show(ui);
         let sb = &mut self.settings.status_bar;
-        ui.horizontal_wrapped(|ui| {
-            changed |= Switch::new(&mut sb.item_count).label("Item count").show(ui);
-            changed |= Switch::new(&mut sb.selection).label("Selection size").show(ui);
-            changed |= Switch::new(&mut sb.free_space).label("Free space").show(ui);
-            changed |= Switch::new(&mut sb.clipboard).label("Clipboard").show(ui);
-            changed |= Switch::new(&mut sb.transfers).label("Transfer progress").show(ui);
-            changed |= Switch::new(&mut sb.hints).label("Shortcut hints").show(ui);
-        });
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut sb.item_count, "Item count"),
+                (&mut sb.selection, "Selection size"),
+                (&mut sb.free_space, "Free space"),
+                (&mut sb.clipboard, "Clipboard"),
+                (&mut sb.transfers, "Transfer progress"),
+                (&mut sb.hints, "Shortcut hints"),
+            ],
+        );
         ui.add_space(6.0);
         Label::new("Sidebar sections").size(Size::Sm).tone(Tone::Muted).show(ui);
         let sec = &mut self.settings.sidebar_sections;
-        ui.horizontal_wrapped(|ui| {
-            changed |= Switch::new(&mut sec.starred).label("Starred").show(ui);
-            changed |= Switch::new(&mut sec.devices).label("Devices").show(ui);
-        });
+        changed |= switch_grid(ui, &mut [(&mut sec.starred, "Starred"), (&mut sec.devices, "Devices")]);
         if Button::new("Reset layout")
             .size(Size::Sm)
             .variant(ButtonVariant::Ghost)
@@ -933,18 +998,17 @@ impl App {
         self.presets_section(ui);
         let mut changed = self.layout_section(ui);
         let mut hidden = self.settings.show_hidden;
-        if Switch::new(&mut hidden).label("Show hidden files").show(ui) {
+        if switch_grid(ui, &mut [(&mut hidden, "Show hidden files")]) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
-        changed |= Switch::new(&mut self.settings.list_zebra)
-            .label("Alternate row shading in List view")
-            .show(ui);
-        changed |= Switch::new(&mut self.settings.list_dividers)
-            .label("Row dividers in List view")
-            .show(ui);
-        changed |= Switch::new(&mut self.settings.show_preview)
-            .label("Show the previewer")
-            .show(ui);
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut self.settings.list_zebra, "Alternate row shading in List view"),
+                (&mut self.settings.list_dividers, "Row dividers in List view"),
+                (&mut self.settings.show_preview, "Show the previewer"),
+            ],
+        );
         let views = [
             (ViewMode::List, "List".to_owned()),
             (ViewMode::Grid, "Grid".to_owned()),
@@ -975,12 +1039,16 @@ impl App {
         }
         ui.add_space(10.0);
         Label::new("Updates").size(Size::Sm).tone(Tone::Muted).show(ui);
-        changed |= Switch::new(&mut self.settings.updates.enabled)
-            .label("Enable update checks")
-            .show(ui);
-        changed |= Switch::new(&mut self.settings.updates.auto)
-            .label("Download updates automatically in the background")
-            .show(ui);
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut self.settings.updates.enabled, "Enable update checks"),
+                (
+                    &mut self.settings.updates.auto,
+                    "Download updates automatically in the background",
+                ),
+            ],
+        );
         if Button::new("Check for Updates")
             .size(Size::Sm)
             .variant(ButtonVariant::Secondary)
@@ -1002,9 +1070,13 @@ impl App {
         let mut changed = false;
         ui.add_space(10.0);
         Label::new("Disk usage").size(Size::Sm).tone(Tone::Muted).show(ui);
-        changed |= Switch::new(&mut self.settings.scan_one_filesystem)
-            .label("Reports stay on one drive (skip other mounted drives)")
-            .show(ui);
+        changed |= switch_grid(
+            ui,
+            &mut [(
+                &mut self.settings.scan_one_filesystem,
+                "Reports stay on one drive (skip other mounted drives)",
+            )],
+        );
         ui.label("Leave out of reports, one per line (name, *.pattern or /path):");
         let id = egui::Id::unique("scan-exclude-text");
         let mut text = ui
@@ -1070,10 +1142,10 @@ impl App {
         let mut changed = false;
         ui.add_space(10.0);
         Label::new("Pictures & video").size(Size::Sm).tone(Tone::Muted).show(ui);
-        if Switch::new(&mut self.settings.gallery)
-            .label("Gallery: large thumbnails in Grid view")
-            .show(ui)
-        {
+        if switch_grid(
+            ui,
+            &mut [(&mut self.settings.gallery, "Gallery: large thumbnails in Grid view")],
+        ) {
             changed = true;
         }
         ui.horizontal(|ui| {

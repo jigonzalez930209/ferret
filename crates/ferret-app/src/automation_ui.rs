@@ -224,14 +224,13 @@ impl App {
         }
         let mut open = true;
         let mut save = false;
-        egui::Window::new("Automation Rules")
-            .id(egui::Id::unique("ferret-automation"))
-            .frame(crisol::dialog_frame(ctx))
-            .default_size([860.0, 560.0])
-            .collapsible(false)
-            .resizable(true)
-            .open(&mut open)
-            .show(ctx, |ui| {
+        crate::floating::show(
+            ctx,
+            egui::Id::unique("ferret-automation"),
+            "Automation Rules",
+            &mut open,
+            |w| w.default_size([860.0, 560.0]).resizable(true),
+            |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.automation.tab, AutoTab::Rules, "Rules");
                     let n = self.automation.log.iter().filter(|e| !e.undone).count();
@@ -242,7 +241,8 @@ impl App {
                     AutoTab::Rules => save |= self.ui_rules_tab(ui, &mut commands),
                     AutoTab::Log => self.ui_rules_log(ui),
                 }
-            });
+            },
+        );
         if save {
             self.save_settings();
         }

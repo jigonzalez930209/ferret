@@ -37,6 +37,49 @@ pub struct CopyUi {
     pub open_folder_requested: bool,
     /// Speed limit in MB/s (0 = none), changeable while copying.
     pub limit_mb: u32,
+    /// File named under the chart. Kept while the next file has not moved any
+    /// bytes yet, so the row does not disappear and the bar does not flash empty.
+    file_row: Option<FileRow>,
+    /// Zero-speed samples skipped at a file boundary. A real stall still shows
+    /// after a few of them.
+    quiet_samples: u8,
+}
+
+#[derive(Clone)]
+struct FileRow {
+    index: usize,
+    name: String,
+    frac: f32,
+    size: u64,
+}
+
+/// The strip to paint. A new file that has not moved bytes yet keeps the previous
+/// name and a full bar, instead of blanking the row for a frame.
+fn remember_file(copy: &mut CopyUi) -> Option<FileRow> {
+    let p = copy.progress;
+    let Some(index) = p.current else {
+        return copy.file_row.clone();
+    };
+    let Some(file) = copy.files.get(index) else {
+        return copy.file_row.clone();
+    };
+    let frac = if p.current_size == 0 {
+        1.0
+    } else {
+        (p.current_done as f32 / p.current_size as f32).clamp(0.0, 1.0)
+    };
+    let not_started = p.current_size > 0 && p.current_done == 0;
+    if not_started && copy.file_row.as_ref().is_some_and(|row| row.index != index) {
+        return copy.file_row.clone();
+    }
+    let row = FileRow {
+        index,
+        name: name_of(&file.src),
+        frac,
+        size: p.current_size,
+    };
+    copy.file_row = Some(row.clone());
+    Some(row)
 }
 
 impl CopyUi {
@@ -66,6 +109,8 @@ impl CopyUi {
             closed: false,
             closing_since: None,
             open_folder_requested: false,
+            file_row: None,
+            quiet_samples: 0,
         }
     }
 
@@ -100,7 +145,13 @@ impl CopyUi {
                     }
                 }
                 Event::Progress(p) => {
-                    if p.speed > 0.0 || !self.speeds.is_empty() {
+                    // One file ending and the next one opening reports 0 B/s for a
+                    // moment. Dropping that single dip keeps the chart from blinking.
+                    let dip = p.speed <= 0.0 && self.speeds.back().is_some_and(|s| *s > 0.0);
+                    if dip && self.quiet_samples < 3 {
+                        self.quiet_samples += 1;
+                    } else if p.speed > 0.0 || !self.speeds.is_empty() {
+                        self.quiet_samples = 0;
                         self.speeds.push_back(p.speed);
                         if self.speeds.len() > HISTORY {
                             self.speeds.pop_front();
@@ -276,17 +327,21 @@ impl App {
                 (_, Some(s)) if s.failed > 0 => "Finished with errors".to_owned(),
                 (_, Some(_)) => "Transfer complete".to_owned(),
             };
-            let shown = egui::Window::new(title)
-                .id(egui::Id::unique(("ferret-copy", copy.id)))
-                .frame(crisol::dialog_frame(ctx))
-                .collapsible(false)
-                .resizable(true)
-                .default_width(540.0)
-                .min_width(440.0)
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center() + egui::vec2(0.0, (copy.id % 4) as f32 * 24.0))
-                .open(&mut open)
-                .show(ctx, |ui| copy_body(ui, icons, copy, verify_algo, closes_in));
+            let copy_id = copy.id;
+            let shown = crate::floating::show(
+                ctx,
+                egui::Id::unique(("ferret-copy", copy_id)),
+                &title,
+                &mut open,
+                |w| {
+                    w.resizable(true)
+                        .default_width(540.0)
+                        .min_width(440.0)
+                        .pivot(egui::Align2::CENTER_CENTER)
+                        .default_pos(ctx.content_rect().center() + egui::vec2(0.0, (copy_id % 4) as f32 * 24.0))
+                },
+                |ui| copy_body(ui, icons, copy, verify_algo, closes_in),
+            );
             if copy.open_folder_requested {
                 copy.open_folder_requested = false;
                 open_folder = Some(copy.dest.clone());
@@ -456,14 +511,19 @@ fn copy_body(
                 });
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(format!("{:.0}%", p.fraction() * 100.0))
-                    .size(crate::fonts::size(ui.ctx(), 26.0))
-                    .color(color)
-                    .strong(),
-            );
-        });
+        // Fixed width, so "9%" and "100%" do not shove the paths sideways.
+        ui.allocate_ui_with_layout(
+            vec2(72.0, 40.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new(format!("{:.0}%", p.fraction() * 100.0))
+                        .size(crate::fonts::size(ui.ctx(), 26.0))
+                        .color(color)
+                        .strong(),
+                );
+            },
+        );
     });
     ui.add_space(10.0);
 
@@ -505,7 +565,12 @@ fn copy_body(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         let speed = if running && !copy.paused {
-            format::speed(p.speed)
+            let held = if p.speed > 0.0 {
+                p.speed
+            } else {
+                copy.speeds.back().copied().filter(|s| *s > 0.0).unwrap_or(0.0)
+            };
+            format::speed(held)
         } else {
             "–".to_owned()
         };
@@ -517,34 +582,41 @@ fn copy_body(
     ui.add_space(8.0);
     sparkline(ui, &copy.speeds, color, &t);
 
-    // The file being copied, with its own progress.
-    if running
-        && let Some(i) = p.current
-        && let Some(f) = copy.files.get(i)
-        && p.current_size > 0
-    {
+    // One fixed-height strip for the whole job. Folders have size 0, and the
+    // next file starts at 0 bytes: hiding the row there resizes the window
+    // (it is centered) and the bar flashes empty.
+    if running {
+        let row = remember_file(copy);
         ui.add_space(8.0);
-        let frac = p.current_done as f32 / p.current_size as f32;
-        ui.horizontal(|ui| {
-            let g = crate::fonts::one_line(
+        let (strip, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+        if let Some(row) = row {
+            let detail = if row.size == 0 {
+                "Folder".to_owned()
+            } else {
+                format!("{:.0}% of {}", row.frac * 100.0, format::size(row.size))
+            };
+            let detail_g =
+                ui.painter()
+                    .layout_no_wrap(detail, crate::fonts::proportional(ui.ctx(), 11.0), t.text_muted);
+            let name_room = (strip.width() - detail_g.size().x - 16.0).max(40.0);
+            let name_g = crate::fonts::one_line(
                 ui,
-                &name_of(&f.src),
+                &row.name,
                 crate::fonts::proportional(ui.ctx(), 12.0),
                 t.text,
-                width - 120.0,
+                name_room,
             );
-            let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-            ui.painter().galley(r.min, g, t.text);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new(format!("{:.0}% of {}", frac * 100.0, format::size(p.current_size)))
-                        .size(crate::fonts::size(ui.ctx(), 11.0))
-                        .color(t.text_muted),
-                );
-            });
-        });
-        let (r, _) = ui.allocate_exact_size(vec2(width, 4.0), Sense::hover());
-        paint_bar(ui, r, frac, color.gamma_multiply(0.7), t.border, false);
+            ui.painter().galley(pos2(strip.left(), strip.top()), name_g, t.text);
+            ui.painter().galley(
+                pos2(strip.right() - detail_g.size().x, strip.top() + 1.0),
+                detail_g,
+                t.text_muted,
+            );
+            let bar = egui::Rect::from_min_size(pos2(strip.left(), strip.bottom() - 4.0), vec2(strip.width(), 4.0));
+            paint_bar(ui, bar, row.frac, color.gamma_multiply(0.7), t.border, false);
+        }
+    } else {
+        copy.file_row = None;
     }
 
     if let Some(conflict) = copy.conflict.clone() {

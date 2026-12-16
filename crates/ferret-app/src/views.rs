@@ -152,6 +152,106 @@ fn size_text(entry: &Entry) -> String {
 
 impl App {
     pub fn ui_central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        if self.other.is_none() {
+            return self.ui_focused_pane(ui);
+        }
+        let mut commands = Vec::new();
+        let avail = ui.available_size();
+        let gap = 5.0;
+        let ratio = self.split_ratio.clamp(0.22, 0.78);
+        let left_w = ((avail.x - gap) * ratio).clamp(220.0, (avail.x - gap - 220.0).max(220.0));
+        let right_w = (avail.x - gap - left_w).max(220.0);
+        let focused_right = self.focused_right;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(vec2(left_w, avail.y), Layout::top_down(Align::Min), |ui| {
+                commands.extend(self.show_split_pane(ui, !focused_right, "pane-left"));
+            });
+            let (released, dragged) = {
+                let (rect, response) = ui.allocate_exact_size(vec2(gap, avail.y), Sense::drag());
+                let t = theme::current(ui.ctx());
+                ui.painter().vline(
+                    rect.center().x,
+                    rect.y_range(),
+                    egui::Stroke::new(
+                        1.0,
+                        if response.hovered() || response.dragged() {
+                            t.accent
+                        } else {
+                            t.border
+                        },
+                    ),
+                );
+                let delta = response.drag_delta().x;
+                (response.drag_stopped(), if response.dragged() { delta } else { 0.0 })
+            };
+            if dragged != 0.0 {
+                self.split_ratio = (self.split_ratio + dragged / avail.x.max(1.0)).clamp(0.22, 0.78);
+            }
+            if released {
+                self.sync_session_state();
+                self.save_settings();
+            }
+            ui.allocate_ui_with_layout(vec2(right_w, avail.y), Layout::top_down(Align::Min), |ui| {
+                commands.extend(self.show_split_pane(ui, focused_right, "pane-right"));
+            });
+        });
+        commands
+    }
+
+    /// One side of the split. Both sides use the same list, grid and toolbar.
+    /// Clicks on the side that does not have the keyboard are applied to that side
+    /// before the panes are swapped back.
+    fn show_split_pane(&mut self, ui: &mut egui::Ui, focused: bool, salt: &str) -> Vec<Command> {
+        let mut commands = Vec::new();
+        ui.push_id(salt, |ui| {
+            if let Some(focus) = self.pane_heading(ui, focused) {
+                commands.push(focus);
+            }
+            if focused {
+                commands.extend(self.ui_focused_pane(ui));
+                return;
+            }
+            self.swap_panes();
+            let theirs = self.ui_focused_pane(ui);
+            let ctx = ui.ctx().clone();
+            for command in theirs {
+                self.handle(&ctx, command);
+            }
+            self.swap_panes();
+            self.sync_session_state();
+        });
+        commands
+    }
+
+    /// Folder name above a split pane. The active side gets a short accent mark, not a frame.
+    fn pane_heading(&mut self, ui: &mut egui::Ui, focused: bool) -> Option<Command> {
+        let t = theme::current(ui.ctx());
+        let title = if focused {
+            self.tab().location.label()
+        } else {
+            self.other
+                .as_ref()
+                .map(|side| side.tab().location.label())
+                .unwrap_or_default()
+        };
+        let width = ui.available_width();
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+        if focused {
+            ui.painter()
+                .rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, t.accent);
+        }
+        ui.painter().text(
+            pos2(rect.left() + 10.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            title,
+            crate::fonts::proportional(ui.ctx(), 12.5),
+            if focused { t.text } else { t.text_muted },
+        );
+        (!focused && response.clicked()).then_some(Command::FocusOtherPane)
+    }
+
+    fn ui_focused_pane(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
         self.toolbar(ui, &mut commands);
         ui.add_space(4.0);
@@ -303,7 +403,7 @@ impl App {
 
     /// Typing filters this folder; Enter searches recursively below it.
     fn filter_field(&mut self, ui: &mut egui::Ui) {
-        let id = egui::Id::unique("ferret-filter");
+        let id = ui.scope_id().with("ferret-filter");
         let hidden = self.settings.show_hidden;
         let waker = self.waker.clone();
         let focus = std::mem::take(&mut self.focus_filter);
@@ -494,7 +594,7 @@ impl App {
             (SortKey::Modified, "Modified", cols.modified(rect), true),
         ];
         for (k, label, r, right) in titles {
-            let response = ui.interact(r, egui::Id::unique(("ferret-sort", label)), Sense::click());
+            let response = ui.interact(r, ui.scope_id().with(("ferret-sort", label)), Sense::click());
             let active = k == key;
             let color = if active || response.hovered() {
                 t.text
@@ -535,7 +635,7 @@ impl App {
             let response = ui
                 .interact(
                     hit,
-                    egui::Id::unique(("ferret-col-divider", i)),
+                    ui.scope_id().with(("ferret-col-divider", i)),
                     Sense::click_and_drag(),
                 )
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -603,7 +703,7 @@ impl App {
             let viewport = ui.available_height();
             let current: f32 = ui
                 .ctx()
-                .memory(|m| m.data.get_temp(egui::Id::unique("ferret-list-offset")))
+                .memory(|m| m.data.get_temp(ui.scope_id().with("ferret-list-offset")))
                 .unwrap_or(0.0);
             let top = c as f32 * list_row(ui.ctx());
             let offset = if top < current {
@@ -625,8 +725,10 @@ impl App {
             }
         });
         ui.ctx().memory_mut(|m| {
-            m.data
-                .insert_temp(egui::Id::unique("ferret-list-offset"), output.state.clamped_offset().y)
+            m.data.insert_temp(
+                ui.scope_id().with("ferret-list-offset"),
+                output.state.clamped_offset().y,
+            )
         });
         // Faint column lines down the list, where the titles' dividers are.
         let t = theme::current(ui.ctx());
@@ -807,7 +909,7 @@ impl App {
         // Star toggle at the end of the row.
         let star_rect = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(20.0));
         let starred = self.settings.is_favorite(&entry.path);
-        let star_resp = ui.interact(star_rect, egui::Id::unique(("star", &entry.path)), Sense::click());
+        let star_resp = ui.interact(star_rect, ui.scope_id().with(("star", &entry.path)), Sense::click());
         let star_color = if starred {
             t.warning
         } else if star_resp.hovered() {
@@ -845,7 +947,7 @@ impl App {
         let mut commit = false;
         let mut cancel = false;
         if let Some(rename) = &mut self.tab_mut().rename {
-            let edit = egui::TextEdit::singleline(&mut rename.text).id(egui::Id::unique("ferret-rename"));
+            let edit = egui::TextEdit::singleline(&mut rename.text).id(ui.scope_id().with("ferret-rename"));
             let response = ui.put(rect, edit);
             if std::mem::take(&mut rename.focus) {
                 response.request_focus();

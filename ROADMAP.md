@@ -53,8 +53,8 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
   - [x] Linux: `udisksctl unmount` + `power-off`, fallback `gio mount -u` / `umount`
   - [x] macOS: `diskutil eject`; Windows: Shell `Eject` verb
   - [x] Toast with success / busy-device error
-  - [ ] Navigate open tabs away from an ejected mount
-  - [ ] Detect busy files and list the processes holding the device (`lsof`/`fuser`)
+  - [x] Navigate open tabs away from an ejected mount
+  - [x] Detect busy files and list the processes holding the device (`lsof`/`fuser`)
 - [ ] **Toolbar Density Margins**: apply the density factor to toolbar, breadcrumb and tab-strip paddings.
   - [ ] Scale toolbar button height and spacing
   - [ ] Scale breadcrumb segment padding
@@ -64,23 +64,23 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
   - [ ] Selection pill + accent bar in `column_row`
   - [ ] Animated hover respecting `reduced_motion`
   - [ ] Chevron alignment at every density
-- [ ] **Video Thumbnails**: first-frame thumbnails for common video formats in Grid view.
-  - [ ] Optional `ffmpegthumbnailer`/`ffmpeg` backend in a background worker
-  - [ ] Play-glyph overlay and duration badge
-  - [ ] Cache thumbnails on disk under the XDG cache dir
-  - [ ] Graceful fallback to the file icon when no backend exists
-- [ ] **Thumbnail Cache & Eviction**: persistent, size-bounded thumbnail cache.
-  - [ ] Key by path + mtime + size
-  - [ ] LRU eviction with a configurable size cap
-  - [ ] `Settings → Advanced → Clear thumbnail cache`
-- [ ] **Drive Health (SMART) Badge**: optional health indicator on My PC drive cards.
-  - [ ] Read SMART status via `smartctl --json` when available
-  - [ ] Green / amber / red dot with tooltip details
-  - [ ] Hide silently when unsupported or unprivileged
-- [ ] **Device Details Panel Polish**: richer details for a selected drive.
-  - [ ] Device path, file system, mount options, UUID/label
-  - [ ] Copy buttons for each value
-  - [ ] Read-only / encrypted (LUKS/BitLocker) indicators
+- [x] **Video Thumbnails**: first-frame thumbnails for common video formats in Grid view.
+  - [x] Optional `ffmpegthumbnailer`/`ffmpeg` backend in a background worker
+  - [x] Play-glyph overlay and duration badge
+  - [x] Cache thumbnails on disk under the XDG cache dir
+  - [x] Graceful fallback to the file icon when no backend exists
+- [x] **Thumbnail Cache & Eviction**: persistent, size-bounded thumbnail cache.
+  - [x] Key by path + mtime + size
+  - [x] LRU eviction with a configurable size cap
+  - [x] `Settings → General → Pictures & video → Clear`
+- [x] **Drive Health (SMART) Badge**: optional health indicator on My PC drive cards.
+  - [x] Read SMART status via `smartctl --json` when available
+  - [x] Green / red badge (healthy / failing) with temperature, days in use and wear
+  - [x] Hide silently when unsupported or unprivileged
+- [x] **Device Details Panel Polish**: richer details for a selected drive.
+  - [x] Device path, file system, mount options, UUID/label
+  - [x] Copy buttons for each value
+  - [x] Read-only / encrypted (LUKS/BitLocker) indicators
 - [ ] **Empty & Loading States**: consistent illustrations and messages for empty folders, permission errors and loading.
   - [ ] Shared `empty_state` widget (icon, title, hint, action)
   - [ ] Skeleton rows while a large folder loads
@@ -135,11 +135,11 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Per-setting "Reset to default" and page-level "Reset this page"
   - [ ] Live preview for every visual setting before it is saved
 - [x] **Theme data model in `ferret-core`**: one serializable struct for every color token.
-  - [ ] Tokens: background, surface, raised, border, text, muted, accent, selection, hover, focus, danger, warning, success
+  - [x] Tokens: background, surface, raised, border, text, muted, accent, selection, hover, focus, danger, warning, success
   - [ ] Versioned TOML schema (`schema = 2`) with defaults for missing keys and migration from v1 theme files
   - [ ] Validation errors that name the key and line
 - [x] **Live Theme Editor (`Settings → Themes`)**: edit a draft theme with instant preview.
-  - [ ] Hex/HSV picker per token, copy/paste hex
+  - [x] Hex/HSV picker per token, copy/paste hex
   - [x] Undo/redo of edits, "Revert to saved"
   - [x] Draft is never applied to disk until **Save**
 - [x] **WCAG contrast checker**: live ratios for every text/background pair.
@@ -190,7 +190,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Empty & loading states**: shared empty-state widget, skeleton rows, permission-denied state.
 
 ### `v0.7.0` — Keybindings & Per-Folder Profiles
-> Shipped; still open: chord shortcuts, keymap presets/import-export, sort and column widths per folder, mouse buttons, cheat sheet
+> Shipped; still open: chord shortcuts, keymap presets/import-export, sort and column widths per folder, configurable click-to-open, cheat sheet
 - [x] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
   - [ ] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
   - [x] Shows a diff of what will change before applying; individual settings stay editable afterwards
@@ -202,19 +202,22 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Import/export keymaps
 - [ ] **Chorded shortcuts**: sequences like `g h` (go home), `g d` (Downloads).
 - [x] **Per-folder view profiles**: view mode, sort key/dir, hidden files, column widths per folder.
-  - [ ] Keyed by canonical path; "Apply to all subfolders"; "Forget this folder"
+  - [x] "Apply to all subfolders"
+  - [ ] Keyed by canonical path; "Forget this folder"
 - [x] **Folder profile inheritance**: nearest ancestor profile applies when a folder has none.
 - [ ] **Profile indicator**: subtle icon in the status bar when a folder has its own profile.
 - [ ] **Mouse gestures & buttons**: back/forward mouse buttons, middle-click open in new tab, configurable double-click.
+  - [x] Back/forward side buttons and middle-click to open a folder in a new tab
+  - [ ] Configurable single vs double click to open
 - [ ] **Shortcut cheat sheet**: `?` overlay listing active shortcuts for the focused scope.
 - [ ] **Settings migration tests**: old `folder_views` map migrates into profiles losslessly.
 
 ### `v0.8.0` — Dual-Pane & Tab Power Features
-> Shipped; still open: dual-pane layout and F5/F6 between panes, cross-pane drag-and-drop, tab drag-to-reorder, tab colors, compare highlights in the list and sync actions
+> Shipped; still open: cross-pane drag-and-drop, tab drag-to-reorder, tab colors, compare highlights in the list and sync actions
 - [ ] **Pane abstraction**: refactor `App` so each `Pane` owns tabs, selection, history.
   - [ ] Active pane tracking; unit tests for pane switching
-- [ ] **Dual-pane layout (`F3`)**: horizontal/vertical split, resizable, ratio persisted, active pane highlight.
-- [ ] **Copy/Move to other pane (`F5`/`F6`)**: confirm dialog with destination, runs in `ferret-copy`.
+- [x] **Dual-pane layout (`F3`)**: horizontal split, resizable, ratio persisted, active pane highlight. Each pane keeps its own tabs and folder.
+- [x] **Copy/Move to other pane (`F5`/`F6`)**: confirm dialog prefilled with the other pane's folder, runs in `ferret-copy`. `F8` switches which pane receives the keyboard.
 - [ ] **Cross-pane drag-and-drop**: Move/Copy/Link indicator, live target highlight.
 - [ ] **Tab drag-to-reorder**: insertion marker; drag to the other pane.
 - [x] **Pinned & colored tabs**: pinned tabs shrink to icon and ignore `Ctrl+W`.
@@ -228,15 +231,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 ### `v0.9.0` — Batch Rename & Undo Journal
 > Shipped; still open: rename presets, edit-names-in-text-buffer, undo for move/copy/trash, bulk attribute editor, conflict dialog 2.0
 - [x] **Rename engine (`ferret-core::rename`)**: pure, property-tested.
-  - [ ] Tokens `{name}`, `{ext}`, `{n:03}`, `{mtime:YYYY-MM-DD}`, `{exif:DateTimeOriginal}`, `{parent}`
+  - [x] Tokens `{name}`, `{ext}`, `{n:03}`, `{mtime:YYYY-MM-DD}`, `{parent}`
+  - [ ] Token `{exif:DateTimeOriginal}`
   - [x] Regex find/replace with capture groups
-  - [ ] Collision, invalid character and reserved-name (Windows) detection
+  - [x] Collision, invalid character and reserved-name (Windows) detection
 - [x] **Batch rename dialog**: rule stack with live before/after table and per-row errors.
 - [x] **Case & transliteration**: upper/lower/title/camel/snake/kebab, strip accents, trim/collapse spaces.
 - [ ] **Rename presets**: save, reuse and share rule stacks.
 - [ ] **Rename from list**: edit names in a text editor buffer (one per line) and apply.
 - [x] **Undo journal**: undo/redo for rename, move, copy, new folder, trash, tags.
-  - [ ] `Ctrl+Z` / `Ctrl+Shift+Z`; persisted across restarts; history panel
+  - [x] `Ctrl+Z` / `Ctrl+Shift+Z` for rename batches
+  - [ ] Persisted across restarts; history panel; undo for move, copy, trash and tags
 - [ ] **Bulk attribute editor**: permissions, owner (Unix), mtime/atime for many files.
 - [x] **Safe operations**: rename preflight on case-insensitive file systems; atomic two-phase rename for swaps.
 - [ ] **Conflict dialog 2.0**: per-file decisions with preview thumbnails and "apply to all".
@@ -251,12 +256,15 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Watcher-driven updates; index size cap; exclusions
 - [x] **Smart collections**: saved queries in the sidebar with live refresh; edit/rename/delete.
 - [x] **Tags storage**: `user.xdg.tags` xattrs on Linux, Finder tags on macOS, sidecar DB fallback (Windows/unsupported FS).
-  - [ ] Tags follow move/rename
+  - [x] Tags follow move/rename
 - [x] **Tags UI**: color dots in all views, context menu + keys `1`–`7`, Tags section in sidebar.
 - [ ] **Recent files & frequent folders**: tracked history with privacy toggle and clear.
 - [ ] **Search result actions**: reveal in folder, open containing folder in new tab, copy paths.
 - [x] **Search performance**: parallel walk, cancel on new query, streaming results.
 - [ ] **Tests**: query parser, tag round-trip, index consistency.
+  - [x] Query parser (words, `ext:`, `kind:`, `size:`, `modified:`, `tag:`)
+  - [x] Labels follow a move or rename
+  - [ ] Index consistency (no background index yet)
 
 ### `v0.11.0` — Archives
 > Shipped; still open: nested archives, RAR, split volumes, drag entries out / drop files onto an archive, extract progress in the copier window, parser fuzzing
@@ -294,7 +302,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Audio/video playback** in the previewer (play/pause/seek).
 - [x] **Image quick actions**: rotate, flip, resize, convert format, strip metadata.
 - [x] **Lightbox 2.0**: arrow-key navigation through the folder, zoom/pan, fit/fill, slideshow.
-- [ ] **RAW & HEIC/AVIF support** where decoders are available.
+- [x] **HEIC / AVIF / JPEG XL** previews and thumbnails through `ffmpeg` when those decoders are built in.
+- [ ] **Camera RAW** decoding (CR2, NEF, ARW, DNG, …).
 - [x] **Gallery view**: large-thumbnail masonry mode for photo folders.
 - [x] **Batch image ops**: resize/convert a selection with progress.
 - [x] **Animated GIF/WebP preview**.
