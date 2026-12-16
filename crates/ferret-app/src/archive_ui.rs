@@ -378,15 +378,17 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let t = theme::current(ctx);
-        egui::Window::new("Compress")
-            .id(egui::Id::unique("ferret-compress"))
-            .frame(crisol::dialog_frame(ctx))
-            .collapsible(false)
-            .resizable(false)
-            .default_width(420.0)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .open(&mut open)
-            .show(ctx, |ui| {
+        crate::floating::show(
+            ctx,
+            egui::Id::unique("ferret-compress"),
+            "Compress",
+            &mut open,
+            |w| {
+                w.resizable(false)
+                    .default_width(420.0)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            },
+            |ui| {
                 ui.label(
                     RichText::new(format!(
                         "{} into a new archive in {}",
@@ -440,7 +442,8 @@ impl App {
                         cancel = true;
                     }
                 });
-            });
+            },
+        );
         if !open || cancel {
             self.archives.compress = None;
             return;
