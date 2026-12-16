@@ -117,7 +117,13 @@ fn network_locations_in_my_pc() {
     h.get_all_by_label("Remove").last().unwrap().click();
     settle(&mut h);
     assert!(h.state().settings.remote_profiles.is_empty());
-    assert!(h.query_by_label_contains("No servers yet").is_some() || !h.state().remote.mounted.is_empty());
+    // The empty state explains itself: how to add a server, or (without GVFS, as on
+    // Windows and macOS) what is missing.
+    assert!(
+        h.query_by_label_contains("No servers yet").is_some()
+            || h.query_by_label_contains("needs GVFS").is_some()
+            || !h.state().remote.mounted.is_empty()
+    );
 }
 
 /// `SHOT_OUT=/dir cargo test --test remote -- --ignored remote_screens`

@@ -351,7 +351,21 @@ impl Plugin {
         };
         let resolved = self.resolve_program(program);
         // Windows installs Python as `python` (or the `py` launcher), not `python3`.
-        let mut child = match spawn(&resolved) {
+        // "Text file busy": a program just written (an update, an install) can be
+        // briefly unrunnable while another thread starts a process. Try again shortly.
+        let spawn_retrying = |exe: &std::ffi::OsStr| {
+            let mut attempt = 0;
+            loop {
+                match spawn(exe) {
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
+                        attempt += 1;
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    other => return other,
+                }
+            }
+        };
+        let mut child = match spawn_retrying(&resolved) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && program == "python3" => {
                 spawn(std::ffi::OsStr::new("python")).or_else(|_| spawn(std::ffi::OsStr::new("py")))
             }
