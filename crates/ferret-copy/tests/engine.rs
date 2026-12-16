@@ -298,3 +298,75 @@ fn clamps_huge_buffer_size_and_blocks_dotdot_self_copy() {
             .any(|e| matches!(e, Event::Log(l) if l.contains("into itself")))
     );
 }
+
+/// Skipped files count for the bar but not for the speed: skipping 200 MB in an
+/// instant used to show GB/s.
+#[test]
+fn skipped_bytes_do_not_inflate_the_speed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dst = tmp.path().join("dst");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    for i in 0..4 {
+        let big = vec![1u8; 50 << 20];
+        fs::write(src.join(format!("big{i}")), &big).unwrap();
+        fs::write(dst.join(format!("big{i}")), "already there").unwrap();
+    }
+    let mut spec = JobSpec::new(Op::Copy, (0..4).map(|i| src.join(format!("big{i}"))).collect(), dst);
+    spec.conflict = ConflictPolicy::Skip;
+    let (summary, events) = finish(&start(spec, noop_waker()), |_| (Resolution::Skip, true));
+    assert_eq!(summary.skipped, 4);
+    for e in &events {
+        if let Event::Progress(p) = e {
+            assert!(
+                p.speed == 0.0 && p.average == 0.0,
+                "nothing was written, yet speed {}",
+                p.speed
+            );
+        }
+    }
+    let last = events
+        .iter()
+        .rev()
+        .find_map(|e| match e {
+            Event::Progress(p) => Some(*p),
+            _ => None,
+        })
+        .unwrap();
+    assert!((last.fraction() - 1.0).abs() < 1e-6, "the bar still reaches 100%");
+}
+
+/// The speed is never reported from a sliver of time, and drops to zero at the end.
+#[test]
+fn speed_is_sane_and_ends_at_zero() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("big.bin");
+    fs::write(&src, vec![3u8; 64 << 20]).unwrap();
+    let dst = tmp.path().join("out");
+    fs::create_dir_all(&dst).unwrap();
+    let started = std::time::Instant::now();
+    let (_, events) = finish(&start(JobSpec::new(Op::Copy, vec![src], dst), noop_waker()), |_| {
+        (Resolution::Skip, false)
+    });
+    let took = started.elapsed().as_secs_f64();
+    let progress: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Progress(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    let last = progress.last().unwrap();
+    assert_eq!(last.speed, 0.0, "finished: not moving");
+    // No reading can be faster than the whole copy done in the time the engine had,
+    // with a wide margin for the timer (the old code could report 100× this).
+    let ceiling = (64u64 << 20) as f64 / took * 4.0 + 1.0;
+    for p in &progress {
+        assert!(
+            p.speed <= ceiling.max(p.average * 4.0),
+            "speed {} above {ceiling}",
+            p.speed
+        );
+    }
+}

@@ -320,3 +320,36 @@ fn clicking_an_unmounted_usb_mounts_it_instead_of_opening_dev() {
     );
     assert_eq!(h.state().tab().location, before, "never navigates into /dev");
 }
+
+#[test]
+fn hidden_copy_lives_bottom_left_and_comes_back_on_click() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("a.txt");
+    let dst = tmp.path().join("out");
+    std::fs::create_dir_all(&dst).unwrap();
+    std::fs::write(&src, "new").unwrap();
+    std::fs::write(dst.join("a.txt"), "old").unwrap(); // a conflict keeps the job waiting
+    let mut h = make_app(tmp.path().to_path_buf(), tmp.path().join("cfg"));
+    settle(&mut h);
+    h.state_mut().start_copy(ferret_copy::Op::Copy, vec![src], dst.clone());
+    settle(&mut h);
+    click(&mut h, "Hide");
+    assert!(h.state().copies[0].hidden);
+    let card = h.get_by_label("Show the transfer").rect();
+    let screen = h.ctx.content_rect();
+    assert!(
+        card.left() < 40.0 && card.bottom() > screen.bottom() - 120.0,
+        "bottom-left: {card:?}"
+    );
+    h.get_by_label("Show the transfer").click();
+    settle(&mut h);
+    assert!(!h.state().copies[0].hidden, "click brings it back");
+    click(&mut h, "Skip");
+    for _ in 0..50 {
+        settle(&mut h);
+        if h.state().copies.first().is_none_or(|c| c.finished()) {
+            break;
+        }
+    }
+    assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
+}

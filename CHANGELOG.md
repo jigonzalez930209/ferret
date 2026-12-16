@@ -6,7 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Copier redesign**: a large percentage and progress bar that changes color by state (running, paused, waiting, done, failed), From/To lines that stay readable, four stat tiles (speed, average, elapsed, files), a filled speed chart with its peak, the current file with its own bar, status icons in the file list, a conflict card that compares both files and puts the four choices in one row, and *Open Folder* when the copy is done.
+- **Hide** now leaves a compact card in the bottom-left corner with the progress bar, speed and time left; clicking it brings the window back.
+
 ### Fixed
+
+- **Absurd copy speeds.** The speed used to measure writes into the system's RAM cache (GB/s on a USB stick, then a long freeze at the end of each file); the copier now flushes every 16 MB, so speed and time left are the disk's own. Skipped and failed files no longer count toward the speed; time spent paused or answering a conflict no longer lowers the average; the speed is measured over the last 3 seconds instead of jumping every half second; and it drops to zero when the copy ends.
 
 - **Plugged-in USB drives always show up.** Drives that the system does not mount on its own (no automounter, automount off, NTFS on a bare disk…) now appear in the sidebar and My PC as *not mounted*; clicking one mounts it (udisks, then gio, no root needed) and opens it. Eject on such a card powers the drive off. Drives appear within a second of being plugged in.
 - USB sticks and USB SSDs that do not set the "removable media" flag are now recognised as USB (bus and hot-plug flags from `lsblk`), so they get the USB badge and the Eject button.
