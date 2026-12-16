@@ -85,7 +85,14 @@ fn trash_in_a_private_folder() {
     assert!(!victim.exists());
     let items = cleanup::trash_list().unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].original, victim);
+    // Windows may give the folder in its short 8.3 form (RUNNER~1): compare resolved.
+    let resolved = |p: &std::path::Path| {
+        p.parent()
+            .map(|d| d.canonicalize().unwrap())
+            .unwrap()
+            .join(p.file_name().unwrap())
+    };
+    assert_eq!(resolved(&items[0].original), resolved(&victim));
     cleanup::trash_restore(&items).unwrap();
     assert!(victim.join("m.pyc").is_file(), "restored with its content");
     ferret_core::ops::trash(std::slice::from_ref(&victim)).unwrap();
