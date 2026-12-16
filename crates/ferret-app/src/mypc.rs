@@ -391,7 +391,7 @@ impl App {
             .layout_no_wrap(fs_label, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
         let pill_w = fs_galley.size().x + 12.0;
         let pill_h = fs_galley.size().y + 4.0;
-        let ejectable = v.kind == DriveKind::Usb;
+        let ejectable = v.kind == DriveKind::Usb || v.is_removable;
         let eject_room = if ejectable { 28.0 } else { 0.0 };
         let pill_rect = Rect::from_min_size(
             pos2(rect.right() - pill_w - 10.0 - eject_room, rect.top() + 12.0),
@@ -452,7 +452,11 @@ impl App {
         );
 
         // Footer: free of total + used.
-        let footer = format!("{} free of {}", format::size(v.free), format::size(v.total));
+        let footer = if v.unmounted {
+            format!("{} · not mounted, double-click to open", format::size(v.total))
+        } else {
+            format!("{} free of {}", format::size(v.free), format::size(v.total))
+        };
         let footer_galley = crate::fonts::one_line(
             ui,
             &footer,
@@ -475,19 +479,23 @@ impl App {
             commands.push(Command::Eject(v.mount.clone()));
         }
 
-        self.dnd.register_rect(
-            ui,
-            rect,
-            DropAction::MoveInto(v.mount.clone()),
-            PRIORITY_ITEM,
-            radius,
-            &v.label,
-        );
+        // Nothing can be dropped on a device that is not mounted yet.
+
+        if !v.unmounted {
+            self.dnd.register_rect(
+                ui,
+                rect,
+                DropAction::MoveInto(v.mount.clone()),
+                PRIORITY_ITEM,
+                radius,
+                &v.label,
+            );
+        }
 
         if eject_clicked {
         } else if response.double_clicked() {
             commands.push(Command::Go(Location::Dir(v.mount.clone())));
-        } else if response.clicked() {
+        } else if response.clicked() && !v.unmounted {
             self.selected_device = Some(v.mount.clone());
             self.sizes.measure(&v.mount, 1, false);
         }
@@ -496,13 +504,15 @@ impl App {
         response.context_menu(|ui| {
             let menu = Menu::new()
                 .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
-                .item(
+                .item_if(
+                    !v.unmounted,
                     "square-plus",
                     "Open in New Tab",
                     "",
                     Command::OpenInNewTab(v.mount.clone()),
                 )
-                .item(
+                .item_if(
+                    !v.unmounted,
                     "terminal",
                     "Open in Terminal",
                     "",

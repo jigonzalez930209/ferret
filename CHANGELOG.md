@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Plugged-in USB drives always show up.** Drives that the system does not mount on its own (no automounter, automount off, NTFS on a bare disk…) now appear in the sidebar and My PC as *not mounted*; clicking one mounts it (udisks, then gio, no root needed) and opens it. Eject on such a card powers the drive off. Drives appear within a second of being plugged in.
+- USB sticks and USB SSDs that do not set the "removable media" flag are now recognised as USB (bus and hot-plug flags from `lsblk`), so they get the USB badge and the Eject button.
+- More file systems are listed: `iso9660` and `udf` (discs, ISO sticks), `hfsplus`, `msdos`, `bcachefs`, `nfs4`, `smb3`, `sshfs`.
+- A drive is named by its own label ("MY STICK") rather than its mount folder (`/mnt/usb-Kingston_DataTraveler…`).
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

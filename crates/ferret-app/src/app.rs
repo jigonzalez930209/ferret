@@ -115,6 +115,9 @@ pub struct App {
     pub last_terminal_launch: Option<PathBuf>,
     /// The last drive asked to eject (tests check it; nothing is ejected under test).
     pub last_eject: Option<PathBuf>,
+    /// The last unmounted device asked to open (tests check it).
+    pub last_mount: Option<PathBuf>,
+    mount_job: Option<Job<Result<PathBuf, String>>>,
     pub(crate) suppress_window_spawn: bool,
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
@@ -240,6 +243,8 @@ impl App {
             last_window_launch: None,
             last_terminal_launch: None,
             last_eject: None,
+            last_mount: None,
+            mount_job: None,
             suppress_window_spawn,
             update: None,
             auto_update: None,
@@ -289,6 +294,20 @@ impl App {
         for tab in &mut self.tabs {
             tab.reload(hidden, &favorites, &self.waker);
         }
+    }
+
+    /// Opens a plugged-in device that is not mounted yet: mounts it in the background,
+    /// then navigates there (see `poll`).
+    fn mount_and_open(&mut self, device: PathBuf) {
+        let dev = device.to_string_lossy().into_owned();
+        self.last_mount = Some(device);
+        if self.suppress_window_spawn {
+            return;
+        }
+        self.toasts.info(format!("Mounting {dev}…"));
+        self.mount_job = Some(worker::spawn("mount", self.waker.clone(), move |out, _| {
+            out.send(ferret_core::platform::mount_device(&dev).map_err(|e| format!("Cannot open {dev}: {e}")));
+        }));
     }
 
     fn refresh_volumes(&mut self) {
@@ -705,6 +724,9 @@ impl App {
 
     pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
         match command {
+            Command::Go(Location::Dir(path)) if self.volumes.iter().any(|v| v.unmounted && v.mount == path) => {
+                self.mount_and_open(path);
+            }
             Command::Go(location) => self.navigate(location),
             Command::Open(path) => self.open(path),
             Command::OpenSelection => {
@@ -1432,6 +1454,20 @@ impl App {
         while let Ok(v) = self.volume_changes.try_recv() {
             self.volumes = v;
         }
+        if let Some(job) = &self.mount_job
+            && let Some(result) = job.drain().pop()
+        {
+            self.mount_job = None;
+            match result {
+                Ok(at) => {
+                    self.navigate(Location::Dir(at));
+                    self.refresh_volumes();
+                }
+                Err(e) => {
+                    self.toasts.error(e);
+                }
+            }
+        }
         let mut finished = Vec::new();
         self.op_jobs.retain(|job| {
             let msgs = job.drain();
@@ -1765,15 +1801,16 @@ fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>> {
     let spawned = std::thread::Builder::new()
         .name("ferret-volumes".into())
         .spawn(move || {
-            let key = |volumes: &[Volume]| -> Vec<(PathBuf, String, String)> {
+            let key = |volumes: &[Volume]| -> Vec<(PathBuf, String, String, bool)> {
                 volumes
                     .iter()
-                    .map(|v| (v.mount.clone(), v.label.clone(), v.fs_type.clone()))
+                    .map(|v| (v.mount.clone(), v.label.clone(), v.fs_type.clone(), v.unmounted))
                     .collect()
             };
             let mut last = key(&places::volumes());
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                // A plugged-in device shows up within a second.
+                std::thread::sleep(std::time::Duration::from_secs(1));
                 let now = places::volumes();
                 let now_key = key(&now);
                 if now_key != last {

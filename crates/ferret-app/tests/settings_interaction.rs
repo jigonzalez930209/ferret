@@ -230,6 +230,7 @@ fn eject_button_and_menu_on_usb_cards_and_copy_mount_point() {
             free: 1 << 29,
             is_removable: true,
             kind: DriveKind::Usb,
+            ..Default::default()
         },
         Volume {
             label: "Disk".into(),
@@ -239,6 +240,7 @@ fn eject_button_and_menu_on_usb_cards_and_copy_mount_point() {
             free: 1 << 39,
             is_removable: false,
             kind: DriveKind::Ssd,
+            ..Default::default()
         },
     ];
     settle(&mut h);
@@ -276,4 +278,45 @@ fn eject_button_and_menu_on_usb_cards_and_copy_mount_point() {
     click(&mut h, "Copy Mount Point");
     // The menu closes after the click: the entry was found and handled.
     assert!(h.query_by_label("Copy Mount Point").is_none());
+}
+
+#[test]
+fn clicking_an_unmounted_usb_mounts_it_instead_of_opening_dev() {
+    use ferret_core::places::{DriveKind, Volume};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = make_app(tmp.path().to_path_buf(), tmp.path().join("cfg"));
+    settle(&mut h);
+    let before = h.state().tab().location.clone();
+    h.state_mut().volumes = vec![Volume {
+        label: "les".into(),
+        mount: "/dev/sdz".into(),
+        fs_type: "ntfs".into(),
+        total: 62_000_000_000,
+        is_removable: true,
+        kind: DriveKind::Usb,
+        device: Some("/dev/sdz".into()),
+        unmounted: true,
+        ..Default::default()
+    }];
+    settle(&mut h);
+    // The card shows it is not mounted yet and still offers Eject (power off).
+    assert_eq!(h.get_all_by_label("Eject").count(), 1);
+    let eject = h.get_by_label("Eject").rect();
+    let at = egui::pos2(eject.left() - 80.0, eject.center().y);
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    settle(&mut h);
+    assert_eq!(
+        h.state().last_mount.as_deref(),
+        Some(std::path::Path::new("/dev/sdz")),
+        "mounts on click"
+    );
+    assert_eq!(h.state().tab().location, before, "never navigates into /dev");
 }

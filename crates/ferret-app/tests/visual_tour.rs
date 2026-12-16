@@ -67,6 +67,7 @@ fn tour() {
             free: 120 << 30,
             is_removable: false,
             kind: DriveKind::Nvme,
+            ..Default::default()
         },
         Volume {
             label: "KINGSTON".into(),
@@ -76,6 +77,7 @@ fn tour() {
             free: 20 << 30,
             is_removable: true,
             kind: DriveKind::Usb,
+            ..Default::default()
         },
         Volume {
             label: "NAS".into(),
@@ -85,6 +87,7 @@ fn tour() {
             free: 1 << 40,
             is_removable: false,
             kind: DriveKind::Network,
+            ..Default::default()
         },
     ];
 

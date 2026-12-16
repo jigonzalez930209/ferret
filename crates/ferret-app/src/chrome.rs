@@ -699,14 +699,17 @@ impl App {
                 let volumes = self.volumes.clone();
                 for v in &volumes {
                     let resp = self.volume_card(ui, v, current.as_deref(), &mut commands);
-                    self.dnd.register_rect(
-                        ui,
-                        resp.rect,
-                        DropAction::MoveInto(v.mount.clone()),
-                        PRIORITY_ITEM,
-                        radius,
-                        &v.label,
-                    );
+                    // Nothing can be dropped on a device that is not mounted yet.
+                    if !v.unmounted {
+                        self.dnd.register_rect(
+                            ui,
+                            resp.rect,
+                            DropAction::MoveInto(v.mount.clone()),
+                            PRIORITY_ITEM,
+                            radius,
+                            &v.label,
+                        );
+                    }
                     if resp.clicked() {
                         commands.push(Command::Go(Location::Dir(v.mount.clone())));
                     }
@@ -714,13 +717,15 @@ impl App {
                     resp.context_menu(|ui| {
                         let menu = Menu::new()
                             .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
-                            .item(
+                            .item_if(
+                                !v.unmounted,
                                 "square-plus",
                                 "Open in New Tab",
                                 "",
                                 Command::OpenInNewTab(v.mount.clone()),
                             )
-                            .item(
+                            .item_if(
+                                !v.unmounted,
                                 "terminal",
                                 "Open in Terminal",
                                 "",
@@ -801,7 +806,7 @@ impl App {
         let pct_g = ui
             .painter()
             .layout_no_wrap(pct, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
-        let ejectable = v.kind == ferret_core::places::DriveKind::Usb;
+        let ejectable = v.kind == ferret_core::places::DriveKind::Usb || v.is_removable;
         let eject_room = if ejectable { 22.0 } else { 0.0 };
         let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0 - eject_room).max(20.0);
         let title_g = crate::fonts::one_line(
@@ -827,7 +832,11 @@ impl App {
 
         let info_g = crate::fonts::one_line(
             ui,
-            &format!("{} free of {}", format::size(v.free), format::size(v.total)),
+            &if v.unmounted {
+                format!("{} · not mounted, click to open", format::size(v.total))
+            } else {
+                format!("{} free of {}", format::size(v.free), format::size(v.total))
+            },
             crate::fonts::proportional(ui.ctx(), 10.5),
             t.text_muted,
             (rect.width() - 20.0).max(20.0),
