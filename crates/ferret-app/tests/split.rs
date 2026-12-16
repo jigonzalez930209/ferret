@@ -60,7 +60,8 @@ fn split_keeps_a_different_folder_on_each_side() {
     h.state_mut().sidebar = false;
     h.state_mut().settings.show_preview = false;
     settle(&mut h);
-    let shot = PathBuf::from("/tmp/ferret-split.png");
+    // The temp dir exists on every CI runner; /tmp does not on Windows.
+    let shot = tmp.path().join("ferret-split.png");
     h.render().unwrap().save(&shot).unwrap();
-    println!("split screenshot {}", shot.display());
+    assert!(shot.is_file(), "the split view rendered");
 }
