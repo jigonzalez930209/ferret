@@ -31,7 +31,10 @@ fn round_trip_every_writable_format() {
             exclude: vec!["*.log".into(), "node_modules".into()],
         };
         let mut last = (0, 0);
-        let files = archive::compress(std::slice::from_ref(&src), &out, &opts, &Cancel::new(), &mut |d, t| last = (d, t)).unwrap();
+        let files = archive::compress(std::slice::from_ref(&src), &out, &opts, &Cancel::new(), &mut |d, t| {
+            last = (d, t)
+        })
+        .unwrap();
         assert_eq!(files, 3, "{format:?}: excludes applied");
         assert_eq!(last.0, last.1, "{format:?}: progress reaches the total");
         assert_eq!(archive::detect(&out), Some(format));

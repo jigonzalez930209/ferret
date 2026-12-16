@@ -4,7 +4,9 @@
 
 pub mod archive;
 pub mod compare;
+pub mod diff;
 pub mod dirsize;
+pub mod documents;
 pub mod entry;
 pub mod error;
 pub mod format;

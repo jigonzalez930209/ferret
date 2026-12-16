@@ -13,6 +13,7 @@ impl App {
         self.ui_copies(&ctx);
         self.ui_archive_jobs(&ctx);
         self.ui_compress(&ctx);
+        self.ui_diff(&ctx);
         self.ui_details(&ctx);
         self.ui_settings(&ctx);
         commands.extend(self.ui_preview_lightbox(&ctx));
@@ -234,6 +235,7 @@ impl App {
             ("Extract To…", "", Command::ExtractTo),
             ("Compress…", "", Command::CompressTo),
             ("Test Archive", "", Command::TestArchive),
+            ("Compare Two Files", "Alt+D", Command::CompareFiles),
         ];
         // Show the keys the user actually has, not the defaults.
         let overrides = self.settings.keybindings.clone();

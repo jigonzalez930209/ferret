@@ -643,6 +643,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1679,7 +1689,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferret-app"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -1705,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-core",
@@ -1715,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "blake3",
  "bzip2",
@@ -1734,6 +1744,7 @@ dependencies = [
  "serde",
  "sevenz-rust2",
  "sha2",
+ "similar",
  "syntect",
  "sysinfo",
  "tar",
@@ -1746,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -1755,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -4419,6 +4430,15 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "similar"
+version = "3.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
+dependencies = [
+ "bstr",
+]
 
 [[package]]
 name = "simplecss"

@@ -6,6 +6,23 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- **Previewer line numbers and search**: text and code show a line-number gutter; `Ctrl+F` over the previewer (or its search button) finds text, counts matches and steps through them with Enter / Shift+Enter.
+- **HTML rendered view**: HTML files preview as readable headings, paragraphs, lists and code (scripts and styles dropped), with a toggle to the highlighted source; Markdown gets the same toggle.
+- **Load more**: long text previews end with a "Load more" button that reads four times further into the file.
+- **Hex viewer**: binary files show 4 KB pages with offset, hex and ASCII columns, page buttons and a jump-to-offset field (`0x1f00`, `1f00h` or decimal).
+- **Checksums**: compute SHA-256 and BLAKE3 from the previewer, copy either, and paste a checksum to verify it (case-insensitive).
+- **Copy as Markdown**: copies the previewed code as a fenced block tagged with its language.
+- **Compare two files (`Alt+D`)**: unified or side-by-side line diff of the two selected files, with the changed words highlighted; the older file is the "before" side.
+- PDF, Office/OpenDocument and SVG previews are provided by the official plugins (Settings -> Plugins -> Official Plugins).
+
+### Fixed
+
+- Searching in the preview no longer pins the scroll position to the current match.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

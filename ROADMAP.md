@@ -273,17 +273,18 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Security hardening**: zip-slip and zip-bomb protection (ratio/size limits), parser fuzzing.
 
 ### `v0.12.0` — Rich Document Previews
-- [ ] **Syntax highlighting**: lazy `syntect` grammars, theme-matched colors, line numbers.
-- [ ] **In-preview search**: `Ctrl+F` with match navigation.
-- [ ] **Markdown & HTML**: rendered view with toggle to source.
-- [ ] **SVG preview** via `resvg`.
-- [ ] **PDF preview**: first pages with optional backend.
-- [ ] **Office/ODF text extraction**: plain-text preview of `.docx`, `.odt`, `.xlsx`.
-- [ ] **Hex viewer**: offsets, hex and ASCII columns, jump to offset.
-- [ ] **Diff preview (`Alt+D`)**: unified and side-by-side diff of two selected files, word-level highlights.
-- [ ] **Large file safety**: streamed previews with size limits and "load more".
-- [ ] **Checksum actions in preview header**: SHA-256/BLAKE3 compute and verify against clipboard.
-- [ ] **Copy actions**: copy formatted code, copy as Markdown, open in terminal/editor.
+> Shipped; still open: verifying a checksum reads it from a paste field, not straight from the clipboard; SVG, PDF and Office previews come from the official plugin catalog (ferret-official-plugin), not the core.
+- [x] **Syntax highlighting**: lazy `syntect` grammars, theme-matched colors, line numbers.
+- [x] **In-preview search**: `Ctrl+F` with match navigation.
+- [x] **Markdown & HTML**: rendered view with toggle to source.
+- [x] **SVG preview** via `resvg` (official `official-svg` plugin).
+- [x] **PDF preview**: first pages with optional backend (official `official-pdf` plugin).
+- [x] **Office/ODF text extraction**: plain-text preview of `.docx`, `.odt`, `.xlsx` (official `official-docs` / `official-office` plugins).
+- [x] **Hex viewer**: offsets, hex and ASCII columns, jump to offset.
+- [x] **Diff preview (`Alt+D`)**: unified and side-by-side diff of two selected files, word-level highlights.
+- [x] **Large file safety**: streamed previews with size limits and "load more".
+- [x] **Checksum actions in preview header**: SHA-256/BLAKE3 compute and verify against clipboard.
+- [x] **Copy actions**: copy formatted code, copy as Markdown, open in terminal/editor.
 
 ### `v0.13.0` — Media, Images & Lightbox
 - [ ] **Video thumbnails**: first-frame via optional `ffmpeg`/`ffmpegthumbnailer`, play glyph and duration badge.

@@ -17,6 +17,7 @@ pub mod mypc;
 pub mod overlays;
 pub mod plugins;
 pub mod preview;
+pub mod preview_tools;
 pub mod settings_ui;
 pub mod sizes;
 pub mod tab;

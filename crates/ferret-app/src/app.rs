@@ -118,6 +118,7 @@ pub struct App {
     /// The last drive asked to eject (tests check it; nothing is ejected under test).
     pub last_eject: Option<PathBuf>,
     pub archives: crate::archive_ui::ArchiveState,
+    pub preview_tools: crate::preview_tools::PreviewTools,
     /// The last archive action started (tests check it; nothing runs under test).
     pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
     pub last_compress: Option<PathBuf>,
@@ -250,6 +251,7 @@ impl App {
             last_terminal_launch: None,
             last_eject: None,
             archives: Default::default(),
+            preview_tools: Default::default(),
             last_archive_action: None,
             last_compress: None,
             last_mount: None,
@@ -839,7 +841,11 @@ impl App {
                 );
                 self.focus_path_edit = true;
             }
+            Command::Find if self.preview_tools.hovered && self.preview.loaded.is_some() => {
+                self.preview_tools.search.get_or_insert_with(String::new);
+            }
             Command::Find => self.focus_filter = true,
+            Command::CompareFiles => self.open_diff(),
             Command::NewTab => {
                 let location = self.tab().location.clone();
                 self.open_tab(location);

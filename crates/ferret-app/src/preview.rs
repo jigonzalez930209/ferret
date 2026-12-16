@@ -66,6 +66,10 @@ pub struct PreviewState {
     pub anim_paused: bool,
     pub lightbox_open: bool,
     cache: Vec<CachedPreview>,
+    /// Text read so far and source / rendered view of the current file.
+    pub opts: preview::LoadOptions,
+    /// Reload with `opts` kept (Load more, source toggle).
+    keep_opts: bool,
 }
 
 impl Default for PreviewState {
@@ -83,6 +87,8 @@ impl Default for PreviewState {
             anim_paused: false,
             lightbox_open: false,
             cache: Vec::new(),
+            opts: preview::LoadOptions::default(),
+            keep_opts: false,
         }
     }
 }
@@ -139,7 +145,13 @@ fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
         .collect()
 }
 
-fn load(path: PathBuf, dark: bool, plugin: Option<Plugin>, cancel: &worker::Cancel) -> Option<Loaded> {
+fn load(
+    path: PathBuf,
+    dark: bool,
+    plugin: Option<Plugin>,
+    opts: preview::LoadOptions,
+    cancel: &worker::Cancel,
+) -> Option<Loaded> {
     let props = props::properties(&path).ok()?;
     let body = match plugin {
         Some(p) if !props.is_dir => p
@@ -152,7 +164,7 @@ fn load(path: PathBuf, dark: bool, plugin: Option<Plugin>, cancel: &worker::Canc
                 total_pages: r.total_pages,
             })
             .map_err(|e| e.to_string()),
-        _ => preview::load(&path, dark, 600, cancel)
+        _ => preview::load_with(&path, dark, 600, opts, cancel)
             .map(Body::Core)
             .map_err(|e| e.to_string()),
     };
@@ -193,6 +205,10 @@ impl App {
         if target == self.preview.path && dark == self.preview.dark {
             return;
         }
+        if target != self.preview.path && !std::mem::take(&mut self.preview.keep_opts) {
+            self.preview.opts = preview::LoadOptions::default();
+            self.preview_tools.reset_for(target.as_deref());
+        }
         self.preview.path = target.clone();
         self.preview.dark = dark;
         self.preview.loaded = None;
@@ -205,7 +221,10 @@ impl App {
         self.preview.job = None;
         if let Some(path) = target {
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-            if let Some(cached) = self.preview.take_cached(&path, dark, modified) {
+            let opts = self.preview.opts;
+            if opts == preview::LoadOptions::default()
+                && let Some(cached) = self.preview.take_cached(&path, dark, modified)
+            {
                 self.preview.loaded = Some(cached);
                 return;
             }
@@ -221,7 +240,7 @@ impl App {
                     }
                     None => path,
                 };
-                if let Some(loaded) = load(path, dark, plugin, cancel)
+                if let Some(loaded) = load(path, dark, plugin, opts, cancel)
                     && !cancel.is_cancelled()
                 {
                     out.send(loaded);
@@ -254,6 +273,14 @@ impl App {
         }
     }
 
+    /// Loads the current file again with new options.
+    pub fn reload_preview(&mut self, opts: preview::LoadOptions) {
+        self.preview.opts = opts;
+        self.preview.keep_opts = true;
+        self.preview.path = None;
+        self.preview_follow_selection();
+    }
+
     pub fn preview_poll(&mut self, ctx: &egui::Context) {
         if self.preview.loaded.is_some() {
             self.upload_preview_textures(ctx);
@@ -264,7 +291,9 @@ impl App {
         self.preview.job = None;
         self.preview.plugin_textures.clear();
         self.preview.frame_index = 0;
-        if let Some(path) = self.preview.path.clone() {
+        if let Some(path) = self.preview.path.clone()
+            && self.preview.opts == preview::LoadOptions::default()
+        {
             let modified = loaded.props.modified;
             self.preview
                 .insert_cache(path, self.preview.dark, modified, loaded.clone());
@@ -299,6 +328,7 @@ impl App {
             self.save_settings();
         }
 
+        self.preview_tools.hovered = ui.rect_contains_pointer(panel_rect);
         if self.ui_mypc_device_details(ui, &mut commands) {
             return commands;
         }
@@ -315,6 +345,13 @@ impl App {
             .as_ref()
             .and_then(|l| l.body.as_ref().ok())
             .and_then(extract_copyable_text);
+        let text_language = match self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()) {
+            Some(Body::Core(Preview::Text { language, .. })) => Some(language.clone()),
+            _ => None,
+        };
+        let core_body = matches!(self.preview.loaded.as_ref().map(|l| &l.body), Some(Ok(Body::Core(_))));
+        let source_toggle = core_body && self.preview.path.as_deref().is_some_and(preview::has_source_view);
+        let mut reload: Option<preview::LoadOptions> = None;
 
         ui.horizontal(|ui| {
             Label::new("Previewer").strong().show(ui);
@@ -333,13 +370,42 @@ impl App {
                 {
                     commands.push(Command::OpenWithDefault);
                 }
-                if let Some(txt) = copyable_text
+                if let Some(txt) = &copyable_text
                     && IconButton::new("copy", "Copy preview text")
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
-                    ui.ctx().copy_text(txt);
+                    ui.ctx().copy_text(txt.clone());
                     self.toasts.add(Toast::new(ToastKind::Success, "Copied preview text"));
+                }
+                if let (Some(txt), Some(lang)) = (&copyable_text, &text_language)
+                    && IconButton::new("file-code", "Copy as Markdown code block")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    ui.ctx().copy_text(crate::preview_tools::as_markdown(lang, txt));
+                    self.toasts.add(Toast::new(ToastKind::Success, "Copied as Markdown"));
+                }
+                if text_language.is_some()
+                    && IconButton::new("search", "Find in preview (Ctrl+F over the preview)")
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                {
+                    let open = self.preview_tools.search.is_some();
+                    self.preview_tools.search = if open { None } else { Some(String::new()) };
+                }
+                if source_toggle {
+                    let (icon, tip) = if self.preview.opts.source {
+                        ("eye", "Show rendered")
+                    } else {
+                        ("code", "Show source")
+                    };
+                    if IconButton::new(icon, tip).show(ui, &mut self.icons).clicked() {
+                        reload = Some(preview::LoadOptions {
+                            source: !self.preview.opts.source,
+                            ..self.preview.opts
+                        });
+                    }
                 }
                 if has_image {
                     if Button::new("+")
@@ -412,7 +478,22 @@ impl App {
                 .size(crate::fonts::size(ui.ctx(), 12.0)),
         );
         ui.add_space(6.0);
-        let body_height = (ui.available_height() - 150.0).max(120.0);
+        if self.preview_tools.search.is_some() && matches!(&loaded.body, Ok(Body::Core(Preview::Text { .. }))) {
+            let found = match &loaded.body {
+                Ok(Body::Core(Preview::Text { lines, .. })) => {
+                    crate::preview_tools::matches(lines, self.preview_tools.search.as_deref().unwrap_or(""))
+                }
+                _ => Vec::new(),
+            };
+            crate::preview_tools::search_bar(ui, &mut self.preview_tools, &found);
+        }
+        let hashable = !p.is_dir && self.tab().location.archive().is_none();
+        let checksum_rows = match (&self.preview_tools.hash_path, self.preview_tools.hashes.len()) {
+            (Some(h), n) if *h == p.path && n >= 2 => 3.0,
+            _ if hashable => 1.0,
+            _ => 0.0,
+        };
+        let body_height = (ui.available_height() - 150.0 - checksum_rows * 26.0).max(120.0);
         let mut action: Option<PreviewAction> = None;
         let light = !self.is_dark();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
@@ -466,6 +547,39 @@ impl App {
                     Ok(Body::Core(Preview::Folder { items, entries })) => {
                         action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
                     }
+                    Ok(Body::Core(Preview::Text {
+                        language,
+                        lines,
+                        truncated,
+                    })) => {
+                        let tools = &mut self.preview_tools;
+                        let found = tools
+                            .search
+                            .as_deref()
+                            .map(|q| crate::preview_tools::matches(lines, q))
+                            .unwrap_or_default();
+                        let current = found
+                            .get(tools.search_index.min(found.len().saturating_sub(1)))
+                            .copied();
+                        let query = tools.search.clone();
+                        if crate::preview_tools::text_body(
+                            ui,
+                            language,
+                            lines,
+                            *truncated,
+                            query.as_deref(),
+                            current,
+                            &mut tools.scroll_to_line,
+                        ) {
+                            reload = Some(preview::LoadOptions {
+                                text_limit: self.preview.opts.text_limit.saturating_mul(4),
+                                ..self.preview.opts
+                            });
+                        }
+                    }
+                    Ok(Body::Core(Preview::Binary { size, .. })) => {
+                        crate::preview_tools::hex_view(ui, &mut self.preview_tools, &loaded.props.path, *size);
+                    }
                     Ok(Body::Core(body)) => {
                         show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
                     }
@@ -513,8 +627,12 @@ impl App {
                     row(ui, "Link to", target.display().to_string());
                 }
             });
-        ui.add_space(8.0);
         let path = p.path.clone();
+        ui.add_space(4.0);
+        if hashable {
+            self.ui_checksums(ui, &path);
+        }
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             if Button::new("Details")
                 .variant(ButtonVariant::Secondary)
@@ -527,6 +645,9 @@ impl App {
                 commands.push(Command::Open(path));
             }
         });
+        if let Some(opts) = reload {
+            self.reload_preview(opts);
+        }
         commands
     }
 }
@@ -619,7 +740,7 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
                     .color(muted),
             );
         }
-        Preview::Binary { head } => {
+        Preview::Binary { head, .. } => {
             ui.label(RichText::new("Binary file").color(muted));
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }

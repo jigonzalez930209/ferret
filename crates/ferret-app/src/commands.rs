@@ -44,6 +44,8 @@ pub enum Command {
     CompressTo,
     /// Read every entry of the selected archives to find damage.
     TestArchive,
+    /// Line diff of the two selected files.
+    CompareFiles,
     CloseTab(usize),
     CloseCurrentTab,
     /// Pins or unpins the current tab.
@@ -215,6 +217,7 @@ pub fn bindings() -> Vec<Binding> {
             Key::T,
             Command::ReopenClosedTab,
         ),
+        b("compare", "Compare two files", G, alt, Key::D, Command::CompareFiles),
         b("duplicate_tab", "Duplicate tab", G, cs, Key::D, Command::DuplicateTab),
         b("prev_tab", "Previous tab", G, cs, Key::Tab, Command::PrevTab),
         b("next_tab", "Next tab", G, ctrl, Key::Tab, Command::NextTab),
