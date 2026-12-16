@@ -140,12 +140,12 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Validation errors that name the key and line
 - [x] **Live Theme Editor (`Settings → Themes`)**: edit a draft theme with instant preview.
   - [ ] Hex/HSV picker per token, copy/paste hex
-  - [ ] Undo/redo of edits, "Revert to saved"
-  - [ ] Draft is never applied to disk until **Save**
+  - [x] Undo/redo of edits, "Revert to saved"
+  - [x] Draft is never applied to disk until **Save**
 - [x] **WCAG contrast checker**: live ratios for every text/background pair.
-  - [ ] AA / AAA badges, failing pairs listed first
-  - [ ] "Fix" nudges lightness until AA passes
-  - [ ] Warn before saving a theme that fails AA
+  - [x] AA / AAA badges, failing pairs listed first
+  - [x] "Fix" nudges lightness until AA passes
+  - [x] Warn before saving a theme that fails AA
 - [ ] **Preview canvas**: mock explorer (sidebar, toolbar, list, dialog, toast) painted with the draft.
   - [ ] Toggle draft/current; light/dark side-by-side
 - [x] **Accent override**: custom accent on top of any built-in or TOML theme.
@@ -175,14 +175,14 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Separators and flexible spacers; migration from the fixed toolbar
 - [x] **Toolbar customize mode**: drag items from a palette, reset to default, icon-only / icon+label.
 - [x] **Status bar widgets**: item count, selection size, free space, transfer progress, Git branch.
-  - [ ] Toggle each segment; click actions (e.g. free space → My PC)
+  - [x] Toggle each segment; click actions (e.g. free space → My PC)
 - [x] **Sidebar section manager**: reorder, collapse, hide Quick Access / Places, Starred, Devices.
   - [ ] Persist collapsed state; auto-hide empty sections
 - [ ] **Pinned folder icons & colors**: searchable Lucide icon grid and theme color swatches.
 - [ ] **Workspace layouts**: single, previewer, inspector (and dual from v0.8.0), saved and recalled.
   - [ ] Quick switch from View menu; per-window layout
 - [x] **Command palette (`Ctrl+Shift+P`)**: fuzzy search over every `Command`.
-  - [ ] Shows bound shortcut; recent commands first; also jumps to folders/bookmarks
+  - [x] Shows bound shortcut; recent commands first; also jumps to folders/bookmarks
 - [ ] **Settings search**: search box across all settings pages with highlight and scroll-to.
 - [ ] **Selection count chip**: floating `N selected · size` chip while multi-selecting.
 - [ ] **Breadcrumb upgrades**: dropdown of siblings per segment, overflow menu, editable path with completion.
@@ -193,17 +193,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 > Shipped; still open: chord shortcuts, keymap presets/import-export, sort and column widths per folder, mouse buttons, cheat sheet
 - [x] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
   - [ ] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
-  - [ ] Shows a diff of what will change before applying; individual settings stay editable afterwards
+  - [x] Shows a diff of what will change before applying; individual settings stay editable afterwards
 - [x] **Keybinding registry**: single source of truth with scopes (global, list, preview, dialog).
   - [ ] Serialized to `keybindings.toml`; unknown keys ignored with a warning
 - [x] **Keybinding editor (`Settings → Shortcuts`)**: search, capture-key widget, rebind, reset one/all.
-  - [ ] Conflict detection with "swap" / "replace" prompt
+  - [x] Conflict detection with "swap" / "replace" prompt
 - [ ] **Keymap presets**: Default, Windows Explorer, macOS Finder, Vim-style (`hjkl`, `gg`, `G`, `/`).
   - [ ] Import/export keymaps
 - [ ] **Chorded shortcuts**: sequences like `g h` (go home), `g d` (Downloads).
 - [x] **Per-folder view profiles**: view mode, sort key/dir, hidden files, column widths per folder.
   - [ ] Keyed by canonical path; "Apply to all subfolders"; "Forget this folder"
-- [ ] **Folder profile inheritance**: nearest ancestor profile applies when a folder has none.
+- [x] **Folder profile inheritance**: nearest ancestor profile applies when a folder has none.
 - [ ] **Profile indicator**: subtle icon in the status bar when a folder has its own profile.
 - [ ] **Mouse gestures & buttons**: back/forward mouse buttons, middle-click open in new tab, configurable double-click.
 - [ ] **Shortcut cheat sheet**: `?` overlay listing active shortcuts for the focused scope.
@@ -229,7 +229,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 > Shipped; still open: rename presets, edit-names-in-text-buffer, undo for move/copy/trash, bulk attribute editor, conflict dialog 2.0
 - [x] **Rename engine (`ferret-core::rename`)**: pure, property-tested.
   - [ ] Tokens `{name}`, `{ext}`, `{n:03}`, `{mtime:YYYY-MM-DD}`, `{exif:DateTimeOriginal}`, `{parent}`
-  - [ ] Regex find/replace with capture groups
+  - [x] Regex find/replace with capture groups
   - [ ] Collision, invalid character and reserved-name (Windows) detection
 - [x] **Batch rename dialog**: rule stack with live before/after table and per-row errors.
 - [x] **Case & transliteration**: upper/lower/title/camel/snake/kebab, strip accents, trim/collapse spaces.
@@ -329,6 +329,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Connection profiles**: saved in settings, secrets in the OS keyring.
 - [ ] **Network Locations in My PC**: profiles and discovered shares (mDNS/WS-Discovery).
 - [ ] **Resumable transfers in `ferret-copy`**: resume, retry, pause/resume, bandwidth limit.
+  - [x] Honest speed and ETA (periodic flush, 3 s window, pauses and skips excluded)
+  - [x] Redesigned copier window; hidden jobs as a bottom-left progress card
 - [ ] **Offline & latency UX**: timeouts, reconnect, cached listings, progress for slow listings.
 - [ ] **Remote previews**: ranged reads for thumbnails and text.
 
@@ -337,7 +339,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Unmount network shares** from the same eject button.
 - [ ] **Drive health (SMART)**: `smartctl --json` when available, colored indicator with details.
 - [ ] **Device details**: device path, UUID/label, mount options, read-only and encryption (LUKS/BitLocker) indicators; copy buttons.
-- [ ] **Mount unmounted partitions** from My PC (udisks2 / diskutil / Windows).
+- [x] **Mount unmounted partitions** from My PC (udisks2 / diskutil / Windows).
 - [ ] **GVFS/KIO integration**: MTP phones, smb/sftp mounts, Google Drive via GVFS.
 - [ ] **Windows network drives**: mapped drives and UNC browsing.
 - [ ] **Cloud sync badges**: Dropbox, OneDrive, Nextcloud, iCloud state per file.
