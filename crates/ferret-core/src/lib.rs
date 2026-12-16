@@ -26,6 +26,7 @@ pub mod settings;
 pub mod theme_file;
 pub mod thumbcache;
 pub mod treemap;
+pub mod usage;
 pub mod usage_chart;
 pub mod worker;
 

@@ -6,6 +6,20 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-16
+
+### Added
+
+- **Usage report** (Map view's list button, or palette "Usage Report"): one walk of the folder on all cores that shows:
+  - **File kinds**: Code, Documents, Pictures, Video, Audio, Archives, Binaries and Other as a stacked bar and a legend with bytes, file counts and shares. Unticking a kind leaves it out of the bar and the file lists.
+  - **Largest files**: the top 20, with Reveal (opens the folder with the file selected) and Trash.
+  - **Old files**: large files not used for N months (12 months and 10 MB by default, set in Settings -> General -> Disk usage).
+  - **Changes**: what grew, shrank, appeared or went away in the folder since its previous report.
+  - **Export CSV / JSON**: saved to Downloads.
+- **Scan exclusions**: reports skip names (`node_modules`), patterns (`*.iso`) and paths (`~/VMs`), and by default stay on one drive.
+- Hard-linked files count once, so totals match `du` (Cargo `target/` folders no longer double up).
+- **Folders reload on their own** when another program changes them. Folder sizes are then measured again, re-reading only the subfolders that changed.
+
 ## [0.13.0] - 2026-12-16
 
 ### Added

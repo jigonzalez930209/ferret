@@ -300,16 +300,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Animated GIF/WebP preview**.
 
 ### `v0.14.0` — Disk Usage Analyzer 2.0
-- [ ] **Treemap drill-down**: click to zoom, breadcrumb, animated transitions, back/up within the map.
-- [ ] **File-type breakdown**: Code, Media, Archives, Binaries, Other with legend toggles.
-- [ ] **Largest files table**: top-20 with reveal / trash actions.
-- [ ] **Incremental rescans**: watcher-driven updates instead of full rescans.
-- [ ] **Scan exclusions**: ignore paths, mounts and patterns.
-- [ ] **Compare snapshots**: what grew since the last scan.
-- [ ] **Map view parity in My PC**: same treemap engine and interactions in the Device Details panel.
-- [ ] **Export reports**: CSV/JSON of scans.
-- [ ] **Old/large files report**: not accessed in N months.
-- [ ] **Performance**: parallel scanning with `folder-sizes.redb` cache reuse; cancel anytime.
+> Shipped; still open: exclusions apply to usage reports, not yet to the folder-size column and map (those already stay on one drive); the folder-size index itself still walks on one thread (it reuses `folder-sizes.redb` and stops when cancelled).
+- [x] **Treemap drill-down**: click to zoom, breadcrumb, animated transitions, back/up within the map.
+- [x] **File-type breakdown**: Code, Media, Archives, Binaries, Other with legend toggles.
+- [x] **Largest files table**: top-20 with reveal / trash actions.
+- [x] **Incremental rescans**: watcher-driven updates instead of full rescans.
+- [x] **Scan exclusions**: ignore paths, mounts and patterns.
+- [x] **Compare snapshots**: what grew since the last scan.
+- [x] **Map view parity in My PC**: same treemap engine and interactions in the Device Details panel.
+- [x] **Export reports**: CSV/JSON of scans.
+- [x] **Old/large files report**: not accessed in N months.
+- [x] **Performance**: parallel scanning with `folder-sizes.redb` cache reuse; cancel anytime.
 
 ### `v0.15.0` — Duplicates & Storage Cleanup
 - [ ] **Duplicate engine**: size → partial hash → full BLAKE3, hardlink-aware, cancelable.

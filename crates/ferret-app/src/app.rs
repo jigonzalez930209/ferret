@@ -123,6 +123,9 @@ pub struct App {
     pub preview_tools: crate::preview_tools::PreviewTools,
     pub lightbox: crate::lightbox::Lightbox,
     pub image_jobs: Vec<crate::media_ui::ImageBatch>,
+    pub usage: crate::usage_ui::UsageState,
+    /// Modification time of the folder in front, to notice changes made by other programs.
+    dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
     /// The last archive action started (tests check it; nothing runs under test).
     pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
     pub last_compress: Option<PathBuf>,
@@ -267,6 +270,8 @@ impl App {
             preview_tools: Default::default(),
             lightbox: Default::default(),
             image_jobs: Vec::new(),
+            usage: Default::default(),
+            dir_stamp: None,
             last_archive_action: None,
             last_compress: None,
             last_mount: None,
@@ -482,11 +487,34 @@ impl App {
     }
 
     /// Runs a blocking file operation on a worker.
-    fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
+    pub(crate) fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
         self.op_jobs
             .push(worker::spawn("op", self.waker.clone(), move |out, _| {
                 out.send(f());
             }));
+    }
+
+    /// Reloads the folder in front (and measures its sizes again, reusing the
+    /// unchanged subfolders) when another program changed it.
+    fn watch_current_dir(&mut self) {
+        let Some(dir) = self.current_dir() else {
+            self.dir_stamp = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        if let Some((d, _, at)) = &self.dir_stamp
+            && *d == dir
+            && now.duration_since(*at) < std::time::Duration::from_millis(1500)
+        {
+            return;
+        }
+        let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        let changed = matches!(&self.dir_stamp, Some((d, m, _)) if *d == dir && *m != mtime);
+        self.dir_stamp = Some((dir, mtime, now));
+        if changed && self.tab().loading.is_none() && self.tab().rename.is_none() {
+            self.sizes.forget();
+            self.reload_all();
+        }
     }
 
     pub(crate) fn current_dir(&self) -> Option<PathBuf> {
@@ -964,6 +992,14 @@ impl App {
             Command::ImageOp(op) => self.run_image_op(op),
             Command::ResizeImages => self.resize_images_prompt(),
             Command::ConvertImages => self.convert_images_prompt(),
+            Command::UsageReport => {
+                if self.current_dir().is_some() {
+                    self.usage.open = true;
+                    if self.tab().view != ViewMode::Map {
+                        self.handle(ctx, Command::SetView(ViewMode::Map));
+                    }
+                }
+            }
             Command::ToggleGallery => {
                 self.settings.gallery = !self.settings.gallery;
                 if self.settings.gallery && self.tab().view != ViewMode::Grid {
@@ -1562,6 +1598,8 @@ impl App {
         }
         self.poll_archives();
         self.poll_image_jobs();
+        self.poll_usage();
+        self.watch_current_dir();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {

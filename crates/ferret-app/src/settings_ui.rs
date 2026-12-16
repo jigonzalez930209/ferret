@@ -850,6 +850,7 @@ impl App {
             }
         });
         changed |= self.media_section(ui);
+        changed |= self.usage_section(ui);
         if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
             ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
@@ -876,6 +877,63 @@ impl App {
 }
 
 impl App {
+    /// Disk usage reports: exclusions and what counts as an old file.
+    fn usage_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let t = theme::current(ui.ctx());
+        let mut changed = false;
+        ui.add_space(10.0);
+        Label::new("Disk usage").size(Size::Sm).tone(Tone::Muted).show(ui);
+        changed |= Switch::new(&mut self.settings.scan_one_filesystem)
+            .label("Reports stay on one drive (skip other mounted drives)")
+            .show(ui);
+        ui.label("Leave out of reports, one per line (name, *.pattern or /path):");
+        let id = egui::Id::unique("scan-exclude-text");
+        let mut text = ui
+            .ctx()
+            .data(|d| d.get_temp::<String>(id))
+            .unwrap_or_else(|| self.settings.scan_exclude.join("\n"));
+        let r = ui.add(
+            egui::TextEdit::multiline(&mut text)
+                .desired_rows(3)
+                .hint_text("node_modules\n*.iso\n~/VirtualBox VMs")
+                .desired_width(360.0),
+        );
+        if r.changed() {
+            self.settings.scan_exclude = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect();
+            changed = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(id, text));
+        ui.horizontal(|ui| {
+            ui.label("Old files: unused for");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.old_files_months)
+                        .range(1..=120)
+                        .suffix(" months"),
+                )
+                .changed();
+            ui.label("and at least");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.old_files_min_mb)
+                        .range(0..=100_000)
+                        .suffix(" MB"),
+                )
+                .changed();
+        });
+        ui.label(
+            RichText::new("Open a report from the Map view's list button or the palette (Usage Report).")
+                .color(t.text_muted)
+                .size(crate::fonts::size(ui.ctx(), 11.5)),
+        );
+        changed
+    }
+
     /// Pictures & video: gallery, saved thumbnails, slideshow, ffmpeg status.
     fn media_section(&mut self, ui: &mut egui::Ui) -> bool {
         let t = theme::current(ui.ctx());

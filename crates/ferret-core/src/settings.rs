@@ -201,6 +201,14 @@ pub struct Settings {
     pub thumb_cache_mb: u32,
     /// Seconds per picture in the lightbox slideshow.
     pub slideshow_secs: u8,
+    /// Left out of usage reports: names (`node_modules`), patterns (`*.iso`) or paths.
+    pub scan_exclude: Vec<String>,
+    /// Usage reports stay on the drive they start on.
+    pub scan_one_filesystem: bool,
+    /// "Old files": not used for this many months…
+    pub old_files_months: u16,
+    /// …and at least this many MB.
+    pub old_files_min_mb: u32,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -290,6 +298,10 @@ impl Default for Settings {
             gallery: false,
             thumb_cache_mb: 512,
             slideshow_secs: 4,
+            scan_exclude: Vec::new(),
+            scan_one_filesystem: true,
+            old_files_months: 12,
+            old_files_min_mb: 10,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,

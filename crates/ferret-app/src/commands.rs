@@ -52,6 +52,8 @@ pub enum Command {
     ConvertImages,
     /// Large thumbnails in Grid view.
     ToggleGallery,
+    /// The Map view's usage report of the current folder.
+    UsageReport,
     CloseTab(usize),
     CloseCurrentTab,
     /// Pins or unpins the current tab.

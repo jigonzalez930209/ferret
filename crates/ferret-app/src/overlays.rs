@@ -208,6 +208,7 @@ impl App {
             ("View as List", "Ctrl+1", Command::SetView(ViewMode::List)),
             ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
             ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
+            ("Usage Report (Largest, Old Files, Changes)", "", Command::UsageReport),
             ("Rotate Images Right", "", Command::ImageOp(ImageOp::RotateRight)),
             ("Rotate Images Left", "", Command::ImageOp(ImageOp::RotateLeft)),
             (
