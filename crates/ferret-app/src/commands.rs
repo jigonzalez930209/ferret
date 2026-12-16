@@ -60,6 +60,8 @@ pub enum Command {
     ConnectProfile(usize),
     /// Opens the dialog on a server found on the network.
     ConnectDiscovered(String),
+    /// Mounts a phone, camera or cloud drive (address, name) and opens it.
+    OpenDevice(String, String),
     /// Disconnects the server at this address.
     DisconnectServer(String),
     RemoveProfile(usize),

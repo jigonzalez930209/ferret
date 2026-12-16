@@ -819,7 +819,10 @@ impl App {
         let pct_g = ui
             .painter()
             .layout_no_wrap(pct, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
-        let ejectable = v.kind == ferret_core::places::DriveKind::Usb || v.is_removable;
+        let ejectable = matches!(
+            v.kind,
+            ferret_core::places::DriveKind::Usb | ferret_core::places::DriveKind::Network
+        ) || v.is_removable;
         let eject_room = if ejectable { 22.0 } else { 0.0 };
         let title_w = (rect.width() - 36.0 - pct_g.size().x - 10.0 - eject_room).max(20.0);
         let title_g = crate::fonts::one_line(

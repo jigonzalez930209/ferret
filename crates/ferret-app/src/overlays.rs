@@ -29,7 +29,19 @@ impl App {
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
         self.ui_about(&ctx);
-        let _ = self.toasts.show(&ctx, &mut self.icons);
+        for event in self.toasts.show(&ctx, &mut self.icons) {
+            match event {
+                crisol::components::ToastEvent::Action(id) => {
+                    if let Some(i) = self.toast_actions.iter().position(|(t, _)| *t == id) {
+                        commands.push(self.toast_actions.remove(i).1);
+                    }
+                }
+                crisol::components::ToastEvent::Closed(id) | crisol::components::ToastEvent::Expired(id) => {
+                    self.toast_actions.retain(|(t, _)| *t != id)
+                }
+                _ => {}
+            }
+        }
         if let Some(path) = self.anim.paint_overlays(&ctx, self.theme.reduced_motion()) {
             commands.push(Command::OpenInNewWindow(path));
         }

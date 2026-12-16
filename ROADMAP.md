@@ -343,15 +343,16 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Remote previews**: ranged reads for thumbnails and text.
 
 ### `v0.17.0` — Devices, Phones & Cloud Integration
-- [ ] **Eject 2.0**: move tabs off an ejected mount; list processes holding the device (`lsof`/`fuser`, Restart Manager on Windows).
-- [ ] **Unmount network shares** from the same eject button.
-- [ ] **Drive health (SMART)**: `smartctl --json` when available, colored indicator with details.
-- [ ] **Device details**: device path, UUID/label, mount options, read-only and encryption (LUKS/BitLocker) indicators; copy buttons.
+> Shipped; still open: the busy-drive check uses fuser on Linux (Windows' Restart Manager is not used yet); GVFS is supported but not KDE's KIO; Windows mapped drives, cloud sync badges and formatting or renaming volumes are still to do.
+- [x] **Eject 2.0**: move tabs off an ejected mount; list processes holding the device (`lsof`/`fuser`, Restart Manager on Windows).
+- [x] **Unmount network shares** from the same eject button.
+- [x] **Drive health (SMART)**: `smartctl --json` when available, colored indicator with details.
+- [x] **Device details**: device path, UUID/label, mount options, read-only and encryption (LUKS/BitLocker) indicators; copy buttons.
 - [x] **Mount unmounted partitions** from My PC (udisks2 / diskutil / Windows).
-- [ ] **GVFS/KIO integration**: MTP phones, smb/sftp mounts, Google Drive via GVFS.
+- [x] **GVFS/KIO integration**: MTP phones, smb/sftp mounts, Google Drive via GVFS.
 - [ ] **Windows network drives**: mapped drives and UNC browsing.
 - [ ] **Cloud sync badges**: Dropbox, OneDrive, Nextcloud, iCloud state per file.
-- [ ] **Device notifications**: toast when a device is plugged in with "Open" action.
+- [x] **Device notifications**: toast when a device is plugged in with "Open" action.
 - [ ] **Format / rename volume** (guarded, platform tools).
 
 ### `v0.18.0` — Plugin Ecosystem 2.0 & Automation

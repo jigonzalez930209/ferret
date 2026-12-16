@@ -726,7 +726,10 @@ impl App {
             .on_hover_text("A file that failed keeps its partial copy; copying it again continues it")
             .changed();
         ui.add_space(8.0);
-        ui.label(RichText::new("Servers").strong());
+        ui.label(RichText::new("Devices & servers").strong());
+        changed |= ui
+            .checkbox(&mut self.settings.notify_devices, "Tell me when a drive is plugged in")
+            .changed();
         changed |= ui
             .checkbox(
                 &mut self.settings.discover_servers,

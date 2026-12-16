@@ -337,9 +337,9 @@ fn device_of(mount: &Path) -> Option<String> {
     })
 }
 
-/// `/dev/sdb1` → `/dev/sdb`, `/dev/mmcblk0p1` → `/dev/mmcblk0`.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn parent_disk(dev: &str) -> String {
+/// The whole disk of a partition: `/dev/sdb1` → `/dev/sdb`, `/dev/mmcblk0p1` →
+/// `/dev/mmcblk0`.
+pub fn parent_disk(dev: &str) -> String {
     let base = dev.trim_end_matches(|c: char| c.is_ascii_digit());
     if let Some(stem) = base.strip_suffix('p')
         && stem.chars().last().is_some_and(|c| c.is_ascii_digit())

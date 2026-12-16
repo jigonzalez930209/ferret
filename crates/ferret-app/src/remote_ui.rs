@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
+use ferret_core::devices::{self, GvfsDevice};
 use ferret_core::remote::{self, Discovered, Mounted, Profile, Protocol};
 use ferret_core::worker::{self, Job};
 
@@ -17,7 +18,7 @@ pub enum RemoteMsg {
     Mounted(String, Result<PathBuf, String>),
     Unmounted(Result<(), String>),
     Discovered(Vec<Discovered>),
-    Listed(Vec<Mounted>),
+    Listed(Vec<Mounted>, Vec<GvfsDevice>),
 }
 
 /// The "Connect to Server" dialog.
@@ -41,6 +42,8 @@ pub struct RemoteState {
     pub connecting: Option<String>,
     pub mounted: Vec<Mounted>,
     pub discovered: Vec<Discovered>,
+    /// Phones, cameras and cloud drives.
+    pub devices: Vec<GvfsDevice>,
     discover_job: Option<Job<RemoteMsg>>,
     list_job: Option<Job<RemoteMsg>>,
     last_refresh: Option<Instant>,
@@ -64,11 +67,15 @@ impl App {
 
     /// Mounts `profile` in the background and opens it when it is ready.
     pub fn connect(&mut self, profile: Profile, password: Option<String>) {
+        self.connect_uri(profile.uri(), profile.title(), password);
+    }
+
+    /// Mounts any GVFS address (a server, a phone `mtp://…`) and opens it.
+    pub fn connect_uri(&mut self, uri: String, title: String, password: Option<String>) {
         if self.remote.job.is_some() {
             return;
         }
-        let uri = profile.uri();
-        self.remote.connecting = Some(profile.title());
+        self.remote.connecting = Some(title);
         let timeout = Duration::from_secs(u64::from(self.settings.remote_timeout_secs.clamp(5, 120)));
         self.remote.job = Some(worker::spawn("remote-mount", self.waker.clone(), move |out, _| {
             let result = remote::mount(&uri, password.as_deref().filter(|p| !p.is_empty()), timeout);
@@ -88,6 +95,13 @@ impl App {
             .iter()
             .filter(|m| m.uri() == uri)
             .map(|m| m.path.clone())
+            .chain(
+                self.remote
+                    .devices
+                    .iter()
+                    .filter(|d| d.uri == uri)
+                    .filter_map(|d| d.path.clone()),
+            )
             .collect();
         for tab in &mut self.tabs {
             if let Location::Dir(dir) = &tab.location
@@ -114,7 +128,7 @@ impl App {
         self.remote.last_refresh = Some(Instant::now());
         if self.remote.list_job.is_none() {
             self.remote.list_job = Some(worker::spawn("remote-list", self.waker.clone(), |out, _| {
-                out.send(RemoteMsg::Listed(remote::mounted()));
+                out.send(RemoteMsg::Listed(remote::mounted(), devices::gvfs_devices()));
             }));
         }
         if self.settings.discover_servers && self.remote.discover_job.is_none() {
@@ -153,6 +167,10 @@ impl App {
                             self.navigate(Location::Dir(path));
                             self.refresh_network(true);
                         }
+                        Err(e) if Profile::parse(&uri).is_none() => {
+                            // A phone or camera: no dialog to show it in.
+                            self.toast_result(Err(format!("Cannot open it: {e}")));
+                        }
                         Err(e) => {
                             // Shown in the dialog, opened on the address if it was closed.
                             let dialog = self.remote.dialog.get_or_insert_with(|| ConnectDialog {
@@ -171,7 +189,10 @@ impl App {
                     self.refresh_network(true);
                 }
                 RemoteMsg::Discovered(d) => self.remote.discovered = d,
-                RemoteMsg::Listed(m) => self.remote.mounted = m,
+                RemoteMsg::Listed(m, d) => {
+                    self.remote.mounted = m;
+                    self.remote.devices = d;
+                }
             }
         }
     }
@@ -417,7 +438,54 @@ impl App {
                 }
             });
         }
-        if mounted.is_empty() && profiles.is_empty() && discovered.is_empty() {
+        let gvfs = self.remote.devices.clone();
+        if !gvfs.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                Label::new("PHONES, CAMERAS & CLOUD")
+                    .size(Size::Sm)
+                    .tone(Tone::Muted)
+                    .show(ui);
+            });
+            ui.add_space(2.0);
+            for d in &gvfs {
+                ui.horizontal(|ui| {
+                    let detail = match (d.kind, d.path.is_some()) {
+                        (_, false) => "Not opened yet",
+                        (devices::GvfsKind::Phone | devices::GvfsKind::IPhone, true) => "Phone",
+                        (devices::GvfsKind::Camera, true) => "Camera",
+                        (devices::GvfsKind::Cloud, true) => "Cloud drive",
+                    };
+                    let r = row(ui, icons, &t, d.kind.icon(), &d.name, detail, d.path.is_some());
+                    if r.clicked() || Button::new("Open").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                        commands.push(match &d.path {
+                            Some(p) => Command::Go(Location::Dir(p.clone())),
+                            None => Command::OpenDevice(d.uri.clone(), d.name.clone()),
+                        });
+                    }
+                    if d.path.is_some()
+                        && Button::new("Disconnect")
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                    {
+                        commands.push(Command::DisconnectServer(d.uri.clone()));
+                    }
+                });
+            }
+            if gvfs.iter().any(|d| d.kind == devices::GvfsKind::Phone) {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Phone empty? Unlock it and choose \"File transfer\" in its USB notification.")
+                            .color(t.text_muted)
+                            .size(11.5),
+                    );
+                });
+            }
+        }
+        if mounted.is_empty() && profiles.is_empty() && discovered.is_empty() && gvfs.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 let text = if remote::available() {

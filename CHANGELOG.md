@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
+### Added
+
+- **Eject 2.0**:
+  - Tabs showing a folder on the drive move to My PC before it goes.
+  - When the drive is busy, the message names the programs using it ("Used by vlc and bash"), so you know what to close.
+- **Network drives eject too**: SMB/NFS mounts and GVFS servers get the eject button; servers and phones also have Disconnect in My PC.
+- **Device details** in My PC's side panel:
+  - Device, model, serial, label, UUID, file system, mount point and mount options, each with a copy button.
+  - Badges for read-only, encrypted (LUKS/BitLocker) and SMART health (temperature, days in use, wear), shown when `smartctl` may read the disk.
+- **Phones, cameras & cloud** in My PC:
+  - Android phones (MTP), cameras (PTP), iPhones and Google Drive/OneDrive accounts that GVFS knows about, opened with one click.
+  - A hint for a phone that shows up empty.
+- **Plugged-in notices**: a toast when a removable drive appears, with an Open button. It can be turned off in Settings.
+
 ## [0.16.0] - 2026-12-16
 
 ### Added

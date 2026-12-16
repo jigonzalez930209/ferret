@@ -5,6 +5,7 @@
 pub mod archive;
 pub mod cleanup;
 pub mod compare;
+pub mod devices;
 pub mod diff;
 pub mod dirsize;
 pub mod documents;

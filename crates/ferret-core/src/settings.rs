@@ -222,6 +222,8 @@ pub struct Settings {
     pub cleanup_reminder_days: u16,
     /// When Clean Up was last opened (seconds since 1970).
     pub last_cleanup: u64,
+    /// A toast when a drive or phone is plugged in.
+    pub notify_devices: bool,
     /// Saved server connections (no passwords).
     pub remote_profiles: Vec<crate::remote::Profile>,
     /// Look for servers on the local network (mDNS) in My PC.
@@ -323,6 +325,7 @@ impl Default for Settings {
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
             last_cleanup: 0,
+            notify_devices: true,
             remote_profiles: Vec::new(),
             discover_servers: true,
             remote_timeout_secs: 20,

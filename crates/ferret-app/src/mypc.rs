@@ -392,7 +392,7 @@ impl App {
             .layout_no_wrap(fs_label, crate::fonts::proportional(ui.ctx(), 10.5), t.text_muted);
         let pill_w = fs_galley.size().x + 12.0;
         let pill_h = fs_galley.size().y + 4.0;
-        let ejectable = v.kind == DriveKind::Usb || v.is_removable;
+        let ejectable = matches!(v.kind, DriveKind::Usb | DriveKind::Network) || v.is_removable;
         let eject_room = if ejectable { 28.0 } else { 0.0 };
         let pill_rect = Rect::from_min_size(
             pos2(rect.right() - pill_w - 10.0 - eject_room, rect.top() + 12.0),
@@ -661,6 +661,8 @@ impl App {
                     t.text_muted,
                 );
 
+                ui.add_space(8.0);
+                self.mypc_device_facts(ui, &vol);
                 ui.add_space(10.0);
                 self.mypc_treemap(ui, &vol.mount, dark, commands);
             });
@@ -852,6 +854,85 @@ impl App {
             if row_resp.clicked() {
                 commands.push(Command::Go(Location::Dir(path.clone())));
             }
+        }
+    }
+}
+
+impl App {
+    /// The drive's identity and state, each value with a copy button.
+    fn mypc_device_facts(&mut self, ui: &mut egui::Ui, vol: &Volume) {
+        let t = theme::current(ui.ctx());
+        if vol.unmounted || vol.device.is_none() {
+            return;
+        }
+        self.load_device_info(vol);
+        let Some((_, info, health)) = self.device_info.clone().filter(|(m, _, _)| *m == vol.mount) else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Reading device details…").color(t.text_muted));
+            });
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            let badge = |ui: &mut egui::Ui, text: &str, color: egui::Color32| {
+                egui::Frame::new()
+                    .fill(color.gamma_multiply(0.15))
+                    .corner_radius(CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(6, 2))
+                    .show(ui, |ui| ui.label(RichText::new(text).size(11.0).color(color)));
+            };
+            badge(
+                ui,
+                if info.read_only { "Read-only" } else { "Read & write" },
+                if info.read_only { t.warning } else { t.success },
+            );
+            if info.encrypted {
+                badge(ui, "Encrypted", t.accent);
+            }
+            if let Some(h) = &health {
+                badge(ui, &h.summary(), if h.passed { t.success } else { t.danger });
+            }
+        });
+        ui.add_space(4.0);
+        let mut copied = None;
+        let facts = [
+            ("Device", info.device.clone()),
+            ("Model", info.model.clone()),
+            ("Serial", info.serial.clone()),
+            ("Label", info.label.clone()),
+            ("UUID", info.uuid.clone()),
+            ("File system", info.fs_type.clone()),
+            ("Mounted at", vol.mount.display().to_string()),
+            ("Options", info.options.clone()),
+        ];
+        // Measured once: a row must not widen the panel it sits in.
+        let room = (ui.available_width() - 74.0 - 64.0).max(40.0);
+        let left = egui::Layout::left_to_right(egui::Align::Center);
+        for (name, value) in facts {
+            if value.trim().is_empty() {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(vec2(74.0, 18.0), left, |ui| {
+                    ui.set_min_width(74.0);
+                    ui.label(RichText::new(name).color(t.text_muted).size(11.5));
+                });
+                ui.allocate_ui_with_layout(vec2(room, 18.0), left, |ui| {
+                    ui.set_min_width(room);
+                    ui.add(egui::Label::new(RichText::new(&value).size(11.5)).truncate())
+                        .on_hover_text(&value);
+                });
+                if IconButton::new("copy", &format!("Copy {}", name.to_lowercase()))
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    ui.ctx().copy_text(value.clone());
+                    copied = Some(name);
+                }
+            });
+        }
+        if let Some(name) = copied {
+            self.toasts.success(format!("{name} copied"));
         }
     }
 }

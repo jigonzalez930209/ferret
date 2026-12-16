@@ -126,6 +126,21 @@ pub struct App {
     pub usage: crate::usage_ui::UsageState,
     pub cleanup: crate::cleanup_ui::CleanupState,
     pub remote: crate::remote_ui::RemoteState,
+    /// Commands behind toast buttons ("Open" on a drive just plugged in).
+    pub toast_actions: Vec<(crisol::components::ToastId, Command)>,
+    /// Details of the drive shown in My PC: its mount, then what lsblk and SMART say.
+    pub device_info: Option<(
+        PathBuf,
+        ferret_core::devices::DeviceInfo,
+        Option<ferret_core::devices::Health>,
+    )>,
+    device_info_job: Option<
+        Job<(
+            PathBuf,
+            ferret_core::devices::DeviceInfo,
+            Option<ferret_core::devices::Health>,
+        )>,
+    >,
     reminded: bool,
     /// Modification time of the folder in front, to notice changes made by other programs.
     dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
@@ -276,6 +291,9 @@ impl App {
             usage: Default::default(),
             cleanup: Default::default(),
             remote: Default::default(),
+            toast_actions: Vec::new(),
+            device_info: None,
+            device_info_job: None,
             reminded: false,
             dir_stamp: None,
             last_archive_action: None,
@@ -345,6 +363,67 @@ impl App {
         self.mount_job = Some(worker::spawn("mount", self.waker.clone(), move |out, _| {
             out.send(ferret_core::platform::mount_device(&dev).map_err(|e| format!("Cannot open {dev}: {e}")));
         }));
+    }
+
+    /// Starts reading the details of the drive at `vol` (lsblk, mount options, SMART).
+    pub(crate) fn load_device_info(&mut self, vol: &Volume) {
+        if self.device_info_job.is_some() || self.device_info.as_ref().is_some_and(|(m, _, _)| *m == vol.mount) {
+            return;
+        }
+        let vol = vol.clone();
+        self.device_info_job = Some(worker::spawn("device-info", self.waker.clone(), move |out, _| {
+            let info = ferret_core::devices::info(&vol);
+            // SMART reads the whole disk, not the partition.
+            let disk = ferret_core::platform::parent_disk(&info.device);
+            let health = ferret_core::devices::health(&disk);
+            out.send((vol.mount.clone(), info, health));
+        }));
+    }
+
+    /// Tabs showing a folder on a drive about to go away move to My PC.
+    pub fn leave_mount(&mut self, mount: &Path) {
+        for tab in &mut self.tabs {
+            if let Location::Dir(dir) = &tab.location
+                && dir.starts_with(mount)
+            {
+                tab.location = Location::MyPc;
+                tab.selected.clear();
+            }
+        }
+        if self.selected_device.as_deref() == Some(mount) {
+            self.selected_device = None;
+        }
+        // The folder watcher and listings of the active tab follow the new location.
+        if self.tab().location == Location::MyPc {
+            self.navigate(Location::MyPc);
+        }
+    }
+
+    /// A removable drive just appeared: say so, with a button to open it.
+    pub fn announce_plugged(&mut self, old: &[Volume], new: &[Volume]) {
+        if old.is_empty() || !self.settings.notify_devices {
+            return;
+        }
+        for v in ferret_core::devices::plugged_in(old, new) {
+            let (title, cmd) = if v.unmounted {
+                (
+                    format!("{} plugged in", v.label),
+                    Command::Go(Location::Dir(v.mount.clone())),
+                )
+            } else {
+                (
+                    format!("{} is ready", v.label),
+                    Command::Go(Location::Dir(v.mount.clone())),
+                )
+            };
+            let id = self.toasts.add(
+                Toast::new(ToastKind::Info, title)
+                    .description(format!("{} · {}", format::size(v.total), v.fs_type))
+                    .action("Open")
+                    .duration(8.0),
+            );
+            self.toast_actions.push((id, cmd));
+        }
     }
 
     fn refresh_volumes(&mut self) {
@@ -982,6 +1061,7 @@ impl App {
             Command::Eject(mount) => {
                 let name = mount.display().to_string();
                 self.last_eject = Some(mount.clone());
+                self.leave_mount(&mount);
                 if self.suppress_window_spawn {
                     return;
                 }
@@ -989,7 +1069,15 @@ impl App {
                 self.run_op(move || OpDone {
                     result: ferret_core::platform::eject(&mount)
                         .map(|()| format!("{name} can be removed safely"))
-                        .map_err(|e| format!("Cannot eject {name}: {e}")),
+                        .map_err(|e| {
+                            // Say who keeps it busy, so they can be closed.
+                            let who = ferret_core::devices::describe_holders(&ferret_core::devices::holders(&mount));
+                            if who.is_empty() {
+                                format!("Cannot eject {name}: {e}")
+                            } else {
+                                format!("Cannot eject {name}: {who}. Close them and try again.")
+                            }
+                        }),
                     select: None,
                     rename: false,
                 });
@@ -1015,6 +1103,7 @@ impl App {
                     d.address = uri;
                 }
             }
+            Command::OpenDevice(uri, name) => self.connect_uri(uri, name, None),
             Command::DisconnectServer(uri) => self.disconnect(uri),
             Command::RemoveProfile(i) => self.remove_profile(i),
             Command::UsageReport => {
@@ -1629,13 +1718,21 @@ impl App {
             self.volumes_job = None;
         }
         while let Ok(v) = self.volume_changes.try_recv() {
-            self.volumes = v;
+            let old = std::mem::replace(&mut self.volumes, v);
+            let new = self.volumes.clone();
+            self.announce_plugged(&old, &new);
         }
         self.poll_archives();
         self.poll_image_jobs();
         self.poll_usage();
         self.poll_cleanup();
         self.poll_remote();
+        if let Some(job) = &self.device_info_job
+            && let Some(info) = job.drain().pop()
+        {
+            self.device_info = Some(info);
+            self.device_info_job = None;
+        }
         if !std::mem::replace(&mut self.reminded, true) {
             self.cleanup_reminder();
         }
