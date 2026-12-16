@@ -66,8 +66,9 @@ fn who_keeps_a_drive_busy() {
         devices::describe_holders(&[h("firefox"), h("bash"), h("vlc"), h("cp")]),
         "Used by firefox, bash and 2 more"
     );
-    // Real: this test process holds its own working folder's file system.
-    if ferret_core::media::has_tool("fuser") {
+    // Real: this test process holds its own working folder's file system. (Linux's
+    // fuser; the BSD one on macOS takes other options.)
+    if cfg!(target_os = "linux") && ferret_core::media::has_tool("fuser") {
         let dir = tempfile::tempdir().unwrap();
         let _open = std::fs::File::create(dir.path().join("held")).unwrap();
         let holders = devices::holders(dir.path());

@@ -59,7 +59,8 @@ mod tests {
         set(&mut m, &["/a/x".into()], Some("nonsense"));
         assert_eq!(m.len(), 1, "an unknown label clears");
         follow_move(&mut m, Path::new("/a/dir"), Path::new("/b/dir2"));
-        assert_eq!(m.get("/b/dir2/y").map(String::as_str), Some("red"));
+        let moved = Path::new("/b/dir2").join("y").to_string_lossy().into_owned();
+        assert_eq!(m.get(&moved).map(String::as_str), Some("red"));
         assert!(!m.contains_key("/a/dir/y"));
     }
 }

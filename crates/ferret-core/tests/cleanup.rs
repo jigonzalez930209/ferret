@@ -25,7 +25,17 @@ fn suggestions_leftovers_and_trash() {
     let s = cleanup::suggestions(&r, false, &Cancel::new());
     let found: Vec<(String, u64)> = s
         .iter()
-        .map(|x| (x.path.strip_prefix(&r).unwrap().display().to_string(), x.bytes))
+        .map(|x| {
+            (
+                x.path
+                    .strip_prefix(&r)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .replace('\\', "/"),
+                x.bytes,
+            )
+        })
         .collect();
     assert_eq!(
         found,

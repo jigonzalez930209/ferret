@@ -130,6 +130,9 @@ pub fn parse_fuser(text: &str) -> Vec<u32> {
 
 /// Programs with files open on the drive mounted at `mount` (Linux: `fuser`).
 pub fn holders(mount: &Path) -> Vec<Holder> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
     let Ok(out) = Command::new("fuser").arg("-m").arg(mount).output() else {
         return Vec::new();
     };

@@ -376,7 +376,7 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
             let items = crate::cleanup::trash_list()?;
             let found: Vec<_> = items
                 .into_iter()
-                .filter(|t| t.original == entry.src)
+                .filter(|t| same_place(&t.original, &entry.src))
                 .max_by_key(|t| t.deleted)
                 .into_iter()
                 .collect();
@@ -387,4 +387,15 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
         }
         _ => Err("this step cannot be undone".into()),
     }
+}
+
+/// Whether two paths name the same place: the same name in the same folder, with the
+/// folder compared as the system resolves it (Windows may give one path in its short
+/// 8.3 form and the other in full).
+fn same_place(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let folder = |p: &Path| p.parent().map(|d| d.canonicalize().unwrap_or_else(|_| d.to_path_buf()));
+    a.file_name() == b.file_name() && folder(a) == folder(b)
 }
