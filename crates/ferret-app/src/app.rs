@@ -65,6 +65,38 @@ pub enum SettingsPage {
     General,
 }
 
+/// The folder pane that is not in front: its own tabs, history and selection.
+pub struct SidePane {
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    pub closed_tabs: Vec<(Location, ViewMode)>,
+}
+
+impl SidePane {
+    fn new(location: Location, view: ViewMode) -> Self {
+        Self {
+            tabs: vec![Tab::new(location, view)],
+            active: 0,
+            closed_tabs: Vec::new(),
+        }
+    }
+
+    pub(crate) fn tab(&self) -> &Tab {
+        let i = self.active.min(self.tabs.len().saturating_sub(1));
+        &self.tabs[i]
+    }
+
+    fn dir(&self) -> Option<PathBuf> {
+        self.tab().location.dir().map(Path::to_path_buf)
+    }
+
+    fn reload(&mut self, hidden: bool, favorites: &[PathBuf], waker: &Waker) {
+        for tab in &mut self.tabs {
+            tab.reload(hidden, favorites, waker);
+        }
+    }
+}
+
 pub struct App {
     pub icons: Icons,
     pub theme: ThemeState,
@@ -161,6 +193,12 @@ pub struct App {
     pub about_open: bool,
     last_window_sync: f64,
     pub closed_tabs: Vec<(Location, ViewMode)>,
+    /// The folder pane that is not receiving keys. `None` is a single pane.
+    pub other: Option<SidePane>,
+    /// Share of the width given to the left pane.
+    pub split_ratio: f32,
+    /// `tabs` (the focused pane) is drawn on the right.
+    pub focused_right: bool,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
@@ -208,6 +246,8 @@ impl App {
             (vec![Tab::new(Location::Dir(home), view)], 0)
         };
         let sidebar = settings.sidebar_open;
+        let split_ratio = f32::from(settings.split_ratio.clamp(22, 78)) / 100.0;
+        let focused_right = settings.focused_right;
         let map_mode = crate::map::MapMode::from_name(&settings.map_mode);
         let themes_dir = config_dir.as_ref().map(|d| d.join("themes"));
         let (custom_themes, theme_errors) = themes::load_all(themes_dir.as_deref());
@@ -315,6 +355,9 @@ impl App {
             about_open: false,
             last_window_sync: 0.0,
             closed_tabs: Vec::new(),
+            other: None,
+            split_ratio,
+            focused_right,
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
@@ -323,6 +366,7 @@ impl App {
         app.apply_appearance(ctx);
         app.apply_plugin_policies();
         app.reload_current();
+        app.restore_other_pane();
         app.refresh_volumes();
         app.start_auto_update();
         app
@@ -358,6 +402,9 @@ impl App {
         let favorites = self.settings.favorites.clone();
         for tab in &mut self.tabs {
             tab.reload(hidden, &favorites, &self.waker);
+        }
+        if let Some(side) = &mut self.other {
+            side.reload(hidden, &favorites, &self.waker);
         }
     }
 
@@ -620,13 +667,85 @@ impl App {
         self.user_places.iter().map(|p| p.path.clone()).collect()
     }
 
-    /// The folder of another tab, as the default "copy to" target.
+    /// The other pane's folder, or failing that another tab, as the "copy to" target.
     fn other_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = self.other.as_ref().and_then(SidePane::dir) {
+            return Some(dir);
+        }
         self.tabs
             .iter()
             .enumerate()
             .find(|(i, _)| *i != self.active)
             .and_then(|(_, t)| t.location.dir().map(Path::to_path_buf))
+    }
+
+    /// Opens the second pane on the folder in front, or closes it.
+    fn toggle_split(&mut self) {
+        if self.other.is_some() {
+            self.other = None;
+        } else {
+            let location = self.tab().location.clone();
+            let view = self.tab().view;
+            let mut side = SidePane::new(location, view);
+            let hidden = self.settings.show_hidden;
+            let favorites = self.settings.favorites.clone();
+            side.reload(hidden, &favorites, &self.waker);
+            self.other = Some(side);
+        }
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    /// Exchanges which pane is in front. Does not write settings.
+    pub(crate) fn swap_panes(&mut self) {
+        let Some(side) = self.other.as_mut() else {
+            return;
+        };
+        std::mem::swap(&mut self.tabs, &mut side.tabs);
+        std::mem::swap(&mut self.active, &mut side.active);
+        std::mem::swap(&mut self.closed_tabs, &mut side.closed_tabs);
+        self.focused_right = !self.focused_right;
+    }
+
+    /// The pane on the other side becomes the one with the keyboard.
+    fn focus_other(&mut self) {
+        self.swap_panes();
+        self.path_edit = None;
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    fn restore_other_pane(&mut self) {
+        if !self.settings.split_open {
+            return;
+        }
+        let fallback = self
+            .current_dir()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")));
+        let saved = self.settings.other_tabs.clone();
+        let mut tabs: Vec<Tab> = saved
+            .iter()
+            .filter(|t| t.location.is_dir())
+            .map(|t| {
+                let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
+                tab.pinned = t.pinned;
+                tab
+            })
+            .collect();
+        if tabs.is_empty() {
+            let view = self.settings.view_for(&fallback);
+            tabs.push(Tab::new(Location::Dir(fallback), view));
+        }
+        let active = self.settings.other_active.min(tabs.len() - 1);
+        let mut side = SidePane {
+            tabs,
+            active,
+            closed_tabs: Vec::new(),
+        };
+        let hidden = self.settings.show_hidden;
+        let favorites = self.settings.favorites.clone();
+        side.reload(hidden, &favorites, &self.waker);
+        self.other = Some(side);
     }
 
     /// The remembered view mode of the folder now shown.
@@ -671,6 +790,23 @@ impl App {
             })
             .collect();
         self.settings.active_tab = self.active.min(self.settings.open_tabs.len().saturating_sub(1));
+        self.settings.split_open = self.other.is_some();
+        self.settings.split_ratio = (self.split_ratio * 100.0).round().clamp(22.0, 78.0) as u8;
+        self.settings.focused_right = self.focused_right;
+        if let Some(side) = &self.other {
+            self.settings.other_tabs = side
+                .tabs
+                .iter()
+                .filter_map(|t| {
+                    t.location.dir().map(|d| settings::SavedTab {
+                        location: d.to_path_buf(),
+                        view: t.view,
+                        pinned: t.pinned,
+                    })
+                })
+                .collect();
+            self.settings.other_active = side.active.min(self.settings.other_tabs.len().saturating_sub(1));
+        }
         self.settings.sidebar_open = self.sidebar;
         self.settings.map_mode = self.map_mode.as_str().to_string();
     }
@@ -1410,6 +1546,8 @@ impl App {
                 self.sync_session_state();
                 self.save_settings();
             }
+            Command::ToggleSplit => self.toggle_split(),
+            Command::FocusOtherPane => self.focus_other(),
             Command::AnalyzeUsage(path) => {
                 let selected_dir = self
                     .tab()
@@ -1696,17 +1834,9 @@ impl App {
     fn poll_workers(&mut self, ctx: &egui::Context) {
         let sort = self.sort();
         let (sizes_changed, measured) = self.sizes.poll();
-        for tab in &mut self.tabs {
-            let loaded = tab.poll(sort);
-            if loaded || sizes_changed {
-                fill_totals(tab, &self.sizes);
-            }
-            // Re-sort by size once the sizes are in (not while they arrive: rows
-            // jumping around under the pointer would be worse than a late order).
-            let finished = tab.location.dir().is_some_and(|d| measured.iter().any(|m| m == d));
-            if sort.0 == SortKey::Size && (finished || (loaded && !self.sizes.is_measuring_dir(tab))) {
-                tab.resort(sort);
-            }
+        poll_listings(&mut self.tabs, sort, &self.sizes, sizes_changed, &measured);
+        if let Some(side) = &mut self.other {
+            poll_listings(&mut side.tabs, sort, &self.sizes, sizes_changed, &measured);
         }
         // Measure the folders of the tab in front once its listing is in.
         let map = self.tab().view == ViewMode::Map;
@@ -2127,6 +2257,26 @@ fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>> {
         log::warn!("volume watcher not started: {e}");
     }
     rx
+}
+
+/// Applies finished listings to every tab of one pane, including the one that is not focused.
+fn poll_listings(
+    tabs: &mut [Tab],
+    sort: (SortKey, SortDir),
+    sizes: &crate::sizes::Sizes,
+    sizes_changed: bool,
+    measured: &[PathBuf],
+) {
+    for tab in tabs {
+        let loaded = tab.poll(sort);
+        if loaded || sizes_changed {
+            fill_totals(tab, sizes);
+        }
+        let finished = tab.location.dir().is_some_and(|d| measured.iter().any(|m| m == d));
+        if sort.0 == SortKey::Size && (finished || (loaded && !sizes.is_measuring_dir(tab))) {
+            tab.resort(sort);
+        }
+    }
 }
 
 /// Puts the known folder sizes into a tab's entries (for the size column and sorting).
