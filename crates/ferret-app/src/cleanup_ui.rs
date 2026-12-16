@@ -366,14 +366,13 @@ impl App {
             return commands;
         }
         let mut open = true;
-        egui::Window::new("Clean Up")
-            .id(egui::Id::unique("ferret-cleanup"))
-            .frame(crisol::dialog_frame(ctx))
-            .default_size([820.0, 560.0])
-            .collapsible(false)
-            .resizable(true)
-            .open(&mut open)
-            .show(ctx, |ui| {
+        crate::floating::show(
+            ctx,
+            egui::Id::unique("ferret-cleanup"),
+            "Clean Up",
+            &mut open,
+            |w| w.default_size([820.0, 560.0]).resizable(true),
+            |ui| {
                 let t = theme::current(ui.ctx());
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("In").color(t.text_muted));
@@ -426,7 +425,8 @@ impl App {
                         CleanupTab::Leftovers => self.leftovers_tab(ui),
                         CleanupTab::Trash => self.trash_tab(ui),
                     });
-            });
+            },
+        );
         if !open {
             self.cleanup.open = false;
             if let Some(job) = &self.cleanup.job {
