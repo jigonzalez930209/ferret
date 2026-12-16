@@ -2,6 +2,7 @@
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use ferret_core::format;
+use ferret_core::image_ops::ImageOp;
 
 use crate::app::{App, PromptKind};
 use crate::commands::Command;
@@ -12,6 +13,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.ui_copies(&ctx);
         self.ui_archive_jobs(&ctx);
+        self.ui_image_jobs(&ctx);
         self.ui_compress(&ctx);
         self.ui_diff(&ctx);
         self.ui_details(&ctx);
@@ -100,6 +102,18 @@ impl App {
                 "Password",
                 "Unlock",
                 "This archive is encrypted. The password is kept until Ferret closes.",
+            ),
+            PromptKind::ResizeImages => (
+                "Resize Images",
+                "Longest side in pixels",
+                "Resize",
+                "Saved as new files (name-1920px.jpg); smaller images keep their size.",
+            ),
+            PromptKind::ConvertImages => (
+                "Convert Images",
+                "Format: png, jpg, webp, bmp, tiff or gif",
+                "Convert",
+                "Saved next to the originals, which are kept.",
             ),
         };
         let error = prompt.error.clone();
@@ -193,6 +207,18 @@ impl App {
             ("Compare Folder with Next Tab", "", Command::CompareWithNextTab),
             ("View as List", "Ctrl+1", Command::SetView(ViewMode::List)),
             ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
+            ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
+            ("Rotate Images Right", "", Command::ImageOp(ImageOp::RotateRight)),
+            ("Rotate Images Left", "", Command::ImageOp(ImageOp::RotateLeft)),
+            (
+                "Flip Images Horizontally",
+                "",
+                Command::ImageOp(ImageOp::FlipHorizontal),
+            ),
+            ("Flip Images Vertically", "", Command::ImageOp(ImageOp::FlipVertical)),
+            ("Strip Image Metadata", "", Command::ImageOp(ImageOp::StripMetadata)),
+            ("Resize Images…", "", Command::ResizeImages),
+            ("Convert Images…", "", Command::ConvertImages),
             ("View as Columns", "Ctrl+3", Command::SetView(ViewMode::Columns)),
             ("View Disk Usage Map", "Ctrl+4", Command::SetView(ViewMode::Map)),
             (

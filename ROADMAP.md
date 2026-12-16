@@ -287,16 +287,17 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Copy actions**: copy formatted code, copy as Markdown, open in terminal/editor.
 
 ### `v0.13.0` — Media, Images & Lightbox
-- [ ] **Video thumbnails**: first-frame via optional `ffmpeg`/`ffmpegthumbnailer`, play glyph and duration badge.
-- [ ] **Persistent thumbnail cache**: keyed by path+mtime+size, LRU size cap, "Clear cache" setting.
-- [ ] **Media metadata inspector**: EXIF (with GPS link), audio tags, video streams; copy all.
+> Shipped; still open: audio / video playback inside the previewer (videos and songs open in the default player); camera RAW decoding (HEIC / AVIF / JPEG XL work through ffmpeg).
+- [x] **Video thumbnails**: first-frame via optional `ffmpeg`/`ffmpegthumbnailer`, play glyph and duration badge.
+- [x] **Persistent thumbnail cache**: keyed by path+mtime+size, LRU size cap, "Clear cache" setting.
+- [x] **Media metadata inspector**: EXIF (with GPS link), audio tags, video streams; copy all.
 - [ ] **Audio/video playback** in the previewer (play/pause/seek).
-- [ ] **Image quick actions**: rotate, flip, resize, convert format, strip metadata.
-- [ ] **Lightbox 2.0**: arrow-key navigation through the folder, zoom/pan, fit/fill, slideshow.
+- [x] **Image quick actions**: rotate, flip, resize, convert format, strip metadata.
+- [x] **Lightbox 2.0**: arrow-key navigation through the folder, zoom/pan, fit/fill, slideshow.
 - [ ] **RAW & HEIC/AVIF support** where decoders are available.
-- [ ] **Gallery view**: large-thumbnail masonry mode for photo folders.
-- [ ] **Batch image ops**: resize/convert a selection with progress.
-- [ ] **Animated GIF/WebP preview**.
+- [x] **Gallery view**: large-thumbnail masonry mode for photo folders.
+- [x] **Batch image ops**: resize/convert a selection with progress.
+- [x] **Animated GIF/WebP preview**.
 
 ### `v0.14.0` — Disk Usage Analyzer 2.0
 - [ ] **Treemap drill-down**: click to zoom, breadcrumb, animated transitions, back/up within the map.

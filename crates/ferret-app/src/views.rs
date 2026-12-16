@@ -1,5 +1,6 @@
 //! The central area: toolbar (history, breadcrumbs, filter, view switch) and the
 //! list, grid and column views. Painting reads only the listing already in memory.
+use ferret_core::image_ops::ImageOp;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,11 +29,25 @@ fn list_row(ctx: &egui::Context) -> f32 {
 /// Size of a grid tile: grows with larger text so two lines of name still fit.
 fn tile(ctx: &egui::Context) -> Vec2 {
     let scale = crisol::style::get(ctx).text_scale().max(1.0);
+    if gallery(ctx) {
+        let side = (GALLERY_TILE * scale).round();
+        return vec2(side, side + (40.0 * scale).round());
+    }
     let density = crate::chrome::density_factor(ctx);
     vec2(
         (TILE.x * scale).round(),
         (TILE.y * scale * (0.5 + 0.5 * density)).round(),
     )
+}
+/// Gallery tiles: a large square picture over the name.
+const GALLERY_TILE: f32 = 220.0;
+
+fn gallery_id() -> egui::Id {
+    egui::Id::unique("ferret-gallery")
+}
+
+fn gallery(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(gallery_id())).unwrap_or(false)
 }
 const COLUMN_WIDTH: f32 = 230.0;
 /// Space between a cell's text and the column lines.
@@ -986,6 +1001,21 @@ impl App {
                 .item("shield-check", "Test Archive", "", Command::TestArchive);
         }
         m = m.item("package", "Compress…", "", Command::CompressTo);
+        if !entry.is_dir() && ferret_core::image_ops::editable(&entry.path) {
+            m = m
+                .separator()
+                .item("rotate-cw", "Rotate Right", "", Command::ImageOp(ImageOp::RotateRight))
+                .item("rotate-ccw", "Rotate Left", "", Command::ImageOp(ImageOp::RotateLeft))
+                .item(
+                    "arrow-left-right",
+                    "Flip Horizontally",
+                    "",
+                    Command::ImageOp(ImageOp::FlipHorizontal),
+                )
+                .item("scaling", "Resize…", "", Command::ResizeImages)
+                .item("file-image", "Convert…", "", Command::ConvertImages)
+                .item("eraser", "Strip Metadata", "", Command::ImageOp(ImageOp::StripMetadata));
+        }
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {
@@ -1094,6 +1124,13 @@ impl App {
     }
 
     fn grid_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let big = self.settings.gallery;
+        ui.ctx().data_mut(|d| d.insert_temp(gallery_id(), big));
+        self.thumbs.set_size(if big {
+            crate::thumbs::GALLERY_SIZE
+        } else {
+            crate::thumbs::SIZE
+        });
         let width = ui.available_width();
         let per_row = ((width / (tile(ui.ctx()).x + 8.0)).floor() as usize).max(1);
         ui.ctx()
@@ -1181,8 +1218,14 @@ impl App {
                 Color32::from_rgb(r, g, b),
             );
         }
-        let icon_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0));
-        let thumb = if ferret_core::preview::is_image(&entry.path) {
+        let big = gallery(ui.ctx());
+        let icon_rect = if big {
+            Rect::from_min_size(rect.min + vec2(8.0, 8.0), Vec2::splat(rect.width() - 16.0))
+        } else {
+            Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0))
+        };
+        let icon_side = if big { 96.0 } else { 48.0 };
+        let thumb = if ferret_core::media::has_thumbnail(&entry.path) {
             self.thumbs.get(&entry.path)
         } else {
             None
@@ -1200,10 +1243,13 @@ impl App {
             ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
             ui.painter()
                 .rect_stroke(frame, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
-        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 48.0) {
+            if ferret_core::media::is_video(&entry.path) {
+                paint_video_marks(ui, r, self.thumbs.duration(&entry.path));
+            }
+        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
             ui.painter().image(
                 tex.id(),
-                Rect::from_center_size(icon_rect.center(), Vec2::splat(48.0)),
+                Rect::from_center_size(icon_rect.center(), Vec2::splat(icon_side)),
                 crisol::FULL_UV,
                 Color32::WHITE,
             );
@@ -1229,8 +1275,13 @@ impl App {
                 .rect_stroke(pill, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             ui.painter().galley(pill.min + vec2(4.0, 1.5), galley, t.text_muted);
         }
+        let name_top = if big {
+            icon_rect.bottom() + 6.0
+        } else {
+            rect.top() + 80.0
+        };
         let name_rect = Rect::from_min_max(
-            pos2(rect.left() + 4.0, rect.top() + 80.0),
+            pos2(rect.left() + 4.0, name_top),
             pos2(rect.right() - 4.0, rect.bottom() - 2.0),
         );
         if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
@@ -1498,6 +1549,37 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
         out.push((label, acc.clone()));
     }
     out
+}
+
+/// A play glyph in the middle of a video thumbnail and its length in the corner.
+fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
+    let p = ui.painter();
+    let c = r.center();
+    let radius = (r.width().min(r.height()) * 0.2).clamp(9.0, 26.0);
+    p.circle_filled(c, radius, Color32::from_black_alpha(140));
+    let s = radius * 0.5;
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            pos2(c.x - s * 0.7, c.y - s),
+            pos2(c.x + s, c.y),
+            pos2(c.x - s * 0.7, c.y + s),
+        ],
+        Color32::WHITE,
+        egui::Stroke::NONE,
+    ));
+    if let Some(d) = duration {
+        let galley = p.layout_no_wrap(
+            ferret_core::media::format_duration(d),
+            crate::fonts::proportional(ui.ctx(), 9.5),
+            Color32::WHITE,
+        );
+        let badge = Rect::from_min_size(
+            pos2(r.right() - galley.size().x - 8.0, r.bottom() - galley.size().y - 6.0),
+            galley.size() + vec2(6.0, 3.0),
+        );
+        p.rect_filled(badge, 3, Color32::from_black_alpha(170));
+        p.galley(badge.min + vec2(3.0, 1.5), galley, Color32::WHITE);
+    }
 }
 
 #[cfg(test)]

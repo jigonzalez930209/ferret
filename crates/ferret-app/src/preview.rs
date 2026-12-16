@@ -44,6 +44,8 @@ pub enum Body {
 pub struct Loaded {
     pub props: Properties,
     pub body: Result<Body, String>,
+    /// EXIF of a photo, or streams and tags of an audio / video file.
+    pub media: Option<ferret_core::media::MediaInfo>,
 }
 
 struct CachedPreview {
@@ -127,6 +129,45 @@ impl PreviewState {
     }
 }
 
+/// Frames of an animated GIF or WebP (None for still pictures).
+fn animated_frames(path: &Path) -> Option<Vec<DecodedFrame>> {
+    use image::AnimationDecoder;
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let frames = match ext.as_str() {
+        "gif" => image::codecs::gif::GifDecoder::new(file).ok()?.into_frames(),
+        "webp" => {
+            let d = image::codecs::webp::WebPDecoder::new(file).ok()?;
+            if !d.has_animation() {
+                return None;
+            }
+            d.into_frames()
+        }
+        _ => return None,
+    };
+    let out: Vec<DecodedFrame> = frames
+        .take(MAX_PLUGIN_FRAMES)
+        .filter_map(Result::ok)
+        .map(|f| {
+            let (n, d) = f.delay().numer_denom_ms();
+            let delay_ms = (n / d.max(1)).max(20);
+            let mut img = f.into_buffer();
+            if img.width() > 600 || img.height() > 600 {
+                img = image::imageops::thumbnail(&img, 600, 600 * img.height() / img.width().max(1));
+            }
+            let (width, height) = img.dimensions();
+            DecodedFrame {
+                rgba: img.into_raw(),
+                width,
+                height,
+                delay_ms,
+                label: None,
+            }
+        })
+        .collect();
+    (out.len() > 1).then_some(out)
+}
+
 fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
     frames
         .into_iter()
@@ -168,7 +209,24 @@ fn load(
             .map(Body::Core)
             .map_err(|e| e.to_string()),
     };
-    Some(Loaded { props, body })
+    let body = match body {
+        // Animated GIF / WebP play like a plugin's frames.
+        Ok(Body::Core(Preview::Image(_))) if !props.is_dir => match animated_frames(&path) {
+            Some(frames) => Ok(Body::Plugin {
+                name: "Animation".into(),
+                text: String::new(),
+                blocks: Vec::new(),
+                frames,
+                total_pages: None,
+            }),
+            None => body,
+        },
+        other => other,
+    };
+    let media = (!props.is_dir && (ferret_core::media::has_thumbnail(&path) || ferret_core::media::is_audio(&path)))
+        .then(|| ferret_core::media::info(&path).ok())
+        .flatten();
+    Some(Loaded { props, body, media })
 }
 
 impl App {
@@ -271,6 +329,17 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// The previewed picture's texture (a still image or an animation's current frame).
+    pub fn preview_texture(&self) -> Option<TextureHandle> {
+        self.preview.texture.clone().or_else(|| {
+            let i = self
+                .preview
+                .frame_index
+                .min(self.preview.plugin_textures.len().saturating_sub(1));
+            self.preview.plugin_textures.get(i).map(|(t, _, _)| t.clone())
+        })
     }
 
     /// Loads the current file again with new options.
@@ -509,79 +578,86 @@ impl App {
                 } else {
                     egui::ScrollArea::both()
                 };
-                scroll.auto_shrink([false, false]).show(ui, |ui| match &loaded.body {
-                    Err(e) => {
-                        ui.label(RichText::new(e).color(t.text_muted));
-                    }
-                    Ok(Body::Plugin {
-                        name,
-                        text,
-                        blocks,
-                        total_pages,
-                        ..
-                    }) => {
-                        ui.label(
-                            RichText::new(format!("via {name}"))
-                                .size(crate::fonts::size(ui.ctx(), 11.0))
-                                .color(t.text_muted),
-                        );
-                        ui.add_space(4.0);
-                        show_plugin_frames(
-                            ui,
-                            &self.preview.plugin_textures,
-                            &mut self.preview.frame_index,
-                            FrameDisplayOpts {
-                                anim_started: self.preview.anim_started,
-                                total_pages: *total_pages,
-                                paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
-                                zoom: self.preview.zoom,
-                                muted: t.text_muted,
-                            },
-                        );
-                        if !blocks.is_empty() {
-                            show_plugin_blocks(ui, blocks, &t);
-                        } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
-                            ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                scroll.auto_shrink([false, false]).show(ui, |ui| {
+                    match &loaded.body {
+                        Err(e) => {
+                            ui.label(RichText::new(e).color(t.text_muted));
                         }
-                    }
-                    Ok(Body::Core(Preview::Folder { items, entries })) => {
-                        action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
-                    }
-                    Ok(Body::Core(Preview::Text {
-                        language,
-                        lines,
-                        truncated,
-                    })) => {
-                        let tools = &mut self.preview_tools;
-                        let found = tools
-                            .search
-                            .as_deref()
-                            .map(|q| crate::preview_tools::matches(lines, q))
-                            .unwrap_or_default();
-                        let current = found
-                            .get(tools.search_index.min(found.len().saturating_sub(1)))
-                            .copied();
-                        let query = tools.search.clone();
-                        if crate::preview_tools::text_body(
-                            ui,
+                        Ok(Body::Plugin {
+                            name,
+                            text,
+                            blocks,
+                            total_pages,
+                            ..
+                        }) => {
+                            if name != "Animation" {
+                                ui.label(
+                                    RichText::new(format!("via {name}"))
+                                        .size(crate::fonts::size(ui.ctx(), 11.0))
+                                        .color(t.text_muted),
+                                );
+                                ui.add_space(4.0);
+                            }
+                            show_plugin_frames(
+                                ui,
+                                &self.preview.plugin_textures,
+                                &mut self.preview.frame_index,
+                                FrameDisplayOpts {
+                                    anim_started: self.preview.anim_started,
+                                    total_pages: *total_pages,
+                                    paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
+                                    zoom: self.preview.zoom,
+                                    muted: t.text_muted,
+                                },
+                            );
+                            if !blocks.is_empty() {
+                                show_plugin_blocks(ui, blocks, &t);
+                            } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
+                                ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                            }
+                        }
+                        Ok(Body::Core(Preview::Folder { items, entries })) => {
+                            action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
+                        }
+                        Ok(Body::Core(Preview::Text {
                             language,
                             lines,
-                            *truncated,
-                            query.as_deref(),
-                            current,
-                            &mut tools.scroll_to_line,
-                        ) {
-                            reload = Some(preview::LoadOptions {
-                                text_limit: self.preview.opts.text_limit.saturating_mul(4),
-                                ..self.preview.opts
-                            });
+                            truncated,
+                        })) => {
+                            let tools = &mut self.preview_tools;
+                            let found = tools
+                                .search
+                                .as_deref()
+                                .map(|q| crate::preview_tools::matches(lines, q))
+                                .unwrap_or_default();
+                            let current = found
+                                .get(tools.search_index.min(found.len().saturating_sub(1)))
+                                .copied();
+                            let query = tools.search.clone();
+                            if crate::preview_tools::text_body(
+                                ui,
+                                language,
+                                lines,
+                                *truncated,
+                                query.as_deref(),
+                                current,
+                                &mut tools.scroll_to_line,
+                            ) {
+                                reload = Some(preview::LoadOptions {
+                                    text_limit: self.preview.opts.text_limit.saturating_mul(4),
+                                    ..self.preview.opts
+                                });
+                            }
+                        }
+                        Ok(Body::Core(Preview::Binary { size, .. })) => {
+                            crate::preview_tools::hex_view(ui, &mut self.preview_tools, &loaded.props.path, *size);
+                        }
+                        Ok(Body::Core(body)) => {
+                            show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
                         }
                     }
-                    Ok(Body::Core(Preview::Binary { size, .. })) => {
-                        crate::preview_tools::hex_view(ui, &mut self.preview_tools, &loaded.props.path, *size);
-                    }
-                    Ok(Body::Core(body)) => {
-                        show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
+                    if let Some(info) = &loaded.media {
+                        media_details(ui, info);
                     }
                 });
             });
@@ -744,7 +820,7 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             ui.label(RichText::new("Binary file").color(muted));
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
-        Preview::Folder { .. } => {}
+        Preview::Folder { .. } | Preview::Audio => {}
     }
 }
 
@@ -1063,7 +1139,7 @@ fn extract_copyable_text(body: &Body) -> Option<String> {
 impl App {
     pub fn ui_preview_lightbox(&mut self, ctx: &egui::Context) -> Vec<Command> {
         let mut commands = Vec::new();
-        if !self.preview.lightbox_open {
+        if !self.preview.lightbox_open || self.ui_image_lightbox(ctx) {
             return commands;
         }
         let Some(loaded) = self.preview.loaded.clone() else {
@@ -1149,6 +1225,47 @@ impl App {
         }
         commands
     }
+}
+
+/// EXIF or stream details under the preview, with Copy all and a map link for GPS.
+fn media_details(ui: &mut egui::Ui, info: &ferret_core::media::MediaInfo) {
+    let t = theme::current(ui.ctx());
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Details").strong());
+        if ui.small_button("Copy all").clicked() {
+            ui.ctx().copy_text(info.to_text());
+        }
+        if let Some(url) = info.map_link()
+            && ui.small_button("Open map").on_hover_text(&url).clicked()
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+    });
+    let mut section = "";
+    egui::Grid::new("media-details")
+        .num_columns(2)
+        .spacing([10.0, 2.0])
+        .show(ui, |ui| {
+            for (s, k, v) in &info.rows {
+                if s != section {
+                    section = s;
+                    ui.label(
+                        RichText::new(s)
+                            .color(t.accent)
+                            .size(crate::fonts::size(ui.ctx(), 11.0)),
+                    );
+                    ui.end_row();
+                }
+                ui.label(
+                    RichText::new(k)
+                        .color(t.text_muted)
+                        .size(crate::fonts::size(ui.ctx(), 11.0)),
+                );
+                ui.label(RichText::new(v).size(crate::fonts::size(ui.ctx(), 11.5)));
+                ui.end_row();
+            }
+        });
 }
 
 enum PreviewAction {
@@ -1318,6 +1435,7 @@ mod tests {
                 lines: Vec::new(),
                 truncated: false,
             })),
+            media: None,
         };
         state.insert_cache(file.clone(), true, props.modified, loaded);
         assert!(state.take_cached(&file, true, props.modified).is_some());

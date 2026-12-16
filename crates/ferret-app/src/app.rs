@@ -37,6 +37,8 @@ pub enum PromptKind {
     MoveTo,
     ExtractTo,
     ArchivePassword,
+    ResizeImages,
+    ConvertImages,
 }
 
 pub struct Prompt {
@@ -119,6 +121,8 @@ pub struct App {
     pub last_eject: Option<PathBuf>,
     pub archives: crate::archive_ui::ArchiveState,
     pub preview_tools: crate::preview_tools::PreviewTools,
+    pub lightbox: crate::lightbox::Lightbox,
+    pub image_jobs: Vec<crate::media_ui::ImageBatch>,
     /// The last archive action started (tests check it; nothing runs under test).
     pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
     pub last_compress: Option<PathBuf>,
@@ -198,6 +202,15 @@ impl App {
             config_dir.as_ref().map(|d| d.join("folder-sizes.redb"))
         };
         let sizes = crate::sizes::Sizes::start(index_path, waker.clone());
+        let thumb_dir = if suppress_window_spawn {
+            config_dir.as_ref().map(|d| d.join("thumbnails"))
+        } else {
+            ferret_core::thumbcache::ThumbCache::default_dir()
+        };
+        let thumb_disk = ferret_core::thumbcache::ThumbCache::new(
+            thumb_dir.unwrap_or_else(|| std::env::temp_dir().join("ferret-thumbnails")),
+            settings.thumb_cache_mb,
+        );
         let dnd_bus_dir = config_dir.as_ref().map(|d| d.join("dnd"));
         let dnd = crate::dnd::DndState::new(dnd_bus_dir, !suppress_window_spawn, waker.clone());
         let mut app = Self {
@@ -219,7 +232,7 @@ impl App {
             selected_device: None,
             clipboard: None,
             preview: PreviewState::default(),
-            thumbs: Thumbs::new(waker),
+            thumbs: Thumbs::new(waker, thumb_disk),
             details: None,
             copies: Vec::new(),
             prompt: None,
@@ -252,6 +265,8 @@ impl App {
             last_eject: None,
             archives: Default::default(),
             preview_tools: Default::default(),
+            lightbox: Default::default(),
+            image_jobs: Vec::new(),
             last_archive_action: None,
             last_compress: None,
             last_mount: None,
@@ -946,6 +961,16 @@ impl App {
             Command::ExtractTo => self.extract_to_prompt(),
             Command::CompressTo => self.open_compress(),
             Command::TestArchive => self.test_archives(),
+            Command::ImageOp(op) => self.run_image_op(op),
+            Command::ResizeImages => self.resize_images_prompt(),
+            Command::ConvertImages => self.convert_images_prompt(),
+            Command::ToggleGallery => {
+                self.settings.gallery = !self.settings.gallery;
+                if self.settings.gallery && self.tab().view != ViewMode::Grid {
+                    self.handle(ctx, Command::SetView(ViewMode::Grid));
+                }
+                self.save_settings();
+            }
             Command::CopyText(text) => {
                 ctx.copy_text(text.clone());
                 self.toasts.info(format!("Copied {text}"));
@@ -1407,6 +1432,8 @@ impl App {
         match prompt.kind {
             PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
             PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
+            PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
+            PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
             _ => {}
         }
         let Some(dir) = self.current_dir() else { return };
@@ -1434,7 +1461,10 @@ impl App {
                     }
                 });
             }
-            PromptKind::ExtractTo | PromptKind::ArchivePassword => {}
+            PromptKind::ExtractTo
+            | PromptKind::ArchivePassword
+            | PromptKind::ResizeImages
+            | PromptKind::ConvertImages => {}
             PromptKind::CopyTo | PromptKind::MoveTo => {
                 let dest = PathBuf::from(&text);
                 if !dest.is_dir() {
@@ -1531,6 +1561,7 @@ impl App {
             self.volumes = v;
         }
         self.poll_archives();
+        self.poll_image_jobs();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {
@@ -1654,6 +1685,9 @@ impl App {
             if let Some(pressed) = pressed {
                 ctx.data_mut(|d| d.insert_temp(capture_id.with("key"), pressed));
             }
+            return;
+        }
+        if self.lightbox_keys(ctx) {
             return;
         }
         let modal =

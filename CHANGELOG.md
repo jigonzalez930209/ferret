@@ -6,6 +6,19 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+### Added
+
+- **Video thumbnails**: grid tiles and the previewer show a frame of videos (through `ffmpegthumbnailer` or `ffmpeg` when installed) with a play glyph and the video's length.
+- **Saved thumbnails**: thumbnails are kept on disk between runs, keyed by path, modification time and size; least-recently-used ones are dropped past the limit (Settings -> General -> Pictures & video, default 512 MB, with a Clear button).
+- **Media details**: the previewer lists a photo's EXIF (camera, lens, exposure, date, GPS with an "Open map" link) and an audio or video file's container, duration, bit rate, tags and streams (through `ffprobe`), with "Copy all".
+- **Image quick actions**: Rotate Right / Left, Flip, Strip Metadata (in place), Resize… (new `name-1920px` files) and Convert… (PNG, JPEG, WebP, BMP, TIFF, GIF; originals kept) on the selected images, from the context menu or the palette, as one batch with a progress card that can be stopped.
+- **Lightbox 2.0**: Shift+Space on a picture or video opens a full-window viewer at full resolution: Left / Right (or the side arrows) browse the folder's pictures, wheel zoom, drag to pan, double-click for 100 %, F fit / fill, S slideshow (seconds per picture in Settings), Esc closes.
+- **HEIC / AVIF / JPEG XL** previews and thumbnails through `ffmpeg` when it was built with those decoders.
+- **Gallery view**: a large-thumbnail Grid mode for photo folders (palette "Toggle Gallery", or Settings).
+- **Animated GIF and WebP** play in the previewer.
+
 ## [0.12.0] - 2026-12-16
 
 ### Added

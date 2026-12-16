@@ -36,6 +36,8 @@ lzma-rust2.workspace = true
 ruzstd.workspace = true
 sevenz-rust2.workspace = true
 similar.workspace = true
+kamadak-exif.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 zip.workspace = true

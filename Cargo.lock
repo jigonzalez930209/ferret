@@ -1689,7 +1689,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferret-app"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-core",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "bzip2",
@@ -1734,6 +1734,7 @@ dependencies = [
  "flate2",
  "image",
  "jiff",
+ "kamadak-exif",
  "log",
  "lzma-rust2 0.26.1",
  "mime_guess",
@@ -1742,6 +1743,7 @@ dependencies = [
  "regex",
  "ruzstd",
  "serde",
+ "serde_json",
  "sevenz-rust2",
  "sha2",
  "similar",
@@ -1757,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -1766,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -2724,6 +2726,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kamadak-exif"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8772c92c0f41c4a672cbdee6728253e5ae8fcc1c5eb5c6c676579565684bbf68"
+dependencies = [
+ "mutate_once",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2940,6 +2951,12 @@ dependencies = [
  "num-traits",
  "pxfm",
 ]
+
+[[package]]
+name = "mutate_once"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "naga"

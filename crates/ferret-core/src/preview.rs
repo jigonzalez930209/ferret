@@ -37,7 +37,7 @@ pub enum MdBlock {
     Rule,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -76,6 +76,8 @@ pub enum Preview {
         items: u64,
         entries: Vec<FolderEntry>,
     },
+    /// An audio file: its details are shown instead of its bytes.
+    Audio,
 }
 
 fn syntaxes() -> &'static SyntaxSet {
@@ -207,6 +209,14 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
             return Err(Error::Invalid("image too large to preview".into()));
         }
         return thumbnail(path, max_image).map(Preview::Image);
+    }
+    if crate::media::is_audio(path) {
+        return Ok(Preview::Audio);
+    }
+    if crate::media::is_video(path) || crate::media::is_ffmpeg_image(path) {
+        return crate::media::ffmpeg_frame(path, max_image)
+            .map(Preview::Image)
+            .map_err(Error::Invalid);
     }
     let mut file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
     let limit = opts.text_limit.max(4096);

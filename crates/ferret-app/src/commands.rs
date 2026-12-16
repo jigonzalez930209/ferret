@@ -46,6 +46,12 @@ pub enum Command {
     TestArchive,
     /// Line diff of the two selected files.
     CompareFiles,
+    /// Rotate / flip / strip metadata of the selected images.
+    ImageOp(ferret_core::image_ops::ImageOp),
+    ResizeImages,
+    ConvertImages,
+    /// Large thumbnails in Grid view.
+    ToggleGallery,
     CloseTab(usize),
     CloseCurrentTab,
     /// Pins or unpins the current tab.

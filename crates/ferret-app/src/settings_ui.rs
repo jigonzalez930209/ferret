@@ -849,6 +849,7 @@ impl App {
                 changed = true;
             }
         });
+        changed |= self.media_section(ui);
         if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
             ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
@@ -875,6 +876,79 @@ impl App {
 }
 
 impl App {
+    /// Pictures & video: gallery, saved thumbnails, slideshow, ffmpeg status.
+    fn media_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let t = theme::current(ui.ctx());
+        let mut changed = false;
+        ui.add_space(10.0);
+        Label::new("Pictures & video").size(Size::Sm).tone(Tone::Muted).show(ui);
+        if Switch::new(&mut self.settings.gallery)
+            .label("Gallery: large thumbnails in Grid view")
+            .show(ui)
+        {
+            changed = true;
+        }
+        ui.horizontal(|ui| {
+            ui.label("Saved thumbnails up to");
+            let r = ui.add(
+                egui::DragValue::new(&mut self.settings.thumb_cache_mb)
+                    .range(0..=8192)
+                    .speed(16)
+                    .suffix(" MB"),
+            );
+            if r.changed() {
+                self.thumbs.set_disk_limit(self.settings.thumb_cache_mb);
+                changed = true;
+            }
+            // Measured at most every two seconds: the folder may hold thousands of files.
+            let id = egui::Id::unique("thumb-disk-size");
+            let now = ui.input(|i| i.time);
+            let used = match ui.ctx().data(|d| d.get_temp::<(f64, u64)>(id)) {
+                Some((at, bytes)) if now - at < 2.0 => bytes,
+                _ => {
+                    let bytes = self.thumbs.disk_size();
+                    ui.ctx().data_mut(|d| d.insert_temp(id, (now, bytes)));
+                    bytes
+                }
+            };
+            ui.label(RichText::new(format!("({} used)", ferret_core::format::size(used))).color(t.text_muted));
+            if Button::new("Clear")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                match self.thumbs.clear_disk() {
+                    Ok(()) => self.toasts.success("Saved thumbnails cleared"),
+                    Err(e) => self.toasts.error(format!("Cannot clear thumbnails: {e}")),
+                };
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Slideshow: each picture for");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.slideshow_secs)
+                        .range(1..=60)
+                        .suffix(" s"),
+                )
+                .changed();
+        });
+        let (msg, color) = if ferret_core::media::has_tool("ffmpeg") {
+            (
+                "ffmpeg found: video thumbnails, HEIC / AVIF and media details are on.",
+                t.text_muted,
+            )
+        } else {
+            (
+                "Install ffmpeg for video thumbnails, HEIC / AVIF and media details.",
+                t.warning,
+            )
+        };
+        ui.label(RichText::new(msg).color(color).size(crate::fonts::size(ui.ctx(), 11.5)));
+        changed
+    }
+
     /// Search, rebind (click the key, then press the new one) and reset shortcuts.
     fn page_shortcuts(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());

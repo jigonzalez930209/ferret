@@ -195,6 +195,12 @@ pub struct Settings {
     pub show_hidden: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
     pub browse_archives: bool,
+    /// Large thumbnails in Grid view (a photo gallery).
+    pub gallery: bool,
+    /// Disk space for saved thumbnails, in MB (0 = none are saved).
+    pub thumb_cache_mb: u32,
+    /// Seconds per picture in the lightbox slideshow.
+    pub slideshow_secs: u8,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -281,6 +287,9 @@ impl Default for Settings {
             ui_scale: 100,
             show_hidden: false,
             browse_archives: true,
+            gallery: false,
+            thumb_cache_mb: 512,
+            slideshow_secs: 4,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,
