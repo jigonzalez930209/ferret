@@ -3,6 +3,13 @@
 This walk-through builds **Line count**: an action that counts the lines of the
 selected files.
 
+> Prefer to start from working code? Copy a template from `plugins/templates`
+> (`python`, `javascript` or `rust`). Each has:
+> - a batch action that also appears as a toolbar button;
+> - a previewer;
+> - a My PC widget;
+> - the `write` permission request.
+
 ## 1. The folder
 
 ```

@@ -25,6 +25,7 @@ pub mod props;
 pub mod query;
 pub mod remote;
 pub mod rename;
+pub mod rules;
 pub mod search;
 pub mod settings;
 pub mod theme_file;

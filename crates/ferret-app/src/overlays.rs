@@ -22,6 +22,9 @@ impl App {
         commands.extend(self.ui_preview_lightbox(&ctx));
         commands.extend(self.ui_cleanup(&ctx));
         self.ui_connect(&ctx);
+        commands.extend(self.ui_plugin_consent(&ctx));
+        self.ui_batch(&ctx);
+        commands.extend(self.ui_automation(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
@@ -228,6 +231,11 @@ impl App {
                 "Connect to Server… (SFTP, SMB, WebDAV, FTP)",
                 "",
                 Command::ConnectServer(None),
+            ),
+            (
+                "Automation Rules… (organize Downloads, auto-extract)",
+                "",
+                Command::AutomationRules,
             ),
             ("Find Duplicate Files…", "", Command::Cleanup(CleanupTab::Duplicates)),
             ("Find Similar Pictures…", "", Command::Cleanup(CleanupTab::Similar)),

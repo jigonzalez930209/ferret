@@ -266,6 +266,11 @@ impl App {
                 {
                     commands.push(Command::NewFolder);
                 }
+                for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
+                    if IconButton::new(&icon, &title).show(ui, &mut self.icons).clicked() {
+                        commands.push(Command::RunPluginAction { plugin, action });
+                    }
+                }
                 let view = self.tab().view;
                 for (mode, icon, tip) in tb
                     .view_switcher

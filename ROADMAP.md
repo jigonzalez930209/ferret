@@ -356,16 +356,19 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Format / rename volume** (guarded, platform tools).
 
 ### `v0.18.0` — Plugin Ecosystem 2.0 & Automation
-- [ ] **Plugin API v2**: versioned JSON-RPC with capability negotiation.
-- [ ] **Context-menu actions** with file-type filters.
+> Shipped; still open: the sandbox needs Linux and bubblewrap (elsewhere plugins run unconfined, and Settings says so); the exec permission is asked for but not enforced; plugins cannot add sidebar items yet; marketplace updates, signatures and ratings are still to do (downloads are already checked against their SHA-256).
+- [x] **Plugin API v2**: versioned JSON-RPC with capability negotiation.
+- [x] **Context-menu actions** with file-type filters.
 - [ ] **Toolbar, sidebar and My PC widgets** provided by plugins.
-- [ ] **Batch processor plugins** over selections with progress.
-- [ ] **Permissions model**: read, write, network, exec; prompt on first use; revoke in `Settings → Plugins`.
-- [ ] **Sandbox**: process isolation and resource limits.
+  - [x] Toolbar buttons (`toolbar = true`)
+  - [x] My PC widgets (`widget/render`)
+- [x] **Batch processor plugins** over selections with progress.
+- [x] **Permissions model**: read, write, network, exec; prompt on first use; revoke in `Settings → Plugins`.
+- [x] **Sandbox**: process isolation and resource limits.
 - [ ] **Marketplace upgrades**: updates, signatures, ratings.
-- [ ] **Automation rules engine**: trigger → condition → action.
-- [ ] **Watch-folder rules**: auto-organize Downloads, auto-extract, with dry-run preview and logs with undo.
-- [ ] **Plugin SDK**: templates in Rust, Python and JS plus docs.
+- [x] **Automation rules engine**: trigger → condition → action.
+- [x] **Watch-folder rules**: auto-organize Downloads, auto-extract, with dry-run preview and logs with undo.
+- [x] **Plugin SDK**: templates in Rust, Python and JS plus docs.
 
 ### `v0.19.0` — Performance, Accessibility & Multi-Window
 - [ ] **Usability study pass**: scripted tasks with first-time users on each platform; fix every blocker found.

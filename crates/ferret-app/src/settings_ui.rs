@@ -364,6 +364,21 @@ impl App {
                     .size(crate::fonts::size(ui.ctx(), 11.5))
                     .color(t.text_muted),
                 );
+                let available = ferret_plugins::sandbox::available();
+                let mut sandbox = self.settings.plugin_sandbox;
+                let label = if available {
+                    "Run plugins in a sandbox (read-only files, no internet unless allowed)"
+                } else {
+                    "Run plugins in a sandbox (needs bubblewrap, not found)"
+                };
+                if ui
+                    .add_enabled(available, egui::Checkbox::new(&mut sandbox, label))
+                    .changed()
+                {
+                    self.settings.plugin_sandbox = sandbox;
+                    self.save_settings();
+                    self.apply_plugin_policies();
+                }
                 ui.add_space(6.0);
                 if self.plugins.is_empty() {
                     ui.label(
@@ -374,6 +389,7 @@ impl App {
                 let plugins = self.plugins.clone();
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;
+                let mut grant_change: Option<(String, Vec<ferret_plugins::Permission>)> = None;
                 for p in &plugins {
                     let m = &p.manifest;
                     let removable = is_user_installed(p);
@@ -431,9 +447,55 @@ impl App {
                                         .color(t.text_muted),
                                 );
                             }
+                            let asked = m.consent_needed();
+                            if !asked.is_empty() {
+                                let decided = self.settings.plugin_grants.get(&m.id).cloned();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(if decided.is_some() {
+                                            "Allowed to:"
+                                        } else {
+                                            "Will ask to:"
+                                        })
+                                        .size(crate::fonts::size(ui.ctx(), 11.5))
+                                        .color(t.text_muted),
+                                    );
+                                    for perm in &asked {
+                                        let name = crate::plugin_v2::permission_name(*perm);
+                                        let mut on = decided.as_ref().is_some_and(|d| d.iter().any(|g| g == name));
+                                        if ui.checkbox(&mut on, perm.describe()).changed() {
+                                            let mut now: Vec<ferret_plugins::Permission> = asked
+                                                .iter()
+                                                .copied()
+                                                .filter(|p| {
+                                                    decided.as_ref().is_some_and(|d| {
+                                                        d.iter().any(|g| g == crate::plugin_v2::permission_name(*p))
+                                                    })
+                                                })
+                                                .collect();
+                                            if on {
+                                                now.push(*perm);
+                                            } else {
+                                                now.retain(|p| p != perm);
+                                            }
+                                            grant_change = Some((m.id.clone(), now));
+                                        }
+                                    }
+                                });
+                            }
                             let mut points = Vec::new();
                             for a in &m.actions {
-                                points.push(format!("menu: {}", a.title));
+                                let mut s = format!("menu: {}", a.title);
+                                if a.toolbar {
+                                    s.push_str(" (toolbar)");
+                                }
+                                if a.batch {
+                                    s.push_str(" (batch)");
+                                }
+                                points.push(s);
+                            }
+                            for w in &m.widgets {
+                                points.push(format!("widget: {}", w.title));
                             }
                             for pv in &m.previewers {
                                 points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
@@ -461,6 +523,9 @@ impl App {
                             .color(t.danger)
                             .size(crate::fonts::size(ui.ctx(), 11.5)),
                     );
+                }
+                if let Some((id, granted)) = grant_change {
+                    self.set_plugin_grants(&id, &granted);
                 }
                 if changed {
                     self.save_settings();

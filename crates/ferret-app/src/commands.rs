@@ -65,6 +65,8 @@ pub enum Command {
     /// Disconnects the server at this address.
     DisconnectServer(String),
     RemoveProfile(usize),
+    /// The Automation Rules window.
+    AutomationRules,
     /// The Clean Up window on one of its tabs.
     Cleanup(crate::cleanup_ui::CleanupTab),
     CloseTab(usize),

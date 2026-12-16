@@ -222,6 +222,14 @@ pub struct Settings {
     pub cleanup_reminder_days: u16,
     /// When Clean Up was last opened (seconds since 1970).
     pub last_cleanup: u64,
+    /// Run plugins confined (bubblewrap on Linux) when possible.
+    pub plugin_sandbox: bool,
+    /// Memory cap for sandboxed plugins, in MB.
+    pub plugin_memory_mb: u64,
+    /// Permissions answered per plugin id (present = the user was asked).
+    pub plugin_grants: std::collections::BTreeMap<String, Vec<String>>,
+    /// Automation rules.
+    pub rules: Vec<crate::rules::Rule>,
     /// A toast when a drive or phone is plugged in.
     pub notify_devices: bool,
     /// Saved server connections (no passwords).
@@ -325,6 +333,10 @@ impl Default for Settings {
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
             last_cleanup: 0,
+            plugin_sandbox: true,
+            plugin_memory_mb: 4096,
+            plugin_grants: Default::default(),
+            rules: Vec::new(),
             notify_devices: true,
             remote_profiles: Vec::new(),
             discover_servers: true,

@@ -1,0 +1,375 @@
+//! Plugin API 2 in the app: sandbox policies and consent, toolbar buttons, batch
+//! actions with progress, and My PC widgets.
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, RichText};
+use crisol::theme;
+use ferret_core::worker::{self, Job};
+use ferret_plugins::{Permission, Plugin, Response, sandbox};
+
+use crate::app::App;
+use crate::commands::Command;
+
+/// The name a permission is saved under.
+pub fn permission_name(p: Permission) -> &'static str {
+    match p {
+        Permission::Read => "read",
+        Permission::Write => "write",
+        Permission::Network => "network",
+        Permission::Exec => "exec",
+    }
+}
+
+fn permission_from(name: &str) -> Option<Permission> {
+    Permission::ALL.into_iter().find(|p| permission_name(*p) == name)
+}
+
+pub enum BatchMsg {
+    Progress(usize, String),
+    Done(Vec<String>),
+}
+
+/// A batch action running over a selection.
+pub struct Batch {
+    pub title: String,
+    pub total: usize,
+    pub done: usize,
+    pub current: String,
+    pub job: Job<BatchMsg>,
+}
+
+/// (plugin id, widget id) and what it answered.
+pub type WidgetResult = ((String, String), Result<Response, String>);
+
+/// The output of a widget, refreshed every minute while My PC is shown.
+#[derive(Default)]
+pub struct WidgetState {
+    pub results: BTreeMap<(String, String), Result<Response, String>>,
+    pub job: Option<Job<Vec<WidgetResult>>>,
+    pub loaded: Option<Instant>,
+}
+
+impl App {
+    /// Puts the user's choices (sandbox, grants, memory cap) on every plugin, so each
+    /// call made from a clone of it is confined as chosen.
+    pub fn apply_plugin_policies(&mut self) {
+        let confine = self.settings.plugin_sandbox && sandbox::available();
+        for p in &mut self.plugins {
+            let granted = self
+                .settings
+                .plugin_grants
+                .get(&p.manifest.id)
+                .map(|names| {
+                    names
+                        .iter()
+                        .filter_map(|n| permission_from(n))
+                        // Only what the plugin asked for.
+                        .filter(|perm| p.manifest.permissions.contains(perm))
+                        .collect()
+                })
+                .unwrap_or_default();
+            p.policy = sandbox::Policy {
+                sandbox: confine,
+                granted,
+                memory_mb: self.settings.plugin_memory_mb,
+            };
+        }
+    }
+
+    /// Whether the user still has to answer for this plugin's permissions.
+    pub fn needs_consent(&self, plugin: &Plugin) -> bool {
+        !plugin.manifest.consent_needed().is_empty() && !self.settings.plugin_grants.contains_key(&plugin.manifest.id)
+    }
+
+    pub fn set_plugin_grants(&mut self, id: &str, granted: &[Permission]) {
+        self.settings.plugin_grants.insert(
+            id.to_owned(),
+            granted.iter().map(|p| permission_name(*p).to_owned()).collect(),
+        );
+        self.save_settings();
+        self.apply_plugin_policies();
+    }
+
+    /// "Plugin X wants to…": asked the first time an action needs more than reading.
+    pub fn ui_plugin_consent(&mut self, ctx: &egui::Context) -> Vec<Command> {
+        let mut commands = Vec::new();
+        let Some((id, action)) = self.plugin_consent.clone() else {
+            return commands;
+        };
+        let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == id).cloned() else {
+            self.plugin_consent = None;
+            return commands;
+        };
+        let asked = plugin.manifest.consent_needed();
+        let mut decision: Option<Vec<Permission>> = None;
+        egui::Window::new("Permission needed")
+            .id(egui::Id::unique("ferret-plugin-consent"))
+            .frame(crisol::dialog_frame(ctx))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                let t = theme::current(ui.ctx());
+                ui.label(format!("Before it runs, {} asks to:", plugin.manifest.name));
+                ui.add_space(4.0);
+                for p in &asked {
+                    ui.label(RichText::new(format!("• {}", p.describe())).strong());
+                }
+                ui.add_space(6.0);
+                let note = if self.settings.plugin_sandbox && sandbox::available() {
+                    "Without them it still runs, in a sandbox: it can read files but not change them or go online."
+                } else {
+                    "The sandbox is off or not available here, so the plugin is trusted either way."
+                };
+                ui.label(RichText::new(note).color(t.text_muted).size(11.5));
+                ui.label(
+                    RichText::new("You can change this later in Settings, under Plugins.")
+                        .color(t.text_muted)
+                        .size(11.5),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if Button::new("Allow").variant(ButtonVariant::Primary).show(ui).clicked() {
+                        decision = Some(asked.clone());
+                    }
+                    if Button::new("Don't allow")
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        decision = Some(Vec::new());
+                    }
+                });
+            });
+        if let Some(granted) = decision {
+            self.plugin_consent = None;
+            self.set_plugin_grants(&id, &granted);
+            commands.push(Command::RunPluginAction { plugin: id, action });
+        }
+        commands
+    }
+
+    /// Toolbar buttons of enabled plugins: (plugin, action, icon, title).
+    pub fn plugin_toolbar_buttons(&self) -> Vec<(String, String, String, String)> {
+        self.enabled_plugins()
+            .flat_map(|p| {
+                p.manifest.actions.iter().filter(|a| a.toolbar).map(|a| {
+                    (
+                        p.manifest.id.clone(),
+                        a.id.clone(),
+                        a.icon.clone().unwrap_or_else(|| "puzzle".into()),
+                        a.title.clone(),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Runs a batch action once per path, with progress and Cancel.
+    pub fn start_batch(&mut self, plugin: Plugin, action: String, paths: Vec<PathBuf>) {
+        let title = plugin
+            .manifest
+            .actions
+            .iter()
+            .find(|a| a.id == action)
+            .map_or_else(|| action.clone(), |a| a.title.clone());
+        let total = paths.len();
+        let job = worker::spawn("plugin-batch", self.waker.clone(), move |out, cancel| {
+            let mut errors = Vec::new();
+            for (i, path) in paths.iter().enumerate() {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                out.send(BatchMsg::Progress(i, name.clone()));
+                if let Err(e) = plugin.run_action(&action, std::slice::from_ref(path), Duration::from_secs(60)) {
+                    errors.push(format!("{name}: {e}"));
+                }
+            }
+            out.send(BatchMsg::Done(errors));
+        });
+        self.batch = Some(Batch {
+            title,
+            total,
+            done: 0,
+            current: String::new(),
+            job,
+        });
+    }
+
+    pub fn poll_batch(&mut self) {
+        let Some(b) = &mut self.batch else { return };
+        let mut finished = None;
+        for msg in b.job.drain() {
+            match msg {
+                BatchMsg::Progress(i, name) => {
+                    b.done = i;
+                    b.current = name;
+                }
+                BatchMsg::Done(errors) => finished = Some(errors),
+            }
+        }
+        if let Some(errors) = finished {
+            let title = b.title.clone();
+            let total = b.total;
+            let cancelled = b.job.cancel.is_cancelled();
+            self.batch = None;
+            let result = if errors.is_empty() && !cancelled {
+                Ok(format!("{title}: {} done", ferret_core::format::items(total as u64)))
+            } else if cancelled {
+                Ok(format!("{title}: stopped"))
+            } else {
+                Err(format!("{title}: {} failed. {}", errors.len(), errors.join("; ")))
+            };
+            self.toast_result(result);
+            self.reload_current();
+        }
+    }
+
+    pub fn ui_batch(&mut self, ctx: &egui::Context) {
+        let Some(b) = &self.batch else { return };
+        let mut cancel = false;
+        egui::Window::new(b.title.clone())
+            .id(egui::Id::unique("ferret-plugin-batch"))
+            .frame(crisol::dialog_frame(ctx))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -40.0])
+            .default_width(320.0)
+            .show(ctx, |ui| {
+                let t = theme::current(ui.ctx());
+                let frac = if b.total == 0 {
+                    1.0
+                } else {
+                    b.done as f32 / b.total as f32
+                };
+                ui.add(egui::ProgressBar::new(frac).desired_width(300.0));
+                ui.label(
+                    RichText::new(format!("{} of {} · {}", b.done + 1, b.total, b.current))
+                        .color(t.text_muted)
+                        .size(11.5),
+                );
+                if Button::new("Cancel")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        if cancel && let Some(b) = &self.batch {
+            b.job.cancel.cancel();
+        }
+        ctx.request_repaint_after(Duration::from_millis(150));
+    }
+
+    /// Asks every enabled plugin widget for its content (at most once a minute).
+    pub fn refresh_widgets(&mut self, force: bool) {
+        let w = &mut self.widgets;
+        if w.job.is_some() || (!force && w.loaded.is_some_and(|t| t.elapsed() < Duration::from_secs(60))) {
+            return;
+        }
+        let list: Vec<(Plugin, String)> = self
+            .enabled_plugins()
+            .flat_map(|p| p.manifest.widgets.iter().map(move |w| (p.clone(), w.id.clone())))
+            .collect();
+        if list.is_empty() {
+            return;
+        }
+        self.widgets.loaded = Some(Instant::now());
+        let dark = self.is_dark();
+        self.widgets.job = Some(worker::spawn("plugin-widgets", self.waker.clone(), move |out, _| {
+            let results = list
+                .into_iter()
+                .map(|(p, w)| {
+                    let r = p
+                        .render_widget(&w, dark, Duration::from_secs(10))
+                        .map_err(|e| e.to_string());
+                    ((p.manifest.id.clone(), w), r)
+                })
+                .collect();
+            out.send(results);
+        }));
+    }
+
+    pub fn poll_widgets(&mut self) {
+        if let Some(job) = &self.widgets.job
+            && let Some(results) = job.drain().pop()
+        {
+            self.widgets.results = results.into_iter().collect();
+            self.widgets.job = None;
+        }
+    }
+
+    /// My PC's "Widgets" section.
+    pub fn ui_widgets(&mut self, ui: &mut egui::Ui) {
+        let defs: Vec<(String, String, String, Option<String>)> = self
+            .enabled_plugins()
+            .flat_map(|p| {
+                p.manifest
+                    .widgets
+                    .iter()
+                    .map(move |w| (p.manifest.id.clone(), w.id.clone(), w.title.clone(), w.icon.clone()))
+            })
+            .collect();
+        if defs.is_empty() {
+            return;
+        }
+        self.refresh_widgets(false);
+        let t = theme::current(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            Label::new("WIDGETS").size(Size::Sm).tone(Tone::Muted).show(ui);
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(4.0);
+            for (plugin, widget, title, icon) in defs {
+                egui::Frame::new()
+                    .fill(t.surface_raised)
+                    .stroke(egui::Stroke::new(1.0, t.border))
+                    .corner_radius(crisol::style::get(ui.ctx()).container())
+                    .inner_margin(10)
+                    .show(ui, |ui| {
+                        ui.set_width(250.0);
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                                self.icons.paint(
+                                    ui,
+                                    icon.as_deref().unwrap_or("puzzle"),
+                                    rect.center(),
+                                    14.0,
+                                    t.accent,
+                                );
+                                ui.label(RichText::new(&title).strong());
+                            });
+                            match self.widgets.results.get(&(plugin.clone(), widget.clone())) {
+                                None => {
+                                    ui.spinner();
+                                }
+                                Some(Ok(r)) => {
+                                    if let Some(m) = &r.message {
+                                        ui.label(RichText::new(m).size(15.0));
+                                    }
+                                    if let Some(text) = &r.text {
+                                        ui.label(RichText::new(text).color(t.text_muted).size(11.5));
+                                    }
+                                }
+                                Some(Err(e)) => {
+                                    ui.label(RichText::new(e).color(t.danger).size(11.5));
+                                }
+                            }
+                        });
+                    });
+            }
+        });
+        ui.add_space(12.0);
+    }
+}

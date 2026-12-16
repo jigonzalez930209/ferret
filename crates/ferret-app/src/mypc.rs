@@ -249,6 +249,7 @@ impl App {
                     }
                 }
                 ui.add_space(12.0);
+                self.ui_widgets(ui);
                 self.ui_network_locations(ui, commands);
             });
     }

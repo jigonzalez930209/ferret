@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-16
+
+### Added
+
+- **Plugin API 2** (API 1 plugins keep working):
+  - Every request says what this Ferret can do. A plugin can `require` capabilities, and an older Ferret refuses it with a clear "update Ferret" instead of failing later.
+  - New in the manifest: permissions, toolbar buttons, batch actions and My PC widgets.
+- **Plugin sandbox** (Linux, with bubblewrap):
+  - Plugins read files but cannot change them, have no network, see a private `/tmp`, and have capped memory, file size and open files.
+  - Permissions they ask for (change files, use the internet) are asked once, the first time an action runs, and can be revoked in Settings → Plugins.
+- **Toolbar buttons and batch actions**: a plugin action can sit in the toolbar. With many files selected, a batch action runs once per file with a progress bar and Cancel.
+- **Widgets in My PC**: plugins can fill cards there, refreshed every minute.
+- **Automation Rules** (File menu or the palette): "when a file arrives in this folder, and it matches, do this".
+  - Conditions: type, name, kind, size and age.
+  - Actions: sort into folders by type, move, copy, extract archives, move to the trash, or run a plugin action.
+  - Preview shows exactly what would happen before anything moves. Watching rules wait until new files stop changing, and skip partial downloads.
+  - The log keeps every step, survives restarts, and each step can be undone. A ready-made "Tidy Downloads by type" rule is one click away.
+- **Plugin SDK templates** in Python, JavaScript and Rust (`plugins/templates`), with updated protocol docs. Each template has an action, a previewer and a widget.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added

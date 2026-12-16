@@ -104,6 +104,11 @@ pub struct App {
     pub plugin_errors: Vec<String>,
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
     pub plugin_output: Option<(String, String)>,
+    /// A plugin action waiting for the user to answer its permission request.
+    pub plugin_consent: Option<(String, String)>,
+    pub batch: Option<crate::plugin_v2::Batch>,
+    pub widgets: crate::plugin_v2::WidgetState,
+    pub automation: crate::automation_ui::AutomationState,
     pub plugin_catalog: plugins::CatalogState,
     pub toasts: Toasts,
     pub path_edit: Option<String>,
@@ -271,6 +276,10 @@ impl App {
             plugin_errors,
             plugin_jobs: Vec::new(),
             plugin_output: None,
+            plugin_consent: None,
+            batch: None,
+            widgets: Default::default(),
+            automation: Default::default(),
             plugin_catalog: plugins::CatalogState::default(),
             toasts: Toasts::new(),
             path_edit: None,
@@ -312,6 +321,7 @@ impl App {
             dnd,
         };
         app.apply_appearance(ctx);
+        app.apply_plugin_policies();
         app.reload_current();
         app.refresh_volumes();
         app.start_auto_update();
@@ -1090,6 +1100,7 @@ impl App {
             Command::ResizeImages => self.resize_images_prompt(),
             Command::ConvertImages => self.convert_images_prompt(),
             Command::Cleanup(tab) => self.open_cleanup(tab),
+            Command::AutomationRules => self.open_rules(),
             Command::ConnectServer(profile) => self.open_connect(profile),
             Command::ConnectProfile(i) => {
                 if let Some(p) = self.settings.remote_profiles.get(i).cloned() {
@@ -1727,6 +1738,9 @@ impl App {
         self.poll_usage();
         self.poll_cleanup();
         self.poll_remote();
+        self.poll_batch();
+        self.poll_widgets();
+        self.poll_automation();
         if let Some(job) = &self.device_info_job
             && let Some(info) = job.drain().pop()
         {
