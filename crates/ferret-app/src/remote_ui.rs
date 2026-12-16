@@ -223,14 +223,13 @@ impl App {
         let mut go = false;
         let busy = self.remote.job.is_some();
         let available = remote::available();
-        egui::Window::new("Connect to Server")
-            .id(egui::Id::unique("ferret-connect"))
-            .frame(crisol::dialog_frame(ctx))
-            .collapsible(false)
-            .resizable(false)
-            .default_width(460.0)
-            .open(&mut open)
-            .show(ctx, |ui| {
+        crate::floating::show(
+            ctx,
+            egui::Id::unique("ferret-connect"),
+            "Connect to Server",
+            &mut open,
+            |w| w.resizable(false).default_width(460.0),
+            |ui| {
                 let t = theme::current(ui.ctx());
                 if !available {
                     ui.label(
@@ -342,7 +341,8 @@ impl App {
                         }
                     });
                 });
-            });
+            },
+        );
         if go && let Some(d) = &mut self.remote.dialog {
             d.error = None;
             let (profile, password) = (d.profile.clone(), std::mem::take(&mut d.password));
