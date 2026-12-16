@@ -6,6 +6,18 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-16
+
+### Added
+
+- **Two folders side by side**: View → Split Folders (F3) keeps a different folder in each half. F8 moves the keyboard to the other one. Copy and Move offer that folder as the destination.
+
+### Fixed
+
+- **Copier**: the window no longer jumps or flashes when one file finishes and the next one starts. The current-file row stays put, including for folders.
+- **Dialogs**: Copy, Clean Up, Compress, Connect, Automation and Compare use the same small close mark as Settings, instead of the wide blue cross in the title bar.
+- **Settings**: the switches reflow with the window. A narrow window stacks them in one column and wraps the labels.
+
 ## [0.18.1] - 2026-12-16
 
 ### Fixed
