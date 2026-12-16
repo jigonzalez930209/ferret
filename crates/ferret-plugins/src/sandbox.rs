@@ -35,9 +35,21 @@ impl Default for Policy {
     }
 }
 
-/// Whether confinement works here.
+/// Whether confinement works here: bubblewrap is installed and allowed to run (some
+/// systems forbid the user namespaces it needs). Checked once.
 pub fn available() -> bool {
-    cfg!(target_os = "linux") && which("bwrap").is_some()
+    static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WORKS.get_or_init(|| {
+        cfg!(target_os = "linux")
+            && which("bwrap").is_some_and(|bwrap| {
+                std::process::Command::new(bwrap)
+                    .args(["--ro-bind", "/", "/", "--unshare-net", "--die-with-parent", "true"])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+            })
+    })
 }
 
 fn which(tool: &str) -> Option<PathBuf> {
@@ -57,7 +69,9 @@ impl Policy {
             return Vec::new();
         }
         let mut out = Vec::new();
-        if let Some(bwrap) = which("bwrap").filter(|_| cfg!(target_os = "linux")) {
+        if available()
+            && let Some(bwrap) = which("bwrap")
+        {
             out.extend(self.bwrap_args(&bwrap, plugin_dir, paths));
         }
         if self.memory_mb > 0
