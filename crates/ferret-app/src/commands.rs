@@ -125,6 +125,10 @@ pub enum Command {
     TogglePreview,
     TogglePreviewLightbox,
     ToggleSidebar,
+    /// Shows or hides the second folder pane (`F3`).
+    ToggleSplit,
+    /// The other pane becomes the one that receives keys and the toolbar.
+    FocusOtherPane,
     /// Opens a disk usage map tab of this folder (`None`: the selected folder, or the
     /// current one).
     AnalyzeUsage(Option<PathBuf>),
@@ -182,6 +186,8 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Space", "Toggle previewer"),
     ("Shift+Space", "Expand preview in lightbox"),
     ("F9", "Toggle sidebar"),
+    ("F3", "Split into two folders"),
+    ("F8", "Use the other folder"),
     ("Ctrl++ / Ctrl+- / Ctrl+0", "Zoom in / out / reset"),
     ("Ctrl+,", "Settings"),
     ("Ctrl+Q", "Quit"),
@@ -335,6 +341,22 @@ pub fn bindings() -> Vec<Binding> {
             Command::OpenInTerminal(None),
         ),
         b("sidebar", "Toggle sidebar", G, none, Key::F9, Command::ToggleSidebar),
+        b(
+            "split",
+            "Split into two folders",
+            G,
+            none,
+            Key::F3,
+            Command::ToggleSplit,
+        ),
+        b(
+            "other_pane",
+            "Use the other folder",
+            G,
+            none,
+            Key::F8,
+            Command::FocusOtherPane,
+        ),
         b("zoom_in", "Zoom in", G, ctrl, Key::Equals, Command::ZoomIn),
         b("zoom_out", "Zoom out", G, ctrl, Key::Minus, Command::ZoomOut),
         b("zoom_reset", "Reset zoom", G, ctrl, Key::Num0, Command::ZoomReset),
