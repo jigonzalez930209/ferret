@@ -370,3 +370,75 @@ fn speed_is_sane_and_ends_at_zero() {
         );
     }
 }
+
+#[test]
+fn resumes_a_partial_copy_and_restarts_a_bad_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("big.bin");
+    let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+    fs::write(&src, &data).unwrap();
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let dst = dest.join("big.bin");
+    // An earlier attempt left 2 MB behind.
+    let part = ferret_copy::part_path(&src, &fs::metadata(&src).unwrap(), &dst);
+    fs::write(&part, &data[..2_000_000]).unwrap();
+    let spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    let (summary, events) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert_eq!(summary.failed, 0);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.starts_with("Resuming"))),
+        "{events:?}"
+    );
+    assert_eq!(fs::read(&dst).unwrap(), data);
+    assert!(!part.exists(), "the part became the file");
+    // A part whose tail does not match the source starts over.
+    fs::remove_file(&dst).unwrap();
+    let mut wrong = data[..1_500_000].to_vec();
+    let n = wrong.len();
+    wrong[n - 10] ^= 0xff;
+    fs::write(&part, &wrong).unwrap();
+    let spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    let (_, events) = finish(&start(spec, noop_waker()), no_conflicts);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Log(l) if l.starts_with("Resuming")))
+    );
+    assert_eq!(fs::read(&dst).unwrap(), data);
+    // A changed source does not continue an old part.
+    let changed = ferret_copy::part_path(&src, &fs::metadata(&src).unwrap(), &dest.join("other.bin"));
+    assert_ne!(changed, part);
+}
+
+#[test]
+fn speed_limit_slows_the_copy_and_can_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("file.bin");
+    fs::write(&src, vec![1u8; 1_500_000]).unwrap();
+    let dest = dir.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    let mut spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    spec.buffer_size = 64 * 1024;
+    spec.limit = Some(1_000_000);
+    let started = std::time::Instant::now();
+    let (summary, _) = finish(&start(spec, noop_waker()), no_conflicts);
+    let took = started.elapsed();
+    assert_eq!(summary.failed, 0);
+    assert!(took >= Duration::from_millis(1300), "limited to 1 MB/s: {took:?}");
+    // Lifting the limit mid-way finishes quickly.
+    fs::remove_file(dest.join("file.bin")).unwrap();
+    let mut spec = JobSpec::new(Op::Copy, vec![src.clone()], dest.clone());
+    spec.buffer_size = 64 * 1024;
+    spec.limit = Some(100_000);
+    let handle = start(spec, noop_waker());
+    std::thread::sleep(Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    handle.set_limit(None);
+    let (summary, _) = finish(&handle, no_conflicts);
+    assert_eq!(summary.failed, 0);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(fs::read(dest.join("file.bin")).unwrap().len(), 1_500_000);
+}

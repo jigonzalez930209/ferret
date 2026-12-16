@@ -21,6 +21,7 @@ impl App {
         self.ui_settings(&ctx);
         commands.extend(self.ui_preview_lightbox(&ctx));
         commands.extend(self.ui_cleanup(&ctx));
+        self.ui_connect(&ctx);
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
@@ -211,6 +212,11 @@ impl App {
             ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
             ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
             ("Usage Report (Largest, Old Files, Changes)", "", Command::UsageReport),
+            (
+                "Connect to Server… (SFTP, SMB, WebDAV, FTP)",
+                "",
+                Command::ConnectServer(None),
+            ),
             ("Find Duplicate Files…", "", Command::Cleanup(CleanupTab::Duplicates)),
             ("Find Similar Pictures…", "", Command::Cleanup(CleanupTab::Similar)),
             (

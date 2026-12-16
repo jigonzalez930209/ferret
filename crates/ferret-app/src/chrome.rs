@@ -141,6 +141,7 @@ impl App {
             .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
             .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
             .enabled(self.current_dir().is_some())
+            .item("server", "Connect to Server…", "", Command::ConnectServer(None))
             .item(
                 "sparkles",
                 "Clean Up…",

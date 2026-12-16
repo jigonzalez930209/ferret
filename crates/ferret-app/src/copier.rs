@@ -35,6 +35,8 @@ pub struct CopyUi {
     pub closing_since: Option<f64>,
     /// "Open Folder" was clicked: the app navigates to `dest`.
     pub open_folder_requested: bool,
+    /// Speed limit in MB/s (0 = none), changeable while copying.
+    pub limit_mb: u32,
 }
 
 impl CopyUi {
@@ -42,7 +44,9 @@ impl CopyUi {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let (op, dest, sources) = (spec.op, spec.dest_dir.clone(), spec.sources.clone());
         let algo = spec.verify.unwrap_or_default();
+        let limit_mb = spec.limit.map_or(0, |l| (l / 1_000_000).max(1) as u32);
         Self {
+            limit_mb,
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             handle: ferret_copy::start(spec, waker),
             op,
@@ -654,6 +658,34 @@ fn copy_body(
                     } else {
                         copy.handle.pause()
                     }
+                }
+                let limits = [
+                    (0u32, "Full speed".to_owned()),
+                    (1, "1 MB/s".to_owned()),
+                    (5, "5 MB/s".to_owned()),
+                    (10, "10 MB/s".to_owned()),
+                    (25, "25 MB/s".to_owned()),
+                    (50, "50 MB/s".to_owned()),
+                ];
+                let before = copy.limit_mb;
+                egui::ComboBox::from_id_salt(("copy-limit", copy.id))
+                    .width(96.0)
+                    .selected_text(
+                        limits
+                            .iter()
+                            .find(|(mb, _)| *mb == copy.limit_mb)
+                            .map_or_else(|| format!("{} MB/s", copy.limit_mb), |(_, l)| l.clone()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (mb, label) in &limits {
+                            ui.selectable_value(&mut copy.limit_mb, *mb, label);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Speed limit: leave room for other work on the disk or network");
+                if copy.limit_mb != before {
+                    copy.handle
+                        .set_limit((copy.limit_mb > 0).then(|| u64::from(copy.limit_mb) * 1_000_000));
                 }
                 if Button::new("Hide")
                     .variant(ButtonVariant::Ghost)

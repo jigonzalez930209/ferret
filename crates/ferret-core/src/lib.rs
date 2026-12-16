@@ -22,6 +22,7 @@ pub mod presets;
 pub mod preview;
 pub mod props;
 pub mod query;
+pub mod remote;
 pub mod rename;
 pub mod search;
 pub mod settings;

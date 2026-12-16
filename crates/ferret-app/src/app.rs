@@ -125,6 +125,7 @@ pub struct App {
     pub image_jobs: Vec<crate::media_ui::ImageBatch>,
     pub usage: crate::usage_ui::UsageState,
     pub cleanup: crate::cleanup_ui::CleanupState,
+    pub remote: crate::remote_ui::RemoteState,
     reminded: bool,
     /// Modification time of the folder in front, to notice changes made by other programs.
     dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
@@ -274,6 +275,7 @@ impl App {
             image_jobs: Vec::new(),
             usage: Default::default(),
             cleanup: Default::default(),
+            remote: Default::default(),
             reminded: false,
             dir_stamp: None,
             last_archive_action: None,
@@ -635,6 +637,9 @@ impl App {
         spec.verify = c.verify.then_some(c.hash);
         spec.conflict = c.conflict;
         spec.buffer_size = (c.buffer_kib.clamp(64, 64 * 1024) as usize) * 1024;
+        spec.resume = c.resume;
+        spec.retries = c.retries.min(10);
+        spec.limit = (c.limit_mb > 0).then(|| u64::from(c.limit_mb) * 1_000_000);
         self.copies
             .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
     }
@@ -997,6 +1002,21 @@ impl App {
             Command::ResizeImages => self.resize_images_prompt(),
             Command::ConvertImages => self.convert_images_prompt(),
             Command::Cleanup(tab) => self.open_cleanup(tab),
+            Command::ConnectServer(profile) => self.open_connect(profile),
+            Command::ConnectProfile(i) => {
+                if let Some(p) = self.settings.remote_profiles.get(i).cloned() {
+                    self.connect(p, None);
+                }
+            }
+            Command::ConnectDiscovered(uri) => {
+                self.open_connect(None);
+                if let Some(d) = &mut self.remote.dialog {
+                    d.profile = ferret_core::remote::Profile::parse(&uri).unwrap_or_default();
+                    d.address = uri;
+                }
+            }
+            Command::DisconnectServer(uri) => self.disconnect(uri),
+            Command::RemoveProfile(i) => self.remove_profile(i),
             Command::UsageReport => {
                 if self.current_dir().is_some() {
                     self.usage.open = true;
@@ -1615,6 +1635,7 @@ impl App {
         self.poll_image_jobs();
         self.poll_usage();
         self.poll_cleanup();
+        self.poll_remote();
         if !std::mem::replace(&mut self.reminded, true) {
             self.cleanup_reminder();
         }

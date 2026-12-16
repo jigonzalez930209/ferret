@@ -54,6 +54,15 @@ pub enum Command {
     ToggleGallery,
     /// The Map view's usage report of the current folder.
     UsageReport,
+    /// The Connect to Server dialog, empty or on a saved profile.
+    ConnectServer(Option<usize>),
+    /// Connects a saved profile (asking for a password only if the server wants one).
+    ConnectProfile(usize),
+    /// Opens the dialog on a server found on the network.
+    ConnectDiscovered(String),
+    /// Disconnects the server at this address.
+    DisconnectServer(String),
+    RemoveProfile(usize),
     /// The Clean Up window on one of its tabs.
     Cleanup(crate::cleanup_ui::CleanupTab),
     CloseTab(usize),

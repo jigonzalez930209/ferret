@@ -6,6 +6,26 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
+### Added
+
+- **Connect to Server** (File menu, My PC or the palette) for SFTP, Windows shares (SMB), WebDAV/WebDAVS (Nextcloud, ownCloud) and FTP/FTPS:
+  - Paste an address (`sftp://user@host/folder`, `smb://nas/share`…) or fill in the fields.
+  - SFTP uses your SSH keys and agent, and checks the server's identity through SSH's known hosts.
+  - Passwords are passed once and never saved.
+  - Servers are mounted through GVFS, so browsing, previews, thumbnails and the copier work on them as on any folder, reading only what they need.
+  - Clear errors (wrong password, unknown server, refused connection) and a timeout you can set.
+- **Network Locations in My PC**:
+  - Shows connected servers (Open, Disconnect).
+  - Shows saved connections (Connect, Edit, Remove).
+  - Shows servers announcing themselves on the local network (mDNS).
+  - Tabs inside a server that is disconnected go back home.
+- **Resumable transfers**:
+  - A copy that fails keeps its partial file and the next copy continues it. The last MB is checked against the source first, and only an unchanged source is continued.
+  - Read and write errors are retried (by default 3 times, with a growing pause) from where they stopped.
+- **Speed limit**: set a default in Settings, and change it live in the copier window while copying.
+
 ## [0.15.0] - 2026-12-16
 
 ### Added

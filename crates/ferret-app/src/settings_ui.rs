@@ -693,6 +693,57 @@ impl App {
         changed |= Select::new("Close when done", &mut self.settings.copy.auto_close_secs, &closes)
             .width(200.0)
             .show(ui);
+        let mut limits = vec![
+            (0u32, "No limit".to_owned()),
+            (1, "1 MB/s".to_owned()),
+            (5, "5 MB/s".to_owned()),
+            (10, "10 MB/s".to_owned()),
+            (25, "25 MB/s".to_owned()),
+            (50, "50 MB/s".to_owned()),
+            (100, "100 MB/s".to_owned()),
+        ];
+        let current = self.settings.copy.limit_mb;
+        if !limits.iter().any(|(mb, _)| *mb == current) {
+            limits.push((current, format!("{current} MB/s")));
+        }
+        changed |= Select::new("Speed limit", &mut self.settings.copy.limit_mb, &limits)
+            .width(200.0)
+            .show(ui);
+        let retries = [
+            (0u32, "Don't retry".to_owned()),
+            (1, "Once".to_owned()),
+            (3, "3 times".to_owned()),
+            (5, "5 times".to_owned()),
+        ];
+        changed |= Select::new("Retry on errors", &mut self.settings.copy.retries, &retries)
+            .width(200.0)
+            .show(ui);
+        changed |= ui
+            .checkbox(
+                &mut self.settings.copy.resume,
+                "Continue interrupted copies where they stopped",
+            )
+            .on_hover_text("A file that failed keeps its partial copy; copying it again continues it")
+            .changed();
+        ui.add_space(8.0);
+        ui.label(RichText::new("Servers").strong());
+        changed |= ui
+            .checkbox(
+                &mut self.settings.discover_servers,
+                "Show servers on this network in My PC",
+            )
+            .on_hover_text("Looks for SMB, SFTP, WebDAV and FTP servers that announce themselves (mDNS)")
+            .changed();
+        ui.horizontal(|ui| {
+            ui.label("Give up connecting after");
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut self.settings.remote_timeout_secs)
+                        .range(5..=120)
+                        .suffix(" s"),
+                )
+                .changed();
+        });
         ui.label(
             RichText::new(
                 "Files are written to a temporary .ferret-part file and renamed when complete. \

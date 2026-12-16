@@ -62,6 +62,12 @@ pub struct CopySettings {
     pub buffer_kib: u32,
     /// Seconds a copier window stays open after a clean finish; 0 keeps it open.
     pub auto_close_secs: u32,
+    /// Continue interrupted copies where they stopped.
+    pub resume: bool,
+    /// Attempts after a read or write error.
+    pub retries: u32,
+    /// Speed limit in MB/s (0 = none).
+    pub limit_mb: u32,
 }
 
 impl Default for CopySettings {
@@ -72,6 +78,9 @@ impl Default for CopySettings {
             conflict: ConflictPolicy::Ask,
             buffer_kib: 1024,
             auto_close_secs: 4,
+            resume: true,
+            retries: 3,
+            limit_mb: 0,
         }
     }
 }
@@ -213,6 +222,12 @@ pub struct Settings {
     pub cleanup_reminder_days: u16,
     /// When Clean Up was last opened (seconds since 1970).
     pub last_cleanup: u64,
+    /// Saved server connections (no passwords).
+    pub remote_profiles: Vec<crate::remote::Profile>,
+    /// Look for servers on the local network (mDNS) in My PC.
+    pub discover_servers: bool,
+    /// Seconds to wait for a server before giving up.
+    pub remote_timeout_secs: u32,
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -308,6 +323,9 @@ impl Default for Settings {
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
             last_cleanup: 0,
+            remote_profiles: Vec::new(),
+            discover_servers: true,
+            remote_timeout_secs: 20,
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,

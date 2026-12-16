@@ -1,0 +1,466 @@
+//! Servers: the "Connect to Server" dialog and the Network Locations of My PC.
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, RichText};
+use crisol::theme;
+use ferret_core::remote::{self, Discovered, Mounted, Profile, Protocol};
+use ferret_core::worker::{self, Job};
+
+use crate::app::App;
+use crate::commands::Command;
+use crate::tab::Location;
+
+pub enum RemoteMsg {
+    /// A connection attempt ended: the address and its folder, or why not.
+    Mounted(String, Result<PathBuf, String>),
+    Unmounted(Result<(), String>),
+    Discovered(Vec<Discovered>),
+    Listed(Vec<Mounted>),
+}
+
+/// The "Connect to Server" dialog.
+#[derive(Default)]
+pub struct ConnectDialog {
+    pub profile: Profile,
+    /// The saved profile being edited, if any.
+    pub editing: Option<usize>,
+    /// Typed or pasted address: fills the fields when it parses.
+    pub address: String,
+    pub password: String,
+    pub save: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct RemoteState {
+    pub dialog: Option<ConnectDialog>,
+    pub job: Option<Job<RemoteMsg>>,
+    /// What is connecting, for the spinner.
+    pub connecting: Option<String>,
+    pub mounted: Vec<Mounted>,
+    pub discovered: Vec<Discovered>,
+    discover_job: Option<Job<RemoteMsg>>,
+    list_job: Option<Job<RemoteMsg>>,
+    last_refresh: Option<Instant>,
+}
+
+impl App {
+    /// Opens the dialog: empty, or on a saved profile to edit it.
+    pub fn open_connect(&mut self, profile: Option<usize>) {
+        let (p, editing) = match profile.and_then(|i| self.settings.remote_profiles.get(i).map(|p| (p.clone(), i))) {
+            Some((p, i)) => (p, Some(i)),
+            None => (Profile::default(), None),
+        };
+        self.remote.dialog = Some(ConnectDialog {
+            address: if editing.is_some() { p.uri() } else { String::new() },
+            profile: p,
+            editing,
+            save: true,
+            ..ConnectDialog::default()
+        });
+    }
+
+    /// Mounts `profile` in the background and opens it when it is ready.
+    pub fn connect(&mut self, profile: Profile, password: Option<String>) {
+        if self.remote.job.is_some() {
+            return;
+        }
+        let uri = profile.uri();
+        self.remote.connecting = Some(profile.title());
+        let timeout = Duration::from_secs(u64::from(self.settings.remote_timeout_secs.clamp(5, 120)));
+        self.remote.job = Some(worker::spawn("remote-mount", self.waker.clone(), move |out, _| {
+            let result = remote::mount(&uri, password.as_deref().filter(|p| !p.is_empty()), timeout);
+            out.send(RemoteMsg::Mounted(uri, result));
+        }));
+    }
+
+    pub fn disconnect(&mut self, uri: String) {
+        if self.remote.job.is_some() {
+            return;
+        }
+        // A tab inside the mount would list a folder that is gone: send it home.
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let gone: Vec<PathBuf> = self
+            .remote
+            .mounted
+            .iter()
+            .filter(|m| m.uri() == uri)
+            .map(|m| m.path.clone())
+            .collect();
+        for tab in &mut self.tabs {
+            if let Location::Dir(dir) = &tab.location
+                && gone.iter().any(|g| dir.starts_with(g))
+            {
+                tab.location = Location::Dir(home.clone());
+            }
+        }
+        self.remote.job = Some(worker::spawn("remote-unmount", self.waker.clone(), move |out, _| {
+            out.send(RemoteMsg::Unmounted(remote::unmount(&uri)));
+        }));
+    }
+
+    /// Lists mounts (and, when allowed, the network) for My PC every so often.
+    pub fn refresh_network(&mut self, force: bool) {
+        if !force
+            && self
+                .remote
+                .last_refresh
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(30))
+        {
+            return;
+        }
+        self.remote.last_refresh = Some(Instant::now());
+        if self.remote.list_job.is_none() {
+            self.remote.list_job = Some(worker::spawn("remote-list", self.waker.clone(), |out, _| {
+                out.send(RemoteMsg::Listed(remote::mounted()));
+            }));
+        }
+        if self.settings.discover_servers && self.remote.discover_job.is_none() {
+            self.remote.discover_job = Some(worker::spawn("remote-discover", self.waker.clone(), |out, _| {
+                out.send(RemoteMsg::Discovered(remote::discover(Duration::from_secs(3))));
+            }));
+        }
+    }
+
+    pub fn poll_remote(&mut self) {
+        let mut msgs = Vec::new();
+        for slot in [
+            &mut self.remote.job,
+            &mut self.remote.discover_job,
+            &mut self.remote.list_job,
+        ] {
+            if let Some(job) = slot {
+                let got = job.drain();
+                if !got.is_empty() {
+                    *slot = None;
+                }
+                msgs.extend(got);
+            }
+        }
+        for msg in msgs {
+            match msg {
+                RemoteMsg::Mounted(uri, result) => {
+                    self.remote.connecting = None;
+                    match result {
+                        Ok(path) => {
+                            if let Some(d) = self.remote.dialog.take()
+                                && d.save
+                            {
+                                self.save_profile(d.profile, d.editing);
+                            }
+                            self.navigate(Location::Dir(path));
+                            self.refresh_network(true);
+                        }
+                        Err(e) => {
+                            // Shown in the dialog, opened on the address if it was closed.
+                            let dialog = self.remote.dialog.get_or_insert_with(|| ConnectDialog {
+                                profile: Profile::parse(&uri).unwrap_or_default(),
+                                address: uri.clone(),
+                                ..ConnectDialog::default()
+                            });
+                            dialog.error = Some(e);
+                        }
+                    }
+                }
+                RemoteMsg::Unmounted(result) => {
+                    if let Err(e) = result {
+                        self.toast_result(Err(format!("Could not disconnect: {e}")));
+                    }
+                    self.refresh_network(true);
+                }
+                RemoteMsg::Discovered(d) => self.remote.discovered = d,
+                RemoteMsg::Listed(m) => self.remote.mounted = m,
+            }
+        }
+    }
+
+    fn save_profile(&mut self, profile: Profile, editing: Option<usize>) {
+        let list = &mut self.settings.remote_profiles;
+        match editing.and_then(|i| list.get_mut(i)) {
+            Some(slot) => *slot = profile,
+            None => {
+                if !list.iter().any(|p| p.uri() == profile.uri()) {
+                    list.push(profile);
+                }
+            }
+        }
+        self.save_settings();
+    }
+
+    pub fn remove_profile(&mut self, index: usize) {
+        if index < self.settings.remote_profiles.len() {
+            self.settings.remote_profiles.remove(index);
+            self.save_settings();
+        }
+    }
+
+    pub fn ui_connect(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.remote.dialog else { return };
+        let mut open = true;
+        let mut go = false;
+        let busy = self.remote.job.is_some();
+        let available = remote::available();
+        egui::Window::new("Connect to Server")
+            .id(egui::Id::unique("ferret-connect"))
+            .frame(crisol::dialog_frame(ctx))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                let t = theme::current(ui.ctx());
+                if !available {
+                    ui.label(
+                        RichText::new(
+                            "Connecting to servers needs GVFS (the gio tool), which is part of most Linux desktops.",
+                        )
+                        .color(t.danger),
+                    );
+                    return;
+                }
+                ui.label(RichText::new("Address").color(t.text_muted));
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.address)
+                        .hint_text("sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…")
+                        .desired_width(f32::INFINITY),
+                );
+                if r.changed()
+                    && let Some(mut p) = Profile::parse(&dialog.address)
+                {
+                    p.name = std::mem::take(&mut dialog.profile.name);
+                    dialog.profile = p;
+                }
+                ui.add_space(6.0);
+                egui::Grid::new("connect-grid")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        let p = &mut dialog.profile;
+                        let mut edited = false;
+                        ui.label("Type");
+                        egui::ComboBox::from_id_salt("connect-protocol")
+                            .width(300.0)
+                            .selected_text(p.protocol.label())
+                            .show_ui(ui, |ui| {
+                                for proto in Protocol::ALL {
+                                    edited |= ui.selectable_value(&mut p.protocol, proto, proto.label()).changed();
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("Server");
+                        edited |= ui
+                            .add(egui::TextEdit::singleline(&mut p.host).hint_text("name or IP address"))
+                            .changed();
+                        ui.end_row();
+                        ui.label("Port");
+                        let mut port = if p.port == 0 { p.protocol.default_port() } else { p.port };
+                        if ui.add(egui::DragValue::new(&mut port).range(1..=65535)).changed() {
+                            p.port = port;
+                            edited = true;
+                        }
+                        ui.end_row();
+                        ui.label("User");
+                        edited |= ui
+                            .add(egui::TextEdit::singleline(&mut p.user).hint_text("empty for guest"))
+                            .changed();
+                        ui.end_row();
+                        ui.label(if p.protocol == Protocol::Smb {
+                            "Share / folder"
+                        } else {
+                            "Folder"
+                        });
+                        edited |= ui.add(egui::TextEdit::singleline(&mut p.path)).changed();
+                        ui.end_row();
+                        ui.label("Password");
+                        let r = ui.add(
+                            egui::TextEdit::singleline(&mut dialog.password)
+                                .password(true)
+                                .hint_text(if p.protocol == Protocol::Sftp {
+                                    "empty to use your SSH key"
+                                } else {
+                                    ""
+                                }),
+                        );
+                        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            go = true;
+                        }
+                        ui.end_row();
+                        ui.label("Name");
+                        let hint = p.title();
+                        ui.add(egui::TextEdit::singleline(&mut p.name).hint_text(hint));
+                        ui.end_row();
+                        if edited {
+                            dialog.address = p.uri();
+                        }
+                    });
+                ui.add_space(4.0);
+                Checkbox::new(&mut dialog.save)
+                    .label("Keep in Network Locations (the password is not saved)")
+                    .show(ui);
+                if let Some(e) = &dialog.error {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(e).color(t.danger));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if busy {
+                        ui.spinner();
+                        ui.label(RichText::new("Connecting…").color(t.text_muted));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let ready = !dialog.profile.host.trim().is_empty() && !busy;
+                        if Button::new("Connect")
+                            .variant(ButtonVariant::Primary)
+                            .enabled(ready)
+                            .show(ui)
+                            .clicked()
+                        {
+                            go = true;
+                        }
+                    });
+                });
+            });
+        if go && let Some(d) = &mut self.remote.dialog {
+            d.error = None;
+            let (profile, password) = (d.profile.clone(), std::mem::take(&mut d.password));
+            self.connect(profile, Some(password));
+        }
+        if !open {
+            self.remote.dialog = None;
+        }
+    }
+
+    /// My PC's "Network Locations": servers connected now, saved ones and those on the
+    /// local network.
+    pub fn ui_network_locations(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        self.refresh_network(false);
+        let t = theme::current(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            Label::new("NETWORK LOCATIONS")
+                .size(Size::Sm)
+                .tone(Tone::Muted)
+                .show(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Button::new("Connect to Server…")
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    commands.push(Command::ConnectServer(None));
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let connecting = self.remote.connecting.clone();
+        let mounted = self.remote.mounted.clone();
+        let profiles = self.settings.remote_profiles.clone();
+        let mut shown_uris: Vec<String> = Vec::new();
+        let discovered = self.remote.discovered.clone();
+        let icons = &mut self.icons;
+        for m in &mounted {
+            let uri = m.uri();
+            shown_uris.push(uri.clone());
+            let icon = m.protocol.map_or("server", Protocol::icon);
+            let mut r = None;
+            ui.horizontal(|ui| {
+                r = Some(row(ui, icons, &t, icon, &m.title(), "Connected", true));
+                if Button::new("Disconnect")
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    commands.push(Command::DisconnectServer(uri.clone()));
+                }
+            });
+            if r.is_some_and(|r| r.clicked()) {
+                commands.push(Command::Go(Location::Dir(m.path.clone())));
+            }
+        }
+        for (i, p) in profiles.iter().enumerate() {
+            let uri = p.uri();
+            if shown_uris
+                .iter()
+                .any(|u| u.trim_end_matches('/') == uri.trim_end_matches('/'))
+            {
+                continue;
+            }
+            shown_uris.push(uri.clone());
+            let busy = connecting.as_deref() == Some(p.title().as_str());
+            ui.horizontal(|ui| {
+                let r = row(ui, icons, &t, p.protocol.icon(), &p.title(), &uri, false);
+                if busy {
+                    ui.spinner();
+                } else if r.clicked() || Button::new("Connect").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    commands.push(Command::ConnectProfile(i));
+                }
+                if Button::new("Edit").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    commands.push(Command::ConnectServer(Some(i)));
+                }
+                if Button::new("Remove").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    commands.push(Command::RemoveProfile(i));
+                }
+            });
+        }
+        for d in &discovered {
+            let p = d.profile();
+            if shown_uris.iter().any(|u| u.contains(&d.host)) {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                let detail = format!("{} on this network", d.protocol.label());
+                let r = row(ui, icons, &t, d.protocol.icon(), &d.name, &detail, false);
+                if r.clicked() || Button::new("Connect…").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    commands.push(Command::ConnectDiscovered(p.uri()));
+                }
+            });
+        }
+        if mounted.is_empty() && profiles.is_empty() && discovered.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                let text = if remote::available() {
+                    "No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder."
+                } else {
+                    "Connecting to servers needs GVFS (the gio tool)."
+                };
+                ui.label(RichText::new(text).color(t.text_muted));
+            });
+        }
+        if let Some(name) = connecting
+            && self.remote.dialog.is_none()
+        {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.spinner();
+                ui.label(RichText::new(format!("Connecting to {name}…")).color(t.text_muted));
+            });
+        }
+        ui.add_space(12.0);
+    }
+}
+
+/// One line of Network Locations: icon, a clickable title and a muted detail.
+fn row(
+    ui: &mut egui::Ui,
+    icons: &mut crisol::Icons,
+    t: &theme::Theme,
+    icon: &str,
+    title: &str,
+    detail: &str,
+    live: bool,
+) -> egui::Response {
+    ui.add_space(8.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    icons.paint(
+        ui,
+        icon,
+        rect.center(),
+        16.0,
+        if live { t.success } else { t.text_muted },
+    );
+    let r = ui.add(egui::Label::new(RichText::new(title).strong()).sense(egui::Sense::click()));
+    ui.label(RichText::new(detail).color(t.text_muted));
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

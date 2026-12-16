@@ -326,18 +326,21 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Tests**: duplicate detection correctness and safety of keep rules.
 
 ### `v0.16.0` — Remote Filesystems & Resumable Transfers
+> Shipped; still open: servers are mounted through GVFS (Linux) rather than an in-process VFS, so they need gio and are not yet available on Windows or macOS; discovery is mDNS only (no WS-Discovery); profiles are kept in settings without passwords (no OS keyring yet); reconnecting and cached listings for slow servers are still to do.
 - [ ] **Remote VFS abstraction**: async trait in core, shared with archives.
-- [ ] **SFTP/SSH**: key, agent and password auth; known-hosts verification.
-- [ ] **SMB**: browse shares with credentials.
-- [ ] **WebDAV**: Nextcloud/ownCloud compatible.
-- [ ] **FTP/FTPS** (read/write).
+- [x] **SFTP/SSH**: key, agent and password auth; known-hosts verification.
+- [x] **SMB**: browse shares with credentials.
+- [x] **WebDAV**: Nextcloud/ownCloud compatible.
+- [x] **FTP/FTPS** (read/write).
 - [ ] **Connection profiles**: saved in settings, secrets in the OS keyring.
-- [ ] **Network Locations in My PC**: profiles and discovered shares (mDNS/WS-Discovery).
-- [ ] **Resumable transfers in `ferret-copy`**: resume, retry, pause/resume, bandwidth limit.
+  - [x] Profiles saved in settings and editable from My PC (passwords never stored)
+- [x] **Network Locations in My PC**: profiles and discovered shares (mDNS/WS-Discovery).
+- [x] **Resumable transfers in `ferret-copy`**: resume, retry, pause/resume, bandwidth limit.
   - [x] Honest speed and ETA (periodic flush, 3 s window, pauses and skips excluded)
   - [x] Redesigned copier window; hidden jobs as a bottom-left progress card
 - [ ] **Offline & latency UX**: timeouts, reconnect, cached listings, progress for slow listings.
-- [ ] **Remote previews**: ranged reads for thumbnails and text.
+  - [x] Connection timeout (configurable) with clear error messages
+- [x] **Remote previews**: ranged reads for thumbnails and text.
 
 ### `v0.17.0` — Devices, Phones & Cloud Integration
 - [ ] **Eject 2.0**: move tabs off an ejected mount; list processes holding the device (`lsof`/`fuser`, Restart Manager on Windows).

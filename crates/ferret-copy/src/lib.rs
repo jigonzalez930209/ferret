@@ -31,6 +31,12 @@ pub struct JobSpec {
     pub verify: Option<HashAlgo>,
     pub conflict: ConflictPolicy,
     pub buffer_size: usize,
+    /// Keep the partial copy of a file that failed, and continue it next time.
+    pub resume: bool,
+    /// Attempts after a read or write error, each continuing where it stopped.
+    pub retries: u32,
+    /// Bytes per second at most (None = as fast as possible).
+    pub limit: Option<u64>,
 }
 
 impl JobSpec {
@@ -42,6 +48,9 @@ impl JobSpec {
             verify: None,
             conflict: ConflictPolicy::Ask,
             buffer_size: 1 << 20,
+            resume: true,
+            retries: 3,
+            limit: None,
         }
     }
 }
@@ -154,6 +163,25 @@ pub enum Control {
     },
     /// Turn verification on or off for the files not yet copied.
     SetVerify(Option<HashAlgo>),
+    /// Changes the speed limit while copying (bytes per second).
+    SetLimit(Option<u64>),
+}
+
+/// Where an interrupted copy of `src` (with its current metadata) to `dst` keeps
+/// its partial data: next to `dst`, hidden, named after the source's path, size and
+/// modification time, so only the same unchanged source continues it.
+pub fn part_path(src: &std::path::Path, meta: &std::fs::Metadata, dst: &std::path::Path) -> PathBuf {
+    let stamp = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let id = blake3::hash(format!("{}:{}:{stamp}", src.display(), meta.len()).as_bytes());
+    dst.with_file_name(format!(".{name}.{}.ferret-part", &id.to_hex()[..12]))
 }
 
 /// The UI side of a running job.
@@ -177,6 +205,9 @@ impl Handle {
     }
     pub fn set_verify(&self, verify: Option<HashAlgo>) {
         self.send(Control::SetVerify(verify));
+    }
+    pub fn set_limit(&self, bytes_per_sec: Option<u64>) {
+        self.send(Control::SetLimit(bytes_per_sec));
     }
     pub fn resolve(&self, resolution: Resolution, apply_to_all: bool) {
         self.send(Control::Resolve {
