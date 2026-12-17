@@ -294,15 +294,13 @@ impl App {
                         edited |= ui.add(crate::fonts::field(&mut p.path)).changed();
                         ui.end_row();
                         ui.label("Password");
-                        let r = ui.add(
-                            crate::fonts::field(&mut dialog.password)
-                                .password(true)
-                                .hint_text(if p.protocol == Protocol::Sftp {
-                                    "empty to use your SSH key"
-                                } else {
-                                    ""
-                                }),
-                        );
+                        let r = ui.add(crate::fonts::field(&mut dialog.password).password(true).hint_text(
+                            if p.protocol == Protocol::Sftp {
+                                "empty to use your SSH key"
+                            } else {
+                                ""
+                            },
+                        ));
                         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             go = true;
                         }

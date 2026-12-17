@@ -46,11 +46,9 @@ pub fn paint_storage_bar(ui: &mut egui::Ui, rect: Rect, used_fraction: f32, _dar
     painter.rect_stroke(rect, radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
 
     let pct = (used * 100.0).round() as u32;
-    let id = ui.scope_id().with((
-        "storage-bar",
-        rect.left().to_bits(),
-        rect.top().to_bits(),
-    ));
+    let id = ui
+        .scope_id()
+        .with(("storage-bar", rect.left().to_bits(), rect.top().to_bits()));
     ui.interact(rect, id, Sense::hover())
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{pct}% used")));
 

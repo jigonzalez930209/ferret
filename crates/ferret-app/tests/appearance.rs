@@ -55,7 +55,10 @@ fn text_size_scales_only_the_text_and_is_saved() {
     let small = h.ctx.global_style().text_styles[&egui::TextStyle::Small].size;
     let ppp = h.ctx.pixels_per_point();
     let expected = ferret_app::fonts::snap_to_pixels(11.0 * 1.25, ppp);
-    assert!((small - expected).abs() < 0.01, "small text is {small}, expected {expected}");
+    assert!(
+        (small - expected).abs() < 0.01,
+        "small text is {small}, expected {expected}"
+    );
     assert_eq!(saved(tmp.path()).text_size, 125);
 
     // Larger text makes taller menu rows so labels are not clipped.
@@ -187,8 +190,8 @@ fn a_copy_with_failures_stays_open() {
 
 #[test]
 fn the_accent_reaches_built_in_and_custom_themes() {
-    use crisol::{Theme, ThemeId, theme};
     use crisol::egui::Color32;
+    use crisol::{Theme, ThemeId, theme};
 
     let tmp = tempfile::tempdir().unwrap();
     let mut h = harness(tmp.path(), tmp.path().to_path_buf());

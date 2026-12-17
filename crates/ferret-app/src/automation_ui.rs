@@ -357,10 +357,7 @@ impl App {
                     ui.label("Folder");
                     ui.horizontal(|ui| {
                         let mut text = rule.folder.display().to_string();
-                        if ui
-                            .add(crate::fonts::field(&mut text).desired_width(300.0))
-                            .changed()
-                        {
+                        if ui.add(crate::fonts::field(&mut text).desired_width(300.0)).changed() {
                             rule.folder = PathBuf::from(text);
                             changed = true;
                         }
@@ -707,10 +704,7 @@ fn action_editor(
     match action {
         RuleAction::MoveTo(d) | RuleAction::CopyTo(d) => {
             let mut text = d.display().to_string();
-            if ui
-                .add(crate::fonts::field(&mut text).desired_width(300.0))
-                .changed()
-            {
+            if ui.add(crate::fonts::field(&mut text).desired_width(300.0)).changed() {
                 *d = PathBuf::from(text);
                 changed = true;
             }

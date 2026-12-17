@@ -103,7 +103,11 @@ fn insert(definitions: &mut FontDefinitions, family: FontFamily, key: &str, face
         key.to_owned(),
         Arc::new(FontData::from_blob(blob, face.index).tweak(crisp(FontTweak::default()))),
     );
-    definitions.families.entry(family).or_default().insert(0, key.to_owned());
+    definitions
+        .families
+        .entry(family)
+        .or_default()
+        .insert(0, key.to_owned());
     log::info!("ui font {key}: {}", face.family);
 }
 
@@ -260,7 +264,14 @@ fn is_mono(family: &FontFamily) -> bool {
 
 fn rank_info(info: &fontdb::FaceInfo, mono: bool, ch: char) -> i32 {
     let name = info.families.first().map(|(family, _)| family.as_str()).unwrap_or("");
-    rank(info.weight.0, info.style != fontdb::Style::Normal, info.monospaced, name, mono, ch)
+    rank(
+        info.weight.0,
+        info.style != fontdb::Style::Normal,
+        info.monospaced,
+        name,
+        mono,
+        ch,
+    )
 }
 
 fn rank_face(face: &Face, mono: bool, ch: char) -> i32 {
@@ -298,12 +309,7 @@ fn is_emoji(ch: char) -> bool {
 /// Families a desktop usually installs for this script, tried before a full scan.
 fn preferred_names(ch: char) -> &'static [&'static str] {
     if is_emoji(ch) {
-        return &[
-            "Noto Color Emoji",
-            "Segoe UI Emoji",
-            "Apple Color Emoji",
-            "Noto Emoji",
-        ];
+        return &["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", "Noto Emoji"];
     }
     match ch as u32 {
         0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF => &[
@@ -375,7 +381,13 @@ fn proportional_names() -> &'static [&'static str] {
 
 fn monospace_names() -> &'static [&'static str] {
     if cfg!(windows) {
-        &["Cascadia Mono", "Cascadia Code", "Consolas", "Lucida Console", "Courier New"]
+        &[
+            "Cascadia Mono",
+            "Cascadia Code",
+            "Consolas",
+            "Lucida Console",
+            "Courier New",
+        ]
     } else if cfg!(any(target_os = "macos", target_os = "ios")) {
         &["SF Mono", "Menlo", "Monaco", "Courier New"]
     } else if cfg!(target_os = "android") {

@@ -507,106 +507,105 @@ impl App {
             |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    match &location {
-                        Location::Dir(dir) => {
-                            // Clip to the bar, and drop leading crumbs that do not fit:
-                            // a "…" before the rest opens the nearest hidden folder.
-                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                            let crumbs = breadcrumbs(dir);
-                            let n = crumbs.len();
-                            let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
-                            if first > 0 {
-                                let hidden = crumbs[first - 1].1.clone();
-                                let btn = ui
-                                    .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
-                                    .on_hover_text(hidden.to_string_lossy());
-                                let parent_label = hidden
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| "/".into());
+                match &location {
+                    Location::Dir(dir) => {
+                        // Clip to the bar, and drop leading crumbs that do not fit:
+                        // a "…" before the rest opens the nearest hidden folder.
+                        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                        let crumbs = breadcrumbs(dir);
+                        let n = crumbs.len();
+                        let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
+                        if first > 0 {
+                            let hidden = crumbs[first - 1].1.clone();
+                            let btn = ui
+                                .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
+                                .on_hover_text(hidden.to_string_lossy());
+                            let parent_label = hidden
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "/".into());
+                            self.dnd.register_rect(
+                                ui,
+                                btn.rect,
+                                DropAction::MoveInto(hidden.clone()),
+                                PRIORITY_HEADER,
+                                crisol::style::get(ui.ctx()).control(),
+                                parent_label,
+                            );
+                            if btn.clicked() {
+                                navigated = true;
+                                commands.push(Command::Go(Location::Dir(hidden)));
+                            }
+                            ui.label(RichText::new("/").color(t.text_muted));
+                        }
+                        for (i, (label, path)) in crumbs.into_iter().enumerate().skip(first) {
+                            let last = i + 1 == n;
+                            let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                            let text = if last { text.strong() } else { text };
+                            let btn = ui.add(egui::Button::new(text).frame(false));
+                            if last && editable && btn.clicked() {
+                                commands.push(Command::EditPath);
+                            }
+                            if !last {
                                 self.dnd.register_rect(
                                     ui,
                                     btn.rect,
-                                    DropAction::MoveInto(hidden.clone()),
+                                    DropAction::MoveInto(path.clone()),
                                     PRIORITY_HEADER,
                                     crisol::style::get(ui.ctx()).control(),
-                                    parent_label,
+                                    &label,
                                 );
                                 if btn.clicked() {
                                     navigated = true;
-                                    commands.push(Command::Go(Location::Dir(hidden)));
+                                    commands.push(Command::Go(Location::Dir(path.clone())));
                                 }
+                            }
+                            if !last && path.parent().is_some() {
                                 ui.label(RichText::new("/").color(t.text_muted));
                             }
-                            for (i, (label, path)) in crumbs.into_iter().enumerate().skip(first) {
-                                let last = i + 1 == n;
-                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
-                                let text = if last { text.strong() } else { text };
-                                let btn = ui.add(egui::Button::new(text).frame(false));
-                                if last && editable && btn.clicked() {
-                                    commands.push(Command::EditPath);
-                                }
-                                if !last {
-                                    self.dnd.register_rect(
-                                        ui,
-                                        btn.rect,
-                                        DropAction::MoveInto(path.clone()),
-                                        PRIORITY_HEADER,
-                                        crisol::style::get(ui.ctx()).control(),
-                                        &label,
-                                    );
-                                    if btn.clicked() {
-                                        navigated = true;
-                                        commands.push(Command::Go(Location::Dir(path.clone())));
-                                    }
-                                }
-                                if !last && path.parent().is_some() {
-                                    ui.label(RichText::new("/").color(t.text_muted));
-                                }
-                            }
-                        }
-                        Location::Archive(archive, inner) => {
-                            // Folder of the archive › archive › folders inside it.
-                            let mut crumbs: Vec<(String, Location)> = Vec::new();
-                            if let Some(parent) = archive.parent() {
-                                let label = parent
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| "/".into());
-                                crumbs.push((label, Location::Dir(parent.to_path_buf())));
-                            }
-                            let name = archive
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            crumbs.push((name, Location::Archive(archive.clone(), String::new())));
-                            let mut acc = String::new();
-                            for part in inner.split('/').filter(|p| !p.is_empty()) {
-                                if !acc.is_empty() {
-                                    acc.push('/');
-                                }
-                                acc.push_str(part);
-                                crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
-                            }
-                            let n = crumbs.len();
-                            for (i, (label, target)) in crumbs.into_iter().enumerate() {
-                                let last = i + 1 == n;
-                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
-                                let btn =
-                                    ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
-                                if !last && btn.clicked() {
-                                    navigated = true;
-                                    commands.push(Command::Go(target));
-                                }
-                                if !last {
-                                    ui.label(RichText::new("/").color(t.text_muted));
-                                }
-                            }
-                        }
-                        other => {
-                            ui.label(RichText::new(other.label()).strong());
                         }
                     }
+                    Location::Archive(archive, inner) => {
+                        // Folder of the archive › archive › folders inside it.
+                        let mut crumbs: Vec<(String, Location)> = Vec::new();
+                        if let Some(parent) = archive.parent() {
+                            let label = parent
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "/".into());
+                            crumbs.push((label, Location::Dir(parent.to_path_buf())));
+                        }
+                        let name = archive
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        crumbs.push((name, Location::Archive(archive.clone(), String::new())));
+                        let mut acc = String::new();
+                        for part in inner.split('/').filter(|p| !p.is_empty()) {
+                            if !acc.is_empty() {
+                                acc.push('/');
+                            }
+                            acc.push_str(part);
+                            crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
+                        }
+                        let n = crumbs.len();
+                        for (i, (label, target)) in crumbs.into_iter().enumerate() {
+                            let last = i + 1 == n;
+                            let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                            let btn = ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
+                            if !last && btn.clicked() {
+                                navigated = true;
+                                commands.push(Command::Go(target));
+                            }
+                            if !last {
+                                ui.label(RichText::new("/").color(t.text_muted));
+                            }
+                        }
+                    }
+                    other => {
+                        ui.label(RichText::new(other.label()).strong());
+                    }
+                }
             },
         );
         if editable && bar.clicked() && !navigated {
@@ -1111,12 +1110,7 @@ impl App {
                 "Paste Into Folder"
             };
             m = m
-                .item(
-                    "clipboard-paste",
-                    into,
-                    "",
-                    Command::PasteInto(entry.path.clone()),
-                )
+                .item("clipboard-paste", into, "", Command::PasteInto(entry.path.clone()))
                 .enabled(self.clipboard.is_some());
         }
         m = m

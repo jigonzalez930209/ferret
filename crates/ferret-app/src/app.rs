@@ -2097,9 +2097,8 @@ impl App {
             self.handle(ctx, command);
             return;
         }
-        let open_menu = ctx.input(|i| {
-            i.key_pressed(egui::Key::Menu) || (i.key_pressed(egui::Key::F10) && i.modifiers.shift)
-        });
+        let open_menu =
+            ctx.input(|i| i.key_pressed(egui::Key::Menu) || (i.key_pressed(egui::Key::F10) && i.modifiers.shift));
         if open_menu {
             self.context_target = self.tab().selected_paths().into_iter().next();
         }

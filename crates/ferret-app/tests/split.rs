@@ -68,10 +68,7 @@ fn split_keeps_a_different_folder_on_each_side() {
     // The keyboard is on the right pane, painted second. The first button is the other side.
     buttons.remove(0).click();
     settle(&mut h);
-    assert!(
-        h.state().other_show_preview,
-        "the other pane's preview is independent"
-    );
+    assert!(h.state().other_show_preview, "the other pane's preview is independent");
     assert!(h.state().settings.show_preview, "the focused pane stayed open");
     h.state_mut().settings.show_preview = false;
     h.state_mut().other_show_preview = false;
