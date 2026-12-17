@@ -373,7 +373,7 @@ impl App {
         let home = dirs::home_dir();
         let radius = crisol::style::get(ui.ctx()).control();
         let dragging_folder = self.dnd.is_dragging_folder();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        crate::views::touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false])).show(ui, |ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             if let Some(home) = &home {

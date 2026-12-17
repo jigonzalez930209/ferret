@@ -160,24 +160,34 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+fn entry_ord(a: &Entry, b: &Entry, key: SortKey, dir: SortDir) -> Ordering {
+    let folders = b.is_dir().cmp(&a.is_dir());
+    if folders != Ordering::Equal {
+        return folders;
+    }
+    let ord = match key {
+        SortKey::Name => Ordering::Equal,
+        // Folders by their measured size, then by how many items they hold.
+        SortKey::Size if a.is_dir() => a.total.cmp(&b.total).then(a.items.cmp(&b.items)),
+        SortKey::Size => a.size.cmp(&b.size),
+        SortKey::Modified => a.modified.cmp(&b.modified),
+        SortKey::Kind => a.extension().cmp(&b.extension()),
+    }
+    .then_with(|| natural_cmp(&a.name, &b.name));
+    if dir == SortDir::Desc { ord.reverse() } else { ord }
+}
+
 /// Folders first, then by key; ties broken by name.
+///
+/// Large folders sort in parallel so a 100k listing does not stall the window.
 pub fn sort_entries(entries: &mut [Entry], key: SortKey, dir: SortDir) {
-    entries.sort_by(|a, b| {
-        let folders = b.is_dir().cmp(&a.is_dir());
-        if folders != Ordering::Equal {
-            return folders;
-        }
-        let ord = match key {
-            SortKey::Name => Ordering::Equal,
-            // Folders by their measured size, then by how many items they hold.
-            SortKey::Size if a.is_dir() => a.total.cmp(&b.total).then(a.items.cmp(&b.items)),
-            SortKey::Size => a.size.cmp(&b.size),
-            SortKey::Modified => a.modified.cmp(&b.modified),
-            SortKey::Kind => a.extension().cmp(&b.extension()),
-        }
-        .then_with(|| natural_cmp(&a.name, &b.name));
-        if dir == SortDir::Desc { ord.reverse() } else { ord }
-    });
+    use rayon::slice::ParallelSliceMut as _;
+    let cmp = |a: &Entry, b: &Entry| entry_ord(a, b, key, dir);
+    if entries.len() >= 4_096 {
+        entries.par_sort_by(cmp);
+    } else {
+        entries.sort_by(cmp);
+    }
 }
 
 /// Indices of entries whose name contains `query` (case-insensitive). Empty → all.
@@ -220,5 +230,32 @@ mod tests {
         assert_eq!(entries[1].name, "b.txt");
         assert_eq!(filter_entries(&entries, "RS"), vec![2]);
         assert_eq!(list_dir(dir.path(), true).unwrap().len(), 4);
+    }
+
+    fn fake(name: &str) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            path: PathBuf::from(name),
+            kind: EntryKind::File,
+            is_symlink: false,
+            size: 1,
+            items: None,
+            total: None,
+            modified: None,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn sorting_one_hundred_thousand_names_stays_ordered_and_quick() {
+        let mut entries: Vec<Entry> = (0..100_000).rev().map(|i| fake(&format!("file{i:06}"))).collect();
+        let start = std::time::Instant::now();
+        sort_entries(&mut entries, SortKey::Name, SortDir::Asc);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(2), "sort took {took:?}");
+        assert_eq!(entries.first().map(|e| e.name.as_str()), Some("file000000"));
+        assert_eq!(entries.last().map(|e| e.name.as_str()), Some("file099999"));
+        let found = filter_entries(&entries, "file00001");
+        assert!(!found.is_empty());
     }
 }

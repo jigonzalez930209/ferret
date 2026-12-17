@@ -400,10 +400,20 @@ impl App {
                     };
                     ui.label(RichText::new(when).color(t.text_muted));
                     ui.horizontal(|ui| {
-                        if ui.small_button("Reveal").clicked() {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if IconButton::new("folder-open", "Reveal")
+                            .size(IconButtonSize::Small)
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                        {
                             reveal = Some(f.path.clone());
                         }
-                        if ui.small_button("Trash").clicked() {
+                        if IconButton::new("trash-2", "Trash")
+                            .size(IconButtonSize::Small)
+                            .color(t.danger)
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                        {
                             trash = Some(f.path.clone());
                         }
                     });

@@ -162,7 +162,7 @@ impl App {
         if let Some(draft) = &mut self.theme_draft {
             ui.horizontal(|ui| {
                 ui.label("Name");
-                ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(180.0));
+                ui.add(crate::fonts::field(&mut draft.name).desired_width(180.0));
                 let mut dark = draft.dark;
                 if Switch::new(&mut dark).label("Dark").show(ui) {
                     draft.dark = dark;

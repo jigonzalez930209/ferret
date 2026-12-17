@@ -240,7 +240,7 @@ impl Tab {
 
     /// Starts listing the current location on a worker.
     /// `favorites` is listed for [`Location::Starred`].
-    pub fn reload(&mut self, show_hidden: bool, favorites: &[PathBuf], waker: &Waker) {
+    pub fn reload(&mut self, show_hidden: bool, favorites: &[PathBuf], sort: (SortKey, SortDir), waker: &Waker) {
         let location = self.location.clone();
         if location == Location::MyPc {
             self.entries.clear();
@@ -267,22 +267,23 @@ impl Tab {
                 Location::MyPc => Ok(Vec::new()),
                 Location::Archive(archive, inner) => archive_entries(archive, inner, password.as_deref()),
             };
+            let result = result.map(|mut entries| {
+                entry::sort_entries(&mut entries, sort.0, sort.1);
+                entries
+            });
             out.send(ListMsg::Loaded(result));
         }));
     }
 
     /// Applies finished worker results. Returns true when something changed.
-    pub fn poll(&mut self, sort: (SortKey, SortDir)) -> bool {
+    pub fn poll(&mut self, _sort: (SortKey, SortDir)) -> bool {
         let mut changed = false;
         if let Some(job) = &self.loading
             && let Some(ListMsg::Loaded(result)) = job.drain().pop()
         {
             {
                 match result {
-                    Ok(mut entries) => {
-                        if !matches!(self.location, Location::Recent) {
-                            entry::sort_entries(&mut entries, sort.0, sort.1);
-                        }
+                    Ok(entries) => {
                         self.entries = entries;
                         self.error = None;
                     }
@@ -500,7 +501,7 @@ mod tests {
         fs::create_dir(dir.path().join("sub")).unwrap();
         let waker = worker::noop_waker();
         let mut tab = Tab::new(Location::Dir(dir.path().into()), ViewMode::List);
-        tab.reload(false, &[], &waker);
+        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
         wait(&mut tab);
         assert_eq!(tab.visible.len(), 4);
         assert_eq!(tab.visible_entry(0).unwrap().name, "sub");
@@ -516,13 +517,13 @@ mod tests {
         assert_eq!(tab.selected.len(), 1);
 
         tab.go(Location::Dir(dir.path().join("sub")), true);
-        tab.reload(false, &[], &waker);
+        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
         wait(&mut tab);
         assert!(tab.visible.is_empty());
         let back = tab.back.pop().unwrap();
         tab.forward.push(tab.location.clone());
         tab.go(back, false);
-        tab.reload(false, &[], &waker);
+        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
         wait(&mut tab);
         // Returning to the parent selects the folder we left.
         assert!(tab.selected.contains(&dir.path().join("sub")));

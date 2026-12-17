@@ -53,7 +53,9 @@ fn text_size_scales_only_the_text_and_is_saved() {
     assert_eq!(ferret_app::fonts::size(&h.ctx, 12.0), style.font_size(12.0));
     // egui's own text styles (status bar, buttons, labels) follow too.
     let small = h.ctx.global_style().text_styles[&egui::TextStyle::Small].size;
-    assert!((small - 11.0 * 1.25).abs() < 0.01, "small text is {small}");
+    let ppp = h.ctx.pixels_per_point();
+    let expected = ferret_app::fonts::snap_to_pixels(11.0 * 1.25, ppp);
+    assert!((small - expected).abs() < 0.01, "small text is {small}, expected {expected}");
     assert_eq!(saved(tmp.path()).text_size, 125);
 
     // Larger text makes taller menu rows so labels are not clipped.
@@ -181,6 +183,38 @@ fn a_copy_with_failures_stays_open() {
     assert!(!copy.finished_cleanly());
     wait(&mut h, 2.0);
     assert_eq!(h.state().copies.len(), 1, "errors keep the window for reading");
+}
+
+#[test]
+fn the_accent_reaches_built_in_and_custom_themes() {
+    use crisol::{Theme, ThemeId, theme};
+    use crisol::egui::Color32;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path(), tmp.path().to_path_buf());
+    let ctx = h.ctx.clone();
+    let brand = Color32::from_rgb(0xe0, 0x6c, 0x2b);
+    h.state_mut().settings.accent = Some("#e06c2b".into());
+
+    h.state_mut().set_custom_theme(&ctx, "ferret-dark");
+    h.state_mut().apply_appearance(&ctx);
+    let loaded = h
+        .state()
+        .custom_themes
+        .iter()
+        .find(|t| t.id == "ferret-dark")
+        .unwrap()
+        .clone();
+    let expected = ferret_app::themes::to_crisol(&loaded).with_accent(brand);
+    let current = theme::current(&ctx);
+    assert_eq!(current.accent, expected.accent, "Ferret Dark keeps the chosen accent");
+    assert_eq!(current.link, expected.link);
+    assert_eq!(current.selection, expected.selection);
+    assert_eq!(current.background, expected.background, "the rest of the theme stays");
+
+    h.state_mut().set_builtin_theme(&ctx, ThemeId::GithubLight);
+    h.state_mut().apply_appearance(&ctx);
+    assert_eq!(theme::current(&ctx).accent, Theme::light().with_accent(brand).accent);
 }
 
 #[test]

@@ -1,0 +1,23 @@
+# High contrast, light. Text pairs are meant to clear WCAG AAA (7:1).
+name = "High Contrast Light"
+dark = false
+
+[colors]
+background = "#ffffff"
+surface = "#ffffff"
+surface_raised = "#f4f4f4"
+sunken = "#e8e8e8"
+text = "#000000"
+text_muted = "#3a3a3a"
+accent = "#0033a0"
+accent_text = "#ffffff"
+border = "#000000"
+selection = "#d6e4ff"
+hover = "#e8e8e8"
+danger = "#9b0000"
+warning = "#7a4e00"
+success = "#0b5f14"
+done = "#4a148c"
+link = "#0033a0"
+scrollbar = "#000000"
+focus = "#0033a0"

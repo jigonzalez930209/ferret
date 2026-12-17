@@ -497,7 +497,7 @@ impl App {
             ui.selectable_value(&mut self.cleanup.rule, RuleChoice::InFolder, "In folder:");
             if self.cleanup.rule == RuleChoice::InFolder {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.cleanup.keep_folder)
+                    crate::fonts::field(&mut self.cleanup.keep_folder)
                         .hint_text("/path/to/keep")
                         .desired_width(200.0),
                 );
@@ -552,7 +552,11 @@ impl App {
                             }
                             ui.label(RichText::new(name).color(color));
                             ui.label(RichText::new(when(f.modified as i64)).color(t.text_muted));
-                            if ui.small_button("Show").clicked() {
+                            if IconButton::new("folder-open", "Show in folder")
+                                .size(IconButtonSize::Small)
+                                .show(ui, &mut self.icons)
+                                .clicked()
+                            {
                                 show = Some(f.path.clone());
                             }
                         });
@@ -612,10 +616,20 @@ impl App {
                                 ui.label(RichText::new(name).size(crate::fonts::size(ui.ctx(), 11.0)))
                                     .on_hover_text(p.display().to_string());
                                 ui.horizontal(|ui| {
-                                    if ui.small_button("Show").clicked() {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    if IconButton::new("folder-open", "Show in folder")
+                                        .size(IconButtonSize::Small)
+                                        .show(ui, &mut self.icons)
+                                        .clicked()
+                                    {
                                         show = Some(p.clone());
                                     }
-                                    if ui.small_button("Trash").clicked() {
+                                    if IconButton::new("trash-2", "Move to trash")
+                                        .size(IconButtonSize::Small)
+                                        .color(t.danger)
+                                        .show(ui, &mut self.icons)
+                                        .clicked()
+                                    {
                                         trash = Some(p.clone());
                                     }
                                 });
@@ -735,7 +749,12 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{title} ({})", list.len())).strong());
-                if ui.small_button("Move all to the trash").clicked() {
+                if Button::new("Move all to the trash")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
                     self.trash_with_summary(list.clone());
                 }
             });
@@ -809,10 +828,20 @@ impl App {
                     );
                     ui.label(RichText::new(when(item.deleted)).color(t.text_muted));
                     ui.horizontal(|ui| {
-                        if ui.small_button("Restore").clicked() {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if IconButton::new("rotate-ccw", "Restore")
+                            .size(IconButtonSize::Small)
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                        {
                             restore = Some(item.clone());
                         }
-                        if ui.small_button("Delete").clicked() {
+                        if IconButton::new("trash-2", "Delete permanently")
+                            .size(IconButtonSize::Small)
+                            .color(t.danger)
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                        {
                             purge = Some(item.clone());
                         }
                     });

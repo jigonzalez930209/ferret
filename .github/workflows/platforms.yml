@@ -1,0 +1,60 @@
+# Windows and macOS checks for the open v0.19 items that can run headless.
+# Linux is covered by ci.yml; this workflow does not run there.
+#
+# What this gates, against the in-repo tests (the internal reference):
+# - First-run tasks: open a folder, settings, split, each pane's own preview.
+# - Startup budget: building the window state stays under 8 seconds.
+# - Opening another window records the folder (the test process does not spawn a second one).
+#
+# Still needs a real desktop session, so this workflow does not claim them:
+# - Icon atlas LRU, memory profiles, moving tabs between live windows,
+#   tearing a tab off the strip, and native drag-and-drop on each window system.
+name: Windows and macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: First-run tasks, split previews, startup budget
+        env:
+          FERRET_SCREENSHOTS: ${{ runner.temp }}/shots
+        run: cargo test -p ferret-app --test platforms --test split -- --test-threads=1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: platform-shots-${{ matrix.name }}
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+          retention-days: 14

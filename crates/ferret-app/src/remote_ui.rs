@@ -242,7 +242,7 @@ impl App {
                 }
                 ui.label(RichText::new("Address").color(t.text_muted));
                 let r = ui.add(
-                    egui::TextEdit::singleline(&mut dialog.address)
+                    crate::fonts::field(&mut dialog.address)
                         .hint_text("sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…")
                         .desired_width(f32::INFINITY),
                 );
@@ -271,7 +271,7 @@ impl App {
                         ui.end_row();
                         ui.label("Server");
                         edited |= ui
-                            .add(egui::TextEdit::singleline(&mut p.host).hint_text("name or IP address"))
+                            .add(crate::fonts::field(&mut p.host).hint_text("name or IP address"))
                             .changed();
                         ui.end_row();
                         ui.label("Port");
@@ -283,7 +283,7 @@ impl App {
                         ui.end_row();
                         ui.label("User");
                         edited |= ui
-                            .add(egui::TextEdit::singleline(&mut p.user).hint_text("empty for guest"))
+                            .add(crate::fonts::field(&mut p.user).hint_text("empty for guest"))
                             .changed();
                         ui.end_row();
                         ui.label(if p.protocol == Protocol::Smb {
@@ -291,11 +291,11 @@ impl App {
                         } else {
                             "Folder"
                         });
-                        edited |= ui.add(egui::TextEdit::singleline(&mut p.path)).changed();
+                        edited |= ui.add(crate::fonts::field(&mut p.path)).changed();
                         ui.end_row();
                         ui.label("Password");
                         let r = ui.add(
-                            egui::TextEdit::singleline(&mut dialog.password)
+                            crate::fonts::field(&mut dialog.password)
                                 .password(true)
                                 .hint_text(if p.protocol == Protocol::Sftp {
                                     "empty to use your SSH key"
@@ -309,7 +309,7 @@ impl App {
                         ui.end_row();
                         ui.label("Name");
                         let hint = p.title();
-                        ui.add(egui::TextEdit::singleline(&mut p.name).hint_text(hint));
+                        ui.add(crate::fonts::field(&mut p.name).hint_text(hint));
                         ui.end_row();
                         if edited {
                             dialog.address = p.uri();
