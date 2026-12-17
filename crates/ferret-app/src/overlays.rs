@@ -343,7 +343,7 @@ impl App {
             .width(460.0)
             .show(ctx, |ui| {
                 let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.palette_query)
+                    crate::fonts::field(&mut self.palette_query)
                         .desired_width(f32::INFINITY)
                         .hint_text("Type a command or shortcut…"),
                 );

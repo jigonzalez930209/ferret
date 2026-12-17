@@ -90,9 +90,9 @@ impl SidePane {
         self.tab().location.dir().map(Path::to_path_buf)
     }
 
-    fn reload(&mut self, hidden: bool, favorites: &[PathBuf], waker: &Waker) {
+    fn reload(&mut self, hidden: bool, favorites: &[PathBuf], sort: (SortKey, SortDir), waker: &Waker) {
         for tab in &mut self.tabs {
-            tab.reload(hidden, favorites, waker);
+            tab.reload(hidden, favorites, sort, waker);
         }
     }
 }
@@ -113,7 +113,13 @@ pub struct App {
     volume_changes: Receiver<Vec<Volume>>,
     pub selected_device: Option<PathBuf>,
     pub clipboard: Option<Clip>,
+    /// Open the item menu for this path (Menu key or Shift+F10).
+    pub context_target: Option<PathBuf>,
     pub preview: PreviewState,
+    /// Preview of the pane that does not have the keyboard, while the view is split.
+    pub(crate) other_preview: PreviewState,
+    /// Whether that other pane shows its own preview column.
+    pub other_show_preview: bool,
     pub thumbs: Thumbs,
     pub details: Option<Details>,
     pub copies: Vec<CopyUi>,
@@ -158,6 +164,7 @@ pub struct App {
     pub last_eject: Option<PathBuf>,
     pub archives: crate::archive_ui::ArchiveState,
     pub preview_tools: crate::preview_tools::PreviewTools,
+    pub(crate) other_preview_tools: crate::preview_tools::PreviewTools,
     pub lightbox: crate::lightbox::Lightbox,
     pub image_jobs: Vec<crate::media_ui::ImageBatch>,
     pub usage: crate::usage_ui::UsageState,
@@ -297,7 +304,10 @@ impl App {
             volume_changes: watch_volumes(!suppress_window_spawn, waker.clone()),
             selected_device: None,
             clipboard: None,
+            context_target: None,
             preview: PreviewState::default(),
+            other_preview: PreviewState::default(),
+            other_show_preview: false,
             thumbs: Thumbs::new(waker, thumb_disk),
             details: None,
             copies: Vec::new(),
@@ -335,6 +345,7 @@ impl App {
             last_eject: None,
             archives: Default::default(),
             preview_tools: Default::default(),
+            other_preview_tools: Default::default(),
             lightbox: Default::default(),
             image_jobs: Vec::new(),
             usage: Default::default(),
@@ -363,6 +374,7 @@ impl App {
             palette_selected: 0,
             dnd,
         };
+        crate::fonts::install(ctx);
         app.apply_appearance(ctx);
         app.apply_plugin_policies();
         app.reload_current();
@@ -394,17 +406,19 @@ impl App {
         let hidden = self.settings.show_hidden;
         let favorites = self.settings.favorites.clone();
         let waker = self.waker.clone();
-        self.tab_mut().reload(hidden, &favorites, &waker);
+        let sort = self.sort();
+        self.tab_mut().reload(hidden, &favorites, sort, &waker);
     }
 
     pub(crate) fn reload_all(&mut self) {
         let hidden = self.settings.show_hidden;
         let favorites = self.settings.favorites.clone();
+        let sort = self.sort();
         for tab in &mut self.tabs {
-            tab.reload(hidden, &favorites, &self.waker);
+            tab.reload(hidden, &favorites, sort, &self.waker);
         }
         if let Some(side) = &mut self.other {
-            side.reload(hidden, &favorites, &self.waker);
+            side.reload(hidden, &favorites, sort, &self.waker);
         }
     }
 
@@ -512,20 +526,32 @@ impl App {
     /// Installs density, text size, interface scale, accent and the custom theme from
     /// the settings.
     pub fn apply_appearance(&mut self, ctx: &egui::Context) {
-        let density = style::Density::from_setting(&self.settings.density);
+        let mut density = style::Density::from_setting(&self.settings.density);
+        if self.settings.touch && density.factor() < style::Density::Comfortable.factor() {
+            density = style::Density::Comfortable;
+        }
         let base = match self.settings.corner_style.as_str() {
             "sharp" => style::WorkbenchStyle::sharp(),
             "pill" => style::WorkbenchStyle::rounded(),
             _ => style::WorkbenchStyle::default(),
         };
         let mut workbench = base.with_density(density);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows);
+            d.insert_temp(egui::Id::unique("ferret-touch"), self.settings.touch);
+        });
         workbench.text_scale = self.settings.text_scale();
+        if self.settings.touch {
+            workbench.text_scale = workbench.text_scale.max(1.25);
+        }
         style::set(ctx, workbench);
         // The interface scale is the app's own setting: eframe's Ctrl+/- zoom would
         // change it behind the settings' back, so the app's commands handle those keys.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
-        let zoom = self.settings.ui_zoom();
+        let mut zoom = self.settings.ui_zoom();
+        if self.settings.touch {
+            zoom = zoom.max(1.1);
+        }
         if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             ctx.set_zoom_factor(zoom);
         }
@@ -533,9 +559,12 @@ impl App {
             .settings
             .accent
             .as_deref()
-            .and_then(ferret_core::theme_file::parse_hex);
-        self.theme
-            .set_accent(ctx, accent.map(|[r, g, b]| Color32::from_rgb(r, g, b)));
+            .and_then(ferret_core::theme_file::parse_hex)
+            .map(|[r, g, b]| Color32::from_rgb(r, g, b));
+        // Built-in themes pick this up inside crisol. Custom themes (Ferret Dark
+        // included) replace those tokens wholesale, so the accent is painted onto
+        // them here or the setting would only show on the nine built-ins.
+        self.theme.set_accent(ctx, accent);
         let draft = self.theme_draft.as_ref().map(|d| themes::to_crisol(&d.as_theme()));
         let custom = self
             .settings
@@ -543,7 +572,13 @@ impl App {
             .strip_prefix("custom:")
             .and_then(|id| self.custom_themes.iter().find(|t| t.id == id))
             .map(themes::to_crisol);
-        self.theme.set_custom(ctx, draft.or(custom));
+        let installed = draft.or(custom).map(|theme| match accent {
+            Some(color) => theme.with_accent(color),
+            None => theme,
+        });
+        self.theme.set_custom(ctx, installed);
+        // Theme application rewrites text styles at fractional point sizes.
+        crate::fonts::snap_text_styles(ctx);
     }
 
     /// Sets the interface scale (percent), applies and saves it.
@@ -689,7 +724,8 @@ impl App {
             let mut side = SidePane::new(location, view);
             let hidden = self.settings.show_hidden;
             let favorites = self.settings.favorites.clone();
-            side.reload(hidden, &favorites, &self.waker);
+            let sort = self.sort();
+            side.reload(hidden, &favorites, sort, &self.waker);
             self.other = Some(side);
         }
         self.sync_session_state();
@@ -704,6 +740,9 @@ impl App {
         std::mem::swap(&mut self.tabs, &mut side.tabs);
         std::mem::swap(&mut self.active, &mut side.active);
         std::mem::swap(&mut self.closed_tabs, &mut side.closed_tabs);
+        std::mem::swap(&mut self.preview, &mut self.other_preview);
+        std::mem::swap(&mut self.preview_tools, &mut self.other_preview_tools);
+        std::mem::swap(&mut self.settings.show_preview, &mut self.other_show_preview);
         self.focused_right = !self.focused_right;
     }
 
@@ -744,7 +783,7 @@ impl App {
         };
         let hidden = self.settings.show_hidden;
         let favorites = self.settings.favorites.clone();
-        side.reload(hidden, &favorites, &self.waker);
+        side.reload(hidden, &favorites, self.sort(), &self.waker);
         self.other = Some(side);
     }
 
@@ -1534,7 +1573,11 @@ impl App {
             }
             Command::TogglePreview => {
                 self.settings.show_preview = !self.settings.show_preview;
-                self.save_settings();
+                // While split, this flag belongs to whichever pane is in front for this
+                // call. Persisting it mid-swap would store the other pane's choice.
+                if self.other.is_none() {
+                    self.save_settings();
+                }
             }
             Command::TogglePreviewLightbox => {
                 if self.preview.loaded.is_some() {
@@ -2054,6 +2097,11 @@ impl App {
             self.handle(ctx, command);
             return;
         }
+        let open_menu =
+            ctx.input(|i| i.key_pressed(egui::Key::Menu) || (i.key_pressed(egui::Key::F10) && i.modifiers.shift));
+        if open_menu {
+            self.context_target = self.tab().selected_paths().into_iter().next();
+        }
         let (up, down, home, end, pgup, pgdn, shift) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowUp),
@@ -2124,7 +2172,11 @@ pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.theme.sync_system(ctx);
+        if self.theme.sync_system(ctx) {
+            crate::fonts::snap_text_styles(ctx);
+        } else {
+            crate::fonts::snap_if_scale_changed(ctx);
+        }
         self.poll_workers(ctx);
         self.dnd.poll_remote();
         self.keyboard(ctx);
@@ -2178,6 +2230,11 @@ impl WorkbenchApp for App {
         true
     }
     fn right_panel_visible(&self) -> bool {
+        // A split puts each preview inside its own column. The shared right panel
+        // would be driven by both toolbars at once.
+        if self.other.is_some() {
+            return false;
+        }
         self.settings.show_preview || (self.tab().location == Location::MyPc && self.selected_device.is_some())
     }
     fn right_panel_width(&self) -> f32 {

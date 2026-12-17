@@ -232,7 +232,17 @@ fn load(
 impl App {
     /// Starts a preview job when the single selected path changed.
     pub fn preview_follow_selection(&mut self) {
-        if !self.settings.show_preview {
+        self.follow_preview(self.settings.show_preview);
+        if self.other.is_some() {
+            self.swap_panes();
+            self.follow_preview(self.settings.show_preview);
+            self.swap_panes();
+        }
+    }
+
+    /// Starts a preview job for the pane currently in front.
+    fn follow_preview(&mut self, enabled: bool) {
+        if !enabled {
             return;
         }
         let target = match self.tab().selected_paths().as_slice() {
@@ -351,6 +361,15 @@ impl App {
     }
 
     pub fn preview_poll(&mut self, ctx: &egui::Context) {
+        self.poll_one_preview(ctx);
+        if self.other.is_some() {
+            std::mem::swap(&mut self.preview, &mut self.other_preview);
+            self.poll_one_preview(ctx);
+            std::mem::swap(&mut self.preview, &mut self.other_preview);
+        }
+    }
+
+    fn poll_one_preview(&mut self, ctx: &egui::Context) {
         if self.preview.loaded.is_some() {
             self.upload_preview_textures(ctx);
             return;
@@ -375,26 +394,30 @@ impl App {
         let mut commands = Vec::new();
         let t = theme::current(ui.ctx());
         let panel_rect = ui.max_rect();
-        let drag_rect = egui::Rect::from_min_max(panel_rect.min, egui::pos2(panel_rect.min.x + 6.0, panel_rect.max.y));
-        let drag_resp = ui.interact(
-            drag_rect,
-            ui.scope_id().with("preview-resize-handle"),
-            Sense::drag() | Sense::click(),
-        );
-        if drag_resp.hovered() || drag_resp.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-        }
-        if drag_resp.dragged() {
-            let new_w = (f32::from(self.settings.preview_width) - drag_resp.drag_delta().x)
-                .round()
-                .clamp(160.0, 560.0) as u16;
-            self.settings.preview_width = new_w;
-        }
-        if drag_resp.double_clicked() {
-            self.settings.preview_width = DEFAULT_PREVIEW_WIDTH;
-            self.save_settings();
-        } else if drag_resp.drag_stopped() {
-            self.save_settings();
+        // Inside a split the column width is a share of that pane, not the window edge.
+        if self.other.is_none() {
+            let drag_rect =
+                egui::Rect::from_min_max(panel_rect.min, egui::pos2(panel_rect.min.x + 6.0, panel_rect.max.y));
+            let drag_resp = ui.interact(
+                drag_rect,
+                ui.scope_id().with("preview-resize-handle"),
+                Sense::drag() | Sense::click(),
+            );
+            if drag_resp.hovered() || drag_resp.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            if drag_resp.dragged() {
+                let new_w = (f32::from(self.settings.preview_width) - drag_resp.drag_delta().x)
+                    .round()
+                    .clamp(160.0, 560.0) as u16;
+                self.settings.preview_width = new_w;
+            }
+            if drag_resp.double_clicked() {
+                self.settings.preview_width = DEFAULT_PREVIEW_WIDTH;
+                self.save_settings();
+            } else if drag_resp.drag_stopped() {
+                self.save_settings();
+            }
         }
 
         self.preview_tools.hovered = ui.rect_contains_pointer(panel_rect);
@@ -554,7 +577,7 @@ impl App {
                 }
                 _ => Vec::new(),
             };
-            crate::preview_tools::search_bar(ui, &mut self.preview_tools, &found);
+            crate::preview_tools::search_bar(ui, &mut self.icons, &mut self.preview_tools, &found);
         }
         let hashable = !p.is_dir && self.tab().location.archive().is_none();
         let checksum_rows = match (&self.preview_tools.hash_path, self.preview_tools.hashes.len()) {
@@ -650,14 +673,20 @@ impl App {
                             }
                         }
                         Ok(Body::Core(Preview::Binary { size, .. })) => {
-                            crate::preview_tools::hex_view(ui, &mut self.preview_tools, &loaded.props.path, *size);
+                            crate::preview_tools::hex_view(
+                                ui,
+                                &mut self.icons,
+                                &mut self.preview_tools,
+                                &loaded.props.path,
+                                *size,
+                            );
                         }
                         Ok(Body::Core(body)) => {
                             show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
                         }
                     }
                     if let Some(info) = &loaded.media {
-                        media_details(ui, info);
+                        media_details(ui, &mut self.icons, info);
                     }
                 });
             });
@@ -1228,16 +1257,25 @@ impl App {
 }
 
 /// EXIF or stream details under the preview, with Copy all and a map link for GPS.
-fn media_details(ui: &mut egui::Ui, info: &ferret_core::media::MediaInfo) {
+fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_core::media::MediaInfo) {
     let t = theme::current(ui.ctx());
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new("Details").strong());
-        if ui.small_button("Copy all").clicked() {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if IconButton::new("copy", "Copy all")
+            .size(IconButtonSize::Small)
+            .show(ui, icons)
+            .clicked()
+        {
             ui.ctx().copy_text(info.to_text());
         }
         if let Some(url) = info.map_link()
-            && ui.small_button("Open map").on_hover_text(&url).clicked()
+            && IconButton::new("map", "Open map")
+                .size(IconButtonSize::Small)
+                .show(ui, icons)
+                .on_hover_text(&url)
+                .clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         }

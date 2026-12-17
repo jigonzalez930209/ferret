@@ -211,6 +211,12 @@ impl App {
             self.theme.set_reduced_motion(&ctx, reduced);
             self.save_settings();
         }
+        let mut touch = self.settings.touch;
+        if switch_grid(ui, &mut [(&mut touch, "Large text and touch")]) {
+            self.settings.touch = touch;
+            self.apply_appearance(&ctx);
+            self.save_settings();
+        }
         ui.add_space(8.0);
         Label::new("Built-in themes").size(Size::Sm).tone(Tone::Muted).show(ui);
         let custom_active = self.settings.theme.strip_prefix("custom:").map(str::to_owned);
@@ -604,7 +610,7 @@ impl App {
                         };
                     let search_w = (ui.available_width() - right_controls).max(120.0);
                     let search_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.plugin_catalog.query)
+                        crate::fonts::field(&mut self.plugin_catalog.query)
                             .desired_width(search_w)
                             .hint_text("Search plugins or extensions (pdf, svg, rs)…"),
                     );
@@ -900,7 +906,6 @@ impl App {
                 (&mut tb.filter, "Filter"),
                 (&mut tb.view_switcher, "View switcher"),
                 (&mut tb.previewer, "Previewer"),
-                (&mut tb.settings, "Settings"),
                 (&mut tb.terminal, "Terminal"),
                 (&mut tb.new_folder, "New folder"),
             ],
@@ -1221,7 +1226,7 @@ impl App {
         let mut capturing: Option<String> = ctx.data(|d| d.get_temp(capture_id));
         ui.horizontal(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut query)
+                crate::fonts::field(&mut query)
                     .hint_text("Search shortcuts")
                     .desired_width(220.0),
             );
@@ -1313,9 +1318,14 @@ impl App {
                     if r.clicked() {
                         start = Some(b.id);
                     }
-                    if changed && ui.small_button("Reset").clicked() {
+                    if changed
+                        && IconButton::new("rotate-ccw", "Reset")
+                            .size(IconButtonSize::Small)
+                            .show(ui, &mut self.icons)
+                            .clicked()
+                    {
                         reset = Some(b.id);
-                    } else {
+                    } else if !changed {
                         ui.label("");
                     }
                     ui.end_row();

@@ -182,6 +182,8 @@ pub struct Settings {
     pub theme: String,
     pub follow_system: bool,
     pub reduced_motion: bool,
+    /// Larger text, roomier rows, drag-to-scroll and long-press menus.
+    pub touch: bool,
     pub accent: Option<String>,
     /// "compact" | "default" | "comfortable" (shown as Compact / Cozy / Spacious).
     pub density: String,
@@ -331,6 +333,7 @@ impl Default for Settings {
             theme: "github-dark".into(),
             follow_system: false,
             reduced_motion: false,
+            touch: false,
             accent: None,
             density: "default".into(),
             corner_style: "rounded".into(),

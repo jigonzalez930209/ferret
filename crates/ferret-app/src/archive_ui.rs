@@ -400,7 +400,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.label("Name");
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut dialog.name).desired_width(260.0));
+                    let r = ui.add(crate::fonts::field(&mut dialog.name).desired_width(260.0));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         submit = true;
                     }
@@ -424,7 +424,7 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.label("Leave out (comma separated, e.g. *.log, node_modules)");
-                ui.add(egui::TextEdit::singleline(&mut dialog.exclude).desired_width(f32::INFINITY));
+                ui.add(crate::fonts::field(&mut dialog.exclude).desired_width(f32::INFINITY));
                 if let Some(e) = &dialog.error {
                     ui.add_space(4.0);
                     ui.label(RichText::new(e).color(t.danger));

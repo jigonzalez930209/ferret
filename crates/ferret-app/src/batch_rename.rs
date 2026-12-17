@@ -79,7 +79,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label("Name template");
                     ui.add(
-                        egui::TextEdit::singleline(&mut r.template)
+                        crate::fonts::field(&mut r.template)
                             .font(crate::fonts::monospace(ui.ctx(), 12.5))
                             .desired_width(f32::INFINITY),
                     )
@@ -92,9 +92,9 @@ impl App {
                 );
                 ui.horizontal(|ui| {
                     ui.label("Find");
-                    ui.add(egui::TextEdit::singleline(&mut r.find).desired_width(150.0));
+                    ui.add(crate::fonts::field(&mut r.find).desired_width(150.0));
                     ui.label("Replace");
-                    ui.add(egui::TextEdit::singleline(&mut r.replace).desired_width(150.0));
+                    ui.add(crate::fonts::field(&mut r.replace).desired_width(150.0));
                     ui.checkbox(&mut r.regex, "Regex");
                 });
                 ui.horizontal(|ui| {

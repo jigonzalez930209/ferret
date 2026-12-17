@@ -209,17 +209,38 @@ impl App {
                 commands.push(focus);
             }
             if focused {
-                commands.extend(self.ui_focused_pane(ui));
+                commands.extend(self.pane_with_own_preview(ui));
                 return;
             }
             self.swap_panes();
-            let theirs = self.ui_focused_pane(ui);
+            let theirs = self.pane_with_own_preview(ui);
             let ctx = ui.ctx().clone();
             for command in theirs {
                 self.handle(&ctx, command);
             }
             self.swap_panes();
             self.sync_session_state();
+        });
+        commands
+    }
+
+    /// Files, and this pane's preview on its own right edge. The other pane does not share it.
+    fn pane_with_own_preview(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        if !self.settings.show_preview {
+            return self.ui_focused_pane(ui);
+        }
+        let mut commands = Vec::new();
+        let avail = ui.available_size();
+        let preview_w = (avail.x * 0.38).clamp(150.0, 380.0);
+        let list_w = (avail.x - preview_w - 4.0).max(140.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.allocate_ui_with_layout(vec2(list_w, avail.y), Layout::top_down(Align::Min), |ui| {
+                commands.extend(self.ui_focused_pane(ui));
+            });
+            ui.allocate_ui_with_layout(vec2(preview_w, avail.y), Layout::top_down(Align::Min), |ui| {
+                commands.extend(self.ui_preview(ui));
+            });
         });
         commands
     }
@@ -336,17 +357,13 @@ impl App {
             ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if tb.settings
-                    && IconButton::new("settings", "Settings (Ctrl+,)")
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                {
-                    commands.push(Command::Settings);
-                }
+                let in_folder = self.current_dir().is_some();
+                let my_pc = self.tab().location == Location::MyPc;
                 let preview = self.settings.show_preview;
                 if tb.previewer
                     && IconButton::new("panel-right", "Previewer (Space)")
                         .active(preview)
+                        .enabled(!my_pc || self.selected_device.is_some())
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
@@ -354,6 +371,7 @@ impl App {
                 }
                 if tb.terminal
                     && IconButton::new("terminal", "Open in terminal (F4)")
+                        .enabled(in_folder)
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
@@ -361,13 +379,18 @@ impl App {
                 }
                 if tb.new_folder
                     && IconButton::new("folder-plus", "New folder (Ctrl+Shift+N)")
+                        .enabled(in_folder)
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
                     commands.push(Command::NewFolder);
                 }
                 for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
-                    if IconButton::new(&icon, &title).show(ui, &mut self.icons).clicked() {
+                    if IconButton::new(&icon, &title)
+                        .enabled(in_folder)
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                    {
                         commands.push(Command::RunPluginAction { plugin, action });
                     }
                 }
@@ -385,6 +408,7 @@ impl App {
                 {
                     if IconButton::new(icon, tip)
                         .active(view == mode)
+                        .enabled(!my_pc)
                         .show(ui, &mut self.icons)
                         .clicked()
                     {
@@ -393,7 +417,7 @@ impl App {
                 }
                 ui.add_space(6.0);
                 if tb.filter {
-                    self.filter_field(ui);
+                    self.filter_field(ui, in_folder);
                     ui.add_space(6.0);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
@@ -402,19 +426,25 @@ impl App {
     }
 
     /// Typing filters this folder; Enter searches recursively below it.
-    fn filter_field(&mut self, ui: &mut egui::Ui) {
+    fn filter_field(&mut self, ui: &mut egui::Ui, enabled: bool) {
         let id = ui.scope_id().with("ferret-filter");
         let hidden = self.settings.show_hidden;
         let waker = self.waker.clone();
         let focus = std::mem::take(&mut self.focus_filter);
         let tab = self.tab_mut();
         let searching = tab.search.is_some();
+        // A stable box: tall as the icons beside it, never half the window.
+        let width = (ui.available_width() * 0.34).clamp(148.0, 260.0);
         let response = ui.add(
-            egui::TextEdit::singleline(&mut tab.filter)
+            crate::fonts::field(&mut tab.filter)
                 .id(id)
-                .hint_text("Filter (ext:pdf size:>1MB) · Enter searches subfolders")
-                // Grows with the text, but leaves the path bar at least half the room.
-                .desired_width(crate::fonts::size(ui.ctx(), 220.0).min(ui.available_width() * 0.45)),
+                .interactive(enabled)
+                .hint_text(if enabled {
+                    "Filter · Enter searches"
+                } else {
+                    "Search in a folder"
+                })
+                .desired_width(width),
         );
         if focus {
             response.request_focus();
@@ -441,9 +471,9 @@ impl App {
         let t = theme::current(ui.ctx());
         if let Some(text) = &mut self.path_edit {
             let response = ui.add(
-                egui::TextEdit::singleline(text)
+                crate::fonts::field(text)
                     .font(crate::fonts::monospace(ui.ctx(), 12.0))
-                    .desired_width(f32::INFINITY),
+                    .desired_width(ui.available_width()),
             );
             if std::mem::take(&mut self.focus_path_edit) {
                 response.request_focus();
@@ -465,116 +495,124 @@ impl App {
             return;
         }
         let location = self.tab().location.clone();
-        let frame = egui::Frame::new()
-            .fill(t.sunken)
-            .corner_radius(crisol::style::get(ui.ctx()).control())
-            .inner_margin(egui::Margin::symmetric(6, 3));
-        let response = frame
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    match &location {
-                        Location::Dir(dir) => {
-                            // Clip to the bar, and drop leading crumbs that do not fit:
-                            // a "…" before the rest opens the nearest hidden folder.
-                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                            let crumbs = breadcrumbs(dir);
-                            let n = crumbs.len();
-                            let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
-                            if first > 0 {
-                                let hidden = crumbs[first - 1].1.clone();
-                                let btn = ui
-                                    .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
-                                    .on_hover_text(hidden.to_string_lossy());
-                                let parent_label = hidden
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| "/".into());
+        let editable = location.dir().is_some();
+        let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+        ui.painter()
+            .rect_filled(rect, crisol::style::get(ui.ctx()).control(), t.sunken);
+        let mut navigated = false;
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(vec2(8.0, 0.0)))
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                match &location {
+                    Location::Dir(dir) => {
+                        // Clip to the bar, and drop leading crumbs that do not fit:
+                        // a "…" before the rest opens the nearest hidden folder.
+                        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                        let crumbs = breadcrumbs(dir);
+                        let n = crumbs.len();
+                        let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
+                        if first > 0 {
+                            let hidden = crumbs[first - 1].1.clone();
+                            let btn = ui
+                                .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
+                                .on_hover_text(hidden.to_string_lossy());
+                            let parent_label = hidden
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "/".into());
+                            self.dnd.register_rect(
+                                ui,
+                                btn.rect,
+                                DropAction::MoveInto(hidden.clone()),
+                                PRIORITY_HEADER,
+                                crisol::style::get(ui.ctx()).control(),
+                                parent_label,
+                            );
+                            if btn.clicked() {
+                                navigated = true;
+                                commands.push(Command::Go(Location::Dir(hidden)));
+                            }
+                            ui.label(RichText::new("/").color(t.text_muted));
+                        }
+                        for (i, (label, path)) in crumbs.into_iter().enumerate().skip(first) {
+                            let last = i + 1 == n;
+                            let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                            let text = if last { text.strong() } else { text };
+                            let btn = ui.add(egui::Button::new(text).frame(false));
+                            if last && editable && btn.clicked() {
+                                commands.push(Command::EditPath);
+                            }
+                            if !last {
                                 self.dnd.register_rect(
                                     ui,
                                     btn.rect,
-                                    DropAction::MoveInto(hidden.clone()),
+                                    DropAction::MoveInto(path.clone()),
                                     PRIORITY_HEADER,
                                     crisol::style::get(ui.ctx()).control(),
-                                    parent_label,
+                                    &label,
                                 );
                                 if btn.clicked() {
-                                    commands.push(Command::Go(Location::Dir(hidden)));
+                                    navigated = true;
+                                    commands.push(Command::Go(Location::Dir(path.clone())));
                                 }
+                            }
+                            if !last && path.parent().is_some() {
                                 ui.label(RichText::new("/").color(t.text_muted));
                             }
-                            for (i, (label, path)) in crumbs.into_iter().enumerate().skip(first) {
-                                let last = i + 1 == n;
-                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
-                                let text = if last { text.strong() } else { text };
-                                let btn = ui.add(egui::Button::new(text).frame(false));
-                                if !last {
-                                    self.dnd.register_rect(
-                                        ui,
-                                        btn.rect,
-                                        DropAction::MoveInto(path.clone()),
-                                        PRIORITY_HEADER,
-                                        crisol::style::get(ui.ctx()).control(),
-                                        &label,
-                                    );
-                                    if btn.clicked() {
-                                        commands.push(Command::Go(Location::Dir(path.clone())));
-                                    }
-                                }
-                                if !last && path.parent().is_some() {
-                                    ui.label(RichText::new("/").color(t.text_muted));
-                                }
-                            }
-                        }
-                        Location::Archive(archive, inner) => {
-                            // Folder of the archive › archive › folders inside it.
-                            let mut crumbs: Vec<(String, Location)> = Vec::new();
-                            if let Some(parent) = archive.parent() {
-                                let label = parent
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| "/".into());
-                                crumbs.push((label, Location::Dir(parent.to_path_buf())));
-                            }
-                            let name = archive
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            crumbs.push((name, Location::Archive(archive.clone(), String::new())));
-                            let mut acc = String::new();
-                            for part in inner.split('/').filter(|p| !p.is_empty()) {
-                                if !acc.is_empty() {
-                                    acc.push('/');
-                                }
-                                acc.push_str(part);
-                                crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
-                            }
-                            let n = crumbs.len();
-                            for (i, (label, target)) in crumbs.into_iter().enumerate() {
-                                let last = i + 1 == n;
-                                let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
-                                let btn =
-                                    ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
-                                if !last && btn.clicked() {
-                                    commands.push(Command::Go(target));
-                                }
-                                if !last {
-                                    ui.label(RichText::new("/").color(t.text_muted));
-                                }
-                            }
-                        }
-                        other => {
-                            ui.label(RichText::new(other.label()).strong());
                         }
                     }
-                });
-            })
-            .response
-            .interact(Sense::click())
-            .on_hover_text("Double-click or Ctrl+L to type a path");
-        if response.double_clicked() && location.dir().is_some() {
+                    Location::Archive(archive, inner) => {
+                        // Folder of the archive › archive › folders inside it.
+                        let mut crumbs: Vec<(String, Location)> = Vec::new();
+                        if let Some(parent) = archive.parent() {
+                            let label = parent
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "/".into());
+                            crumbs.push((label, Location::Dir(parent.to_path_buf())));
+                        }
+                        let name = archive
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        crumbs.push((name, Location::Archive(archive.clone(), String::new())));
+                        let mut acc = String::new();
+                        for part in inner.split('/').filter(|p| !p.is_empty()) {
+                            if !acc.is_empty() {
+                                acc.push('/');
+                            }
+                            acc.push_str(part);
+                            crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
+                        }
+                        let n = crumbs.len();
+                        for (i, (label, target)) in crumbs.into_iter().enumerate() {
+                            let last = i + 1 == n;
+                            let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
+                            let btn = ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
+                            if !last && btn.clicked() {
+                                navigated = true;
+                                commands.push(Command::Go(target));
+                            }
+                            if !last {
+                                ui.label(RichText::new("/").color(t.text_muted));
+                            }
+                        }
+                    }
+                    other => {
+                        ui.label(RichText::new(other.label()).strong());
+                    }
+                }
+            },
+        );
+        if editable && bar.clicked() && !navigated {
             commands.push(Command::EditPath);
+        }
+        if editable {
+            bar.on_hover_text("Click to type a path");
         }
     }
 
@@ -683,7 +721,7 @@ impl App {
         // Background first, so rows painted later win the hit test; it covers the empty
         // space below the last row. show_rows adds item_spacing to the row height, so it
         // must be zero here or the content gets taller than the rows (blank tail).
-        let bg = self.background_area(ui, "ferret-list-bg");
+        let bg = self.background_area(ui, "ferret-list-bg", "File list");
         if let Some(dir) = self.current_dir() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
@@ -696,7 +734,7 @@ impl App {
             );
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        let mut scroll = touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]));
         if std::mem::take(&mut self.tab_mut().scroll_to_cursor)
             && let Some(c) = self.tab().cursor
         {
@@ -741,9 +779,10 @@ impl App {
     }
 
     /// The click/right-click target behind a view's rows: the whole remaining area.
-    fn background_area(&mut self, ui: &mut egui::Ui, id: &str) -> egui::Response {
+    fn background_area(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> egui::Response {
         let rect = ui.available_rect_before_wrap();
         let bg = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        bg.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         if bg.clicked() {
             self.tab_mut().selected.clear();
         }
@@ -947,7 +986,7 @@ impl App {
         let mut commit = false;
         let mut cancel = false;
         if let Some(rename) = &mut self.tab_mut().rename {
-            let edit = egui::TextEdit::singleline(&mut rename.text).id(ui.scope_id().with("ferret-rename"));
+            let edit = crate::fonts::field(&mut rename.text).id(ui.scope_id().with("ferret-rename"));
             let response = ui.put(rect, edit);
             if std::mem::take(&mut rename.focus) {
                 response.request_focus();
@@ -1065,13 +1104,13 @@ impl App {
             .item("scissors", "Cut", "Ctrl+X", Command::Cut)
             .item("copy", "Copy", "Ctrl+C", Command::Copy);
         if entry.is_dir() && single {
+            let into = if self.clipboard.as_ref().is_some_and(|clip| clip.cut) {
+                "Move into folder"
+            } else {
+                "Paste Into Folder"
+            };
             m = m
-                .item(
-                    "clipboard-paste",
-                    "Paste Into Folder",
-                    "",
-                    Command::PasteInto(entry.path.clone()),
-                )
+                .item("clipboard-paste", into, "", Command::PasteInto(entry.path.clone()))
                 .enabled(self.clipboard.is_some());
         }
         m = m
@@ -1148,9 +1187,20 @@ impl App {
     }
 
     fn item_menu(&mut self, response: &egui::Response, entry: &Entry, commands: &mut Vec<Command>) {
-        if !response.secondary_clicked()
-            && !egui::Popup::is_id_open(&response.ctx, egui::Popup::default_response_id(response))
-        {
+        let menu_id = egui::Popup::default_response_id(response);
+        let keyboard = self.context_target.as_ref() == Some(&entry.path);
+        if keyboard {
+            egui::Popup::open_id(&response.ctx, menu_id);
+            self.context_target = None;
+        }
+        let touch = response
+            .ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("ferret-touch")))
+            .unwrap_or(false);
+        if touch && long_press(response) {
+            egui::Popup::open_id(&response.ctx, menu_id);
+        }
+        if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
         let menu = self.item_menu_def(entry);
@@ -1160,12 +1210,18 @@ impl App {
 
     pub fn background_menu_def(&self) -> Menu {
         let hidden = self.settings.show_hidden;
+        let cut = self.clipboard.as_ref().is_some_and(|clip| clip.cut);
         let mut m = Menu::new()
             .item("folder-plus", "New Folder…", "Ctrl+Shift+N", Command::NewFolder)
             .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
             .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
             .separator()
-            .item("clipboard-paste", "Paste", "Ctrl+V", Command::Paste)
+            .item(
+                "clipboard-paste",
+                if cut { "Move here" } else { "Paste" },
+                "Ctrl+V",
+                Command::Paste,
+            )
             .enabled(self.clipboard.is_some())
             .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
             .separator()
@@ -1245,7 +1301,7 @@ impl App {
         let count = self.tab().visible.len();
         let rows = count.div_ceil(per_row);
         let light = !self.is_dark();
-        let bg = self.background_area(ui, "ferret-grid-bg");
+        let bg = self.background_area(ui, "ferret-grid-bg", "File grid");
         if let Some(dir) = self.current_dir() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
@@ -1258,7 +1314,7 @@ impl App {
             );
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        let mut scroll = touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]));
         if std::mem::take(&mut self.tab_mut().scroll_to_cursor)
             && let Some(c) = self.tab().cursor
         {
@@ -1442,7 +1498,7 @@ impl App {
                         vec2(COLUMN_WIDTH, ui.available_height()),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            egui::ScrollArea::vertical()
+                            touch_scroll(ui, egui::ScrollArea::vertical())
                                 .id_salt("col-0")
                                 .auto_shrink([false, false])
                                 .show_rows(ui, list_row(ui.ctx()), self.tab().visible.len(), |ui, range| {
@@ -1475,7 +1531,7 @@ impl App {
                             vec2(COLUMN_WIDTH, ui.available_height()),
                             Layout::top_down(Align::Min),
                             |ui| {
-                                egui::ScrollArea::vertical()
+                                touch_scroll(ui, egui::ScrollArea::vertical())
                                     .id_salt(("col", i + 1))
                                     .auto_shrink([false, false])
                                     .show_rows(ui, list_row(ui.ctx()), entries.len(), |ui, range| {
@@ -1659,6 +1715,36 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// A play glyph in the middle of a video thumbnail and its length in the corner.
+pub(crate) fn touch_scroll(ui: &egui::Ui, scroll: egui::ScrollArea) -> egui::ScrollArea {
+    let touch = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(egui::Id::unique("ferret-touch")))
+        .unwrap_or(false);
+    if !touch {
+        return scroll;
+    }
+    scroll.scroll_source(egui::scroll_area::ScrollSource {
+        scroll_bar: true,
+        drag: egui::scroll_area::DragScroll::Always,
+        mouse_wheel: true,
+    })
+}
+
+/// A held, nearly still primary press. Touch mode opens the item menu from it.
+fn long_press(response: &egui::Response) -> bool {
+    if response.dragged() || !response.hovered() {
+        return false;
+    }
+    response.ctx.input(|input| {
+        input.pointer.primary_down()
+            && input
+                .pointer
+                .press_start_time()
+                .is_some_and(|start| input.time - start >= 0.5)
+            && input.pointer.velocity().length() < 40.0
+    })
+}
+
 fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
     let p = ui.painter();
     let c = r.center();

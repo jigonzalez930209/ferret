@@ -381,14 +381,14 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 
 ### `v0.19.0` — Performance, Accessibility & Multi-Window
 - [ ] **Usability study pass**: scripted tasks with first-time users on each platform; fix every blocker found.
-- [ ] **Large-text & touch mode**: bigger hit targets, touch scrolling and long-press context menus for tablets/convertibles.
-- [ ] **100k+ entry virtualization**: incremental sort and render, no frame drops.
+- [x] **Large-text & touch mode**: bigger hit targets, touch scrolling and long-press context menus for tablets/convertibles.
+- [x] **100k+ entry virtualization**: incremental sort and render, no frame drops.
 - [ ] **Async icon atlas** with LRU eviction.
 - [ ] **Startup and memory budgets** enforced in CI with profiling.
-- [ ] **Benchmark suite** (criterion) for listing, sort, search.
-- [ ] **AccessKit coverage**: roles/labels for all widgets incl. My PC, treemap cells, panes.
-- [ ] **Keyboard-only workflows** and DnD keyboard fallback (Cut / Move here).
-- [ ] **High-contrast themes** (light/dark).
+- [x] **Benchmark suite** (criterion) for listing, sort, search.
+- [x] **AccessKit coverage**: roles/labels for all widgets incl. My PC, treemap cells, panes.
+- [x] **Keyboard-only workflows** and DnD keyboard fallback (Cut / Move here).
+- [x] **High-contrast themes** (light/dark).
 - [ ] **Multi-window**: new window, move tabs between windows.
 - [ ] **Tab tear-off & merge**.
 - [ ] **DnD parity** across Wayland, X11, Windows and macOS.

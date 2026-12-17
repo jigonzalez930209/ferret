@@ -357,10 +357,7 @@ impl App {
                     ui.label("Folder");
                     ui.horizontal(|ui| {
                         let mut text = rule.folder.display().to_string();
-                        if ui
-                            .add(egui::TextEdit::singleline(&mut text).desired_width(300.0))
-                            .changed()
-                        {
+                        if ui.add(crate::fonts::field(&mut text).desired_width(300.0)).changed() {
                             rule.folder = PathBuf::from(text);
                             changed = true;
                         }
@@ -616,7 +613,7 @@ fn condition_editor(ui: &mut egui::Ui, index: usize, c: &mut Condition) -> bool 
             let mut text = exts.join(", ");
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut text)
+                    crate::fonts::field(&mut text)
                         .desired_width(160.0)
                         .hint_text("pdf, docx"),
                 )
@@ -631,7 +628,7 @@ fn condition_editor(ui: &mut egui::Ui, index: usize, c: &mut Condition) -> bool 
             }
         }
         Condition::NameContains(s) => {
-            changed |= ui.add(egui::TextEdit::singleline(s).desired_width(160.0)).changed();
+            changed |= ui.add(crate::fonts::field(s).desired_width(160.0)).changed();
         }
         Condition::Kind(k) => {
             egui::ComboBox::from_id_salt(("cond-filekind", index))
@@ -707,10 +704,7 @@ fn action_editor(
     match action {
         RuleAction::MoveTo(d) | RuleAction::CopyTo(d) => {
             let mut text = d.display().to_string();
-            if ui
-                .add(egui::TextEdit::singleline(&mut text).desired_width(300.0))
-                .changed()
-            {
+            if ui.add(crate::fonts::field(&mut text).desired_width(300.0)).changed() {
                 *d = PathBuf::from(text);
                 changed = true;
             }

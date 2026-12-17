@@ -35,57 +35,36 @@ pub fn paint_card_shadow(painter: &egui::Painter, rect: Rect, radius: impl Into<
     painter.rect_filled(rect.translate(vec2(0.0, 1.0)), radius, Color32::from_black_alpha(a1));
 }
 
-/// Recessed storage progress bar with drop shadow, color-coded fill and top highlight.
-pub fn paint_storage_bar(ui: &mut egui::Ui, rect: Rect, used_fraction: f32, dark: bool) {
+/// Disk meter: a flat pill. No drop shadow and no gloss — those read as a second
+/// bar stuck to the real one.
+pub fn paint_storage_bar(ui: &mut egui::Ui, rect: Rect, used_fraction: f32, _dark: bool) {
     let t = theme::current(ui.ctx());
     let used = used_fraction.clamp(0.0, 1.0);
-    let r = (rect.height() * 0.45).clamp(3.0, 6.0);
-    let radius = CornerRadius::same(r.round() as u8);
+    let radius = CornerRadius::same((rect.height() * 0.5).round().clamp(1.0, 12.0) as u8);
     let painter = ui.painter();
+    painter.rect_filled(rect, radius, t.sunken);
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, t.border), StrokeKind::Inside);
 
-    // Recessed track with subtle inner shadow.
-    let track_bg = if dark { Color32::from_black_alpha(65) } else { t.hover };
-    painter.rect_filled(rect, radius, track_bg);
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, Color32::from_black_alpha(if dark { 70 } else { 26 })),
-        StrokeKind::Inside,
-    );
+    let pct = (used * 100.0).round() as u32;
+    let id = ui
+        .scope_id()
+        .with(("storage-bar", rect.left().to_bits(), rect.top().to_bits()));
+    ui.interact(rect, id, Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{pct}% used")));
 
-    let fill_w = rect.width() * used;
-    if fill_w <= 1.0 {
+    if used <= 0.0 || rect.width() < 2.0 {
         return;
     }
-    let fill_rect = Rect::from_min_size(
-        rect.min,
-        vec2(fill_w.max(rect.height().min(rect.width())), rect.height()),
-    );
+    let fill_w = (rect.width() * used).max(rect.height().min(rect.width()));
+    let fill = Rect::from_min_size(rect.min, vec2(fill_w.min(rect.width()), rect.height()));
     let fill_color = if used > 0.90 {
         t.danger
     } else if used > 0.75 {
-        Color32::from_rgb(230, 155, 45)
+        t.warning
     } else {
         t.accent
     };
-
-    // Drop shadow under the filled segment so it reads with depth.
-    painter.rect_filled(
-        fill_rect.translate(vec2(0.0, 1.5)),
-        radius,
-        Color32::from_black_alpha(if dark { 75 } else { 42 }),
-    );
-    painter.rect_filled(fill_rect, radius, fill_color);
-
-    // Subtle 1px specular highlight along the top edge of the filled bar.
-    if fill_rect.height() >= 5.0 && fill_rect.width() >= 6.0 {
-        let hi_y = fill_rect.top() + 1.5;
-        let pad = (r * 0.5).min(fill_rect.width() * 0.25);
-        painter.line_segment(
-            [pos2(fill_rect.left() + pad, hi_y), pos2(fill_rect.right() - pad, hi_y)],
-            Stroke::new(1.0, Color32::from_white_alpha(if dark { 55 } else { 80 })),
-        );
-    }
+    painter.rect_filled(fill, radius, fill_color);
 }
 
 fn quick_places(app: &App) -> Vec<(String, PathBuf, &'static str)> {
@@ -267,6 +246,7 @@ impl App {
     ) {
         let t = theme::current(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         let radius = crisol::style::get(ui.ctx()).container();
 
         paint_card_shadow(ui.painter(), rect, radius, dark);
@@ -344,6 +324,15 @@ impl App {
         let t = theme::current(ui.ctx());
         let selected = self.selected_device.as_ref() == Some(&v.mount);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let used_label = format_pct(v.used(), v.total);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                selected,
+                format!("{}, {used_label} used", v.label),
+            )
+        });
         let radius = crisol::style::get(ui.ctx()).container();
 
         paint_card_shadow(ui.painter(), rect, radius, dark);

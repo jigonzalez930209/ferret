@@ -1,0 +1,23 @@
+# High contrast, dark. Text pairs are meant to clear WCAG AAA (7:1).
+name = "High Contrast Dark"
+dark = true
+
+[colors]
+background = "#000000"
+surface = "#000000"
+surface_raised = "#0a0a0a"
+sunken = "#000000"
+text = "#ffffff"
+text_muted = "#e8e8e8"
+accent = "#ffe14a"
+accent_text = "#000000"
+border = "#ffffff"
+selection = "#333333"
+hover = "#1a1a1a"
+danger = "#ff8a80"
+warning = "#ffd54f"
+success = "#69f0ae"
+done = "#ea80fc"
+link = "#ffe14a"
+scrollbar = "#ffffff"
+focus = "#ffe14a"

@@ -9,9 +9,17 @@ use crossbeam_channel::Receiver;
 use ferret_core::theme_file::{self, LoadedTheme};
 use ferret_core::worker::Waker;
 
-const BUNDLED: [(&str, &str); 2] = [
+const BUNDLED: [(&str, &str); 4] = [
     ("ferret-dark", include_str!("../../../themes/ferret-dark.toml")),
     ("ferret-light", include_str!("../../../themes/ferret-light.toml")),
+    (
+        "high-contrast-dark",
+        include_str!("../../../themes/high-contrast-dark.toml"),
+    ),
+    (
+        "high-contrast-light",
+        include_str!("../../../themes/high-contrast-light.toml"),
+    ),
 ];
 
 /// Bundled themes first; a user file with the same id replaces the bundled one.

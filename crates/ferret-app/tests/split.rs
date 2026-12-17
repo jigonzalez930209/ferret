@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crisol::egui;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::commands::Command;
 use ferret_app::tab::Location;
@@ -58,7 +59,19 @@ fn split_keeps_a_different_folder_on_each_side() {
 
     settle(&mut h);
     h.state_mut().sidebar = false;
+    h.state_mut().settings.show_preview = true;
+    h.state_mut().other_show_preview = false;
+    settle(&mut h);
+    // Each half has its own preview button. The second one is the pane without the keyboard.
+    let mut buttons: Vec<_> = h.get_all_by_label("Previewer (Space)").collect();
+    assert_eq!(buttons.len(), 2, "each split pane has its own preview button");
+    // The keyboard is on the right pane, painted second. The first button is the other side.
+    buttons.remove(0).click();
+    settle(&mut h);
+    assert!(h.state().other_show_preview, "the other pane's preview is independent");
+    assert!(h.state().settings.show_preview, "the focused pane stayed open");
     h.state_mut().settings.show_preview = false;
+    h.state_mut().other_show_preview = false;
     settle(&mut h);
     // The temp dir exists on every CI runner; /tmp does not on Windows.
     let shot = tmp.path().join("ferret-split.png");

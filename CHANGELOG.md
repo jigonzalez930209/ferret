@@ -6,6 +6,24 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
+### Added
+
+- **System fonts and sharper text**: the interface uses the desktop sans and mono, with stems snapped to the pixel grid. Characters the UI face does not have come from another installed font.
+- **Large text and touch**: Settings → Appearance. Bigger text and rows, drag to scroll, and a long press opens the item menu. Menu or Shift+F10 opens it from the keyboard.
+- **High contrast themes**: High Contrast Light and High Contrast Dark.
+- **Large folders**: sorting a huge listing runs off the UI thread. `cargo bench -p ferret-core` measures sort and filter.
+- **Windows and macOS check**: `.github/workflows/platforms.yml` runs the first-run tasks, the split view, and a startup budget. Linux stays on the main CI workflow.
+
+### Changed
+
+- **Accent color** applies to every theme, including Ferret Dark and other custom themes.
+- **Disk bars** are a flat meter: sunken track, thin border, and a fill that turns amber past 75% and red past 90%.
+- **Row actions** (Reveal, Trash, Copy, and the same kind of button) are icons. Settings is no longer a toolbar icon next to search; it stays in the title bar.
+- **Text fields** match the toolbar icon height, with the glyphs centered. Clicking the empty part of the path bar, or the current folder name, edits the path. On My PC, toolbar actions that do not apply there are disabled.
+- **Split view**: each half has its own preview on its own right edge. The two preview buttons no longer share one panel.
+
 ## [0.18.2] - 2026-12-16
 
 ### Added

@@ -86,13 +86,13 @@ pub fn matches(lines: &[Vec<Span>], needle: &str) -> Vec<usize> {
 }
 
 /// The search row: field, n of m, previous / next. Returns the match line to show.
-pub fn search_bar(ui: &mut egui::Ui, tools: &mut PreviewTools, found: &[usize]) {
+pub fn search_bar(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut PreviewTools, found: &[usize]) {
     let t = theme::current(ui.ctx());
     let Some(query) = &mut tools.search else { return };
     let mut close = false;
     ui.horizontal(|ui| {
         let r = ui.add(
-            egui::TextEdit::singleline(query)
+            crate::fonts::field(query)
                 .hint_text("Find in preview")
                 .desired_width(ui.available_width() - 110.0),
         );
@@ -115,15 +115,21 @@ pub fn search_bar(ui: &mut egui::Ui, tools: &mut PreviewTools, found: &[usize]) 
                 .size(crate::fonts::size(ui.ctx(), 11.0)),
         );
         let mut step = 0i64;
-        if ui
-            .small_button("<")
-            .on_hover_text("Previous match (Shift+Enter)")
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if IconButton::new("chevron-left", "Previous match (Shift+Enter)")
+            .size(IconButtonSize::Small)
+            .show(ui, icons)
             .clicked()
             || (enter && shift)
         {
             step = -1;
         }
-        if ui.small_button(">").on_hover_text("Next match (Enter)").clicked() || (enter && !shift) {
+        if IconButton::new("chevron-right", "Next match (Enter)")
+            .size(IconButtonSize::Small)
+            .show(ui, icons)
+            .clicked()
+            || (enter && !shift)
+        {
             step = 1;
         }
         if enter {
@@ -226,20 +232,29 @@ pub fn text_body(
 }
 
 /// Hex rows for `size` bytes of `path`, a page at a time, with a jump field.
-pub fn hex_view(ui: &mut egui::Ui, tools: &mut PreviewTools, path: &Path, size: u64) {
+pub fn hex_view(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut PreviewTools, path: &Path, size: u64) {
     let t = theme::current(ui.ctx());
     let last_page = size.saturating_sub(1) / HEX_PAGE * HEX_PAGE;
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("Binary · {}", ferret_core::format::size(size))).color(t.text_muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.small_button(">").on_hover_text("Next page").clicked() {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if IconButton::new("chevron-right", "Next page")
+                .size(IconButtonSize::Small)
+                .show(ui, icons)
+                .clicked()
+            {
                 tools.hex_offset = (tools.hex_offset + HEX_PAGE).min(last_page);
             }
-            if ui.small_button("<").on_hover_text("Previous page").clicked() {
+            if IconButton::new("chevron-left", "Previous page")
+                .size(IconButtonSize::Small)
+                .show(ui, icons)
+                .clicked()
+            {
                 tools.hex_offset = tools.hex_offset.saturating_sub(HEX_PAGE);
             }
             let r = ui.add(
-                egui::TextEdit::singleline(&mut tools.hex_input)
+                crate::fonts::field(&mut tools.hex_input)
                     .hint_text("offset (0x1f00)")
                     .desired_width(110.0),
             );
@@ -385,14 +400,18 @@ impl App {
                         .color(color),
                 )
                 .on_hover_text(hash);
-                if ui.small_button("Copy").clicked() {
+                if IconButton::new("copy", "Copy checksum")
+                    .size(IconButtonSize::Small)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
                     ui.ctx().copy_text(hash.clone());
                 }
             });
         }
         ui.horizontal(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut tools.verify)
+                crate::fonts::field(&mut tools.verify)
                     .hint_text("Paste a checksum to verify")
                     .desired_width(ui.available_width() - 70.0),
             );

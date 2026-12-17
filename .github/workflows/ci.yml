@@ -62,6 +62,9 @@ jobs:
         run: cargo test --workspace --exclude ferret-app --no-fail-fast
       - name: App unit tests
         run: cargo test -p ferret-app --lib
+      - name: Benchmarks compile
+        if: runner.os == 'Linux'
+        run: cargo bench -p ferret-core --no-run
       # Drives the real app headlessly (clicks, keys, menus, clipboard, copies) and
       # renders every screen. Rendering needs a GPU adapter: software Vulkan on Linux,
       # WARP on Windows, Metal on macOS.
