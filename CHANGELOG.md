@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-18
+
+### Fixed
+
+- **Windows (maximized title bar)**: updated `crisol` to `1.18.1` (`crisol-window`), which clamps `WM_NCCALCSIZE` to the monitor work area using `MONITOR_DEFAULTTONEAREST` when maximized so the custom title bar is not shifted above the work area or clipped.
+
 ## [0.19.0] - 2026-12-17
 
 ### Added

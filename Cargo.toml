@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples"]
 
 [workspace.package]
-version = "0.19.0"
+version = "0.19.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -29,7 +29,7 @@ unreachable = "deny"
 ferret-core = { path = "crates/ferret-core" }
 ferret-copy = { path = "crates/ferret-copy" }
 ferret-plugins = { path = "crates/ferret-plugins" }
-crisol = { version = "1.18", default-features = false, features = ["lucide-icons", "material-icons", "plot", "serde"] }
+crisol = { version = "1.18.1", default-features = false, features = ["lucide-icons", "material-icons", "plot", "serde"] }
 crossbeam-channel = "0.5"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

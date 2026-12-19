@@ -4,7 +4,7 @@
 
 name = "ferret-rs"
 productName = "Ferret"
-version = "0.19.0"
+version = "0.19.1"
 identifier = "io.github.jigonzalez930209.ferret"
 description = "A fast, native file explorer built in Rust."
 longDescription = "Ferret is a fast, native cross-platform file explorer with list, grid, Miller columns, disk usage maps, previews, plugins, and a built-in copier."
