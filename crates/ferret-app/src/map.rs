@@ -632,11 +632,12 @@ impl App {
             })
             .collect::<Vec<_>>();
 
+        let depth_levels = max_tree_depth(&roots).clamp(1, 4);
         let radius = (map_rect.width().min(map_rect.height()) * 0.46).max(40.0);
         let inner_r = (radius * 0.25).clamp(32.0, 74.0);
-        let ring_w = ((radius - inner_r) / 4.0).max(14.0);
+        let ring_w = ((radius - inner_r) / depth_levels as f32).max(14.0);
         let center = map_rect.center();
-        let sectors = sunburst_layout(&roots, whole, inner_r, ring_w, 4, 0.025);
+        let sectors = sunburst_layout(&roots, whole, inner_r, ring_w, depth_levels, 0.025);
 
         let response = ui.interact(map_rect, egui::Id::unique("ferret-rings-canvas"), Sense::click());
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -650,6 +651,7 @@ impl App {
         let bg_stroke = egui::Stroke::new(1.5, t.background);
         let mut hovered_path: Option<PathBuf> = None;
         let mut hovered_node: Option<&HierNode> = None;
+        let mut pending_labels: Vec<(egui::Pos2, std::sync::Arc<egui::Galley>, Color32)> = Vec::new();
 
         for (idx, sector) in sectors.iter().enumerate() {
             let Some(node) = meta.get(sector.id) else {
@@ -678,7 +680,10 @@ impl App {
             } else {
                 bg_stroke
             };
-            ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+            // An annular arc sector is concave for spans > 180 deg, so tessellate it as
+            // a quad strip mesh instead of `Shape::convex_polygon`.
+            ui.painter().add(arc_sector_mesh(&pts, fill));
+            ui.painter().add(egui::Shape::closed_line(pts, stroke));
             if node.is_dir
                 && let Some(path) = &node.path
             {
@@ -691,22 +696,40 @@ impl App {
                 ));
             }
 
-            // Label on sectors wide enough along the arc.
+            // Defer labels until after the center hub so the hub never clips text, and
+            // size horizontal labels to fit cleanly inside the visible ring thickness.
             let mid_r = (sector.inner_r + sector.outer_r) * 0.5;
-            let arc_len = (sector.end_angle - sector.start_angle) * mid_r;
-            if arc_len >= 46.0 && ring_w >= 20.0 {
+            let span = sector.end_angle - sector.start_angle;
+            let arc_len = span * mid_r;
+            if arc_len >= 40.0 && ring_w >= 24.0 {
                 let mid_a = (sector.start_angle + sector.end_angle) * 0.5;
                 let (sin, cos) = mid_a.sin_cos();
                 let pos = pos2(center.x + mid_r * cos, center.y + mid_r * sin);
-                let text_ink = ink(fill);
-                let galley = crate::fonts::one_line(
-                    ui,
-                    &node.label,
-                    crate::fonts::proportional(ui.ctx(), 11.0),
-                    text_ink,
-                    (arc_len - 10.0).min(ring_w * 2.2),
-                );
-                ui.painter().galley(pos - galley.size() * 0.5, galley, text_ink);
+                // On left/right sides (`|cos|` near 1) horizontal text crosses the ring
+                // radially; on top/bottom (`|sin|` near 1) it runs along the arc chord.
+                let chord = (2.0 * mid_r * (span.min(std::f32::consts::PI) * 0.5).sin()).max(0.0);
+                let horiz_budget = ring_w * cos.abs() + chord * sin.abs();
+                let max_w = (horiz_budget - 10.0).min(arc_len - 10.0);
+                if max_w >= 26.0 {
+                    let text_ink = ink(fill);
+                    let galley = crate::fonts::one_line(
+                        ui,
+                        &node.label,
+                        crate::fonts::proportional(ui.ctx(), 11.0),
+                        text_ink,
+                        max_w,
+                    );
+                    let text_pos = pos - galley.size() * 0.5;
+                    let text_rect = Rect::from_min_size(text_pos, galley.size());
+                    // Only draw if the label center box clears the inner hub circle.
+                    let nearest = pos2(
+                        center.x.clamp(text_rect.min.x, text_rect.max.x),
+                        center.y.clamp(text_rect.min.y, text_rect.max.y),
+                    );
+                    if (nearest - center).length() >= sector.inner_r + 1.0 {
+                        pending_labels.push((text_pos, galley, text_ink));
+                    }
+                }
             }
         }
 
@@ -720,6 +743,10 @@ impl App {
         );
         ui.painter()
             .circle_stroke(center, inner_r - 2.0, egui::Stroke::new(1.2, t.border));
+
+        for (text_pos, galley, text_ink) in pending_labels {
+            ui.painter().galley(text_pos, galley, text_ink);
+        }
 
         let (hub_title, hub_sub) = if let Some(node) = hovered_node {
             (
@@ -1241,9 +1268,77 @@ impl App {
     }
 }
 
+/// Maximum nesting depth of a slice of `TreeNode`s (1 for leaves only).
+fn max_tree_depth(nodes: &[TreeNode]) -> usize {
+    nodes.iter().map(|n| 1 + max_tree_depth(&n.children)).max().unwrap_or(0)
+}
+
+/// Tessellates an annular arc polygon returned by `arc_polygon_points` as a triangle
+/// strip mesh. Unlike `Shape::convex_polygon`, this is exact for concave arcs (> 180 deg).
+fn arc_sector_mesh(pts: &[egui::Pos2], fill: Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let total = pts.len();
+    if total < 4 || !total.is_multiple_of(2) {
+        return mesh;
+    }
+    let n = total / 2;
+    mesh.vertices.reserve(total);
+    for &p in pts {
+        mesh.colored_vertex(p, fill);
+    }
+    mesh.indices.reserve((n - 1) * 6);
+    for i in 0..(n - 1) {
+        let o0 = i as u32;
+        let o1 = (i + 1) as u32;
+        let i1 = (total - 1 - (i + 1)) as u32;
+        let i0 = (total - 1 - i) as u32;
+        mesh.add_triangle(o0, o1, i1);
+        mesh.add_triangle(o0, i1, i0);
+    }
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_tree_depth_counts_levels() {
+        assert_eq!(max_tree_depth(&[]), 0);
+        let leaf = TreeNode {
+            id: 0,
+            value: 10,
+            children: vec![],
+        };
+        assert_eq!(max_tree_depth(std::slice::from_ref(&leaf)), 1);
+        let nested = TreeNode {
+            id: 1,
+            value: 10,
+            children: vec![leaf],
+        };
+        assert_eq!(max_tree_depth(&[nested]), 2);
+    }
+
+    #[test]
+    fn arc_sector_mesh_handles_wide_concave_arcs() {
+        let sector = ferret_core::usage_chart::ArcSector {
+            id: 0,
+            depth: 0,
+            inner_r: 40.0,
+            outer_r: 120.0,
+            start_angle: 0.0,
+            end_angle: std::f32::consts::PI * 1.6,
+        };
+        let pts: Vec<egui::Pos2> = arc_polygon_points(200.0, 200.0, &sector, 0.08)
+            .into_iter()
+            .map(|[x, y]| pos2(x, y))
+            .collect();
+        let mesh = arc_sector_mesh(&pts, Color32::RED);
+        let n = pts.len() / 2;
+        assert_eq!(mesh.vertices.len(), pts.len());
+        assert_eq!(mesh.indices.len(), (n - 1) * 6);
+        assert!(mesh.indices.iter().all(|&i| (i as usize) < mesh.vertices.len()));
+    }
 
     #[test]
     fn file_colors_are_chromatic_and_distinct() {
