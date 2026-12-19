@@ -1100,9 +1100,9 @@ dependencies = [
 
 [[package]]
 name = "crisol"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1e21ed8683a0e53a922ed454eb95c5066918fd574bb71fb0e0edc1fd8798a26"
+checksum = "6452d9f7f16c870143e52c0d1c0e6781254abd8cbdf11330a47659545c19765b"
 dependencies = [
  "crisol-core",
  "crisol-geo",
@@ -1131,9 +1131,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-geo"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9c70801b5b5c0a74108eeb0c91e937fcdc5720bef199fc68f17a3270ec7c90d"
+checksum = "a90a6e76f14073d83b69c482edf38d6562c17d85e88827eb176176873711f3fc"
 dependencies = [
  "serde",
  "serde_json",
@@ -1141,9 +1141,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-plot"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45e220c7b318ec59264df58da0cf34428021c2dd7f878383aaa903219864223c"
+checksum = "5132bffe9e647a2667e81dd37696bc51a94e9101fd38f435c0d2d2dba8bab16e"
 dependencies = [
  "crisol-core",
  "crisol-plot-core",
@@ -1156,9 +1156,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-plot-core"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c17efa31a05cd765f24bdf98802914ede78379ed6a849b022ea13ee651e904d0"
+checksum = "77807383936e7aa5183002ba18b284cc229ec2b97704beb8e2aa28c957d45411"
 dependencies = [
  "crisol-core",
  "jiff",
@@ -1167,9 +1167,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-ui-kit"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0713ba0d118f1febf68458293ecd9a7a2641622fed04e88c8ed88d12626cfb3d"
+checksum = "82a49eca7aea89dd89795bcb7e923cd7a324ffab4f47c73a2ff9fed11744672c"
 dependencies = [
  "crisol-core",
  "egui",
@@ -1182,9 +1182,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-viewer"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e10d96d84597ede970c880c670b2face47d803bec3ed8459b4f130723b9f644f"
+checksum = "d1df7eddcd5481c55a0c450c4fcf3fb086127f3be0c9d37b493c1fa4726d533b"
 dependencies = [
  "crisol-core",
  "crisol-ui-kit",
@@ -1194,9 +1194,9 @@ dependencies = [
 
 [[package]]
 name = "crisol-window"
-version = "1.18.1"
+version = "1.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74d9601c5ff3958e497b41400cb48411ef223d5d42fd50b039af5814403183b2"
+checksum = "528df16eaadba5d00186174866e1263a26cdfff4d58bafb6ddc0168a5ec8070b"
 dependencies = [
  "raw-window-handle",
  "windows-sys 0.52.0",
@@ -1787,7 +1787,7 @@ checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "ferret-app"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -1827,7 +1827,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "blake3",
  "bzip2",
@@ -1863,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -1872,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "crossbeam-channel",
  "log",
@@ -3209,7 +3209,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 1.3.1",
+ "proc-macro-crate 2.0.2",
  "proc-macro2",
  "quote",
  "syn 2.0.119",

@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-19
+
+### Fixed
+
+- **Windows (duplicate OS title bar when maximized)**: updated `crisol` to `1.18.2` (`crisol-window`), which strips `WS_THICKFRAME` on maximized borderless windows so Wine/Mutter and compositors no longer attach an OS title bar outside the custom title bar.
+
 ## [0.19.1] - 2026-12-18
 
 ### Fixed
