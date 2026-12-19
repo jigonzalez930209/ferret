@@ -28,6 +28,7 @@ pub mod remote_ui;
 pub mod settings_ui;
 pub mod sizes;
 pub mod tab;
+pub mod tabbar;
 pub mod theme_editor;
 pub mod themes;
 pub mod thumbs;

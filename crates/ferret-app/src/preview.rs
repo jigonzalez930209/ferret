@@ -733,6 +733,7 @@ impl App {
                 }
             });
         let path = p.path.clone();
+        let copy_target = path.clone();
         ui.add_space(4.0);
         if hashable {
             self.ui_checksums(ui, &path);
@@ -745,6 +746,13 @@ impl App {
                 .clicked()
             {
                 commands.push(Command::Details);
+            }
+            if Button::new("Copy path")
+                .variant(ButtonVariant::Secondary)
+                .show(ui)
+                .clicked()
+            {
+                ui.ctx().copy_text(copy_target.display().to_string());
             }
             if Button::new("Open").variant(ButtonVariant::Primary).show(ui).clicked() {
                 commands.push(Command::Open(path));

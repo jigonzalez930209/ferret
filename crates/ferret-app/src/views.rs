@@ -212,6 +212,15 @@ impl App {
                 commands.extend(self.pane_with_own_preview(ui));
                 return;
             }
+            // Any click inside the side without the keyboard gives it the keyboard, so
+            // sidebar clicks and shortcuts that follow act on the pane the user is in.
+            let pane_rect = ui.available_rect_before_wrap();
+            let pressed_inside = ui.input(|i| {
+                i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| pane_rect.contains(p))
+            });
+            if pressed_inside {
+                commands.push(Command::FocusOtherPane);
+            }
             self.swap_panes();
             let theirs = self.pane_with_own_preview(ui);
             let ctx = ui.ctx().clone();
@@ -355,6 +364,21 @@ impl App {
                 }
             }
             ui.add_space(4.0);
+            let can_create = self.current_dir().is_some();
+            let new_button = Button::new("New")
+                .variant(ButtonVariant::Secondary)
+                .enabled(can_create)
+                .show(ui);
+            egui::Popup::menu(&new_button).show(|ui| {
+                ui.set_min_width(150.0);
+                if ui.button("New Folder…").clicked() {
+                    commands.push(Command::NewFolder);
+                }
+                if ui.button("New File…").clicked() {
+                    commands.push(Command::NewFile);
+                }
+            });
+            ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let in_folder = self.current_dir().is_some();
@@ -472,7 +496,7 @@ impl App {
         if let Some(text) = &mut self.path_edit {
             let response = ui.add(
                 crate::fonts::field(text)
-                    .font(crate::fonts::monospace(ui.ctx(), 12.0))
+                    .font(egui::TextStyle::Body.resolve(ui.style()))
                     .desired_width(ui.available_width()),
             );
             if std::mem::take(&mut self.focus_path_edit) {
@@ -884,10 +908,7 @@ impl App {
         if renaming {
             self.inline_rename(ui, name_rect.shrink2(vec2(0.0, 3.0)));
         } else {
-            let mut name = entry.name.clone();
-            if entry.is_symlink {
-                name.push_str("  ->");
-            }
+            let name = entry.name.clone();
             // Cut with "…" where the column ends.
             let galley = crate::fonts::one_line(
                 ui,
@@ -896,11 +917,23 @@ impl App {
                 text_color,
                 name_rect.width() - CELL_PAD,
             );
+            let text_width = galley.size().x;
             ui.painter().galley(
                 pos2(name_rect.left(), rect.center().y - galley.size().y / 2.0),
                 galley,
                 text_color,
             );
+            if entry.is_symlink {
+                // A shortcut arrow after the name, with a plain-language tooltip.
+                let center = pos2(name_rect.left() + text_width + 12.0, rect.center().y);
+                if center.x + 8.0 < name_rect.right() {
+                    self.icons.paint(ui, "corner-up-right", center, 12.0, t.accent);
+                    let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
+                    let id = ui.scope_id().with(("link-hint", &entry.path));
+                    ui.interact(hover, id, Sense::hover())
+                        .on_hover_text("Shortcut: this item points to another location");
+                }
+            }
         }
         // Size: bytes for files; "items / size" for folders, with moving dots while
         // the folder is being measured.

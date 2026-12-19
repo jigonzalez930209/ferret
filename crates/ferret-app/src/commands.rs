@@ -77,6 +77,7 @@ pub enum Command {
     CloseTabsToRight,
     MoveTabLeft,
     MoveTabRight,
+    MoveTab(usize, usize),
     /// Selects what differs from the next tab's folder.
     CompareWithNextTab,
     SelectTab(usize),

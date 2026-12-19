@@ -81,6 +81,17 @@ pub fn detect(path: &Path) -> Option<Format> {
     None
 }
 
+/// Whether double-clicking `path` should browse it as a folder. Documents that are ZIPs
+/// inside (books, packages) open in their own app instead.
+pub fn browse_as_folder(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let documents = [".epub", ".jar", ".apk", ".cbz", ".aab", ".xpi", ".vsix"];
+    detect(path).is_some() && !documents.iter().any(|e| name.ends_with(e))
+}
+
 /// One file or folder inside an archive. `path` uses `/` and has no leading slash.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveEntry {

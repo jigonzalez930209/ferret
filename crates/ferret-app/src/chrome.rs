@@ -167,7 +167,6 @@ impl App {
             .enabled(has_selection)
             .item("info", "Details", "Alt+Enter", Command::Details)
             .separator()
-            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
             .item("x", "Close Tab", "Ctrl+W", Command::CloseCurrentTab)
             .item("log-out", "Quit", "Ctrl+Q", Command::Quit)
     }
@@ -408,7 +407,17 @@ impl App {
             if starred_row.clicked() {
                 commands.push(Command::Go(Location::Starred));
             }
-            if let Some(trash) = ferret_core::places::trash_dir() {
+            if cfg!(target_os = "windows") {
+                // The Recycle Bin is not a folder on disk: hand it to Explorer.
+                let row = place_row(ui, &mut self.icons, "trash-2", "Recycle Bin", false);
+                self.dnd
+                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, "Recycle Bin");
+                if row.clicked() {
+                    let _ = std::process::Command::new("explorer")
+                        .arg("shell:RecycleBinFolder")
+                        .spawn();
+                }
+            } else if let Some(trash) = ferret_core::places::trash_dir() {
                 let row = place_row(
                     ui,
                     &mut self.icons,
@@ -888,19 +897,26 @@ impl App {
     pub fn ui_tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
         let pinned: Vec<bool> = self.tabs.iter().map(|t| t.pinned).collect();
+        let raw: Vec<String> = self.tabs.iter().map(|t| t.location.label()).collect();
+        let dirs: Vec<Option<PathBuf>> = self
+            .tabs
+            .iter()
+            .map(|t| t.location.dir().map(Path::to_path_buf))
+            .collect();
+        let shown = crate::tabbar::disambiguate(&raw, &dirs);
         let labels: Vec<(String, bool, bool)> = self
             .tabs
             .iter()
-            .map(|t| {
+            .zip(&shown)
+            .map(|(t, label)| {
                 (
-                    t.location.label(),
+                    label.clone(),
                     t.view == ferret_core::settings::ViewMode::Map,
                     t.location == Location::MyPc,
                 )
             })
             .collect();
-        // A map tab says so with its icon.
-        let items: Vec<TabItem<'_>> = labels
+        let items: Vec<crate::tabbar::TabBarItem<'_>> = labels
             .iter()
             .zip(&pinned)
             .map(|((l, map, mypc), pinned)| {
@@ -913,20 +929,19 @@ impl App {
                 } else {
                     "folder"
                 };
-                TabItem::new(l, TabIcon::Glyph(icon))
+                crate::tabbar::TabBarItem { label: l, icon }
             })
             .collect();
-        let event = TabStrip::new(&items, self.active)
-            .controls_width(40.0)
-            .show(ui, &mut self.icons, |ui, icons| {
-                if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
-                    commands.push(Command::NewTab);
-                }
-            });
+        let event = crate::tabbar::show(ui, &mut self.icons, &items, self.active, 40.0, |ui, icons| {
+            if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
+                commands.push(Command::NewTab);
+            }
+        });
         match event {
-            Some(TabEvent::Select(i)) => commands.push(Command::SelectTab(i)),
-            Some(TabEvent::Close(i)) => commands.push(Command::CloseTab(i)),
-            _ => {}
+            Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
+            Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
+            Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
+            None => {}
         }
         if self.dnd.is_active() {
             let bar = ui.max_rect();
@@ -941,7 +956,7 @@ impl App {
                     .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
                     .rect
                     .width();
-                let w = (text_width + 58.0).clamp(96.0, 212.0);
+                let w = (text_width + 58.0).clamp(96.0, 240.0);
                 let tab_rect = egui::Rect::from_min_max(
                     egui::pos2(x, bar.top()),
                     egui::pos2((x + w).min(strip_right), bar.bottom()),

@@ -1205,6 +1205,23 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::MoveTab(from, to) => {
+                if from < self.tabs.len() && to < self.tabs.len() && from != to {
+                    let tab = self.tabs.remove(from);
+                    self.tabs.insert(to, tab);
+                    self.active = if self.active == from {
+                        to
+                    } else if from < self.active && to >= self.active {
+                        self.active - 1
+                    } else if from > self.active && to <= self.active {
+                        self.active + 1
+                    } else {
+                        self.active
+                    };
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
             Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::DuplicateTab => {
                 let location = self.tab().location.clone();
@@ -1730,7 +1747,7 @@ impl App {
         }
         if is_dir == Some(true) {
             self.navigate(Location::Dir(path));
-        } else if self.settings.browse_archives && ferret_core::archive::detect(&path).is_some() {
+        } else if self.settings.browse_archives && ferret_core::archive::browse_as_folder(&path) {
             // Archives open like folders (read-only); "Open with Default App" still works.
             self.navigate(Location::Archive(path, String::new()));
         } else {
@@ -2170,6 +2187,22 @@ pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
     (!paths.is_empty()).then_some(Clip { paths, cut })
 }
 
+/// Buttons and links show a hand cursor. Rows that can also be dragged (files, tabs)
+/// keep the arrow, and text fields keep their own cursor.
+fn pointing_hand_on_clickables(ctx: &egui::Context) {
+    if ctx.output(|o| o.cursor_icon) != egui::CursorIcon::Default {
+        return;
+    }
+    let hovered: Vec<egui::Id> = ctx.interaction_snapshot(|s| s.hovered.iter().copied().collect());
+    let clickable = hovered.into_iter().any(|id| {
+        ctx.read_response(id)
+            .is_some_and(|r| r.sense.senses_click() && !r.sense.senses_drag() && r.enabled())
+    });
+    if clickable {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.theme.sync_system(ctx) {
@@ -2191,6 +2224,7 @@ impl eframe::App for App {
         for command in show_workbench(ui, self) {
             self.handle(&ctx, command);
         }
+        pointing_hand_on_clickables(&ctx);
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             self.execute_drop(completed);
         }

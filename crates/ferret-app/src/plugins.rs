@@ -2,7 +2,6 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use crisol::components::prelude::*;
@@ -187,6 +186,46 @@ fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
     Ok(manifest.plugins)
 }
 
+/// Downloads with a "no data for a while" limit instead of a total one, so slow
+/// connections can finish big archives, and retries a few times.
+fn download_with_retries(url: &str) -> Result<Vec<u8>, String> {
+    let mut last = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(1 << attempt));
+        }
+        let agent = ureq::Agent::new_with_config(
+            ureq::config::Config::builder()
+                .timeout_connect(Some(Duration::from_secs(20)))
+                .timeout_recv_response(Some(Duration::from_secs(30)))
+                .timeout_recv_body(Some(Duration::from_secs(300)))
+                .build(),
+        );
+        let response = match agent
+            .get(url)
+            .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
+            .call()
+        {
+            Ok(r) => r,
+            Err(e) => {
+                last = format!("Download failed: {e}");
+                continue;
+            }
+        };
+        let mut bytes = Vec::new();
+        match response
+            .into_body()
+            .into_reader()
+            .take((MAX_ARCHIVE_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+        {
+            Ok(_) => return Ok(bytes),
+            Err(e) => last = format!("Download read failed: {e}"),
+        }
+    }
+    Err(format!("{last}. Check your connection and try again."))
+}
+
 fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Result<(), String> {
     if !is_valid_plugin_id(id) {
         return Err("Invalid plugin id".to_owned());
@@ -194,23 +233,7 @@ fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Resul
     if !is_allowed_catalog_url(&asset.url) {
         return Err("Plugin archive URL must use HTTPS".to_owned());
     }
-    let agent = ureq::Agent::new_with_config(
-        ureq::config::Config::builder()
-            .timeout_global(Some(Duration::from_secs(60)))
-            .build(),
-    );
-    let response = agent
-        .get(&asset.url)
-        .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
-        .call()
-        .map_err(|e| format!("Download failed: {e}"))?;
-    let mut bytes = Vec::new();
-    response
-        .into_body()
-        .into_reader()
-        .take((MAX_ARCHIVE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Download read failed: {e}"))?;
+    let bytes = download_with_retries(&asset.url)?;
     if bytes.len() > MAX_ARCHIVE_BYTES {
         return Err("Plugin archive exceeds 64 MiB limit".to_owned());
     }
@@ -245,47 +268,18 @@ fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Resul
     install_result
 }
 
-fn extract_archive(archive: &Path, dest: &Path, is_zip: bool) -> Result<(), String> {
-    if is_zip && cfg!(target_os = "windows") {
-        let status = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force",
-                &archive.to_string_lossy(),
-                &dest.to_string_lossy(),
-            ])
-            .status()
-            .map_err(|e| format!("Could not run PowerShell: {e}"))?;
-        if !status.success() {
-            return Err(format!("Expand-Archive exited with {status}"));
-        }
-        return Ok(());
-    }
-    if is_zip {
-        let status = Command::new("unzip")
-            .args(["-q", "-o"])
-            .arg(archive)
-            .arg("-d")
-            .arg(dest)
-            .status()
-            .map_err(|e| format!("Could not run unzip: {e}"))?;
-        if !status.success() {
-            return Err(format!("unzip exited with {status}"));
-        }
-        return Ok(());
-    }
-    let status = Command::new("tar")
-        .arg("-xzf")
-        .arg(archive)
-        .arg("-C")
-        .arg(dest)
-        .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
-    if !status.success() {
-        return Err(format!("tar exited with {status}"));
-    }
-    Ok(())
+fn extract_archive(archive: &Path, dest: &Path, _is_zip: bool) -> Result<(), String> {
+    ferret_core::archive::extract(
+        archive,
+        dest,
+        None,
+        None,
+        ferret_core::archive::Limits::default(),
+        &ferret_core::worker::Cancel::default(),
+        &mut |_, _| {},
+    )
+    .map(|_| ())
+    .map_err(|e| format!("Could not unpack the plugin archive: {e}"))
 }
 
 fn locate_manifest_dir(root: &Path) -> Result<PathBuf, String> {
