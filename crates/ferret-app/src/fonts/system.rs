@@ -439,11 +439,12 @@ mod tests {
                 continue;
             };
             assert_eq!(insert.data.tweak.hinting, Some(true), "{sample}");
-            assert_eq!(insert.data.tweak.subpixel_binning, Some(false), "{sample}");
+            assert_eq!(insert.data.tweak.subpixel_binning, Some(true), "{sample}");
             assert!(
                 matches!(
                     insert.data.tweak.hinting_target,
-                    HintingTarget::Smooth(smooth) if !smooth.preserve_linear_metrics && !smooth.symmetric_rendering
+                    HintingTarget::Smooth(smooth)
+                        if smooth.light && smooth.preserve_linear_metrics && smooth.symmetric_rendering
                 ),
                 "{sample}"
             );

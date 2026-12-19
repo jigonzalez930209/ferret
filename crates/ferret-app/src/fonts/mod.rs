@@ -100,17 +100,16 @@ fn scale_id() -> crisol::egui::Id {
     crisol::egui::Id::unique("ferret::fonts::pixels_per_point")
 }
 
-/// Snap stems to whole pixels. The egui default keeps advance widths linear and
-/// draws every glyph the same way regardless of where it sits, which leaves
-/// vertical strokes covering two pixels.
+/// Smooth anti-aliased hinting with subpixel positioning: keeps vertical stems
+/// legible while preserving curved/diagonal outlines and even spacing at 1x DPI.
 pub(crate) fn crisp(existing: FontTweak) -> FontTweak {
     FontTweak {
         hinting: Some(true),
-        subpixel_binning: Some(false),
+        subpixel_binning: Some(true),
         hinting_target: HintingTarget::Smooth(SmoothHinting {
-            light: false,
-            symmetric_rendering: false,
-            preserve_linear_metrics: false,
+            light: true,
+            symmetric_rendering: true,
+            preserve_linear_metrics: true,
         }),
         ..existing
     }
