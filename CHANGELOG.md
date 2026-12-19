@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-19
+
+### Fixed
+
+- **Ring chart (`map.rs`)**: tessellate annular arc sectors with a quad-strip mesh instead of `Shape::convex_polygon`, size ring thickness from the actual tree depth, and draw labels after the center hub constrained to the visible ring.
+- **Typography (`fonts/`)**: switch to smooth light hinting with subpixel positioning (`subpixel_binning: true`, `light: true`, `symmetric_rendering: true`, `preserve_linear_metrics: true`) matching `epaint 0.37` defaults.
+
 ## [0.19.2] - 2026-12-19
 
 ### Fixed
