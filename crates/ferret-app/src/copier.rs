@@ -328,7 +328,7 @@ impl App {
                 (_, Some(_)) => "Transfer complete".to_owned(),
             };
             let copy_id = copy.id;
-            let shown = crate::floating::show(
+            let _shown = crate::floating::show(
                 ctx,
                 egui::Id::unique(("ferret-copy", copy_id)),
                 &title,
@@ -347,11 +347,7 @@ impl App {
                 open_folder = Some(copy.dest.clone());
             }
             if let Some(left) = closes_in {
-                // Pointing at the window keeps it: the countdown starts again on leaving.
-                let hovered = shown.as_ref().is_some_and(|w| w.response.contains_pointer());
-                if hovered {
-                    copy.closing_since = Some(now);
-                } else if left <= 0.0 {
+                if left <= 0.0 {
                     copy.closed = true;
                 } else {
                     ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(1.0)));
