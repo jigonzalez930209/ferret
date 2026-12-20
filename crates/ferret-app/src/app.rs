@@ -1166,12 +1166,7 @@ impl App {
                 let location = self.tab().location.clone();
                 self.open_tab(location);
             }
-            Command::TogglePinTab => {
-                let tab = self.tab_mut();
-                tab.pinned = !tab.pinned;
-                self.sync_session_state();
-                self.save_settings();
-            }
+            Command::TogglePinTab => self.handle(ctx, Command::TogglePinTabAt(self.active)),
             Command::CloseOtherTabs | Command::CloseTabsToRight => {
                 let keep = self.active;
                 let right_only = command == Command::CloseTabsToRight;
@@ -1205,7 +1200,55 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::TogglePinTabAt(i) => {
+                if i < self.tabs.len() {
+                    let pinned = !self.tabs[i].pinned;
+                    self.tabs[i].pinned = pinned;
+                    // Pinned tabs live together at the left; keep the active tab selected.
+                    let active_id = self.active;
+                    let count = self.tabs.iter().filter(|t| t.pinned).count();
+                    let target = if pinned { count - 1 } else { count };
+                    if target != i {
+                        let tab = self.tabs.remove(i);
+                        self.tabs.insert(target, tab);
+                        self.active = if active_id == i {
+                            target
+                        } else if i < active_id && target >= active_id {
+                            active_id - 1
+                        } else if i > active_id && target <= active_id {
+                            active_id + 1
+                        } else {
+                            active_id
+                        };
+                    }
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::TearOffTab(i) => {
+                if self.tabs.len() > 1
+                    && let Some(dir) = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf)
+                {
+                    self.open_in_new_window(dir);
+                    if !self.suppress_window_spawn {
+                        self.tabs.remove(i);
+                        if self.active >= self.tabs.len() || self.active > i {
+                            self.active = self.active.saturating_sub(1);
+                        }
+                        self.sync_session_state();
+                        self.save_settings();
+                    }
+                } else {
+                    self.toasts.info("Only a folder tab can move to a new window");
+                }
+            }
             Command::MoveTab(from, to) => {
+                let pinned_count = self.tabs.iter().filter(|t| t.pinned).count();
+                // Pinned tabs stay in the pinned group, the rest stay after it.
+                let to = match self.tabs.get(from).map(|t| t.pinned) {
+                    Some(true) => to.min(pinned_count.saturating_sub(1)),
+                    _ => to.max(pinned_count),
+                };
                 if from < self.tabs.len() && to < self.tabs.len() && from != to {
                     let tab = self.tabs.remove(from);
                     self.tabs.insert(to, tab);

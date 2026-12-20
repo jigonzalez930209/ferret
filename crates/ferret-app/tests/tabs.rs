@@ -55,7 +55,8 @@ fn pin_close_others_move_and_compare() {
     // A pinned tab refuses to close and survives "close others".
     h.state_mut().handle(&ctx, Command::TogglePinTab);
     assert!(h.state().tab().pinned);
-    h.state_mut().handle(&ctx, Command::CloseTab(1));
+    assert_eq!(h.state().active, 0, "a pinned tab moves to the pinned group at the left");
+    h.state_mut().handle(&ctx, Command::CloseTab(0));
     assert_eq!(h.state().tabs.len(), 3, "pinned tab is not closed");
     h.state_mut().handle(&ctx, Command::SelectTab(2));
     h.state_mut().handle(&ctx, Command::CloseOtherTabs);

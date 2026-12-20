@@ -929,7 +929,11 @@ impl App {
                 } else {
                     "folder"
                 };
-                crate::tabbar::TabBarItem { label: l, icon }
+                crate::tabbar::TabBarItem {
+                    label: l,
+                    icon,
+                    pinned: *pinned,
+                }
             })
             .collect();
         let event = crate::tabbar::show(ui, &mut self.icons, &items, self.active, 40.0, |ui, icons| {
@@ -940,6 +944,8 @@ impl App {
         match event {
             Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
             Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
+            Some(crate::tabbar::TabBarEvent::Pin(i)) => commands.push(Command::TogglePinTabAt(i)),
+            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::TearOffTab(i)),
             Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
             None => {}
         }

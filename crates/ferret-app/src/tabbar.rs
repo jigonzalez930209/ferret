@@ -8,12 +8,20 @@ const FONT: f32 = 12.5;
 pub enum TabBarEvent {
     Select(usize),
     Close(usize),
-    Move { from: usize, to: usize },
+    Move {
+        from: usize,
+        to: usize,
+    },
+    /// Pin or unpin.
+    Pin(usize),
+    /// Dragged out of the window, or "Move to New Window".
+    TearOff(usize),
 }
 
 pub struct TabBarItem<'a> {
     pub label: &'a str,
     pub icon: &'a str,
+    pub pinned: bool,
 }
 
 /// Labels that stay unique: a repeated folder name gets its parent folder after it.
@@ -80,30 +88,52 @@ pub fn show(
         },
     );
     // Drag to reorder: an insertion line follows the pointer, the move happens on release.
+    // Letting go outside the window tears the tab off into a new window.
     let dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));
-    if let (Some(from), Some(pos)) = (dragging, ui.input(|i| i.pointer.interact_pos())) {
-        let to = rects
-            .iter()
-            .position(|r| pos.x < r.center().x)
-            .unwrap_or(tabs.len())
-            .min(tabs.len());
-        let x = rects
-            .get(to)
-            .map(|r| r.left() - 1.0)
-            .or_else(|| rects.last().map(|r| r.right() + 1.0));
-        if let Some(x) = x {
-            ui.painter().line_segment(
-                [egui::pos2(x, bar.top() + 6.0), egui::pos2(x, bar.bottom() - 4.0)],
-                egui::Stroke::new(2.0, t.accent),
+    if let Some(from) = dragging {
+        let pos = ui.input(|i| i.pointer.latest_pos());
+        let window = ui.ctx().content_rect();
+        let outside = pos.is_none_or(|p| !window.contains(p)) && tabs.len() > 1;
+        if outside {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+            ui.painter().text(
+                bar.center(),
+                egui::Align2::CENTER_CENTER,
+                "Release to open in a new window",
+                FontId::proportional(12.5),
+                t.accent,
             );
-        }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        if ui.input(|i| i.pointer.any_released()) {
-            ui.ctx().data_mut(|d| d.remove::<usize>(drag_id));
-            let target = if to > from { to - 1 } else { to };
-            if target != from {
-                event = Some(TabBarEvent::Move { from, to: target });
+        } else if let Some(pos) = pos {
+            let to = rects
+                .iter()
+                .position(|r| pos.x < r.center().x)
+                .unwrap_or(tabs.len())
+                .min(tabs.len());
+            let x = rects
+                .get(to)
+                .map(|r| r.left() - 1.0)
+                .or_else(|| rects.last().map(|r| r.right() + 1.0));
+            if let Some(x) = x {
+                ui.painter().line_segment(
+                    [egui::pos2(x, bar.top() + 6.0), egui::pos2(x, bar.bottom() - 4.0)],
+                    egui::Stroke::new(2.0, t.accent),
+                );
             }
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            if !ui.input(|i| i.pointer.any_down()) {
+                let target = if to > from { to - 1 } else { to };
+                if target != from {
+                    event = Some(TabBarEvent::Move { from, to: target });
+                }
+            }
+        }
+        if !ui.input(|i| i.pointer.any_down()) {
+            ui.ctx().data_mut(|d| d.remove::<usize>(drag_id));
+            if outside {
+                event = Some(TabBarEvent::TearOff(from));
+            }
+        } else {
+            ui.ctx().request_repaint();
         }
     }
     ui.scope_builder(
@@ -184,7 +214,7 @@ fn tab_button(
     let close_rect = Rect::from_center_size(egui::pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(16.0));
     let close = ui.interact(close_rect, ui.scope_id().with(("tab-close", index)), Sense::click());
     let close = close.on_hover_text("Close tab");
-    if active || hovered || close.hovered() {
+    if !tab.pinned && (active || hovered || close.hovered()) {
         if close.hovered() {
             ui.painter()
                 .rect_filled(close_rect, 3.0, ui.visuals().widgets.hovered.weak_bg_fill);
@@ -197,7 +227,24 @@ fn tab_button(
     if response.drag_started() && !close.hovered() {
         ui.ctx().data_mut(|d| d.insert_temp(drag_id, index));
     }
-    let event = if close.clicked() || response.middle_clicked() {
+    let mut menu_event = None;
+    response.context_menu(|ui| {
+        if ui.button(if tab.pinned { "Unpin tab" } else { "Pin tab" }).clicked() {
+            menu_event = Some(TabBarEvent::Pin(index));
+            ui.close();
+        }
+        if ui.button("Move to new window").clicked() {
+            menu_event = Some(TabBarEvent::TearOff(index));
+            ui.close();
+        }
+        if !tab.pinned && ui.button("Close").clicked() {
+            menu_event = Some(TabBarEvent::Close(index));
+            ui.close();
+        }
+    });
+    let event = if menu_event.is_some() {
+        menu_event
+    } else if close.clicked() || response.middle_clicked() {
         Some(TabBarEvent::Close(index))
     } else if response.clicked() {
         Some(TabBarEvent::Select(index))
