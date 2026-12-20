@@ -6,6 +6,28 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-19
+
+### Fixed
+
+- **Windows Recycle Bin**: opens in Explorer instead of failing with `os error 3`.
+- **Plugin install**: archives unpack with the built-in extractor (PowerShell `Expand-Archive` failed); downloads use per-phase timeouts and retry.
+- **Documents that are ZIPs inside** (`.epub`, `.jar`, `.apk`, `.cbz`) open in their app instead of as folders.
+- **Split view**: clicking inside the unfocused pane focuses it.
+- **Copy window** closes after its delay even with the pointer over it.
+- **Errors** read in plain language, without `os error N` codes.
+- **Path editor** uses the interface font; clickable widgets show a hand cursor.
+
+### Added
+
+- **Tabs**: clearer active tab, drag to reorder, pin from the context menu (pinned tabs stay grouped on the left and persist), drag a tab out of the window or use "Move to New Window" to open it in another instance, and repeated names get their parent folder.
+- **Toolbar**: a "New" button (folder or file); "Copy path" in the preview panel.
+- **Shortcuts to other folders** show an arrow icon with a tooltip instead of `->`.
+
+### Changed
+
+- "Check for Updates" lives only in the Help menu.
+
 ## [0.19.3] - 2026-12-19
 
 ### Fixed
