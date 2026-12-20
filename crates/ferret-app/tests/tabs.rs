@@ -55,7 +55,11 @@ fn pin_close_others_move_and_compare() {
     // A pinned tab refuses to close and survives "close others".
     h.state_mut().handle(&ctx, Command::TogglePinTab);
     assert!(h.state().tab().pinned);
-    assert_eq!(h.state().active, 0, "a pinned tab moves to the pinned group at the left");
+    assert_eq!(
+        h.state().active,
+        0,
+        "a pinned tab moves to the pinned group at the left"
+    );
     h.state_mut().handle(&ctx, Command::CloseTab(0));
     assert_eq!(h.state().tabs.len(), 3, "pinned tab is not closed");
     h.state_mut().handle(&ctx, Command::SelectTab(2));
@@ -69,4 +73,19 @@ fn pin_close_others_move_and_compare() {
     if before > 0 {
         assert_eq!(h.state().active, before - 1);
     }
+}
+
+#[test]
+fn tearing_a_tab_off_asks_for_a_new_window_on_its_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("a");
+    fs::create_dir_all(&a).unwrap();
+    let mut h = make_app(tmp.path().to_path_buf(), tmp.path().join("config/ferret-rs"));
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::NewTab);
+    h.state_mut().navigate(Location::Dir(a.clone()));
+    settle(&mut h);
+    h.state_mut().handle(&ctx, Command::TearOffTab(1));
+    assert_eq!(h.state().last_window_launch, Some(a));
 }

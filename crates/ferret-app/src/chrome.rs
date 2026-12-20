@@ -944,7 +944,7 @@ impl App {
         match event {
             Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
             Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
-            Some(crate::tabbar::TabBarEvent::Pin(i)) => commands.push(Command::TogglePinTabAt(i)),
+            Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
             Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::TearOffTab(i)),
             Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
             None => {}

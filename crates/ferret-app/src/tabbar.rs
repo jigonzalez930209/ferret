@@ -1,10 +1,12 @@
 //! Ferret's own tab strip: a clearly marked active tab, a hand cursor and drag to reorder.
+use crate::commands::Command;
+use crate::menu::Menu;
 use crisol::egui::{self, Color32, CornerRadius, FontId, Rect, Sense, Ui, Vec2};
 
 const TAB_HEIGHT: f32 = 34.0;
 const FONT: f32 = 12.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TabBarEvent {
     Select(usize),
     Close(usize),
@@ -12,8 +14,7 @@ pub enum TabBarEvent {
         from: usize,
         to: usize,
     },
-    /// Pin or unpin.
-    Pin(usize),
+    Command(Command),
     /// Dragged out of the window, or "Move to New Window".
     TearOff(usize),
 }
@@ -81,7 +82,9 @@ pub fn show(
                         for (index, tab) in tabs.iter().enumerate() {
                             let (rect, hit) = tab_button(ui, icons, &t, tab, index, index == active, drag_id);
                             rects.push(rect);
-                            event = event.or(hit);
+                            if event.is_none() {
+                                event = hit;
+                            }
                         }
                     });
                 });
@@ -228,18 +231,31 @@ fn tab_button(
         ui.ctx().data_mut(|d| d.insert_temp(drag_id, index));
     }
     let mut menu_event = None;
+    if response.secondary_clicked() && !active {
+        menu_event = Some(TabBarEvent::Select(index));
+    }
     response.context_menu(|ui| {
-        if ui.button(if tab.pinned { "Unpin tab" } else { "Pin tab" }).clicked() {
-            menu_event = Some(TabBarEvent::Pin(index));
-            ui.close();
-        }
-        if ui.button("Move to new window").clicked() {
-            menu_event = Some(TabBarEvent::TearOff(index));
-            ui.close();
-        }
-        if !tab.pinned && ui.button("Close").clicked() {
-            menu_event = Some(TabBarEvent::Close(index));
-            ui.close();
+        let menu = Menu::new()
+            .item(
+                if tab.pinned { "pin-off" } else { "pin" },
+                if tab.pinned { "Unpin Tab" } else { "Pin Tab" },
+                "Ctrl+P",
+                Command::TogglePinTabAt(index),
+            )
+            .item("external-link", "Move to New Window", "", Command::TearOffTab(index))
+            .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
+            .separator()
+            .item("x", "Close Tab", "Ctrl+W", Command::CloseTab(index))
+            .enabled(!tab.pinned)
+            .item("panel-left-close", "Close Other Tabs", "", Command::CloseOtherTabs)
+            .item(
+                "panel-right-close",
+                "Close Tabs to the Right",
+                "",
+                Command::CloseTabsToRight,
+            );
+        if let Some(command) = menu.show(ui, icons) {
+            menu_event = Some(TabBarEvent::Command(command));
         }
     });
     let event = if menu_event.is_some() {
