@@ -45,7 +45,8 @@ cleanup() {
 trap cleanup EXIT
 
 # --- Install .deb ------------------------------------------------------------
-if sudo dpkg -i "$DEB" > "$OUT/deb-install.log" 2>&1; then
+DEB_ABS="$(realpath "$DEB")"
+if sudo apt-get install -y --no-install-recommends "$DEB_ABS" > "$OUT/deb-install.log" 2>&1; then
   record "deb: installs" "PASS" "$DEB"
 else
   record "deb: installs" "FAIL" "see deb-install.log"

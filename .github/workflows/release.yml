@@ -264,7 +264,7 @@ jobs:
       - name: Ensure FFmpeg is available for no-console-window E2E check
         run: |
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-            choco install ffmpeg-essentials -y --no-progress
+            choco install ffmpeg -y --no-progress
           }
       - name: Software OpenGL (Mesa llvmpipe)
         env:

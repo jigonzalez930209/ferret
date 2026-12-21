@@ -58,7 +58,7 @@ Priority: optional
 Architecture: ${deb_arch}
 Maintainer: Ferret contributors <ferret@localhost>
 Installed-Size: ${installed_kb}
-Depends: libc6, libxkbcommon0, libwayland-client0, libgl1
+Depends: libc6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libgl1
 Description: Fast native file explorer with built-in copier and disk usage map
  Ferret is a native desktop file explorer with background previews, a
  TeraCopy-style copier, plugins, and a multi-mode disk usage visualizer.
