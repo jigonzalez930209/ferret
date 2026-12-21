@@ -20,6 +20,14 @@
   <launchable type="desktop-id">ferret-rs.desktop</launchable>
   <url type="homepage">https://jigonzalez930209.github.io/ferret/</url>
   <url type="bugtracker">https://github.com/jigonzalez930209/ferret/issues</url>
+  <developer id="io.github.jigonzalez930209"><name>Ferret contributors</name></developer>
+  <categories><category>System</category><category>FileTools</category></categories>
+  <screenshots>
+    <screenshot type="default"><caption>List view with preview</caption><image>https://raw.githubusercontent.com/jigonzalez930209/ferret/main/docs/public/screenshots/list-preview.png</image></screenshot>
+    <screenshot><caption>Disk usage map</caption><image>https://raw.githubusercontent.com/jigonzalez930209/ferret/main/docs/public/screenshots/map.png</image></screenshot>
+    <screenshot><caption>Built-in copier</caption><image>https://raw.githubusercontent.com/jigonzalez930209/ferret/main/docs/public/screenshots/copier.png</image></screenshot>
+    <screenshot><caption>Miller columns</caption><image>https://raw.githubusercontent.com/jigonzalez930209/ferret/main/docs/public/screenshots/columns.png</image></screenshot>
+  </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
     <release version="0.19.5" date="2026-12-21" />

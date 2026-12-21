@@ -1,0 +1,22 @@
+# Maintainer: Ferret contributors
+# Binary package built from the official GitHub release tarball.
+pkgname=ferret-rs-bin
+pkgver=0.19.5
+pkgrel=1
+pkgdesc="A fast, native file explorer built in Rust"
+arch=('x86_64')
+url="https://jigonzalez930209.github.io/ferret/"
+license=('MIT' 'Apache-2.0')
+depends=('gcc-libs' 'glibc' 'libxkbcommon-x11' 'libglvnd')
+optdepends=('ffmpeg: video thumbnails and previews')
+provides=('ferret-rs')
+conflicts=('ferret-rs')
+source=("ferret-rs-$pkgver-linux-x86_64.tar.gz::https://github.com/jigonzalez930209/ferret/releases/download/v$pkgver/ferret-rs-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "ferret-rs-$pkgver-linux-x86_64"
+  install -d "$pkgdir/usr"
+  cp -a bin share "$pkgdir/usr/"
+  chmod 755 "$pkgdir/usr/bin/ferret-rs"
+}

@@ -1,0 +1,36 @@
+name: ferret-rs
+title: Ferret
+base: core24
+adopt-info: ferret
+summary: A fast, native file explorer built in Rust
+description: |
+  Ferret is a fast, native cross-platform file explorer with list, grid, Miller columns,
+  disk usage maps, previews, plugins, and a built-in copier.
+license: MIT OR Apache-2.0
+grade: stable
+confinement: classic   # file manager needs full filesystem access; requires manual store approval
+
+apps:
+  ferret-rs:
+    command: bin/ferret-rs
+    desktop: share/applications/ferret-rs.desktop
+
+parts:
+  ferret:
+    plugin: rust
+    source: .
+    rust-channel: stable
+    rust-features: []
+    rust-path: [crates/ferret-app]
+    build-packages: [pkg-config, libxkbcommon-x11-dev, libwayland-dev, libgl1-mesa-dev, libx11-dev]
+    stage-packages: [libxkbcommon-x11-0, libwayland-client0, libgl1, libx11-6]
+    override-pull: |
+      craftctl default
+      craftctl set version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+    override-build: |
+      craftctl default
+      install -Dm644 packaging/linux/ferret-rs.desktop $CRAFT_PART_INSTALL/share/applications/ferret-rs.desktop
+      sed -i 's|^Icon=.*|Icon=${SNAP}/share/icons/hicolor/scalable/apps/ferret-rs.svg|' $CRAFT_PART_INSTALL/share/applications/ferret-rs.desktop
+      install -Dm644 packaging/linux/ferret-rs.svg $CRAFT_PART_INSTALL/share/icons/hicolor/scalable/apps/ferret-rs.svg
+      mkdir -p $CRAFT_PART_INSTALL/share/ferret-rs
+      cp -r plugins themes $CRAFT_PART_INSTALL/share/ferret-rs/

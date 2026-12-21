@@ -1,0 +1,166 @@
+name: Distribute
+
+# After a GitHub Release is published, push it to free package channels.
+# Each job is skipped unless its secret/variable is configured.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.19.5"
+        required: true
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+
+permissions:
+  contents: write
+
+jobs:
+  winget:
+    name: winget
+    runs-on: windows-latest
+    if: vars.WINGET_ID != '' && !contains(github.event.release.tag_name, '-')
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: ${{ vars.WINGET_ID }}
+          installers-regex: 'windows-x86_64-setup\.exe$'
+          release-tag: ${{ env.TAG }}
+          token: ${{ secrets.WINGET_TOKEN }} # classic PAT, public_repo scope
+
+  aur:
+    name: AUR
+    runs-on: ubuntu-latest
+    if: vars.AUR_ENABLED == 'true' && !contains(github.event.release.tag_name, '-')
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Set version in PKGBUILD
+        run: |
+          v="${TAG#v}"
+          sed -i "s/^pkgver=.*/pkgver=$v/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/PKGBUILD
+      - name: Publish to AUR
+        uses: KSXGitHub/github-actions-deploy-aur@v4
+        with:
+          pkgname: ferret-rs-bin
+          pkgbuild: packaging/aur/PKGBUILD
+          commit_username: ${{ vars.AUR_USER }}
+          commit_email: ${{ vars.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          updpkgsums: true
+          test: true
+
+  # Flathub builds from source: produce the manifest (tag+commit) and cargo-sources.json
+  # for the PR to github.com/flathub/flathub (see packaging/flathub/README.md).
+  flathub-prep:
+    name: Flathub manifest
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.release.tag_name, '-') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Generate cargo-sources.json
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q aiohttp tomlkit PyYAML
+          curl -fsSL -o fcg.py https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
+          .venv/bin/python fcg.py Cargo.lock -o cargo-sources.json
+      - name: Fill manifest
+        run: |
+          mkdir -p flathub
+          commit="$(git rev-parse HEAD)"
+          sed "s/TAG_PLACEHOLDER/$TAG/; s/COMMIT_PLACEHOLDER/$commit/" \
+            packaging/flathub/io.github.jigonzalez930209.ferret.yml > flathub/io.github.jigonzalez930209.ferret.yml
+          mv cargo-sources.json flathub/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flathub
+          path: flathub/
+
+  # Signed apt + dnf repository served from the `pkg-repo` branch (free, no extra hosting):
+  #   apt:  deb [signed-by=/etc/apt/keyrings/ferret.gpg] https://raw.githubusercontent.com/jigonzalez930209/ferret/pkg-repo/apt stable main
+  #   dnf:  baseurl=https://raw.githubusercontent.com/jigonzalez930209/ferret/pkg-repo/rpm
+  # Needs secret REPO_GPG_PRIVATE_KEY (armored, no passphrase) and variable REPO_ENABLED=true.
+  linux-repo:
+    name: apt + dnf repository
+    runs-on: ubuntu-latest
+    if: vars.REPO_ENABLED == 'true' && !contains(github.event.release.tag_name, '-')
+    steps:
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c gnupg
+      - name: Import signing key
+        env:
+          KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}' > keyid
+      - name: Download release packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/apt/pool site/rpm
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.deb' -D site/apt/pool
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.rpm' -D site/rpm
+      - name: Build apt repo
+        run: |
+          cd site/apt
+          mkdir -p dists/stable/main/binary-amd64
+          apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
+          gzip -k -f dists/stable/main/binary-amd64/Packages
+          apt-ftparchive -o APT::FTPArchive::Release::Origin=Ferret \
+            -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
+            -o APT::FTPArchive::Release::Architectures=amd64 -o APT::FTPArchive::Release::Components=main \
+            release dists/stable > dists/stable/Release
+          gpg --batch --yes --default-key "$(cat ../../keyid)" -abs -o dists/stable/Release.gpg dists/stable/Release
+          gpg --batch --yes --default-key "$(cat ../../keyid)" --clearsign -o dists/stable/InRelease dists/stable/Release
+      - name: Build rpm repo
+        run: |
+          cd site/rpm
+          createrepo_c .
+          gpg --batch --yes --default-key "$(cat ../../keyid)" --detach-sign --armor repodata/repomd.xml
+      - name: Export public key and install instructions
+        run: |
+          gpg --export "$(cat keyid)" > site/ferret.gpg
+          gpg --armor --export "$(cat keyid)" > site/ferret.asc
+          cat > site/ferret.repo <<EOF
+          [ferret]
+          name=Ferret
+          baseurl=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/pkg-repo/rpm
+          enabled=1
+          gpgcheck=0
+          repo_gpgcheck=1
+          gpgkey=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/pkg-repo/ferret.asc
+          EOF
+          sed -i 's/^          //' site/ferret.repo
+      - name: Publish to pkg-repo branch (history wiped each release)
+        run: |
+          cd site
+          git init -q -b pkg-repo
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Ferret package repo for $TAG"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" pkg-repo
+
+  # Snap Store (free). Needs secret SNAPCRAFT_STORE_CREDENTIALS and variable SNAP_ENABLED=true;
+  # classic confinement must be approved once on forum.snapcraft.io.
+  snap:
+    name: Snap Store
+    runs-on: ubuntu-latest
+    if: vars.SNAP_ENABLED == 'true' && !contains(github.event.release.tag_name, '-')
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: snapcore/action-build@v1
+        id: build
+      - uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: stable
