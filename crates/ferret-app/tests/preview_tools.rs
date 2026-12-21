@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::preview::Body;
-use ferret_core::preview::{MdBlock, Preview};
+use ferret_core::preview::{MdBlock, MdSpan, Preview};
 
 fn settle(h: &mut Harness<'_, App>) {
     for _ in 0..40 {
@@ -90,7 +90,7 @@ fn html_renders_and_toggles_to_source() {
     select(&mut h, "page.html");
     match h.state().preview.loaded.as_ref().map(|l| &l.body) {
         Some(Ok(Body::Core(Preview::Markdown(blocks)))) => {
-            assert_eq!(blocks[0], MdBlock::Heading(1, "Welcome".into()));
+            assert_eq!(blocks[0], MdBlock::Heading(1, vec![MdSpan::plain("Welcome")]));
             assert!(
                 !blocks.iter().any(|b| format!("{b:?}").contains("x()")),
                 "scripts dropped"

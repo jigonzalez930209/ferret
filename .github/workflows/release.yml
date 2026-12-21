@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag `vX.Y.Z` (with a matching `## [X.Y.Z]` section in CHANGELOG.md) to build
-# Ferret installers and archives for Linux, Windows and macOS and attach them to a GitHub release.
+# Ferret installers and archives for Linux and Windows (macOS paused for now), run
+# post-install E2E checks on both platforms, and attach verified artifacts to a GitHub release.
 on:
   push:
     tags: ["v*"]
@@ -189,6 +190,8 @@ jobs:
             dist/*.msi
 
   macos:
+    # Paused for now: only Windows and Linux are deployed.
+    if: false
     name: macOS (.dmg, .pkg, .zip — aarch64 & x86_64)
     needs: preflight
     runs-on: macos-15-intel
@@ -213,9 +216,83 @@ jobs:
             dist/*.pkg
             dist/*.zip
 
+  verify-linux-post-install:
+    name: Post-install E2E (Linux)
+    needs: [preflight, linux]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: ${{ runner.temp }}/dist
+      - name: Install runtime verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libgl1-mesa-dri imagemagick ffmpeg
+      - name: Run Linux post-install E2E checks
+        run: >
+          ./scripts/platform/linux-installers.sh
+          --deb "$(ls "${{ runner.temp }}/dist"/*.deb | head -n 1)"
+          --tarball "$(ls "${{ runner.temp }}/dist"/*.tar.gz | head -n 1)"
+          --out "${{ runner.temp }}/post-install-linux"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: post-install-linux
+          path: ${{ runner.temp }}/post-install-linux
+
+  verify-windows-post-install:
+    name: Post-install E2E (Windows)
+    needs: [preflight, windows]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: ${{ runner.temp }}/dist
+      - name: Ensure FFmpeg is available for no-console-window E2E check
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg-essentials -y --no-progress
+          }
+      - name: Software OpenGL (Mesa llvmpipe)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = 'mesa3d-26.3.1-release-msvc.7z'
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win --pattern $asset --dir "$env:RUNNER_TEMP"
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
+          7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+      - name: Run Windows post-install E2E checks
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: >
+          ./scripts/platform/windows-installers.ps1
+          -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
+          -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
+          -Out "$env:RUNNER_TEMP\post-install-windows"
+          -GlDir "$env:RUNNER_TEMP\mesa\x64"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: post-install-windows
+          path: ${{ runner.temp }}/post-install-windows
+
   publish:
     name: Publish GitHub Release
-    needs: [preflight, linux, flatpak, windows, macos]
+    needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-windows-post-install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -226,8 +303,16 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v8
         with:
+          name: linux
           path: release-assets
-          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak
+          path: release-assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: release-assets
       - name: Generate SHA256SUMS and latest.json
         run: |
           cd release-assets

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText, Sense, Stroke, pos2, vec2};
 use crisol::theme;

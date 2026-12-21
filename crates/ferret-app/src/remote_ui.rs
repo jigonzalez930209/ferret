@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;

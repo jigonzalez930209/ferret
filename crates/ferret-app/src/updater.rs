@@ -1,11 +1,14 @@
 //! Update checking, download, SHA-256 verification, and cross-platform installation.
 use std::cmp::Ordering;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferret_core::worker::Waker;
 use serde::{Deserialize, Serialize};
@@ -44,13 +47,60 @@ pub struct InstallOutcome {
     pub message: String,
 }
 
+const MAX_UPDATE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Lock-free progress tracker for an in-flight update download.
+#[derive(Debug, Default)]
+pub struct DownloadProgress {
+    downloaded: AtomicU64,
+    total: AtomicU64,
+    verifying: AtomicBool,
+}
+
+impl DownloadProgress {
+    pub fn new(total: u64) -> Self {
+        Self {
+            downloaded: AtomicU64::new(0),
+            total: AtomicU64::new(total),
+            verifying: AtomicBool::new(false),
+        }
+    }
+
+    pub fn set_total(&self, total: u64) {
+        self.total.store(total, AtomicOrdering::Relaxed);
+    }
+
+    pub fn set_downloaded(&self, downloaded: u64) {
+        self.downloaded.store(downloaded, AtomicOrdering::Relaxed);
+    }
+
+    pub fn set_verifying(&self, verifying: bool) {
+        self.verifying.store(verifying, AtomicOrdering::Relaxed);
+    }
+
+    /// Returns `(downloaded_bytes, total_bytes, is_verifying)`.
+    pub fn snapshot(&self) -> (u64, u64, bool) {
+        (
+            self.downloaded.load(AtomicOrdering::Relaxed),
+            self.total.load(AtomicOrdering::Relaxed),
+            self.verifying.load(AtomicOrdering::Relaxed),
+        )
+    }
+}
+
+/// Active download receiver paired with live progress state.
+pub struct DownloadHandle {
+    pub rx: Receiver<UpdateEvent>,
+    pub progress: Arc<DownloadProgress>,
+}
+
 /// UI state for the manual update flow.
 pub enum UpdateState {
     Checking(Receiver<UpdateEvent>),
     Available {
         manifest: UpdateManifest,
         manifest_url: String,
-        downloading: Option<Receiver<UpdateEvent>>,
+        downloading: Option<DownloadHandle>,
     },
     Downloaded {
         path: PathBuf,
@@ -104,16 +154,106 @@ pub fn start_check(manifest_url: String, current_version: String, waker: Waker) 
 }
 
 pub fn start_download(manifest_url: String, asset: UpdateAsset, waker: Waker) -> Receiver<UpdateEvent> {
+    start_download_with_progress(manifest_url, asset, waker).rx
+}
+
+pub fn start_download_with_progress(manifest_url: String, asset: UpdateAsset, waker: Waker) -> DownloadHandle {
     let (sender, receiver) = mpsc::channel();
+    let progress = Arc::new(DownloadProgress::new(asset.size));
+    let worker_progress = Arc::clone(&progress);
     thread::spawn(move || {
-        let event = match download_asset(&manifest_url, &asset) {
+        let event = match download_asset_with_progress(&manifest_url, &asset, Some(&worker_progress), Some(&waker)) {
             Ok(path) => UpdateEvent::Downloaded(path),
             Err(error) => UpdateEvent::Failed(error),
         };
         let _ = sender.send(event);
         waker();
     });
-    receiver
+    DownloadHandle { rx: receiver, progress }
+}
+
+pub(crate) fn friendly_http_error(error: &ureq::Error) -> String {
+    match error {
+        ureq::Error::Timeout(_) => {
+            "The request timed out. Please check your internet connection and try again.".to_owned()
+        }
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
+            "Could not connect to the update server. Please check your internet connection and try again.".to_owned()
+        }
+        ureq::Error::Tls(_) => "Secure connection failed while contacting the update server.".to_owned(),
+        other => format!("Network error: {other}"),
+    }
+}
+
+pub(crate) fn friendly_http_status(code: u16) -> String {
+    match code {
+        429 => "Too many requests to the update server (HTTP 429). Please try again in a few minutes.".to_owned(),
+        404 => "The update package could not be found on the server (HTTP 404).".to_owned(),
+        500..=599 => format!("The update server is temporarily unavailable (HTTP {code}). Please try again later."),
+        _ => format!("Update server returned HTTP {code}."),
+    }
+}
+
+fn sanitized_asset_name(asset: &UpdateAsset) -> &str {
+    Path::new(&asset.name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
+        .unwrap_or("ferret-rs-update")
+}
+
+/// Destination path where a verified update archive is cached.
+pub fn update_cache_path(asset: &UpdateAsset) -> PathBuf {
+    dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(ferret_core::settings::APP)
+        .join("updates")
+        .join(sanitized_asset_name(asset))
+}
+
+/// Checks whether `path` already holds the asset matching `asset.sha256`.
+fn cached_asset_at(path: &Path, expected_sha256: &str) -> Option<PathBuf> {
+    if !path.is_file() || !is_valid_sha256_hex(expected_sha256) {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    verify_sha256(&bytes, expected_sha256).then(|| path.to_path_buf())
+}
+
+/// Returns the cached archive path if it already exists and matches the asset's SHA-256 checksum.
+pub fn cached_asset_path(asset: &UpdateAsset) -> Option<PathBuf> {
+    cached_asset_at(&update_cache_path(asset), &asset.sha256)
+}
+
+/// Checks whether the directory containing `exe` is writable without elevation.
+pub fn install_elevation_warning_for(exe: &Path) -> Option<String> {
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    let parent = exe.parent()?;
+    let seq = NEXT_PROBE.fetch_add(1, AtomicOrdering::Relaxed);
+    let probe = parent.join(format!(".ferret-write-test-{}-{seq}", std::process::id()));
+    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            None
+        }
+        Err(_) => Some(format!(
+            "Administrator privileges are required to update {}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
+            exe.display()
+        )),
+    }
+}
+
+/// Warns before downloading on Windows when the running executable directory requires elevation.
+pub fn install_elevation_warning() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = current_exe_path().ok()?;
+        install_elevation_warning_for(&exe)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
 }
 
 pub fn start_install(path: PathBuf, waker: Waker) -> Receiver<UpdateEvent> {
@@ -130,13 +270,31 @@ pub fn start_install(path: PathBuf, waker: Waker) -> Receiver<UpdateEvent> {
 }
 
 pub fn download_asset(manifest_url: &str, asset: &UpdateAsset) -> Result<PathBuf, String> {
+    download_asset_with_progress(manifest_url, asset, None, None)
+}
+
+pub fn download_asset_with_progress(
+    manifest_url: &str,
+    asset: &UpdateAsset,
+    progress: Option<&DownloadProgress>,
+    waker: Option<&Waker>,
+) -> Result<PathBuf, String> {
     if !is_valid_sha256_hex(&asset.sha256) {
         return Err("The release asset has an invalid SHA-256 digest.".to_owned());
+    }
+    if let Some(existing) = cached_asset_path(asset) {
+        if let Some(p) = progress {
+            let size = fs::metadata(&existing).map(|m| m.len()).unwrap_or(asset.size);
+            p.set_total(size);
+            p.set_downloaded(size);
+        }
+        return Ok(existing);
     }
     let url = absolute_url(manifest_url, &asset.url);
     validate_url(&url)?;
     let agent = ureq::config::Config::builder()
-        .timeout_global(Some(Duration::from_secs(300)))
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
         .build()
         .new_agent();
@@ -144,33 +302,88 @@ pub fn download_asset(manifest_url: &str, asset: &UpdateAsset) -> Result<PathBuf
         .get(&url)
         .header("User-Agent", concat!("Ferret/", env!("CARGO_PKG_VERSION")))
         .call()
-        .map_err(|error| error.to_string())?;
-    if !(200..300).contains(&response.status().as_u16()) {
-        return Err(format!("HTTP {}", response.status().as_u16()));
+        .map_err(|error| friendly_http_error(&error))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(friendly_http_status(status));
     }
-    let mut body = response;
-    let bytes = body
-        .body_mut()
-        .with_config()
-        .limit(256 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|error| error.to_string())?;
-    if !verify_sha256(&bytes, &asset.sha256) {
+    let path = update_cache_path(asset);
+    let directory = path
+        .parent()
+        .ok_or_else(|| "Could not determine update download folder.".to_owned())?;
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    static NEXT_PART: AtomicU64 = AtomicU64::new(0);
+    let name = sanitized_asset_name(asset);
+    let seq = NEXT_PART.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp = directory.join(format!(".{name}.{}.{seq}.part", std::process::id()));
+    let body = response.into_body();
+    let total = body.content_length().unwrap_or(asset.size);
+    if let Some(p) = progress {
+        p.set_total(total);
+        p.set_downloaded(0);
+        p.set_verifying(false);
+    }
+    let mut reader = body.into_reader();
+    let mut file = fs::File::create(&tmp).map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut downloaded = 0u64;
+    let mut last_wake = Instant::now();
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) => {
+                let _ = fs::remove_file(&tmp);
+                let msg = if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) {
+                    "The download timed out. Please check your internet connection and try again.".to_owned()
+                } else {
+                    "Could not finish downloading the update. Please check your internet connection and try again."
+                        .to_owned()
+                };
+                return Err(msg);
+            }
+        };
+        downloaded = downloaded.saturating_add(n as u64);
+        if downloaded > MAX_UPDATE_BYTES {
+            let _ = fs::remove_file(&tmp);
+            return Err("The update package exceeds the maximum allowed size.".to_owned());
+        }
+        let chunk = &buf[..n];
+        if let Err(error) = file.write_all(chunk) {
+            let _ = fs::remove_file(&tmp);
+            return Err(error.to_string());
+        }
+        hasher.update(chunk);
+        if let Some(p) = progress {
+            p.set_downloaded(downloaded);
+        }
+        if let Some(w) = waker
+            && last_wake.elapsed() >= Duration::from_millis(50)
+        {
+            w();
+            last_wake = Instant::now();
+        }
+    }
+    if let Err(error) = file.flush() {
+        let _ = fs::remove_file(&tmp);
+        return Err(error.to_string());
+    }
+    drop(file);
+    if let Some(p) = progress {
+        p.set_verifying(true);
+    }
+    if let Some(w) = waker {
+        w();
+    }
+    let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if !actual.eq_ignore_ascii_case(asset.sha256.trim()) {
+        let _ = fs::remove_file(&tmp);
         return Err("The downloaded file does not match its SHA-256 checksum.".to_owned());
     }
-    let directory = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join(ferret_core::settings::APP)
-        .join("updates");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let name = Path::new(&asset.name)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("ferret-rs-update");
-    let path = directory.join(name);
-    let tmp = directory.join(format!(".{name}.{}.part", std::process::id()));
-    fs::write(&tmp, &bytes).map_err(|error| error.to_string())?;
     fs::rename(&tmp, &path).map_err(|error| {
         let _ = fs::remove_file(&tmp);
         error.to_string()
@@ -415,12 +628,20 @@ fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, 
     }
 }
 
+fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
-    let status = Command::new("tar")
-        .arg("-xf")
-        .arg(archive)
-        .arg("-C")
-        .arg(stage)
+    let mut cmd = Command::new("tar");
+    cmd.arg("-xf").arg(archive).arg("-C").arg(stage);
+    let status = no_window(&mut cmd)
         .status()
         .map_err(|e| format!("Could not run tar: {e}"))?;
     if !status.success() {
@@ -671,5 +892,88 @@ mod tests {
         assert!(outcome.restart);
         assert_eq!(outcome.restart_exe.as_deref(), Some(exe.as_path()));
         assert_eq!(fs::read(&exe).unwrap(), b"new-bin");
+    }
+
+    #[test]
+    fn friendly_errors_and_status_messages() {
+        assert_eq!(
+            friendly_http_error(&ureq::Error::Timeout(ureq::Timeout::Global)),
+            "The request timed out. Please check your internet connection and try again."
+        );
+        assert_eq!(
+            friendly_http_error(&ureq::Error::HostNotFound),
+            "Could not connect to the update server. Please check your internet connection and try again."
+        );
+        assert_eq!(
+            friendly_http_error(&ureq::Error::ConnectionFailed),
+            "Could not connect to the update server. Please check your internet connection and try again."
+        );
+        assert!(friendly_http_error(&ureq::Error::Tls("bad cert")).contains("Secure connection failed"));
+        assert!(friendly_http_status(429).contains("Too many requests"));
+        assert!(friendly_http_status(404).contains("HTTP 404"));
+        assert!(friendly_http_status(503).contains("temporarily unavailable"));
+    }
+
+    #[test]
+    fn cached_asset_validates_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("ferret-test.bin");
+        fs::write(&file, b"abc").unwrap();
+        let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+        assert_eq!(cached_asset_at(&file, good).as_deref(), Some(file.as_path()));
+        assert!(cached_asset_at(&file, bad).is_none());
+        assert!(cached_asset_at(&dir.path().join("missing.bin"), good).is_none());
+    }
+
+    #[test]
+    fn streaming_download_reports_progress() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let payload = vec![b'x'; 96 * 1024];
+        let mut hasher = Sha256::new();
+        hasher.update(&payload);
+        let sha256: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = payload.clone();
+        let server = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+        let manifest_url = format!("http://{addr}/latest.json");
+        let asset = UpdateAsset {
+            name: format!("ferret-progress-test-{}.bin", std::process::id()),
+            url: format!("http://{addr}/asset.bin"),
+            sha256,
+            size: payload.len() as u64,
+        };
+        let progress = DownloadProgress::new(0);
+        let path = download_asset_with_progress(&manifest_url, &asset, Some(&progress), None).unwrap();
+        server.join().unwrap();
+        assert_eq!(progress.snapshot(), (payload.len() as u64, payload.len() as u64, true));
+        assert_eq!(fs::read(&path).unwrap().len(), payload.len());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn elevation_warning_detects_writable_vs_unwritable_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let writable_exe = dir.path().join("ferret-rs.exe");
+        assert!(install_elevation_warning_for(&writable_exe).is_none());
+
+        let missing_dir_exe = dir.path().join("no-such-folder").join("ferret-rs.exe");
+        let warning = install_elevation_warning_for(&missing_dir_exe).unwrap();
+        assert!(warning.contains("Administrator privileges are required"));
+        assert!(warning.contains("ferret-rs.exe"));
     }
 }

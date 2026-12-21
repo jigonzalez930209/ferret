@@ -66,6 +66,7 @@ fn windows_probe_and_installer_scripts_exist() {
     let required = [
         "docs/windows-frame.md",
         "scripts/platform/windows-installers.ps1",
+        "scripts/platform/linux-installers.sh",
         "scripts/windows/ferret-frame-probe.ps1",
         "scripts/windows/ferret-frame-debug.bat",
         "scripts/windows/ferret-frame-debug-sin-repintado.bat",
@@ -79,6 +80,28 @@ fn windows_probe_and_installer_scripts_exist() {
     for rel in required {
         assert!(root.join(rel).is_file(), "missing Windows verification file: {rel}");
     }
+}
+
+#[test]
+fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
+    let root = repo_root();
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    assert!(workflow.contains("verify-linux-post-install:"));
+    assert!(workflow.contains("verify-windows-post-install:"));
+    assert!(
+        workflow.contains(
+            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-windows-post-install]"
+        ),
+        "publish must wait for post-install checks and exclude paused macos"
+    );
+    assert!(
+        workflow.contains("macos:\n") && workflow.contains("if: false"),
+        "macos job must be paused with if: false"
+    );
+    assert!(
+        !workflow.contains("merge-multiple: true"),
+        "publish must not blindly merge post-install artifacts into release-assets"
+    );
 }
 
 #[test]

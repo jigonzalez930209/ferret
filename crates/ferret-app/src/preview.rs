@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, ColorImage, RichText, Sense, TextureHandle, TextureOptions};
 use crisol::theme;
@@ -753,6 +754,7 @@ impl App {
                 .clicked()
             {
                 ui.ctx().copy_text(copy_target.display().to_string());
+                self.toasts.add(Toast::new(ToastKind::Success, "Path copied"));
             }
             if Button::new("Open").variant(ButtonVariant::Primary).show(ui).clicked() {
                 commands.push(Command::Open(path));
@@ -809,27 +811,43 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             }
         }
         Preview::Markdown(blocks) => {
+            let t = theme::current(ui.ctx());
             for block in blocks {
                 match block {
-                    MdBlock::Heading(level, text) => {
+                    MdBlock::Heading(level, spans) => {
                         let size = match level {
                             1 => 20.0,
                             2 => 17.0,
                             _ => 15.0,
                         };
-                        ui.label(RichText::new(text).strong().size(size));
+                        let render = md_to_render_spans(spans, t.text, true);
+                        show_inline_spans(ui, &render, size, &t);
                     }
-                    MdBlock::Paragraph(text) => {
-                        ui.label(text);
+                    MdBlock::Paragraph(spans) => {
+                        let render = md_to_render_spans(spans, t.text, false);
+                        show_inline_spans(ui, &render, 13.0, &t);
                     }
-                    MdBlock::Item(depth, text) => {
+                    MdBlock::Item(depth, spans) => {
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
                             ui.add_space(f32::from(*depth) * 12.0);
-                            ui.label(format!("•  {text}"));
+                            ui.label("•  ");
+                            let render = md_to_render_spans(spans, t.text, false);
+                            paint_inline_spans(ui, &render, 13.0, &t);
                         });
                     }
-                    MdBlock::Quote(text) => {
-                        ui.label(RichText::new(text).italics().color(muted));
+                    MdBlock::Quote(spans) => {
+                        let render = md_to_render_spans(spans, muted, false);
+                        let resp = ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(10.0);
+                            paint_inline_spans(ui, &render, 13.0, &t);
+                        });
+                        let bar = egui::Rect::from_min_max(
+                            resp.response.rect.min,
+                            egui::pos2(resp.response.rect.min.x + 3.0, resp.response.rect.max.y),
+                        );
+                        ui.painter().rect_filled(bar, 1.5, t.accent);
                     }
                     MdBlock::Code(text) => {
                         ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
@@ -870,6 +888,180 @@ fn parse_hex_color(hex: &str) -> Option<Color32> {
     let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
     let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
     Some(Color32::from_rgb(r, g, b))
+}
+
+#[derive(Clone)]
+struct RenderSpan {
+    text: String,
+    color: Color32,
+    bold: bool,
+    italic: bool,
+    code: bool,
+    highlight: bool,
+    url: Option<String>,
+}
+
+fn md_to_render_spans(
+    spans: &[ferret_core::preview::MdSpan],
+    default_color: Color32,
+    force_bold: bool,
+) -> Vec<RenderSpan> {
+    spans
+        .iter()
+        .map(|s| RenderSpan {
+            text: s.text.clone(),
+            color: default_color,
+            bold: force_bold || s.bold,
+            italic: s.italic,
+            code: s.code,
+            highlight: s.highlight,
+            url: s.url.clone(),
+        })
+        .collect()
+}
+
+fn styled_to_render_spans(spans: &[StyledSpan], default_color: Color32) -> Vec<RenderSpan> {
+    let mut out = Vec::with_capacity(spans.len());
+    for s in spans {
+        let color = s.color.as_deref().and_then(parse_hex_color).unwrap_or(default_color);
+        let base = RenderSpan {
+            text: s.text.clone(),
+            color,
+            bold: s.bold,
+            italic: s.italic,
+            code: false,
+            highlight: s.highlight,
+            url: s.url.clone(),
+        };
+        if base.url.is_some() || base.highlight {
+            out.push(base);
+        } else {
+            expand_plugin_inline(&base, &mut out);
+        }
+    }
+    out
+}
+
+fn expand_plugin_inline(span: &RenderSpan, out: &mut Vec<RenderSpan>) {
+    let mut hl_parts = Vec::new();
+    let mut rest = span.text.as_str();
+    while let Some(open) = rest.find("==") {
+        let before = &rest[..open];
+        let after_open = &rest[open + 2..];
+        if let Some(close) = after_open.find("==")
+            && close > 0
+        {
+            if !before.is_empty() {
+                hl_parts.push(RenderSpan {
+                    text: before.to_owned(),
+                    ..span.clone()
+                });
+            }
+            hl_parts.push(RenderSpan {
+                text: after_open[..close].to_owned(),
+                highlight: true,
+                ..span.clone()
+            });
+            rest = &after_open[close + 2..];
+        } else {
+            break;
+        }
+    }
+    if !rest.is_empty() {
+        hl_parts.push(RenderSpan {
+            text: rest.to_owned(),
+            ..span.clone()
+        });
+    }
+    for part in hl_parts {
+        let mut s = part.text.as_str();
+        while let Some(pos) = match (s.find("https://"), s.find("http://")) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        } {
+            if pos > 0 {
+                out.push(RenderSpan {
+                    text: s[..pos].to_owned(),
+                    ..part.clone()
+                });
+            }
+            let cand = &s[pos..];
+            let end = cand.find(char::is_whitespace).unwrap_or(cand.len());
+            let raw = &cand[..end];
+            let url = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']);
+            if url.len() > "http://".len() {
+                out.push(RenderSpan {
+                    text: url.to_owned(),
+                    url: Some(url.to_owned()),
+                    ..part.clone()
+                });
+                let trail = &raw[url.len()..];
+                if !trail.is_empty() {
+                    out.push(RenderSpan {
+                        text: trail.to_owned(),
+                        ..part.clone()
+                    });
+                }
+            } else {
+                out.push(RenderSpan {
+                    text: raw.to_owned(),
+                    ..part.clone()
+                });
+            }
+            s = &cand[end..];
+        }
+        if !s.is_empty() {
+            out.push(RenderSpan {
+                text: s.to_owned(),
+                ..part.clone()
+            });
+        }
+    }
+}
+
+fn highlight_bg(t: &crisol::Theme) -> Color32 {
+    if t.background.r() < 128 {
+        Color32::from_rgba_unmultiplied(234, 179, 8, 80)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 224, 102, 120)
+    }
+}
+
+fn show_inline_spans(ui: &mut egui::Ui, spans: &[RenderSpan], font_size: f32, t: &crisol::Theme) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        paint_inline_spans(ui, spans, font_size, t);
+    });
+}
+
+fn paint_inline_spans(ui: &mut egui::Ui, spans: &[RenderSpan], font_size: f32, t: &crisol::Theme) {
+    let hl_bg = highlight_bg(t);
+    let size = crate::fonts::size(ui.ctx(), font_size);
+    for span in spans {
+        let mut rich = RichText::new(&span.text).size(size);
+        if span.code {
+            rich = rich.font(crate::fonts::monospace(ui.ctx(), (font_size - 0.5).max(10.0)));
+        }
+        if span.bold {
+            rich = rich.strong();
+        }
+        if span.italic {
+            rich = rich.italics();
+        }
+        if span.highlight {
+            rich = rich.background_color(hl_bg);
+        }
+        if let Some(url) = &span.url {
+            rich = rich.color(t.link);
+            ui.add(egui::Hyperlink::from_label_and_url(rich, url))
+                .on_hover_text(url);
+        } else {
+            rich = rich.color(span.color);
+            ui.add(egui::Label::new(rich).selectable(true));
+        }
+    }
 }
 
 fn append_styled_spans(
@@ -982,10 +1174,8 @@ fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Th
                 }
             }
             PreviewBlock::Paragraph { spans } => {
-                let mut job = egui::text::LayoutJob::default();
-                let font = egui::FontId::proportional(crate::fonts::size(ui.ctx(), 13.0));
-                append_styled_spans(&mut job, spans, font, text_color);
-                ui.add(egui::Label::new(job).selectable(true));
+                let render = styled_to_render_spans(spans, text_color);
+                show_inline_spans(ui, &render, 13.0, t);
             }
             PreviewBlock::Code { language, lines } => {
                 egui::Frame::new()
@@ -1101,6 +1291,7 @@ fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Th
                 spans,
             } => {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     let prefix = match checked {
                         Some(true) => "☑ ".to_string(),
                         Some(false) => "☐ ".to_string(),
@@ -1108,10 +1299,8 @@ fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Th
                         None => "• ".to_string(),
                     };
                     ui.label(prefix);
-                    let mut job = egui::text::LayoutJob::default();
-                    let font = egui::FontId::proportional(crate::fonts::size(ui.ctx(), 13.0));
-                    append_styled_spans(&mut job, spans, font, text_color);
-                    ui.add(egui::Label::new(job).selectable(true));
+                    let render = styled_to_render_spans(spans, text_color);
+                    paint_inline_spans(ui, &render, 13.0, t);
                 });
             }
             PreviewBlock::Rule => {

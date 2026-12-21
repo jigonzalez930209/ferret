@@ -1,4 +1,5 @@
 //! Settings dialog: appearance and themes, plugins, shortcuts, copy engine, general.
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, vec2};
 use crisol::{Theme, ThemeId, theme};

@@ -137,16 +137,17 @@ pub(super) fn fetch_text(url: &str, limit: u64) -> Result<String, String> {
         .header("User-Agent", concat!("Ferret/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|error| error.to_string())?;
-    if !(200..300).contains(&response.status().as_u16()) {
-        return Err(format!("HTTP {}", response.status().as_u16()));
+        .map_err(|error| super::friendly_http_error(&error))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(super::friendly_http_status(status));
     }
     let mut body = response;
     body.body_mut()
         .with_config()
         .limit(limit)
         .read_to_string()
-        .map_err(|error| error.to_string())
+        .map_err(|error| super::friendly_http_error(&error))
 }
 
 #[cfg(test)]

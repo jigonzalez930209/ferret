@@ -5,6 +5,7 @@ pub mod app;
 pub mod archive_ui;
 pub mod automation_ui;
 pub mod batch_rename;
+pub mod button;
 pub mod chrome;
 pub mod cleanup_ui;
 pub mod columns;

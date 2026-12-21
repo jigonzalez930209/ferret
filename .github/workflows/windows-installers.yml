@@ -12,6 +12,13 @@ on:
       - packaging/windows/**
       - crates/ferret-app/src/main.rs
       - crates/ferret-app/src/renderer.rs
+      - crates/ferret-app/src/updater.rs
+      - crates/ferret-app/src/update_ui.rs
+      - crates/ferret-app/src/chrome.rs
+      - crates/ferret-app/src/preview.rs
+      - crates/ferret-app/src/copier.rs
+      - crates/ferret-core/src/media.rs
+      - crates/ferret-plugins/src/lib.rs
   workflow_dispatch:
     inputs:
       tag:
@@ -58,6 +65,11 @@ jobs:
           Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\"
           Copy-Item target/packages/*-setup.exe "$env:RUNNER_TEMP\dist\"
           Get-ChildItem "$env:RUNNER_TEMP\dist"
+      - name: Ensure FFmpeg is available for no-console-window E2E check
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg-essentials -y --no-progress
+          }
       # The runner has no GPU and only OpenGL 1.1; Mesa's software OpenGL stands in.
       - name: Software OpenGL (Mesa llvmpipe)
         env:

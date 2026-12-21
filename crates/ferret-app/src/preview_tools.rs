@@ -4,6 +4,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText};
 use crisol::theme;

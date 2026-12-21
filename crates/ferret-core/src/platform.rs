@@ -238,12 +238,17 @@ pub fn eject(mount: &Path) -> io::Result<()> {
 
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let drive = mount.to_string_lossy().trim_end_matches('\\').to_owned();
         let script = format!(
             "(New-Object -comObject Shell.Application).Namespace(17).ParseName('{}').InvokeVerb('Eject')",
             drive.replace('\'', "")
         );
-        run(Command::new("powershell").args(["-NoProfile", "-Command", &script]))
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW);
+        run(&mut cmd)
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

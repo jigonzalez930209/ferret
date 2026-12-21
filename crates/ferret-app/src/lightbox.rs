@@ -3,6 +3,7 @@
 //! fit / fill, and a slideshow.
 use std::path::{Path, PathBuf};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, Key, Rect, RichText, Sense, TextureHandle, TextureOptions, Vec2, pos2, vec2};
 use ferret_core::media;

@@ -2,6 +2,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, Stroke, pos2, vec2};
 use crisol::theme;
@@ -309,13 +310,18 @@ impl App {
                 copy.closing_since = Some(now);
             }
             let closes_in = copy.closes_in(now, auto_close);
+            if closes_in.is_some_and(|left| left <= 0.0) {
+                copy.closed = true;
+                ctx.request_repaint();
+                continue;
+            }
+            if let Some(left) = closes_in {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.clamp(0.05, 0.25)));
+            }
             if copy.hidden {
                 // Hidden jobs live in the bottom-left corner; a click brings them back.
                 mini_card(ctx, icons, copy, hidden_slot);
                 hidden_slot += 1;
-                if closes_in.is_some_and(|left| left <= 0.0) {
-                    copy.closed = true;
-                }
                 continue;
             }
             let mut open = true;
@@ -346,16 +352,10 @@ impl App {
                 copy.open_folder_requested = false;
                 open_folder = Some(copy.dest.clone());
             }
-            if let Some(left) = closes_in {
-                if left <= 0.0 {
-                    copy.closed = true;
-                } else {
-                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.min(1.0)));
-                }
-            }
             if !open {
                 if copy.finished() {
                     copy.closed = true;
+                    ctx.request_repaint();
                 } else {
                     copy.hidden = true;
                 }

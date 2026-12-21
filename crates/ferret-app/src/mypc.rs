@@ -2,6 +2,7 @@
 //! with shadowed storage bars, and a selected-device folder Treemap in Details.
 use std::path::{Path, PathBuf};
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use crisol::theme;

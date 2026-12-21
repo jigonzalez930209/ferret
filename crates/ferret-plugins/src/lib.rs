@@ -45,6 +45,16 @@ const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_BLOCK_BYTES: usize = 64 * 1024;
 const MAX_FRAME_BYTES: u64 = 20 * 1024 * 1024;
 
+fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 fn is_valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
@@ -346,8 +356,8 @@ impl Plugin {
                 .env("FERRET_PLUGIN_API", API_VERSION.to_string())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
+                .stderr(Stdio::piped());
+            no_window(&mut cmd).spawn()
         };
         let resolved = self.resolve_program(program);
         // Windows installs Python as `python` (or the `py` launcher), not `python3`.
@@ -456,10 +466,22 @@ impl Plugin {
     }
 }
 
+fn sanitize_url(url: String) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.len() <= 2048
+        && (trimmed.starts_with("https://") || trimmed.starts_with("http://") || trimmed.starts_with("mailto:"))
+    {
+        Some(sanitize_text(trimmed.to_owned(), 2048))
+    } else {
+        None
+    }
+}
+
 fn sanitize_spans(spans: &mut [StyledSpan]) {
     for span in spans {
         span.text = sanitize_text(std::mem::take(&mut span.text), MAX_BLOCK_BYTES);
         span.color = span.color.take().map(|c| sanitize_text(c, 32));
+        span.url = span.url.take().and_then(sanitize_url);
     }
 }
 
@@ -547,6 +569,8 @@ pub struct StyledSpan {
     pub color: Option<String>,
     pub bold: bool,
     pub italic: bool,
+    pub highlight: bool,
+    pub url: Option<String>,
 }
 
 /// A structured content block returned by a rich preview plugin.

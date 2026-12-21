@@ -41,6 +41,16 @@ pub fn is_ffmpeg_image(path: &Path) -> bool {
     FFMPEG_IMAGE_EXT.contains(&ext_of(path).as_str())
 }
 
+fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Whether a command-line tool is installed (checked once per run).
 pub fn has_tool(name: &'static str) -> bool {
     static FOUND: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
@@ -50,12 +60,11 @@ pub fn has_tool(name: &'static str) -> bool {
     {
         return known;
     }
-    let found = Command::new(name)
-        .arg(if name == "ffmpegthumbnailer" { "-h" } else { "-version" })
+    let mut cmd = Command::new(name);
+    cmd.arg(if name == "ffmpegthumbnailer" { "-h" } else { "-version" })
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok();
+        .stderr(Stdio::null());
+    let found = no_window(&mut cmd).status().is_ok();
     if let Ok(mut m) = map.lock() {
         m.insert(name, found);
     }
@@ -77,13 +86,12 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
 /// One frame of a video (or a HEIC / AVIF image) as an image no larger than `max`.
 pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
     if is_video(path) && has_tool("ffmpegthumbnailer") {
-        let out = Command::new("ffmpegthumbnailer")
-            .arg("-i")
+        let mut cmd = Command::new("ffmpegthumbnailer");
+        cmd.arg("-i")
             .arg(path)
             .args(["-o", "-", "-c", "png", "-t", "10%", "-s", &max.to_string()])
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
+            .stderr(Stdio::null());
+        let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
         if out.status.success() && !out.stdout.is_empty() {
             return decode_png(&out.stdout);
         }
@@ -94,8 +102,8 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
     let scale = format!("scale=w={max}:h={max}:force_original_aspect_ratio=decrease");
     // A second in skips black intros; very short clips fall back to the first frame.
     for seek in if is_video(path) { &["1", "0"][..] } else { &["0"][..] } {
-        let out = Command::new("ffmpeg")
-            .args(["-v", "error", "-nostdin", "-ss", seek, "-i"])
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(["-v", "error", "-nostdin", "-ss", seek, "-i"])
             .arg(path)
             .args([
                 "-frames:v",
@@ -108,9 +116,8 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
                 "png",
                 "-",
             ])
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
+            .stderr(Stdio::null());
+        let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
         if out.status.success() && !out.stdout.is_empty() {
             return decode_png(&out.stdout);
         }
@@ -186,19 +193,18 @@ pub fn duration(path: &Path) -> Option<f64> {
     if !has_tool("ffprobe") {
         return None;
     }
-    let out = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=nw=1:nk=1",
-        ])
-        .arg(path)
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let mut cmd = Command::new("ffprobe");
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=nw=1:nk=1",
+    ])
+    .arg(path)
+    .stderr(Stdio::null());
+    let out = no_window(&mut cmd).output().ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 
@@ -207,12 +213,11 @@ pub fn probe(path: &Path) -> Result<MediaInfo, String> {
     if !has_tool("ffprobe") {
         return Err("install ffmpeg (ffprobe) to see media details".into());
     }
-    let out = Command::new("ffprobe")
-        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+    let mut cmd = Command::new("ffprobe");
+    cmd.args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::null());
+    let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err("ffprobe could not read this file".into());
     }

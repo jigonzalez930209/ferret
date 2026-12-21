@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;

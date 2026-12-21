@@ -1,6 +1,7 @@
 //! Properties and details dialog: metadata, live recursive size, chmod, hashes.
 use std::path::PathBuf;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;

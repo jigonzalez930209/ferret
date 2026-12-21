@@ -1,4 +1,5 @@
 //! Modal prompts, copy windows, dialogs and toasts.
+use crate::button::Button;
 use crate::cleanup_ui::CleanupTab;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};

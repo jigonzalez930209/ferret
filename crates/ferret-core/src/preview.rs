@@ -27,14 +27,46 @@ pub struct Span {
     pub italic: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// An inline run of formatted Markdown text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MdSpan {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub code: bool,
+    pub highlight: bool,
+    pub url: Option<String>,
+}
+
+impl MdSpan {
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MdBlock {
-    Heading(u8, String),
-    Paragraph(String),
+    Heading(u8, Vec<MdSpan>),
+    Paragraph(Vec<MdSpan>),
     Code(String),
-    Item(u8, String),
-    Quote(String),
+    Item(u8, Vec<MdSpan>),
+    Quote(Vec<MdSpan>),
     Rule,
+}
+
+impl MdBlock {
+    pub fn plain_text(&self) -> String {
+        match self {
+            Self::Heading(_, spans) | Self::Paragraph(spans) | Self::Item(_, spans) | Self::Quote(spans) => {
+                spans.iter().map(|s| s.text.as_str()).collect()
+            }
+            Self::Code(text) => text.clone(),
+            Self::Rule => String::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -339,15 +371,44 @@ fn highlight(
     })
 }
 
-/// Flattens Markdown into display blocks.
+/// Flattens Markdown into display blocks with inline formatting, highlights, and links.
 pub fn markdown(text: &str) -> Vec<MdBlock> {
     use pulldown_cmark::{Event, Parser, Tag, TagEnd};
     let mut out = Vec::new();
-    let mut buf = String::new();
+    let mut spans: Vec<MdSpan> = Vec::new();
+    let mut code_buf = String::new();
     let mut depth = 0u8;
     let mut heading = None;
     let mut in_code = false;
     let mut in_quote = false;
+    let mut bold = false;
+    let mut italic = false;
+    let mut link_url: Option<String> = None;
+
+    let push_span = |spans: &mut Vec<MdSpan>, text: &str, bold: bool, italic: bool, code: bool, url: Option<&str>| {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(last) = spans.last_mut()
+            && last.bold == bold
+            && last.italic == italic
+            && last.code == code
+            && !last.highlight
+            && last.url.as_deref() == url
+        {
+            last.text.push_str(text);
+            return;
+        }
+        spans.push(MdSpan {
+            text: text.to_owned(),
+            bold,
+            italic,
+            code,
+            highlight: false,
+            url: url.map(ToOwned::to_owned),
+        });
+    };
+
     for event in Parser::new(text) {
         match event {
             Event::Start(Tag::Heading { level, .. }) => heading = Some(level as u8),
@@ -356,26 +417,193 @@ pub fn markdown(text: &str) -> Vec<MdBlock> {
             Event::End(TagEnd::List(_)) => depth = depth.saturating_sub(1),
             Event::Start(Tag::BlockQuote(_)) => in_quote = true,
             Event::End(TagEnd::BlockQuote(_)) => in_quote = false,
-            Event::Text(t) | Event::Code(t) => buf.push_str(&t),
-            Event::SoftBreak | Event::HardBreak => buf.push(if in_code { '\n' } else { ' ' }),
+            Event::Start(Tag::Strong) => bold = true,
+            Event::End(TagEnd::Strong) => bold = false,
+            Event::Start(Tag::Emphasis) => italic = true,
+            Event::End(TagEnd::Emphasis) => italic = false,
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                let u = dest_url.trim();
+                link_url = is_safe_url(u).then(|| u.to_owned());
+            }
+            Event::End(TagEnd::Link) => link_url = None,
+            Event::Text(t) => {
+                if in_code {
+                    code_buf.push_str(&t);
+                } else {
+                    push_span(&mut spans, &t, bold, italic, false, link_url.as_deref());
+                }
+            }
+            Event::Code(t) => {
+                if in_code {
+                    code_buf.push_str(&t);
+                } else {
+                    push_span(&mut spans, &t, bold, italic, true, link_url.as_deref());
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if in_code {
+                    code_buf.push('\n');
+                } else {
+                    push_span(&mut spans, " ", bold, italic, false, link_url.as_deref());
+                }
+            }
             Event::Rule => out.push(MdBlock::Rule),
-            Event::End(TagEnd::Heading(_)) => out.push(MdBlock::Heading(heading.take().unwrap_or(1), take(&mut buf))),
+            Event::End(TagEnd::Heading(_)) => {
+                let finalized = finalize_md_spans(std::mem::take(&mut spans));
+                out.push(MdBlock::Heading(heading.take().unwrap_or(1), finalized));
+            }
             Event::End(TagEnd::CodeBlock) => {
                 in_code = false;
-                out.push(MdBlock::Code(take(&mut buf).trim_end().to_owned()));
+                out.push(MdBlock::Code(std::mem::take(&mut code_buf).trim_end().to_owned()));
             }
-            Event::End(TagEnd::Item) if !buf.trim().is_empty() => out.push(MdBlock::Item(depth, take(&mut buf))),
-            Event::End(TagEnd::Paragraph) if depth > 0 => out.push(MdBlock::Item(depth, take(&mut buf))),
-            Event::End(TagEnd::Paragraph) if in_quote => out.push(MdBlock::Quote(take(&mut buf))),
-            Event::End(TagEnd::Paragraph) => out.push(MdBlock::Paragraph(take(&mut buf))),
+            Event::End(TagEnd::Item) if has_visible_text(&spans) => {
+                let finalized = finalize_md_spans(std::mem::take(&mut spans));
+                out.push(MdBlock::Item(depth, finalized));
+            }
+            Event::End(TagEnd::Paragraph) if depth > 0 => {
+                let finalized = finalize_md_spans(std::mem::take(&mut spans));
+                out.push(MdBlock::Item(depth, finalized));
+            }
+            Event::End(TagEnd::Paragraph) if in_quote => {
+                let finalized = finalize_md_spans(std::mem::take(&mut spans));
+                out.push(MdBlock::Quote(finalized));
+            }
+            Event::End(TagEnd::Paragraph) => {
+                let finalized = finalize_md_spans(std::mem::take(&mut spans));
+                out.push(MdBlock::Paragraph(finalized));
+            }
             _ => {}
         }
     }
     out
 }
 
-fn take(buf: &mut String) -> String {
-    std::mem::take(buf).trim().to_owned()
+fn is_safe_url(url: &str) -> bool {
+    let u = url.trim();
+    u.starts_with("https://") || u.starts_with("http://") || u.starts_with("mailto:")
+}
+
+fn has_visible_text(spans: &[MdSpan]) -> bool {
+    spans.iter().any(|s| !s.text.trim().is_empty())
+}
+
+fn finalize_md_spans(raw: Vec<MdSpan>) -> Vec<MdSpan> {
+    let mut with_hl = Vec::with_capacity(raw.len());
+    for span in raw {
+        if span.code {
+            with_hl.push(span);
+            continue;
+        }
+        split_highlights(&span, &mut with_hl);
+    }
+    let mut out = Vec::with_capacity(with_hl.len());
+    for span in with_hl {
+        if span.code || span.url.is_some() {
+            out.push(span);
+            continue;
+        }
+        split_autolinks(&span, &mut out);
+    }
+    // Trim leading whitespace on the first span and trailing whitespace on the last.
+    if let Some(first) = out.first_mut() {
+        let trimmed = first.text.trim_start();
+        if trimmed.len() != first.text.len() {
+            first.text = trimmed.to_owned();
+        }
+    }
+    if let Some(last) = out.last_mut() {
+        let trimmed = last.text.trim_end();
+        if trimmed.len() != last.text.len() {
+            last.text = trimmed.to_owned();
+        }
+    }
+    out.retain(|s| !s.text.is_empty());
+    out
+}
+
+fn split_highlights(span: &MdSpan, out: &mut Vec<MdSpan>) {
+    let mut rest = span.text.as_str();
+    while let Some(open) = rest.find("==") {
+        let before = &rest[..open];
+        let after_open = &rest[open + 2..];
+        if let Some(close) = after_open.find("==")
+            && close > 0
+        {
+            if !before.is_empty() {
+                out.push(MdSpan {
+                    text: before.to_owned(),
+                    ..span.clone()
+                });
+            }
+            let inner = &after_open[..close];
+            out.push(MdSpan {
+                text: inner.to_owned(),
+                highlight: true,
+                ..span.clone()
+            });
+            rest = &after_open[close + 2..];
+        } else {
+            break;
+        }
+    }
+    if !rest.is_empty() {
+        out.push(MdSpan {
+            text: rest.to_owned(),
+            ..span.clone()
+        });
+    }
+}
+
+fn split_autolinks(span: &MdSpan, out: &mut Vec<MdSpan>) {
+    let mut rest = span.text.as_str();
+    while let Some(pos) = find_http_start(rest) {
+        let before = &rest[..pos];
+        if !before.is_empty() {
+            out.push(MdSpan {
+                text: before.to_owned(),
+                ..span.clone()
+            });
+        }
+        let candidate = &rest[pos..];
+        let raw_end = candidate.find(char::is_whitespace).unwrap_or(candidate.len());
+        let raw_url = &candidate[..raw_end];
+        let url = raw_url.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']);
+        if url.len() > "https://".len() || (url.starts_with("http://") && url.len() > "http://".len()) {
+            out.push(MdSpan {
+                text: url.to_owned(),
+                url: Some(url.to_owned()),
+                ..span.clone()
+            });
+            let trail = &raw_url[url.len()..];
+            if !trail.is_empty() {
+                out.push(MdSpan {
+                    text: trail.to_owned(),
+                    ..span.clone()
+                });
+            }
+        } else {
+            out.push(MdSpan {
+                text: raw_url.to_owned(),
+                ..span.clone()
+            });
+        }
+        rest = &candidate[raw_end..];
+    }
+    if !rest.is_empty() {
+        out.push(MdSpan {
+            text: rest.to_owned(),
+            ..span.clone()
+        });
+    }
+}
+
+fn find_http_start(s: &str) -> Option<usize> {
+    match (s.find("https://"), s.find("http://")) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
 }
 
 /// Decodes and downsizes an image to fit `max` × `max`.
@@ -446,15 +674,48 @@ mod tests {
             Preview::Markdown(blocks) => assert_eq!(
                 blocks,
                 vec![
-                    MdBlock::Heading(1, "Title".into()),
-                    MdBlock::Paragraph("Some text.".into()),
-                    MdBlock::Item(1, "one".into()),
-                    MdBlock::Item(1, "two".into()),
+                    MdBlock::Heading(1, vec![MdSpan::plain("Title")]),
+                    MdBlock::Paragraph(vec![
+                        MdSpan::plain("Some "),
+                        MdSpan {
+                            text: "text".into(),
+                            italic: true,
+                            ..MdSpan::default()
+                        },
+                        MdSpan::plain("."),
+                    ]),
+                    MdBlock::Item(1, vec![MdSpan::plain("one")]),
+                    MdBlock::Item(1, vec![MdSpan::plain("two")]),
                     MdBlock::Code("code".into()),
                 ]
             ),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn markdown_links_highlights_and_inline_styles() {
+        let blocks = markdown(
+            "See [Ferret](https://example.com) and https://docs.rs/ and ==important== with **bold**, *em*, `code`.",
+        );
+        assert_eq!(blocks.len(), 1);
+        let MdBlock::Paragraph(spans) = &blocks[0] else {
+            panic!("expected paragraph");
+        };
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "Ferret" && s.url.as_deref() == Some("https://example.com"))
+        );
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "https://docs.rs/" && s.url.as_deref() == Some("https://docs.rs/"))
+        );
+        assert!(spans.iter().any(|s| s.text == "important" && s.highlight));
+        assert!(spans.iter().any(|s| s.text == "bold" && s.bold));
+        assert!(spans.iter().any(|s| s.text == "em" && s.italic));
+        assert!(spans.iter().any(|s| s.text == "code" && s.code));
     }
 
     #[test]

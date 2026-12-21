@@ -3,6 +3,7 @@
 //! single-file `.toml` themes.
 use std::collections::BTreeMap;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::{Theme, theme};

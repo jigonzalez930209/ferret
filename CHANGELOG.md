@@ -6,6 +6,31 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-21
+
+### Fixed
+
+- **Windows console flashes**: apply `CREATE_NO_WINDOW` to background child processes for video/FFmpeg/ffprobe, plugins (including Markdown previewers), drive ejection, and update archive extraction.
+- **Software updates**:
+  - Warn before downloading on Windows when the executable folder requires Administrator privileges.
+  - Reuse a previously downloaded and SHA-256-verified archive instead of losing progress when reopening as Administrator.
+  - Stream downloads with a real progress bar (bytes downloaded, total size, percentage, and SHA-256 verification state) and unique `.part` filenames.
+  - Replace raw network errors (such as `"timeout: global"`) with clear messages, use per-connect/per-read timeouts, and add a Retry button on failure.
+- **Windows Recycle Bin**: clicking Recycle Bin in the sidebar opens Ferret's built-in Trash view instead of Windows Explorer.
+- **Copy path**: show a `"Path copied"` success toast when clicking "Copy path" in the preview panel or using `Ctrl+Shift+C`.
+- **Pointer cursor**: keep the default arrow cursor over empty list/grid background space and show the hand cursor over files and folders (when not dragging).
+- **Button hover states**: add subtle hover and active color feedback across button variants via `crate::button::Button`.
+- **Markdown preview**: render clickable links (`[text](url)` and bare `http://`/`https://` URLs) and `==highlights==` in both the preview panel and the expanded lightbox (and support `highlight` / sanitized `url` in plugin `StyledSpan`).
+- **Copier auto-close**: check `closes_in <= 0` before rendering so finished transfer windows close immediately instead of getting stuck at `"Closing in 1 s"`.
+
+### Added
+
+- **Post-install E2E verification**: added `scripts/platform/linux-installers.sh`, expanded `scripts/platform/windows-installers.ps1` (console flash monitor on FFmpeg/Markdown plugins, Copy Path clipboard, Recycle Bin check, mock update dialog), and added `crates/ferret-app/tests/qa_round2.rs`.
+
+### Changed
+
+- **Release pipeline**: paused macOS deployment (`if: false`) and gated GitHub Release publishing on Windows and Linux post-install E2E checks (without mixing `post-install-*` artifacts into release assets).
+
 ## [0.19.4] - 2026-12-19
 
 ### Fixed

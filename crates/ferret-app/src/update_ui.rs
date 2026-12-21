@@ -1,6 +1,8 @@
 //! Update dialog and background auto-update polling.
 use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::{WindowAction, apply_window_action, theme};
@@ -8,8 +10,9 @@ use ferret_core::format;
 
 use crate::app::App;
 use crate::updater::{
-    AutoUpdate, DEFAULT_MANIFEST_URL, UpdateEvent, UpdateState, can_auto_install, select_asset, spawn_restart,
-    start_check, start_download, start_install,
+    AutoUpdate, DEFAULT_MANIFEST_URL, UpdateEvent, UpdateState, cached_asset_path, can_auto_install,
+    install_elevation_warning, select_asset, spawn_restart, start_check, start_download, start_download_with_progress,
+    start_install,
 };
 
 fn format_version(v: &str) -> String {
@@ -76,11 +79,23 @@ impl App {
             Some(UpdateState::Checking(rx)) => {
                 if let Ok(event) = rx.try_recv() {
                     next = Some(match event {
-                        UpdateEvent::Available(manifest) => UpdateState::Available {
-                            manifest,
-                            manifest_url: self.manifest_url(),
-                            downloading: None,
-                        },
+                        UpdateEvent::Available(manifest) => {
+                            if let Some(asset) = select_asset(&manifest)
+                                && let Some(path) = cached_asset_path(asset)
+                            {
+                                UpdateState::Downloaded {
+                                    path,
+                                    target_version: Some(manifest.version),
+                                    installing: None,
+                                }
+                            } else {
+                                UpdateState::Available {
+                                    manifest,
+                                    manifest_url: self.manifest_url(),
+                                    downloading: None,
+                                }
+                            }
+                        }
                         UpdateEvent::UpToDate => UpdateState::Info(format!(
                             "You are running the latest version ({}).",
                             current_version_label()
@@ -95,9 +110,9 @@ impl App {
             Some(UpdateState::Available {
                 manifest,
                 manifest_url,
-                downloading: Some(rx),
+                downloading: Some(dl),
             }) => {
-                if let Ok(event) = rx.try_recv() {
+                if let Ok(event) = dl.rx.try_recv() {
                     next = Some(match event {
                         UpdateEvent::Downloaded(path) => UpdateState::Downloaded {
                             path,
@@ -203,6 +218,7 @@ impl App {
         let mut restart = false;
         let mut restart_target = None;
         let mut open_folder = None;
+        let mut retry_check = false;
         let t = theme::current(ctx);
 
         Dialog::new("ferret-update", "Software Update", &mut open)
@@ -242,12 +258,43 @@ impl App {
                         );
                     }
                     ui.add_space(8.0);
-                    if downloading.is_some() {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Downloading and verifying update…");
-                        });
+                    if let Some(dl) = downloading {
+                        let (downloaded, total, verifying) = dl.progress.snapshot();
+                        if verifying {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label("Verifying SHA-256 checksum…");
+                            });
+                        } else if total > 0 {
+                            let fraction = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
+                            let pct = (fraction * 100.0).round() as u32;
+                            ui.label(format!(
+                                "Downloading update… {} / {} ({pct}%)",
+                                format::size(downloaded),
+                                format::size(total)
+                            ));
+                            ui.add_space(4.0);
+                            let (bar_rect, _) =
+                                ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
+                            ui.painter().rect_filled(bar_rect, 4.0, t.border);
+                            if fraction > 0.0 {
+                                let fill_w = (bar_rect.width() * fraction).max(8.0).min(bar_rect.width());
+                                let fill_rect =
+                                    egui::Rect::from_min_size(bar_rect.min, egui::vec2(fill_w, bar_rect.height()));
+                                ui.painter().rect_filled(fill_rect, 4.0, t.accent);
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(format!("Downloading update… {}", format::size(downloaded)));
+                            });
+                        }
+                        ui.ctx().request_repaint_after(Duration::from_millis(100));
                     } else if let Some(asset) = select_asset(manifest) {
+                        if let Some(warning) = install_elevation_warning() {
+                            Banner::new(&warning).tone(Tone::Warning).show(ui, |_| {});
+                            ui.add_space(6.0);
+                        }
                         let size_note = if asset.size > 0 {
                             format!("{} ({})", asset.name, format::size(asset.size))
                         } else {
@@ -336,13 +383,21 @@ impl App {
                 }
                 UpdateState::Failed(error) => {
                     Banner::new(error).tone(Tone::Danger).show(ui, |_| {});
+                    ui.add_space(8.0);
+                    if Button::new("Retry")
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        retry_check = true;
+                    }
                 }
             });
 
         if let Some((manifest_url, asset)) = download
             && let UpdateState::Available { downloading, .. } = &mut state
         {
-            *downloading = Some(start_download(manifest_url, asset, self.waker.clone()));
+            *downloading = Some(start_download_with_progress(manifest_url, asset, self.waker.clone()));
         }
         if let Some(path) = install_path
             && let UpdateState::Downloaded { installing, .. } = &mut state
@@ -364,7 +419,9 @@ impl App {
                 }
             }
         }
-        if open {
+        if retry_check {
+            self.check_for_updates();
+        } else if open {
             self.update = Some(state);
         }
     }

@@ -1543,7 +1543,7 @@ impl App {
                     .collect::<Vec<_>>();
                 if !text.is_empty() {
                     ctx.copy_text(text.join("\n"));
-                    self.toasts.info("Path copied");
+                    self.toasts.add(Toast::new(ToastKind::Success, "Path copied"));
                 }
             }
             Command::ToggleFavorite(path) => {
@@ -2230,16 +2230,34 @@ pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
     (!paths.is_empty()).then_some(Clip { paths, cut })
 }
 
+fn suppressed_hand_key() -> egui::Id {
+    egui::Id::unique("ferret-suppress-pointing-hand")
+}
+
+/// Keeps the default arrow cursor over a clickable background region.
+pub fn suppress_pointing_hand(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<egui::Id>>(suppressed_hand_key())
+            .push(id);
+    });
+}
+
 /// Buttons and links show a hand cursor. Rows that can also be dragged (files, tabs)
-/// keep the arrow, and text fields keep their own cursor.
+/// keep the arrow unless they opt in, and text fields keep their own cursor.
 fn pointing_hand_on_clickables(ctx: &egui::Context) {
+    let suppressed: Vec<egui::Id> = ctx.data_mut(|d| {
+        let list = d.get_temp_mut_or_default::<Vec<egui::Id>>(suppressed_hand_key());
+        std::mem::take(list)
+    });
     if ctx.output(|o| o.cursor_icon) != egui::CursorIcon::Default {
         return;
     }
     let hovered: Vec<egui::Id> = ctx.interaction_snapshot(|s| s.hovered.iter().copied().collect());
     let clickable = hovered.into_iter().any(|id| {
-        ctx.read_response(id)
-            .is_some_and(|r| r.sense.senses_click() && !r.sense.senses_drag() && r.enabled())
+        !suppressed.contains(&id)
+            && ctx
+                .read_response(id)
+                .is_some_and(|r| r.sense.senses_click() && !r.sense.senses_drag() && r.enabled())
     });
     if clickable {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);

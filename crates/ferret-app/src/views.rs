@@ -4,6 +4,7 @@ use ferret_core::image_ops::ImageOp;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Align, Color32, Layout, Rect, RichText, Sense, TextureHandle, Vec2, pos2, vec2};
 use crisol::{Icons, theme};
@@ -303,6 +304,7 @@ impl App {
                 "Folder is empty"
             };
             let response = ui.allocate_response(ui.available_size(), Sense::click());
+            crate::app::suppress_pointing_hand(ui.ctx(), response.id);
             if let Some(dir) = self.current_dir() {
                 let label = self.tab().location.label();
                 self.dnd.register_rect(
@@ -806,6 +808,7 @@ impl App {
     fn background_area(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> egui::Response {
         let rect = ui.available_rect_before_wrap();
         let bg = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        crate::app::suppress_pointing_hand(ui.ctx(), bg.id);
         bg.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         if bg.clicked() {
             self.tab_mut().selected.clear();
@@ -1011,6 +1014,11 @@ impl App {
                 &entry.name,
             );
         }
+        let response = if !self.dnd.is_active() {
+            response.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            response
+        };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
         self.row_interaction(ui, row, entry, &response, commands);
     }
@@ -1509,7 +1517,9 @@ impl App {
         let response = if self.dnd.is_active() {
             response
         } else {
-            response.on_hover_text(format!("{}\n{}", entry.name, size_text(entry)))
+            response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("{}\n{}", entry.name, size_text(entry)))
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
         self.row_interaction(ui, row, entry, &response, commands);
@@ -1664,6 +1674,11 @@ impl App {
                 &entry.name,
             );
         }
+        let response = if !self.dnd.is_active() {
+            response.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            response
+        };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
         match row {
             Some(row) => {

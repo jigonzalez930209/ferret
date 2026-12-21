@@ -408,14 +408,12 @@ impl App {
                 commands.push(Command::Go(Location::Starred));
             }
             if cfg!(target_os = "windows") {
-                // The Recycle Bin is not a folder on disk: hand it to Explorer.
-                let row = place_row(ui, &mut self.icons, "trash-2", "Recycle Bin", false);
+                let trash_active = self.cleanup.open && self.cleanup.tab == crate::cleanup_ui::CleanupTab::Trash;
+                let row = place_row(ui, &mut self.icons, "trash-2", "Recycle Bin", trash_active);
                 self.dnd
                     .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, "Recycle Bin");
                 if row.clicked() {
-                    let _ = std::process::Command::new("explorer")
-                        .arg("shell:RecycleBinFolder")
-                        .spawn();
+                    commands.push(Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash));
                 }
             } else if let Some(trash) = ferret_core::places::trash_dir() {
                 let row = place_row(

@@ -1,6 +1,6 @@
 //! HTML for the previewer: readable blocks out of a page (PDF, Office, SVG and other
 //! documents are previewed by the official plugins).
-use crate::preview::MdBlock;
+use crate::preview::{MdBlock, MdSpan};
 
 /// `&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;` and numeric references.
 pub fn decode_entities(s: &str) -> String {
@@ -67,9 +67,9 @@ pub fn html_blocks(html: &str) -> Vec<MdBlock> {
         }
         blocks.push(match kind {
             _ if pre => MdBlock::Code(text),
-            Some((level, _)) if level > 0 => MdBlock::Heading(level, text),
-            Some((_, true)) => MdBlock::Item(0, text),
-            _ => MdBlock::Paragraph(text),
+            Some((level, _)) if level > 0 => MdBlock::Heading(level, vec![MdSpan::plain(text)]),
+            Some((_, true)) => MdBlock::Item(0, vec![MdSpan::plain(text)]),
+            _ => MdBlock::Paragraph(vec![MdSpan::plain(text)]),
         });
     };
     while let Some(lt) = rest.find('<') {
@@ -150,10 +150,10 @@ mod tests {
         assert_eq!(
             blocks,
             vec![
-                MdBlock::Heading(1, "Title".into()),
-                MdBlock::Paragraph("Some bold text.".into()),
-                MdBlock::Item(0, "one".into()),
-                MdBlock::Item(0, "two".into()),
+                MdBlock::Heading(1, vec![MdSpan::plain("Title")]),
+                MdBlock::Paragraph(vec![MdSpan::plain("Some bold text.")]),
+                MdBlock::Item(0, vec![MdSpan::plain("one")]),
+                MdBlock::Item(0, vec![MdSpan::plain("two")]),
                 MdBlock::Code("code\n  here".into()),
             ]
         );
