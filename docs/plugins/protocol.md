@@ -23,7 +23,21 @@ Ferret 0.24. The Git plugin uses all of it.
 - **Two manifests.** Older versions of Ferret refuse keys they do not know. To work on
   them too, keep an API 2 `plugin.toml` and put the new one in `plugin.api3.toml`, which
   Ferret 0.24 reads in its place.
-- New capabilities: `input`, `repository`, `marks`, `graph` and `result-actions`.
+- New capabilities: `input`, `repository`, `marks`, `graph`, `result-actions`
+  and `next-previewer`.
+- **Files for the next plugin** (Ferret 0.27, capability `next-previewer`). A plugin that
+  only knows some files of a kind (invoices among all the `.xml`) can answer
+  `preview/render` with an empty result, and the next plugin for that kind is asked. An
+  error is shown instead.
+- **Where an action is offered** (Ferret 0.27). `beside` (capability of the same name) asks
+  for a file in the folder, and `selected`, for a number of items. An entry of `extensions`
+  with a dot is the whole name of a file: `compose.yml`.
+- **Saving next to a folder** (Ferret 0.27, capability `next-to-folders`). With
+  `when = "dir"` or `"any"`, what is made with a chosen folder can be saved next to it, as
+  with a file. Until now it could only be saved inside.
+- **The pages of a document**: several `frames` without `delay_ms` are shown one under
+  another. A form feed (`\u000c`) in `text` begins the next page: a search goes to the page
+  of the word.
 - In the sandbox, a file or folder in `/tmp` is visible when the call is about it. With
   `network` and `exec` granted, the plugin can use the SSH agent.
 
@@ -83,7 +97,9 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 | `id` | string | | Sent back in the request |
 | `title` | string | | Menu label |
 | `when` | `file` \| `dir` \| `any` \| `background` \| `row` \| `badge` \| `result` | `file` | `row`, `badge`: on a graph. `result`: only as a button above an answer (API 3). `file`: only files are selected. `dir`: only folders. `any`: anything. `background`: right-click on empty space; receives the current folder. |
-| `extensions` | array of strings | `[]` | Lower case, no dot. Empty means every file. |
+| `extensions` | array of strings | `[]` | Lower case, no dot. Empty means every file. One with a dot is a whole name: `compose.yml` (Ferret 0.27) |
+| `beside` | array of strings | `[]` | Offered only in a folder with one of these files (Ferret 0.27) |
+| `selected` | integer | any | Offered only with this many items selected (Ferret 0.27) |
 | `icon` | string | none | [Lucide](https://lucide.dev/icons) icon name for the toolbar button |
 | `toolbar` | bool | `false` | Also show it as a toolbar button |
 | `batch` | bool | `false` | One call per selected file, with progress and Cancel |

@@ -42,6 +42,10 @@ pub const CAPABILITIES: &[&str] = &[
     "marks",
     "graph",
     "result-actions",
+    "next-previewer",
+    "beside",
+    "selected",
+    "next-to-folders",
 ];
 /// A whole second manifest, for Ferrets that speak API 3. An older one reads
 /// `plugin.toml` and refuses keys it does not know, so a plugin that wants to work on
@@ -109,7 +113,8 @@ fn is_safe_env_var(key: &std::ffi::OsStr) -> bool {
 fn sanitize_text(s: String, max_bytes: usize) -> String {
     let mut out = String::with_capacity(s.len().min(max_bytes));
     for c in s.chars() {
-        if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+        // The form feed begins another page in the text of a document.
+        if c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\u{c}') {
             continue;
         }
         if out.len() + c.len_utf8() > max_bytes {
@@ -147,9 +152,16 @@ pub struct Action {
     pub title: String,
     #[serde(default)]
     pub when: When,
-    /// Only for these extensions (lower case, no dot); empty = all.
+    /// Only for these extensions (lower case, no dot); empty = all. One with a dot is the
+    /// whole name of a file: `compose.yml`.
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Only offered in a folder that has one of these files (API 3).
+    #[serde(default)]
+    pub beside: Vec<String>,
+    /// Only offered with exactly this many items selected (API 3).
+    #[serde(default)]
+    pub selected: Option<usize>,
     /// Lucide icon name, for a toolbar button.
     #[serde(default)]
     pub icon: Option<String>,
@@ -188,6 +200,23 @@ pub struct Action {
 }
 
 impl Action {
+    /// Whether it is for a file with this name, by its extension or by all of it.
+    pub fn takes(&self, name: &str) -> bool {
+        let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default();
+        self.extensions.is_empty()
+            || self
+                .extensions
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(if x.contains('.') { name } else { ext }))
+    }
+
+    /// Whether the folder has what [`Action::beside`] asks for.
+    pub fn fits_in(&self, folder: &Path) -> bool {
+        // Names only: a path could look anywhere.
+        let mut names = self.beside.iter().filter(|n| !n.contains(['/', '\\']));
+        self.beside.is_empty() || names.any(|n| folder.join(n).is_file())
+    }
+
     pub fn title_in(&self, language: &str) -> &str {
         self.titles.get(language).unwrap_or(&self.title)
     }
@@ -646,6 +675,12 @@ impl Plugin {
             .filter_map(|p| if p.is_dir() { Some(p.as_path()) } else { p.parent() })
             .map(Path::to_path_buf)
             .collect();
+        // What is made with a chosen folder is saved next to it, as with a file. The folder
+        // that is open is not chosen: nothing goes out of it.
+        let chosen = |a: &&Action| a.id == action && a.repository.is_none() && matches!(a.when, When::Dir | When::Any);
+        if self.manifest.actions.iter().any(|a| chosen(&a)) {
+            folders.extend(paths.iter().filter_map(|p| p.parent()).map(Path::to_path_buf));
+        }
         let of_repository = |a: &&Action| a.id == action && a.repository == Some(Side::Inside);
         if self.manifest.actions.iter().any(|a| of_repository(&a)) {
             let roots: BTreeSet<&Path> = paths.iter().filter_map(|p| repository_of(p)).collect();

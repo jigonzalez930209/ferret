@@ -2,6 +2,7 @@
 //! picture, arrow keys through the folder's pictures, wheel zoom and drag to pan,
 //! fit / fill, and a slideshow.
 use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crate::button::Button;
@@ -34,18 +35,36 @@ pub fn viewable(path: &Path) -> bool {
     media::has_thumbnail(path)
 }
 
+fn same_kind(a: &Path, b: &Path) -> bool {
+    let kind = |p: &Path| p.extension().map(|e| e.to_ascii_lowercase());
+    kind(a).is_some() && kind(a) == kind(b)
+}
+
 impl App {
     /// The image lightbox is open on a picture.
     pub fn image_lightbox_active(&self) -> bool {
-        self.preview.lightbox_open && self.preview.path.as_deref().is_some_and(viewable)
+        let Some(path) = self.preview.path.as_deref().filter(|_| self.preview.lightbox_open) else {
+            return false;
+        };
+        // On the way to another file of the same kind, what there is to see is not known yet.
+        let next = || self.preview.loading() && self.lightbox.path.as_deref().is_some_and(|p| same_kind(p, path));
+        viewable(path) || self.preview.shown.has_frames() || next()
     }
 
-    /// Pictures of the current folder in view order.
+    /// Pictures of the current folder in view order; for a document, those of its kind.
     fn lightbox_items(&self) -> Vec<PathBuf> {
         let tab = self.tab();
+        let current = self.preview.path.as_deref().unwrap_or(Path::new(""));
+        let wanted = |p: &Path| {
+            if viewable(current) {
+                viewable(p)
+            } else {
+                same_kind(p, current)
+            }
+        };
         (0..tab.visible.len())
             .filter_map(|row| tab.visible_entry(row))
-            .filter(|e| !e.is_dir() && viewable(&e.path))
+            .filter(|e| !e.is_dir() && wanted(&e.path))
             .map(|e| e.path.clone())
             .collect()
     }
@@ -89,6 +108,8 @@ impl App {
         if pressed(Key::Escape) || pressed(Key::Space) {
             self.preview.lightbox_open = false;
             self.lightbox.slideshow = false;
+        } else if self.preview.shown.pages() > 0 && self.page_keys(ctx) {
+            // Within the document.
         } else if pressed(Key::ArrowRight) || pressed(Key::ArrowDown) || pressed(Key::PageDown) {
             self.lightbox_step(1);
         } else if pressed(Key::ArrowLeft) || pressed(Key::ArrowUp) || pressed(Key::PageUp) {
@@ -122,6 +143,31 @@ impl App {
         true
     }
 
+    /// The keys that move inside a document; left and right go to another file.
+    fn page_keys(&mut self, ctx: &egui::Context) -> bool {
+        let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+        let shown = &mut self.preview.shown;
+        let page = shown.current;
+        if pressed(Key::ArrowDown) || pressed(Key::PageDown) {
+            shown.turn_to(page + 1);
+        } else if pressed(Key::ArrowUp) || pressed(Key::PageUp) {
+            shown.turn_to(page.saturating_sub(1));
+        } else if pressed(Key::Home) {
+            shown.turn_to(0);
+        } else if pressed(Key::End) {
+            shown.turn_to(usize::MAX);
+        } else if pressed(Key::Plus) || pressed(Key::Equals) {
+            shown.zoom = (shown.zoom * 1.25).min(crate::picture::MAX_ZOOM);
+        } else if pressed(Key::Minus) {
+            shown.zoom = (shown.zoom / 1.25).max(crate::picture::MIN_ZOOM);
+        } else if pressed(Key::Num0) {
+            shown.zoom = 1.0;
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Draws the picture viewer; returns false when the current item is not a picture.
     pub fn ui_image_lightbox(&mut self, ctx: &egui::Context) -> bool {
         if !self.image_lightbox_active() {
@@ -139,11 +185,14 @@ impl App {
                 lb.zoom = 1.0;
             }
             let p = path.clone();
-            lb.job = Some(worker::spawn("lightbox", self.waker.clone(), move |out, _| {
-                if let Ok((img, _)) = media::thumbnail_any(&p, FULL_SIZE) {
-                    out.send(img);
-                }
-            }));
+            // What a plugin draws comes only in the size it gives.
+            lb.job = viewable(&p).then(|| {
+                worker::spawn("lightbox", self.waker.clone(), move |out, _| {
+                    if let Ok((img, _)) = media::thumbnail_any(&p, FULL_SIZE) {
+                        out.send(img);
+                    }
+                })
+            });
         }
         if let Some(img) = lb.job.as_ref().and_then(|j| j.drain().pop()) {
             lb.job = None;
@@ -167,7 +216,12 @@ impl App {
         let items = self.lightbox_items();
         let index = items.iter().position(|p| *p == path);
         // The full-size picture once loaded, the preview's meanwhile.
-        let texture = self.lightbox.texture.clone().or_else(|| self.preview_texture());
+        let still = self.settings.reduced_motion;
+        self.preview.shown.animate(ctx, still);
+        let moving = self.preview.shown.is_animated();
+        let full = self.lightbox.texture.clone().filter(|_| !moving);
+        let texture = full.or_else(|| self.preview_texture());
+        let pages = self.preview.shown.pages() > 0;
         let screen = ctx.content_rect();
         let mut close = false;
         let mut step = 0isize;
@@ -178,7 +232,17 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
                 ui.painter().rect_filled(rect, 0, Color32::from_black_alpha(250));
                 let lb = &mut self.lightbox;
-                if let Some(tex) = &texture {
+                if pages {
+                    // As wide as a sheet is comfortable to read.
+                    let width = (rect.width() - 140.0).min(1000.0);
+                    let area = Rect::from_center_size(rect.center(), vec2(width, rect.height() - 96.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                        egui::ScrollArea::both()
+                            .id_salt("lightbox-pages")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| self.preview.shown.ui_pages(ui));
+                    });
+                } else if let Some(tex) = &texture {
                     let size = tex.size_vec2();
                     let area = rect.shrink2(vec2(24.0, 56.0));
                     let fit = (area.width() / size.x).min(area.height() / size.y);
@@ -232,6 +296,18 @@ impl App {
                                 .clicked()
                             {
                                 close = true;
+                            }
+                            if pages {
+                                let color = Color32::from_gray(170);
+                                ui.label(
+                                    RichText::new(trf!(
+                                        "Page {x} of {total}",
+                                        x = self.preview.shown.current + 1,
+                                        total = self.preview.shown.total
+                                    ))
+                                    .color(color),
+                                );
+                                return;
                             }
                             let show = if lb.slideshow {
                                 tr("Pause slideshow")
@@ -292,7 +368,11 @@ impl App {
                         step = dir;
                     }
                 }
-                let hint = tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close");
+                let hint = if pages {
+                    tr("Up / Down pages · Left / Right other documents · Ctrl+wheel zoom · Esc close")
+                } else {
+                    tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close")
+                };
                 ui.painter().text(
                     pos2(rect.center().x, rect.bottom() - 18.0),
                     egui::Align2::CENTER_CENTER,

@@ -6,6 +6,30 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-22
+
+### Added
+
+- **A new viewer for pictures, documents and plans.** Everything is centered, as videos are.
+  <kbd>Ctrl</kbd> and the wheel zoom where the pointer is, dragging moves around, and what can be
+  seen through has a checkerboard behind. The pages of a document are one under another, with the
+  number of the page, and a search goes to the page of the word.
+- **Documents and presentations in the whole window** too, with <kbd>Shift</kbd>+<kbd>Space</kbd>
+  or a double click: up and down for the pages, left and right for the other files.
+- Ferret suggests the official plugins for 3D models, signed invoices and CAD plans, and the
+  actions of plugins have more icons.
+- **For plugins:**
+  - One that previews files can answer that it has nothing to show, and Ferret asks the next plugin
+    for that kind, or shows its own preview. Until now this only worked with folders.
+  - An action can be offered only in folders with a certain file (`beside`), with a certain number
+    of items (`selected`) or for files with a certain name.
+  - What an action makes with a chosen folder can be saved next to it.
+  - Documents can send the text of each page.
+
+### Changed
+
+- A video no longer takes more height than the panel has.
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

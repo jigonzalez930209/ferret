@@ -118,7 +118,10 @@ pub fn official_preview_plugin(path: &Path) -> Option<&'static str> {
     Some(match ext.as_str() {
         "md" | "markdown" | "mdx" => tr("Markdown Preview"),
         "html" | "htm" | "xhtml" => tr("HTML Preview"),
-        "pdf" => tr("PDF Preview"),
+        "pdf" => tr("PDF"),
+        "stl" | "3mf" | "obj" | "glb" | "gltf" | "ply" => tr("3D Models"),
+        "xsig" => tr("Electronic Invoices"),
+        "dxf" | "dwg" => tr("CAD Plans"),
         "svg" | "svgz" => tr("SVG & Animated SVG"),
         "docx" | "doc" | "odt" | "fodt" | "rtf" => tr("Document Preview"),
         "xlsx" | "xlsm" | "xls" | "ods" | "pptx" | "ppt" | "odp" => tr("Office & Spreadsheets"),

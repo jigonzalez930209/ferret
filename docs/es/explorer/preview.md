@@ -6,10 +6,24 @@ El panel de la derecha muestra el elemento seleccionado. Se muestra u oculta con
 | Tipo | Qué se ve |
 |---|---|
 | Texto | El texto tal cual, hasta 2.000 líneas (256 KB). **Cargar más** lee lo siguiente |
-| Imágenes | La imagen a escala (archivos de hasta 80 MB) y su tamaño original |
+| Imágenes | La imagen, centrada, y su tamaño original (archivos de hasta 80 MB) |
 | Archivos binarios | Los primeros bytes en hexadecimal y ASCII |
 | Carpetas | Su contenido con iconos y tamaños; doble clic para abrir |
 | Formatos de complementos | Lo que dibuje un [complemento](/plugins/) activado: Markdown, HTML, código en color, PDF, Office, SVG, tablas CSV |
+
+## Imágenes, documentos y planos
+
+Todos se mueven igual:
+
+- <kbd>Ctrl</kbd> y la rueda, o dos dedos en el panel táctil, acercan donde está el puntero.
+  Arrastra para moverte, y pulsa el porcentaje para volver a verlo entero.
+- Una imagen con partes transparentes tiene detrás un tablero de cuadros.
+- Las páginas de un PDF, un documento de Word o una presentación van una debajo de otra. La
+  barra dice en qué página estás y pasa a la siguiente, y una búsqueda va a la página de la
+  palabra.
+- <kbd>Shift</kbd>+<kbd>Espacio</kbd>, o un doble clic, lo abre en toda la ventana. Ahí,
+  <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>↑</kbd> y
+  <kbd>↓</kbd> a las otras páginas.
 
 ## Elegir con qué se muestra
 

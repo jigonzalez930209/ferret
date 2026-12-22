@@ -82,6 +82,9 @@ fn ui_previews_every_format() {
         ("cert.pem", "Certificates", "ferret-test", 0),
         ("notes.md", "Markdown Preview", "https://example.com", 0),
         ("page.html", "HTML Preview", "Welcome", 0),
+        ("bill.xsig", "Electronic Invoices", "Total", 0),
+        ("other.xml", "Code Syntax Highlighting", "8080", 0),
+        ("cube.obj", "3D Models", "Closed surface", 48),
         ("main.rs", "Code Syntax Highlighting", "main", 0),
         ("repo", "Git", "Branch", 0),
     ] {
