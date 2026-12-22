@@ -233,6 +233,24 @@ pub struct App {
     pub icon_picker: Option<(PathBuf, String)>,
     /// Hints may appear (never in tests that do not ask for them).
     pub tips_on: bool,
+    /// Families installed in egui now.
+    fonts_in_use: (String, String),
+    /// Accent of the desktop, read on a worker.
+    pub(crate) desktop_accent: Option<[u8; 3]>,
+    pub(crate) accent_job: Option<Job<Option<[u8; 3]>>>,
+    /// The side of the light / dark schedule applied last.
+    pub(crate) schedule_dark: Option<bool>,
+    pub(crate) start_confirmed: bool,
+    /// Background before the last theme change and when it happened, to fade it out.
+    pub(crate) fade: Option<(Color32, f64)>,
+    pub(crate) last_background: Option<Color32>,
+    pub(crate) leaving: Option<crate::windows::Leaving>,
+    pub(crate) pointer_in: bool,
+    /// Where the half without the keyboard was drawn, to drop tabs on it.
+    pub(crate) other_rect: egui::Rect,
+    pub playback: crate::player_ui::PlayerState,
+    pub(crate) indexing: crate::index_ui::Indexing,
+    pub attributes: Option<crate::attributes_ui::Attributes>,
     /// The pointer is on a sidebar item with its own menu.
     pub(crate) sidebar_hot: bool,
     pub(crate) ctx: egui::Context,
@@ -426,6 +444,19 @@ impl App {
             diagnostics: None,
             icon_picker: None,
             tips_on: false,
+            fonts_in_use: Default::default(),
+            desktop_accent: None,
+            accent_job: None,
+            schedule_dark: None,
+            start_confirmed: false,
+            fade: None,
+            last_background: None,
+            leaving: None,
+            pointer_in: false,
+            other_rect: egui::Rect::NOTHING,
+            playback: Default::default(),
+            indexing: Default::default(),
+            attributes: None,
             sidebar_hot: false,
             ctx: ctx.clone(),
             last_window_sync: 0.0,
@@ -598,6 +629,12 @@ impl App {
             _ => style::WorkbenchStyle::default(),
         };
         let mut workbench = base.with_density(density);
+        match self.settings.card_corners.as_str() {
+            "sharp" => (workbench.container_radius, workbench.dialog_radius) = (0, 0),
+            "rounded" => (workbench.container_radius, workbench.dialog_radius) = (8, 10),
+            "pill" => (workbench.container_radius, workbench.dialog_radius) = (14, 16),
+            _ => {}
+        }
         ctx.data_mut(|d| {
             d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows);
             d.insert_temp(egui::Id::unique("ferret-touch"), self.settings.touch);
@@ -628,10 +665,23 @@ impl App {
         if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             ctx.set_zoom_factor(zoom);
         }
-        let accent = self
-            .settings
-            .accent
+        crate::views::set_icon_look(
+            ctx,
+            crate::views::IconLook {
+                plain: self.settings.plain_icons,
+                colors: self.settings.icon_colors.clone(),
+            },
+        );
+        let fonts = (self.settings.ui_font.clone(), self.settings.mono_font.clone());
+        if self.fonts_in_use != fonts {
+            crate::fonts::install_named(ctx, &fonts.0, &fonts.1);
+            self.fonts_in_use = fonts;
+        }
+        let desktop = self.desktop_accent.filter(|_| self.settings.system_accent);
+        let desktop = desktop.map(ferret_core::theme_file::to_hex);
+        let accent = desktop
             .as_deref()
+            .or(self.settings.accent.as_deref())
             .and_then(ferret_core::theme_file::parse_hex)
             .map(|[r, g, b]| Color32::from_rgb(r, g, b));
         // Built-in themes pick this up inside crisol. Custom themes (Ferret Dark
@@ -650,6 +700,18 @@ impl App {
             None => theme,
         });
         self.theme.set_custom(ctx, installed);
+        // Menus and dialogs too: their shadows are drawn by egui.
+        let flat = self.settings.flat_shadows;
+        ctx.all_styles_mut(|s| {
+            let usual = if s.visuals.dark_mode {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            let shadow = |usual| if flat { egui::Shadow::NONE } else { usual };
+            s.visuals.window_shadow = shadow(usual.window_shadow);
+            s.visuals.popup_shadow = shadow(usual.popup_shadow);
+        });
         // Theme application rewrites text styles at fractional point sizes.
         crate::fonts::snap_text_styles(ctx);
     }
@@ -1012,6 +1074,15 @@ impl App {
     pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
         use crate::dnd::DropAction;
         match drop.action {
+            DropAction::AddToArchive(archive, inner) => {
+                let sources = drop.paths.into_iter().filter(|p| *p != archive && p.exists()).collect();
+                self.run_archive(crate::archive_ui::ArchiveAction::Add {
+                    archive,
+                    inner,
+                    sources,
+                });
+            }
+            DropAction::MoveInto(dest) if self.take_from_archive(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) => {
                 let plan = crate::dnd::plan_move(&drop.paths, &dest);
                 if plan.accepted.is_empty() {
@@ -1312,6 +1383,8 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::OfferTab(i) if !self.suppress_window_spawn => self.offer_tab(i),
+            Command::OfferTab(i) => self.handle(ctx, Command::TearOffTab(i)),
             Command::TearOffTab(i) => {
                 if self.tabs.len() > 1
                     && let Some(dir) = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf)
@@ -1422,6 +1495,8 @@ impl App {
                     self.tab_mut().select_after_load = Some(path);
                 }
             }
+            Command::UpdatePlugins => self.update_all_plugins(),
+            Command::Attributes => self.open_attributes(),
             Command::UndoHistory => self.undo_history_open = true,
             Command::ClearHistory => self.clear_history(),
             Command::DuplicateTab => {
@@ -1607,9 +1682,10 @@ impl App {
                     let hidden = self.settings.show_hidden;
                     let gitignore = self.settings.search_gitignore;
                     let waker = self.waker.clone();
+                    let index = self.index_for(self.tab().location.dir());
                     let tab = self.tab_mut();
                     tab.filter = c.query.clone();
-                    tab.start_search(c.query, hidden, gitignore, &waker);
+                    tab.start_search(c.query, hidden, gitignore, index, &waker);
                 }
             }
             Command::RemoveCollection(i) => {
@@ -2070,7 +2146,7 @@ impl App {
         });
     }
 
-    fn open_in_new_window(&mut self, path: PathBuf) {
+    pub(crate) fn open_in_new_window(&mut self, path: PathBuf) {
         self.last_window_launch = Some(path.clone());
         if self.suppress_window_spawn {
             return;
@@ -2246,6 +2322,11 @@ impl App {
         self.poll_batch();
         self.poll_undo();
         self.poll_sync();
+        self.poll_look(ctx);
+        self.poll_index();
+        self.poll_player();
+        self.poll_windows(ctx);
+        self.poll_attributes();
         self.poll_widgets();
         self.poll_automation();
         if let Some(job) = &self.device_info_job
@@ -2589,6 +2670,14 @@ impl eframe::App for App {
             self.handle(&ctx, command);
         }
         pointing_hand_on_clickables(&ctx);
+        // A theme dropped while looking at the settings is installed, not moved.
+        let theme =
+            |e: &mut crate::dnd::PendingExternal| e.paths.iter().any(|p| p.extension().is_some_and(|x| x == "toml"));
+        if self.settings_open
+            && let Some(ext) = self.dnd.pending_external.take_if(theme)
+        {
+            self.install_theme_files(&ctx, &ext.paths);
+        }
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             self.execute_drop(completed);
         }
@@ -2642,16 +2731,16 @@ impl WorkbenchApp for App {
         self.ui_title_bar(ui)
     }
     fn sidebar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_sidebar(ui)
+        crate::fonts::area(ui, self.settings.sidebar_text, |ui| self.ui_sidebar(ui))
     }
     fn tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         self.ui_tab_strip(ui)
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_central(ui)
+        crate::fonts::area(ui, self.settings.list_text, |ui| self.ui_central(ui))
     }
     fn right_panel(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_preview(ui)
+        crate::fonts::area(ui, self.settings.preview_text, |ui| self.ui_preview(ui))
     }
     fn status_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         self.ui_status_bar(ui)

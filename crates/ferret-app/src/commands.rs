@@ -80,6 +80,8 @@ pub enum Command {
     MoveTab(usize, usize),
     TogglePinTabAt(usize),
     TearOffTab(usize),
+    /// Let go outside the window: another window may take it.
+    OfferTab(usize),
     /// Selects what differs from the next tab's folder.
     CompareWithNextTab,
     SelectTab(usize),
@@ -96,6 +98,9 @@ pub enum Command {
     /// The Undo button of a toast: takes back this step if it is still the last one.
     UndoStep(Box<ferret_core::undo::Step>),
     UndoHistory,
+    UpdatePlugins,
+    /// Permissions, owner and dates of the selected files.
+    Attributes,
     /// Forgets the files opened and folders visited.
     ClearHistory,
     /// Goes to the item's folder and selects it.

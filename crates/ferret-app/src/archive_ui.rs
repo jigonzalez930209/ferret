@@ -24,6 +24,18 @@ pub enum ArchiveAction {
         only: Option<Vec<String>>,
         dest: PathBuf,
     },
+    /// Extract some entries straight into `dest`, without the folders above them.
+    Take {
+        archive: PathBuf,
+        entries: Vec<String>,
+        dest: PathBuf,
+    },
+    /// Add files to the folder `inner` of the archive.
+    Add {
+        archive: PathBuf,
+        inner: String,
+        sources: Vec<PathBuf>,
+    },
     Test(PathBuf),
     /// Open one entry with the default app.
     OpenEntry {
@@ -38,6 +50,8 @@ impl ArchiveAction {
     fn archive(&self) -> &Path {
         match self {
             Self::Extract { archive, .. }
+            | Self::Take { archive, .. }
+            | Self::Add { archive, .. }
             | Self::Test(archive)
             | Self::OpenEntry { archive, .. }
             | Self::Compress(archive) => archive,
@@ -104,6 +118,24 @@ impl App {
             .filter_map(|p| crate::tab::archive_inner(&archive, p))
             .collect();
         Some((archive, inner))
+    }
+
+    /// Extracts entries dragged out of an archive. False when `paths` are real files.
+    pub fn take_from_archive(&mut self, paths: &[PathBuf], dest: &Path) -> bool {
+        let mut by_archive: std::collections::BTreeMap<PathBuf, Vec<String>> = Default::default();
+        for path in paths {
+            if let Some((archive, inner)) = crate::tab::split_archive(path) {
+                by_archive.entry(archive).or_default().push(inner);
+            }
+        }
+        for (archive, entries) in &by_archive {
+            self.run_archive(ArchiveAction::Take {
+                archive: archive.clone(),
+                entries: entries.clone(),
+                dest: dest.to_path_buf(),
+            });
+        }
+        !by_archive.is_empty()
     }
 
     /// Extract Here: archives in a folder, or the selection inside an archive.
@@ -211,6 +243,8 @@ impl App {
             .unwrap_or_default();
         let title = match &action {
             ArchiveAction::Extract { .. } => format!("Extracting {name}"),
+            ArchiveAction::Take { .. } => format!("Extracting from {name}"),
+            ArchiveAction::Add { .. } => format!("Adding to {name}"),
             ArchiveAction::Test(_) => format!("Testing {name}"),
             ArchiveAction::OpenEntry { inner, .. } => format!("Opening {}", inner.rsplit('/').next().unwrap_or(inner)),
             ArchiveAction::Compress(_) => return,
@@ -249,6 +283,20 @@ impl App {
                             dest.display()
                         )
                     });
+                    out.send(ArchiveMsg::Done(r));
+                }
+                ArchiveAction::Take { archive, entries, dest } => {
+                    let r = archive::take(&archive, &entries, &dest, pw, cancel, &mut progress)
+                        .map(|rep| format!("Extracted {} to {}", format::items(rep.files), dest.display()));
+                    out.send(ArchiveMsg::Done(r));
+                }
+                ArchiveAction::Add {
+                    archive,
+                    inner,
+                    sources,
+                } => {
+                    let r = archive::add(&archive, &inner, &sources, cancel, &mut progress)
+                        .map(|n| format!("Added {} to {}", format::items(n), archive.display()));
                     out.send(ArchiveMsg::Done(r));
                 }
                 ArchiveAction::Test(archive) => {
@@ -315,7 +363,7 @@ impl App {
                     } else {
                         self.toasts.success(text);
                     }
-                    refresh |= matches!(job.action, ArchiveAction::Extract { .. } | ArchiveAction::Compress(_));
+                    refresh |= !matches!(job.action, ArchiveAction::Test(_));
                     continue;
                 }
                 Outcome::Open(Err(e)) | Outcome::Text(Err(e)) => e,

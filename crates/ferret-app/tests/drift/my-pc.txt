@@ -1,0 +1,6 @@
+sidebar bars: [(0, 8), (61, 8), (122, 8), (183, 8), (244, 8)]
+sidebar eject usb: [(160, 22)]
+sidebar eject network: [(221, 22)]
+page bars: [(0, 11), (0, 11), (0, 11), (108, 11), (108, 11)]
+page eject usb: [(61, 22)]
+page eject network: [(61, 22)]

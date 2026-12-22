@@ -20,6 +20,12 @@ fn window_icon() -> Option<Arc<egui::IconData>> {
 }
 
 fn main() -> eframe::Result {
+    // Also what an update runs to see whether the new program works here.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), "ferret-rs {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     // Kept in memory too, for the diagnostic report.
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
         .format(|out, record| {
@@ -31,6 +37,12 @@ fn main() -> eframe::Result {
         .init();
     if let Some(dir) = ferret_core::settings::config_dir() {
         let _ = std::fs::create_dir_all(&dir);
+        if let Ok(exe) = ferret_app::updater::current_exe_path()
+            && ferret_app::updater::safety::on_start(&dir, &exe)
+            && ferret_app::updater::spawn_restart(Some(&exe)).is_ok()
+        {
+            return Ok(());
+        }
         ferret_app::diagnostics::install_crash_log(dir);
     }
     let start = std::env::args_os()

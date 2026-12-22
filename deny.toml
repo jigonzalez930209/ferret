@@ -1,0 +1,35 @@
+# cargo deny check: known vulnerabilities, licenses and where packages come from.
+[advisories]
+yanked = "warn"
+# Only our own choices: packages deep in the tree are for their users to replace.
+unmaintained = "workspace"
+
+[licenses]
+# Every one lets Ferret be shared under MIT or Apache-2.0.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "bzip2-1.0.6",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

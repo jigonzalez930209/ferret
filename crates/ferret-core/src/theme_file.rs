@@ -39,11 +39,21 @@ pub const TOKENS: [&str; 18] = [
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeFile {
+    /// Format of the file; files written before it existed are version 1.
+    #[serde(default = "first_schema")]
+    pub schema: u32,
     pub name: String,
     #[serde(default = "yes")]
     pub dark: bool,
     #[serde(default)]
     pub colors: BTreeMap<String, String>,
+}
+
+/// The format written by this version.
+pub const SCHEMA: u32 = 2;
+
+fn first_schema() -> u32 {
+    1
 }
 
 fn yes() -> bool {
@@ -69,13 +79,25 @@ pub fn parse_hex(value: &str) -> Option<[u8; 3]> {
 }
 
 pub fn parse(id: &str, text: &str) -> Result<LoadedTheme, String> {
-    let file: ThemeFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    let file: ThemeFile = toml::from_str(text).map_err(|e| crate::settings::describe_error(text, &e))?;
+    if file.schema > SCHEMA {
+        return Err("it was made with a newer version of Ferret".into());
+    }
+    // Where a color is written, to point at it.
+    let line = |key: &str| {
+        let at = text.lines().position(|l| {
+            l.trim_start()
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        });
+        at.map_or(String::new(), |n| format!("line {}: ", n + 1))
+    };
     let mut colors = BTreeMap::new();
     for (key, value) in &file.colors {
         if !TOKENS.contains(&key.as_str()) {
-            return Err(format!("unknown token \"{key}\""));
+            return Err(format!("{}unknown token \"{key}\"", line(key)));
         }
-        let rgb = parse_hex(value).ok_or_else(|| format!("{key}: \"{value}\" is not #rrggbb"))?;
+        let rgb = parse_hex(value).ok_or_else(|| format!("{}{key}: \"{value}\" is not #rrggbb", line(key)))?;
         colors.insert(key.clone(), rgb);
     }
     Ok(LoadedTheme {
@@ -169,7 +191,7 @@ pub fn fix_contrast(fg: [u8; 3], bg: [u8; 3], target: f64) -> [u8; 3] {
 /// Serializes a theme to the single-file TOML format shared by export and save.
 pub fn render(name: &str, dark: bool, colors: &BTreeMap<String, [u8; 3]>) -> String {
     let mut out = format!(
-        "name = {}\ndark = {dark}\n\n[colors]\n",
+        "schema = {SCHEMA}\nname = {}\ndark = {dark}\n\n[colors]\n",
         toml::Value::String(name.to_owned())
     );
     for token in TOKENS {

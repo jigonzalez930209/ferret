@@ -34,6 +34,28 @@ jobs:
       - name: clippy (every target, warnings are errors)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  security:
+    name: dependencies · fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-fuzz
+      - name: Known vulnerabilities, licenses and sources
+        run: cargo +nightly deny check
+      - name: Fuzz the readers of outside data
+        run: |
+          for target in text archive; do
+            # The prebuilt cargo-fuzz is a musl program and would build for musl.
+            cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=90 -rss_limit_mb=4096
+          done
+
   test:
     name: test (${{ matrix.name }})
     strategy:
@@ -81,6 +103,11 @@ jobs:
           retention-days: 14
       - name: Release build
         run: cargo build --release -p ferret-app
+      - name: Speed and memory budgets
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --release -p ferret-core --test budget -- --ignored --nocapture
+          cargo test --release -p ferret-app --test budget -- --ignored --nocapture
       - name: Update E2E test (previous -> newly built release)
         shell: bash
         run: |

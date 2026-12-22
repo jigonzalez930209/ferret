@@ -19,6 +19,22 @@ within a week.
 
 Only the latest release is supported.
 
+## Threat model
+
+What Ferret protects, from whom, and what it leaves to the system.
+
+| Someone could… | What stops it | What remains |
+|---|---|---|
+| Send you an archive that writes outside its folder or fills the disk | Paths are checked before writing; limits on size and ratio; the readers are fuzzed | A new bug in a format's library: `cargo deny` reports known ones on every change |
+| Send you a file made to break the previewer | Limits on size, resolution and time; plugins render in another process | Without bubblewrap (Windows, macOS) that process has your permissions |
+| Publish a harmful plugin | Nothing runs until you enable it and accept its permissions; downloads are checked against the SHA-256 of the catalog, and its signature when there is a key | You decide who you trust. The `exec` permission is asked for, not enforced |
+| Put another file in place of an update | HTTPS, SHA-256, and a signature when the release has one; the new version must start before it stays, or the old one comes back | Until the project publishes its key, an update says it is not signed |
+| Run a server that lies | GVFS and SSH check who it is; passwords go to the system's keyring only if you ask | What the server says about its own files is shown as it is |
+| Use your computer with your session | Nothing: they can already do what you can | Lock the session |
+
+Ferret sends no usage data. It goes to the network to look for updates and plugins (both
+can be turned off), to the servers you connect to and, if asked, to find those nearby.
+
 ## Built-in safeguards
 
 - **File operations**: rejects path traversal, control characters, Windows reserved

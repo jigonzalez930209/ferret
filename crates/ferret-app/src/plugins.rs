@@ -76,10 +76,26 @@ pub struct CatalogState {
     pub query: String,
     pub filter: MarketplaceFilter,
     pub fetched_once: bool,
+    /// Updates still to install.
+    queue: Vec<CatalogEntry>,
+    /// Say it when the catalog has updates (asked for at the start).
+    announce: bool,
     job: Option<Job<CatalogMsg>>,
 }
 
 impl CatalogState {
+    /// Entries newer than what is installed.
+    pub fn updates(&self, installed: &[Plugin]) -> Vec<CatalogEntry> {
+        let newer = |e: &&CatalogEntry| {
+            installed.iter().any(|p| {
+                p.manifest.id == e.id
+                    && is_user_installed(p)
+                    && crate::updater::version_is_newer(&e.version, &p.manifest.version)
+            })
+        };
+        self.entries.iter().filter(newer).cloned().collect()
+    }
+
     pub fn filtered_entries(&self, installed: &[Plugin]) -> Vec<CatalogEntry> {
         let q = self.query.trim().to_ascii_lowercase();
         self.entries
@@ -90,7 +106,8 @@ impl CatalogState {
                     MarketplaceFilter::All => true,
                     MarketplaceFilter::Available => installed_plugin.is_none(),
                     MarketplaceFilter::Installed => installed_plugin.is_some(),
-                    MarketplaceFilter::Updates => installed_plugin.is_some_and(|p| p.manifest.version != entry.version),
+                    MarketplaceFilter::Updates => installed_plugin
+                        .is_some_and(|p| crate::updater::version_is_newer(&entry.version, &p.manifest.version)),
                 };
                 if !filter_ok {
                     return false;
@@ -181,6 +198,10 @@ fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
         .body_mut()
         .read_to_string()
         .map_err(|e| format!("Could not read catalog: {e}"))?;
+    if let Some(key) = crate::updater::safety::plugin_key() {
+        let bytes = download_with_retries(&format!("{url}.sig"))?;
+        crate::updater::safety::verify_signature(&body, &String::from_utf8_lossy(&bytes), &key)?;
+    }
     let manifest: CatalogManifest =
         serde_json::from_str(&body).map_err(|e| format!("Invalid plugin catalog JSON: {e}"))?;
     Ok(manifest.plugins)
@@ -257,12 +278,18 @@ fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Resul
         extract_archive(&archive_path, &unpack_dir, is_zip)?;
         let source_dir = locate_manifest_dir(&unpack_dir)?;
         let target_dir = dest_root.join(id);
+        // Ready first, swapped after: a full disk or a file in use leaves the old one.
+        let ready = stage_dir.join("ready");
+        copy_dir_recursive(&source_dir, &ready)?;
+        ensure_executable(&ready);
+        let old = stage_dir.join("old");
         if target_dir.exists() {
-            std::fs::remove_dir_all(&target_dir).map_err(|e| format!("Cannot replace existing plugin: {e}"))?;
+            std::fs::rename(&target_dir, &old).map_err(|e| format!("Cannot replace existing plugin: {e}"))?;
         }
-        copy_dir_recursive(&source_dir, &target_dir)?;
-        ensure_executable(&target_dir);
-        Ok(())
+        std::fs::rename(&ready, &target_dir).map_err(|e| {
+            let _ = std::fs::rename(&old, &target_dir);
+            format!("Cannot install the plugin: {e}")
+        })
     })();
     let _ = std::fs::remove_dir_all(&stage_dir);
     install_result
@@ -509,6 +536,27 @@ impl App {
         }));
     }
 
+    /// Looks for plugin updates without opening the settings.
+    pub(crate) fn announce_plugin_updates(&mut self) {
+        if self.settings.updates.enabled && self.plugins.iter().any(is_user_installed) {
+            self.plugin_catalog.announce = true;
+            self.refresh_plugin_catalog();
+        }
+    }
+
+    pub fn update_all_plugins(&mut self) {
+        self.plugin_catalog.queue = self.plugin_catalog.updates(&self.plugins);
+        self.next_plugin_update();
+    }
+
+    fn next_plugin_update(&mut self) {
+        if self.plugin_catalog.installing.is_none()
+            && let Some(entry) = self.plugin_catalog.queue.pop()
+        {
+            self.install_official_plugin(entry);
+        }
+    }
+
     pub fn install_official_plugin(&mut self, entry: CatalogEntry) {
         if self.plugin_catalog.installing.is_some() {
             return;
@@ -547,6 +595,16 @@ impl App {
                     self.plugin_catalog.fetched_once = true;
                     self.plugin_catalog.entries = entries;
                     self.plugin_catalog.error = None;
+                    let updates = self.plugin_catalog.updates(&self.plugins).len();
+                    if std::mem::take(&mut self.plugin_catalog.announce) && updates > 0 {
+                        let text = match updates {
+                            1 => "A plugin has an update".to_owned(),
+                            n => format!("{n} plugins have updates"),
+                        };
+                        let toast = Toast::new(ToastKind::Info, text).action("Update").duration(12.0);
+                        let id = self.toasts.add(toast);
+                        self.toast_actions.push((id, crate::commands::Command::UpdatePlugins));
+                    }
                 }
                 CatalogMsg::Loaded(Err(err)) => {
                     self.plugin_catalog.loading = false;
@@ -557,17 +615,21 @@ impl App {
                     self.plugin_catalog.installing = None;
                     match result {
                         Ok(()) => {
-                            if !self.settings.enabled_plugins.contains(&id) {
+                            // Updating keeps a plugin that is off, off.
+                            let is_new = !self.plugins.iter().any(|p| p.manifest.id == id);
+                            if is_new && !self.settings.enabled_plugins.contains(&id) {
                                 self.settings.enabled_plugins.push(id);
                                 self.save_settings();
                             }
                             self.rediscover_plugins();
                             self.preview.clear_cache();
                             self.preview.path = None;
-                            self.toasts.add(
-                                Toast::new(ToastKind::Success, name)
-                                    .description("Official plugin installed and enabled."),
-                            );
+                            self.toasts
+                                .add(Toast::new(ToastKind::Success, name).description(if is_new {
+                                    "Official plugin installed and enabled."
+                                } else {
+                                    "Official plugin installed."
+                                }));
                         }
                         Err(err) => {
                             self.plugin_catalog.error = Some(err.clone());
@@ -575,6 +637,7 @@ impl App {
                                 .add(Toast::new(ToastKind::Error, name).description(err).duration(8.0));
                         }
                     }
+                    self.next_plugin_update();
                 }
             }
         }

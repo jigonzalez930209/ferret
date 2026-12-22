@@ -328,6 +328,7 @@ impl App {
                 p.manifest
                     .widgets
                     .iter()
+                    .filter(|w| w.place == ferret_plugins::Place::MyPc)
                     .map(move |w| (p.manifest.id.clone(), w.id.clone(), w.title.clone(), w.icon.clone()))
             })
             .collect();

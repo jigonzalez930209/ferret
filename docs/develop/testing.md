@@ -26,3 +26,13 @@ FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --tests
 
 CI does this on Linux, Windows and macOS and uploads the images as artifacts. The
 pictures in this documentation come from it.
+
+## Also in CI
+
+- `tests/drift.rs` compares the layout of each view with `tests/drift/*.txt`. After an
+  intended change, `UPDATE_DRIFT=1 cargo test -p ferret-app --test drift` writes them again.
+- `tests/budget.rs` (release, `--ignored`) fails if starting, listing, searching or memory
+  go over their budget.
+- `fuzz/` breaks the text and archive readers with random input; `cargo deny check` looks
+  for known problems in the dependencies.
+- `scripts/test-keyring.sh` tests saved passwords in a keyring of its own.

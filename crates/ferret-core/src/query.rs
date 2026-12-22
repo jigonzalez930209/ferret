@@ -273,7 +273,8 @@ const KINDS: [(&str, &[&str]); 6] = [
     ("archive", &["zip", "tar", "gz", "xz", "zst", "bz2", "7z", "rar"]),
 ];
 
-fn kind_matches(kind: &str, entry: &Entry) -> bool {
+/// Whether an entry is of a kind ("image", "archive"…), as in `kind:`.
+pub fn kind_matches(kind: &str, entry: &Entry) -> bool {
     match kind {
         "folder" | "dir" => entry.kind == EntryKind::Dir,
         "file" => entry.kind == EntryKind::File,
@@ -458,6 +459,7 @@ mod tests {
             total: None,
             modified: Some(at(modified)),
             hidden: false,
+            cloud: None,
         }
     }
 

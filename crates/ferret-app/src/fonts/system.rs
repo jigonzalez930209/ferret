@@ -53,17 +53,37 @@ struct Face {
 }
 
 impl Catalog {
-    pub(crate) fn install_ui_faces(&self, definitions: &mut FontDefinitions) {
-        if let Some(face) = self.ui_face(false) {
+    pub(crate) fn install_ui_faces(&self, definitions: &mut FontDefinitions, ui: &str, mono: &str) {
+        if let Some(face) = self.ui_face(false, ui) {
             insert(definitions, FontFamily::Proportional, "FerretSans", &face);
         }
-        if let Some(face) = self.ui_face(true) {
+        if let Some(face) = self.ui_face(true, mono) {
             insert(definitions, FontFamily::Monospace, "FerretMono", &face);
         }
     }
 
-    fn ui_face(&self, mono: bool) -> Option<Arc<Face>> {
+    pub(crate) fn families(&self, mono: bool) -> Vec<String> {
+        let inner = lock(&self.inner);
+        let mut names: Vec<String> = inner
+            .db
+            .faces()
+            .filter(|f| f.monospaced || !mono)
+            .filter_map(|f| f.families.first().map(|(name, _)| name.clone()))
+            // macOS keeps private faces under names with a dot.
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    fn ui_face(&self, mono: bool, chosen: &str) -> Option<Arc<Face>> {
         let mut inner = lock(&self.inner);
+        if !chosen.is_empty()
+            && let Some(face) = inner.open_named(chosen)
+        {
+            return Some(face);
+        }
         inner.pick_ui(mono)
     }
 
@@ -424,7 +444,7 @@ mod tests {
     #[test]
     fn a_character_outside_the_ui_face_still_uses_grid_fitting() {
         let catalog = shared();
-        let Some(ui) = catalog.ui_face(false) else {
+        let Some(ui) = catalog.ui_face(false, "") else {
             return;
         };
         assert!(!ui.bytes.is_empty());

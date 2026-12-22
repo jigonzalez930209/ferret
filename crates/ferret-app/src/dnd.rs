@@ -48,6 +48,8 @@ pub enum DropAction {
     PinPlace,
     /// Move the dragged items to the trash.
     Trash,
+    /// Add copies to this archive, in this folder of it.
+    AddToArchive(PathBuf, String),
     /// Reorder a pinned sidebar folder before or after `target`.
     ReorderPinned { target: PathBuf, after: bool },
     /// Reorder a starred sidebar folder before or after `target`.
@@ -287,7 +289,13 @@ pub fn action_accepts_kind(kind: DragKind, action: &DropAction, paths: &[PathBuf
                 return true;
             }
             match action {
-                DropAction::MoveInto(dest) => !plan_move(paths, dest).accepted.is_empty(),
+                DropAction::MoveInto(dest) => {
+                    !plan_move(paths, dest).accepted.is_empty()
+                        || dest.is_dir() && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
+                }
+                DropAction::AddToArchive(archive, _) => {
+                    paths.iter().any(|p| p != archive && fs::symlink_metadata(p).is_ok())
+                }
                 DropAction::Favorite | DropAction::Trash => paths.iter().any(|p| fs::symlink_metadata(p).is_ok()),
                 DropAction::PinPlace => paths.iter().any(|p| is_real_dir(p)),
                 DropAction::ReorderPinned { .. } | DropAction::ReorderFavorite { .. } => false,
@@ -1035,6 +1043,7 @@ fn paint_drag_badge(ctx: &Context, pointer: Pos2, drag: &ActiveDrag, target: Opt
             }
         }
         DropAction::Favorite => "Add to Starred".to_owned(),
+        DropAction::AddToArchive(..) => "Add to the archive".to_owned(),
         DropAction::PinPlace => "Pin to Sidebar".to_owned(),
         DropAction::Trash => "Move to Trash".to_owned(),
         DropAction::ReorderPinned { after, .. } | DropAction::ReorderFavorite { after, .. } => {

@@ -54,10 +54,11 @@ fn welcome_is_shown_once_and_applies_choices() {
     let (tmp, root, mut h) = setup();
     h.state_mut().greet();
     settle(&mut h);
-    click(&mut h, "Large");
-    assert_eq!(h.state().settings.text_size, 125);
     click(&mut h, "Next");
     click(&mut h, "Open files and folders with one click");
+    click(&mut h, "Next");
+    click(&mut h, "Large");
+    assert_eq!(h.state().settings.text_size, 125);
     click(&mut h, "Next");
     click(&mut h, "Start");
     assert!(h.state().settings.welcomed && h.state().settings.single_click);

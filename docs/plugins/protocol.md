@@ -48,7 +48,7 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `previewers` | array of tables | no | Previewers (below) |
 | `requires` | array of strings | no | Capabilities it needs (API 2) |
 | `permissions` | array of `read` \| `write` \| `network` \| `exec` | no | What it asks to do (API 2) |
-| `widgets` | array of tables | no | My PC cards: `id`, `title`, optional `icon` (API 2) |
+| `widgets` | array of tables | no | My PC cards: `id`, `title`, optional `icon`; `place = "sidebar"` shows it in the sidebar instead (Ferret 0.21) (API 2) |
 
 Unknown keys are rejected, so a typo is reported instead of silently ignored.
 

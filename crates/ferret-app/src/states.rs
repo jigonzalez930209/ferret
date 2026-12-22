@@ -80,7 +80,19 @@ impl App {
             e.contains("permission denied") || e.contains("access is denied")
         };
         let missing = self.current_dir().is_some_and(|d| !d.exists());
-        let (icon, title, hint) = if denied {
+        let server = self
+            .current_dir()
+            .filter(|d| missing && ferret_core::remote::is_remote(d));
+        let profile = server
+            .as_ref()
+            .and_then(|d| ferret_core::remote::profile_of(d, &self.settings.remote_profiles).cloned());
+        let (icon, title, hint) = if server.is_some() {
+            (
+                "wifi-off",
+                "The connection to the server was lost",
+                "Connect again to go on where you were.",
+            )
+        } else if denied {
             (
                 "lock",
                 "You cannot open this folder",
@@ -102,6 +114,15 @@ impl App {
             egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left(), top.center().y + 70.0), rect.max)),
             |ui| {
                 ui.vertical_centered(|ui| {
+                    if let (Some(dir), Some(profile)) = (&server, &profile) {
+                        let busy = self.remote.job.is_some();
+                        let label = if busy { "Connecting…" } else { "Connect Again" };
+                        let button = Button::new(label).variant(ButtonVariant::Primary).enabled(!busy);
+                        if button.show(ui).clicked() {
+                            self.reconnect(profile.clone(), dir.clone());
+                        }
+                        ui.add_space(6.0);
+                    }
                     if Button::new("Go to the Folder Above").show(ui).clicked() {
                         commands.push(Command::Up);
                     }
@@ -226,10 +247,11 @@ impl App {
         if let Some(filter) = remove {
             let (hidden, gitignore) = (self.settings.show_hidden, self.settings.search_gitignore);
             let waker = self.waker.clone();
+            let index = self.index_for(self.tab().location.dir());
             let tab = self.tab_mut();
             tab.filter = ferret_core::query::without(&tab.filter, &filter);
             if tab.search.take().is_some() {
-                tab.start_search(tab.filter.clone(), hidden, gitignore, &waker);
+                tab.start_search(tab.filter.clone(), hidden, gitignore, index, &waker);
             }
             tab.refilter();
         }

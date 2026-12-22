@@ -136,6 +136,7 @@ mod tests {
             total: None,
             modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 - age_secs)),
             hidden: false,
+            cloud: None,
         }
     }
 

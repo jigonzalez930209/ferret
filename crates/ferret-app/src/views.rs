@@ -133,19 +133,76 @@ pub fn grid_columns(ctx: &egui::Context) -> usize {
         .unwrap_or(1)
 }
 
+/// The color icons of files and folders, or plain ones, as the settings say.
+#[derive(Clone, Default)]
+pub struct IconLook {
+    pub plain: bool,
+    /// Colors by extension for the plain ones.
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+fn icon_look_id() -> egui::Id {
+    egui::Id::unique("ferret-icon-look")
+}
+
+pub fn set_icon_look(ctx: &egui::Context, look: IconLook) {
+    ctx.data_mut(|d| d.insert_temp(icon_look_id(), std::sync::Arc::new(look)));
+}
+
+/// Whether files can be added to this archive.
+fn can_add(path: &Path) -> bool {
+    use ferret_core::archive::{Format, browse_as_folder, detect};
+    let known = matches!(
+        detect(path),
+        Some(Format::Zip | Format::Tar | Format::TarGz | Format::TarXz)
+    );
+    // Not into a .docx or a .jar: those are zip files too, but documents to people.
+    known && browse_as_folder(path)
+}
+
+fn plain_icon(entry: &Entry) -> &'static str {
+    if entry.is_dir() {
+        return "folder";
+    }
+    [
+        ("image", "file-image"),
+        ("video", "file-play"),
+        ("audio", "file-music"),
+        ("archive", "file-archive"),
+        ("code", "file-code"),
+        ("document", "file-text"),
+    ]
+    .into_iter()
+    .find(|(kind, _)| ferret_core::query::kind_matches(kind, entry))
+    .map_or("file", |(_, icon)| icon)
+}
+
+/// The icon of an entry and the color to paint it with.
 pub fn file_icon(
     icons: &mut Icons,
     ctx: &egui::Context,
     entry: &Entry,
     light: bool,
     size: f32,
-) -> Option<TextureHandle> {
+) -> Option<(TextureHandle, Color32)> {
+    let look = ctx.data(|d| d.get_temp::<std::sync::Arc<IconLook>>(icon_look_id()));
+    if let Some(look) = look.filter(|l| l.plain) {
+        let t = theme::current(ctx);
+        let tint = look
+            .colors
+            .get(&entry.extension().to_lowercase())
+            .and_then(|hex| ferret_core::theme_file::parse_hex(hex))
+            .map_or(if entry.is_dir() { t.accent } else { t.text_muted }, |[r, g, b]| {
+                Color32::from_rgb(r, g, b)
+            });
+        return Some((icons.texture_sized(ctx, plain_icon(entry), size)?, tint));
+    }
     let id = if entry.is_dir() {
         icons.material.folder_icon(&entry.name, false, false, light)
     } else {
         icons.material.file_icon(&entry.path, light)
     };
-    icons.material.texture_sized(ctx, &id, light, size)
+    Some((icons.material.texture_sized(ctx, &id, light, size)?, Color32::WHITE))
 }
 
 fn size_text(entry: &Entry) -> String {
@@ -210,6 +267,9 @@ impl App {
     /// before the panes are swapped back.
     fn show_split_pane(&mut self, ui: &mut egui::Ui, focused: bool, salt: &str) -> Vec<Command> {
         let mut commands = Vec::new();
+        if !focused {
+            self.other_rect = ui.available_rect_before_wrap();
+        }
         ui.push_id(salt, |ui| {
             if let Some(focus) = self.pane_heading(ui, focused) {
                 commands.push(focus);
@@ -306,6 +366,11 @@ impl App {
             return commands;
         }
         if tab.loading.is_some() && tab.entries.is_empty() {
+            if tab.so_far > 0 {
+                let found = ferret_core::format::items(tab.so_far as u64);
+                let color = theme::current(ui.ctx()).text_muted;
+                ui.label(egui::RichText::new(format!("Reading the folder: {found} so far…")).color(color));
+            }
             crate::states::skeleton_rows(ui, list_row(ui.ctx()));
             return commands;
         }
@@ -341,12 +406,12 @@ impl App {
             };
             let response = ui.allocate_response(ui.available_size(), Sense::click());
             crate::app::suppress_pointing_hand(ui.ctx(), response.id);
-            if let Some(dir) = self.current_dir() {
+            if let Some(action) = self.drop_here() {
                 let label = self.tab().location.label();
                 self.dnd.register_rect(
                     ui,
                     response.rect,
-                    DropAction::MoveInto(dir),
+                    action,
                     PRIORITY_BACKGROUND,
                     egui::CornerRadius::ZERO,
                     label,
@@ -465,6 +530,12 @@ impl App {
                     button(self, ui, icon, tip, enabled, false, command);
                 }
             }
+            "separator" | "separator_2" => {
+                let (rect, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
+                let stroke = egui::Stroke::new(1.0, theme::current(ui.ctx()).border);
+                ui.painter().vline(rect.center().x, rect.y_range(), stroke);
+            }
+            "spacer" => ui.add_space((ui.available_width() * 0.25).clamp(8.0, 240.0)),
             "home" => button(self, ui, "house", "Home folder (Alt+Home)", true, false, Command::Home),
             "refresh" => button(
                 self,
@@ -595,6 +666,7 @@ impl App {
         let gitignore = self.settings.search_gitignore;
         let waker = self.waker.clone();
         let focus = std::mem::take(&mut self.focus_filter);
+        let index = self.index_for(self.tab().location.dir());
         let tab = self.tab_mut();
         let searching = tab.search.is_some();
         // A stable box: tall as the icons beside it, never half the window.
@@ -621,7 +693,7 @@ impl App {
         }
         if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             let q = tab.filter.clone();
-            tab.start_search(q, hidden, gitignore, &waker);
+            tab.start_search(q, hidden, gitignore, index, &waker);
         }
         // Esc makes the field lose focus in the same frame, so check both.
         if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -629,6 +701,24 @@ impl App {
             tab.search = None;
             tab.refilter();
         }
+    }
+
+    /// Where the contents of a file kept by a cloud service are.
+    fn cloud_badge(&mut self, ui: &mut egui::Ui, entry: &Entry, cloud: ferret_core::cloud::State, center: egui::Pos2) {
+        use ferret_core::cloud::{State, service};
+        let t = theme::current(ui.ctx());
+        let color = match cloud {
+            State::Online => t.accent,
+            State::Conflict => t.warning,
+            State::Here | State::Kept => t.success,
+        };
+        self.icons.paint(ui, cloud.icon(), center, 12.0, color);
+        let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
+        let id = ui.scope_id().with(("cloud-hint", &entry.path));
+        ui.interact(hover, id, Sense::hover()).on_hover_ui(|ui| {
+            let service = service(&entry.path).unwrap_or("Cloud");
+            ui.label(format!("{service}: {}", cloud.label().to_lowercase()));
+        });
     }
 
     fn path_bar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
@@ -925,12 +1015,12 @@ impl App {
         // space below the last row. show_rows adds item_spacing to the row height, so it
         // must be zero here or the content gets taller than the rows (blank tail).
         let bg = self.background_area(ui, "ferret-list-bg", "File list");
-        if let Some(dir) = self.current_dir() {
+        if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
                 ui,
                 bg.rect,
-                DropAction::MoveInto(dir),
+                action,
                 PRIORITY_BACKGROUND,
                 egui::CornerRadius::ZERO,
                 label,
@@ -1047,12 +1137,12 @@ impl App {
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);
-        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
+        if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
             let r = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(18.0));
             let tint = if cut || entry.hidden {
-                Color32::from_white_alpha(140)
+                tint.gamma_multiply(0.55)
             } else {
-                Color32::WHITE
+                tint
             };
             ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
         }
@@ -1097,9 +1187,17 @@ impl App {
                 galley,
                 text_color,
             );
+            let mut after = text_width;
+            if let Some(cloud) = entry.cloud {
+                let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
+                if center.x + 8.0 < name_rect.right() {
+                    self.cloud_badge(ui, entry, cloud, center);
+                    after += 18.0;
+                }
+            }
             if entry.is_symlink {
                 // A shortcut arrow after the name, with a plain-language tooltip.
-                let center = pos2(name_rect.left() + text_width + 12.0, rect.center().y);
+                let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
                 if center.x + 8.0 < name_rect.right() {
                     self.icons.paint(ui, "corner-up-right", center, 12.0, t.accent);
                     let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
@@ -1163,7 +1261,13 @@ impl App {
         } else {
             t.text_muted
         };
-        if starred || response.hovered() || star_resp.hovered() {
+        star_resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, starred, format!("Star {}", entry.name))
+        });
+        if star_resp.has_focus() {
+            crate::states::paint_focus_ring(ui, star_rect, 5);
+        }
+        if starred || response.hovered() || star_resp.hovered() || star_resp.has_focus() {
             self.icons.paint(ui, "star", star_rect.center(), 14.0, star_color);
         }
         let star_resp = star_resp.on_hover_text(if starred {
@@ -1175,15 +1279,9 @@ impl App {
             commands.push(Command::ToggleFavorite(entry.path.clone()));
             return;
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if !self.dnd.is_active() {
             response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1192,6 +1290,26 @@ impl App {
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
         self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    /// What dropping files on the background of the list does.
+    fn drop_here(&self) -> Option<DropAction> {
+        if let Some((archive, inner)) = self.tab().location.archive() {
+            return can_add(archive).then(|| DropAction::AddToArchive(archive.to_path_buf(), inner.to_owned()));
+        }
+        self.current_dir().map(DropAction::MoveInto)
+    }
+
+    /// What dropping files on an entry does.
+    fn drop_on(&self, entry: &Entry) -> Option<DropAction> {
+        if let Some((archive, _)) = self.tab().location.archive() {
+            let inner = crate::tab::archive_inner(archive, &entry.path).filter(|_| entry.is_dir())?;
+            return can_add(archive).then(|| DropAction::AddToArchive(archive.to_path_buf(), inner));
+        }
+        if entry.is_dir() {
+            return Some(DropAction::MoveInto(entry.path.clone()));
+        }
+        can_add(&entry.path).then(|| DropAction::AddToArchive(entry.path.clone(), String::new()))
     }
 
     /// Folder of a search result, below the one searched.
@@ -1448,6 +1566,7 @@ impl App {
             .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
             .danger()
             .separator()
+            .item("shield", "Permissions and Dates…", "", Command::Attributes)
             .item("info", "Details…", "Alt+Enter", Command::Details)
             .item(
                 "chart-pie",
@@ -1596,12 +1715,12 @@ impl App {
         let rows = count.div_ceil(per_row);
         let light = !self.is_dark();
         let bg = self.background_area(ui, "ferret-grid-bg", "File grid");
-        if let Some(dir) = self.current_dir() {
+        if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
                 ui,
                 bg.rect,
-                DropAction::MoveInto(dir),
+                action,
                 PRIORITY_BACKGROUND,
                 egui::CornerRadius::ZERO,
                 label,
@@ -1687,12 +1806,12 @@ impl App {
             if ferret_core::media::is_video(&entry.path) {
                 paint_video_marks(ui, r, self.thumbs.duration(&entry.path));
             }
-        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
+        } else if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
             ui.painter().image(
                 tex.id(),
                 Rect::from_center_size(icon_rect.center(), Vec2::splat(icon_side)),
                 crisol::FULL_UV,
-                Color32::WHITE,
+                tint,
             );
         }
         // File-extension badge on the icon's bottom-right corner.
@@ -1715,6 +1834,9 @@ impl App {
             ui.painter()
                 .rect_stroke(pill, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             ui.painter().galley(pill.min + vec2(4.0, 1.5), galley, t.text_muted);
+        }
+        if let Some(cloud) = entry.cloud {
+            self.cloud_badge(ui, entry, cloud, icon_rect.left_bottom() + vec2(8.0, -8.0));
         }
         let name_top = if big {
             icon_rect.bottom() + 6.0
@@ -1741,15 +1863,9 @@ impl App {
             ui.painter()
                 .galley(pos2(name_rect.center().x, name_rect.top()), galley, t.text);
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if self.dnd.is_active() {
             response
@@ -1873,9 +1989,9 @@ impl App {
             );
             ui.ctx().request_repaint();
         }
-        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
+        if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
             let r = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(16.0));
-            ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
+            ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
         }
         let name_rect = Rect::from_min_max(
             pos2(rect.left() + 28.0, rect.top()),
@@ -1901,15 +2017,9 @@ impl App {
                 t.text_muted,
             );
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if !self.dnd.is_active() {
             response.on_hover_cursor(egui::CursorIcon::PointingHand)

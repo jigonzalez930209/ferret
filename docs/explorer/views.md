@@ -81,6 +81,13 @@ Common interactions across all modes:
 The map opens in its own tab (with a chart icon) and is never remembered as a folder's
 view.
 
+## Cloud files
+
+In the folders of Dropbox, OneDrive, Nextcloud and iCloud Drive a small mark says whether
+a file is only online, on this computer, always kept here, or a copy in conflict. Point at
+it to read it. Only what the service itself writes on the disk is used: Ferret does not
+sign in to your account.
+
 ## Hidden files
 
 <kbd>Ctrl</kbd>+<kbd>H</kbd> shows or hides dotfiles, in every view and tab.

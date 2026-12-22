@@ -22,6 +22,20 @@ history, as in a web browser.
 - <kbd>Alt</kbd>+<kbd>1</kbd> … <kbd>Alt</kbd>+<kbd>9</kbd> switch to a tab by
   position; <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the current one.
 
+- Drag a tab along the bar to move it, to the **other half** of a split window
+  (<kbd>F3</kbd>), or **outside the window**: another Ferret window under the pointer
+  takes it, and if there is none it opens in a new one.
+
+## Servers and network drives
+
+**My PC › Network Locations** connects to SFTP, SMB, WebDAV and FTP servers (Linux, with
+GVFS). **Remember the password** keeps it in the system's keyring, never in Ferret's
+settings. If the connection is lost the folder offers **Connect Again** and goes back to
+where you were. Folders you have seen show their last content while the server answers.
+
+On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
+lists its shared folders.
+
 ## The sidebar
 
 - **Home, Recent, Starred, Trash.** *Recent* lists recently used files (on Linux, from

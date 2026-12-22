@@ -23,12 +23,16 @@ pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::
         .interact(rect, ui.scope_id().with(("eject", mount)), Sense::click())
         .on_hover_text("Eject safely")
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.has_focus() {
+        crate::states::paint_focus_ring(ui, rect, 11);
+    }
     if response.hovered() {
         ui.painter().circle_filled(center, 11.0, t.accent.gamma_multiply(0.22));
     }
     let color = if response.hovered() { t.accent } else { t.text_muted };
     icons.paint(ui, "eject", center, 14.0, color);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Eject"));
+    let name = format!("Eject {}", mount.display());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     response.clicked()
 }
 
@@ -224,7 +228,7 @@ impl App {
 
     pub fn view_menu(&self) -> Menu {
         let view = self.tab().view;
-        Menu::new()
+        let menu = Menu::new()
             .toggle(
                 "list",
                 "List",
@@ -316,7 +320,17 @@ impl App {
             .separator()
             .item("search", "Command Palette…", "Ctrl+K", Command::CommandPalette)
             .item("puzzle", "Plugin Marketplace…", "", Command::OpenMarketplace)
-            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh)
+            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
+        ferret_core::settings::Workspace::builtin()
+            .into_iter()
+            .chain(self.settings.workspaces.iter().cloned())
+            .fold(menu.separator(), |menu, w| {
+                let now = self.settings.sidebar_open == w.sidebar
+                    && self.settings.show_preview == w.preview
+                    && self.other.is_some() == w.split;
+                let label = format!("Layout: {}", w.name);
+                menu.toggle("layout-dashboard", label, "", now, Command::ApplyWorkspace(Box::new(w)))
+            })
     }
 
     pub fn go_menu(&self) -> Menu {
@@ -553,6 +567,7 @@ impl App {
                     "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
                     "frequent" => self.section_frequent(ui, &mut commands),
                     "collections" => self.section_collections(ui, &mut commands),
+                    "widgets" => self.section_widgets(ui, &mut commands),
                     _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
                 }
             }
@@ -957,6 +972,44 @@ impl App {
         }
     }
 
+    /// Plugin widgets that asked for a place here.
+    fn section_widgets(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let widgets: Vec<_> = self
+            .enabled_plugins()
+            .flat_map(|p| {
+                p.manifest
+                    .widgets
+                    .iter()
+                    .map(move |w| (p.manifest.id.clone(), w.clone()))
+            })
+            .filter(|(_, w)| w.place == ferret_plugins::Place::Sidebar)
+            .collect();
+        if widgets.is_empty() {
+            return;
+        }
+        self.refresh_widgets(false);
+        let (_, open) = self.section_title(ui, "widgets", "WIDGETS", commands);
+        let t = theme::current(ui.ctx());
+        for (plugin, widget) in widgets.into_iter().filter(|_| open) {
+            let icon = widget.icon.as_deref().unwrap_or("puzzle");
+            let row = place_row(ui, &mut self.icons, icon, &widget.title, false);
+            self.sidebar_hot |= row.hovered();
+            let (text, color) = match self.widgets.results.get(&(plugin, widget.id)) {
+                None => continue,
+                Some(Ok(r)) => (
+                    r.message.clone().or_else(|| r.text.clone()).unwrap_or_default(),
+                    t.text_muted,
+                ),
+                Some(Err(e)) => (e.clone(), t.danger),
+            };
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                ui.add(egui::Label::new(egui::RichText::new(&text).color(color).small()).truncate())
+                    .on_hover_text(&text);
+            });
+        }
+    }
+
     fn section_collections(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         if !self.settings.collections.is_empty() {
             let (_, open) = self.section_title(ui, "collections", "SMART COLLECTIONS", commands);
@@ -1204,16 +1257,25 @@ impl App {
                 }
             })
             .collect();
-        let event = crate::tabbar::show(ui, &mut self.icons, &items, self.active, 40.0, |ui, icons| {
-            if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
-                commands.push(Command::NewTab);
-            }
-        });
+        let event = crate::tabbar::show(
+            ui,
+            &mut self.icons,
+            &items,
+            self.active,
+            self.other.is_some().then_some(self.other_rect),
+            40.0,
+            |ui, icons| {
+                if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
+                    commands.push(Command::NewTab);
+                }
+            },
+        );
         match event {
             Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
             Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
             Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
-            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::TearOffTab(i)),
+            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::OfferTab(i)),
+            Some(crate::tabbar::TabBarEvent::ToOther(i)) => commands.push(Command::MoveTabToOtherPane(i)),
             Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
             None => {}
         }

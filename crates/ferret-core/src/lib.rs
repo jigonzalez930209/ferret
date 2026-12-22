@@ -3,8 +3,11 @@
 //! (listing, search, sizes, hashes, previews), reporting through channels.
 
 pub mod archive;
+pub mod attributes;
 pub mod cleanup;
+pub mod cloud;
 pub mod compare;
+pub mod desktop;
 pub mod devices;
 pub mod diff;
 pub mod dirsize;
@@ -14,11 +17,14 @@ pub mod error;
 pub mod format;
 pub mod history;
 pub mod image_ops;
+pub mod index;
 pub mod labels;
 pub mod media;
+pub mod network_drives;
 pub mod ops;
 pub mod places;
 pub mod platform;
+pub mod player;
 pub mod presets;
 pub mod preview;
 pub mod props;
@@ -27,6 +33,7 @@ pub mod remote;
 pub mod rename;
 pub mod rules;
 pub mod search;
+pub mod secrets;
 pub mod settings;
 pub mod theme_file;
 pub mod thumbcache;

@@ -90,7 +90,7 @@ fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
     assert!(workflow.contains("verify-windows-post-install:"));
     assert!(
         workflow.contains(
-            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-windows-post-install]"
+            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]"
         ),
         "publish must wait for post-install checks and exclude paused macos"
     );
@@ -124,4 +124,35 @@ fn linux_appstream_metadata_matches_appimage_convention() {
         !pkg_sh.contains("metainfo/ferret-rs.appdata.xml"),
         "the AppImage must not rename it after the desktop file"
     );
+}
+
+/// The guide and the changelog are inside the program: a package that leaves them out
+/// does not build.
+#[test]
+fn the_flatpak_has_every_file_the_program_embeds() {
+    let root = repo_root();
+    let manifest = fs::read_to_string(root.join("packaging/flatpak/io.github.jigonzalez930209.ferret.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    let skipped: Vec<&str> = manifest["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["sources"].as_array().unwrap())
+        .filter_map(|s| s["skip"].as_array())
+        .flatten()
+        .filter_map(|s| s.as_str())
+        .collect();
+    assert!(!skipped.is_empty());
+    for file in fs::read_dir(root.join("crates/ferret-app/src")).unwrap().flatten() {
+        let Ok(code) = fs::read_to_string(file.path()) else {
+            continue;
+        };
+        for part in code.split("include_").skip(1) {
+            let Some(embedded) = part.split('"').nth(1).and_then(|p| p.strip_prefix("../../../")) else {
+                continue;
+            };
+            let left_out = skipped.iter().find(|s| std::path::Path::new(embedded).starts_with(s));
+            assert!(left_out.is_none(), "{embedded} is skipped by {left_out:?}");
+        }
+    }
 }

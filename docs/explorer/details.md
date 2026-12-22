@@ -15,3 +15,8 @@ the previewer).
   only permission is *read-only*: clearing every write box sets it.
 - **Checksums**: compute **SHA-256** or **BLAKE3** on demand, with progress, for files
   of any size. Copy the result with one click.
+
+## Many files at once
+
+With several items selected, **Permissions and Dates…** changes permissions, owner (Linux
+and macOS) and dates for all of them, and for what is inside folders if you ask for it.

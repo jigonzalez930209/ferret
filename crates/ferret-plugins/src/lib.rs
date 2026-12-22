@@ -170,6 +170,17 @@ impl Permission {
     }
 }
 
+/// Where a widget is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// A card in My PC.
+    #[default]
+    MyPc,
+    /// A line in the sidebar.
+    Sidebar,
+}
+
 /// A card in My PC filled by the plugin (`widget/render`, API 2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -178,6 +189,8 @@ pub struct Widget {
     pub title: String,
     #[serde(default)]
     pub icon: Option<String>,
+    #[serde(default)]
+    pub place: Place,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

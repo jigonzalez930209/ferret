@@ -4,6 +4,18 @@ Ferret ships nine themes from the GitHub, Dracula and One Dark Pro families, plu
 **Ferret Dark** and **Ferret Light**. Pick one in **Settings › Themes & Mode**, and
 optionally switch with the system's light and dark mode.
 
+## The theme studio
+
+**Edit** a theme to change it over a sample window, with the result next to the current
+one. Ferret works out the hover, selection and focus shades from the accent and warns when
+a text would be hard to read. Themes can be renamed, duplicated, starred and exported;
+drop a `.toml` on Settings to install it after seeing it.
+
+You can also choose the fonts of the interface and of code, a text size for the sidebar,
+the list and the previewer, plain or colored file icons, a color per extension, the
+corners of buttons and cards, the accent of your system, and the hours of the light and
+dark themes.
+
 ## Your own theme
 
 A theme is a small TOML file in the `themes` folder inside the
@@ -14,6 +26,7 @@ notification, and the other themes keep working.
 
 ```toml
 # ~/.config/ferret-rs/themes/midnight.toml
+schema = 2
 name = "Midnight"
 dark = true
 

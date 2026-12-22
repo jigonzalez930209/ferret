@@ -35,6 +35,8 @@ open.workspace = true
 image.workspace = true
 ureq.workspace = true
 sha2.workspace = true
+# Signature of the updates; already here for HTTPS.
+ring = "0.17"
 serde.workspace = true
 
 # Direct3D fallback for Windows machines without OpenGL 2 (see `src/renderer.rs`).

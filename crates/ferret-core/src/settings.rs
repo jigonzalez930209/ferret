@@ -158,7 +158,7 @@ impl Default for ToolbarItems {
 
 /// Everything the toolbar can hold, in the default order: id and name. What comes after
 /// the path is drawn on its right.
-pub const TOOLBAR: [(&str, &str); 14] = [
+pub const TOOLBAR: [(&str, &str); 17] = [
     ("navigation", "Back / Forward / Up"),
     ("home", "Home"),
     ("refresh", "Refresh"),
@@ -173,6 +173,9 @@ pub const TOOLBAR: [(&str, &str); 14] = [
     ("new_folder", "New folder"),
     ("terminal", "Terminal"),
     ("previewer", "Previewer"),
+    ("separator", "Separator"),
+    ("separator_2", "Second separator"),
+    ("spacer", "Flexible space"),
 ];
 
 /// An arrangement of the window that can be called back.
@@ -254,7 +257,7 @@ pub struct SidebarSections {
 }
 
 /// The sidebar sections that can be folded and moved, in the default order.
-pub const SECTIONS: [&str; 5] = ["pinned", "starred", "frequent", "collections", "devices"];
+pub const SECTIONS: [&str; 6] = ["pinned", "starred", "frequent", "collections", "devices", "widgets"];
 
 impl Default for SidebarSections {
     fn default() -> Self {
@@ -332,12 +335,34 @@ pub struct Settings {
     pub density: String,
     /// "sharp" | "rounded" | "pill": corner roundness of controls and cards.
     pub corner_style: String,
+    /// The same for cards, panels and dialogs; empty = like `corner_style`.
+    pub card_corners: String,
+    /// Custom themes shown first.
+    pub favorite_themes: BTreeSet<String>,
     /// Draw no drop shadows (flat look, cheaper on low-end GPUs).
     pub flat_shadows: bool,
     /// Alternate row shading in the List view.
     pub list_zebra: bool,
     /// Thin divider lines between List rows.
     pub list_dividers: bool,
+    /// Text size of the sidebar, the files and the previewer, in percent of `text_size`.
+    pub sidebar_text: u16,
+    pub list_text: u16,
+    pub preview_text: u16,
+    /// Installed font families; empty = the system's.
+    pub ui_font: String,
+    pub mono_font: String,
+    /// File icons in one color instead of a color per type.
+    pub plain_icons: bool,
+    /// Colors by extension for the plain icons: "pdf" → "#e5534b".
+    pub icon_colors: BTreeMap<String, String>,
+    /// Use the accent color of the desktop.
+    pub system_accent: bool,
+    /// Light and dark by the time of day.
+    pub theme_schedule: bool,
+    /// When light and dark start, "07:00".
+    pub light_from: String,
+    pub dark_from: String,
     /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
     pub text_size: u16,
     /// Widths of the list's Size and Modified columns, in points (the name column
@@ -360,6 +385,14 @@ pub struct Settings {
     /// Usage reports stay on the drive they start on.
     pub scan_one_filesystem: bool,
     /// "Old files": not used for this many months…
+    /// Of the player in the previewer, 0 to 100.
+    pub volume: u8,
+    /// Folders whose names are kept for instant search.
+    pub indexed_folders: Vec<PathBuf>,
+    /// Names not kept in that index.
+    pub index_exclude: Vec<String>,
+    /// The most names to keep, in thousands.
+    pub index_limit_k: u32,
     pub old_files_months: u16,
     /// …and at least this many MB.
     pub old_files_min_mb: u32,
@@ -606,9 +639,22 @@ impl Default for Settings {
             accent: None,
             density: "default".into(),
             corner_style: "rounded".into(),
+            card_corners: String::new(),
+            favorite_themes: BTreeSet::new(),
             flat_shadows: false,
             list_zebra: false,
             list_dividers: false,
+            sidebar_text: 100,
+            list_text: 100,
+            preview_text: 100,
+            ui_font: String::new(),
+            mono_font: String::new(),
+            plain_icons: false,
+            icon_colors: BTreeMap::new(),
+            system_accent: false,
+            theme_schedule: false,
+            light_from: "07:00".into(),
+            dark_from: "20:00".into(),
             text_size: 100,
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
@@ -619,6 +665,10 @@ impl Default for Settings {
             slideshow_secs: 4,
             scan_exclude: Vec::new(),
             scan_one_filesystem: true,
+            volume: 80,
+            indexed_folders: Vec::new(),
+            index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
+            index_limit_k: 1000,
             old_files_months: 12,
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
@@ -723,6 +773,31 @@ impl Settings {
     }
 
     /// Takes everything portable from `from` and keeps this computer's own state.
+    /// The names of the options that are not at their default, of those in `keys`.
+    pub fn changed<'a>(&self, keys: &[&'a str]) -> Vec<&'a str> {
+        let (Ok(mine), Ok(default)) = (toml::Table::try_from(self), toml::Table::try_from(Self::default())) else {
+            return Vec::new();
+        };
+        keys.iter()
+            .filter(|k| mine.get(**k) != default.get(**k))
+            .copied()
+            .collect()
+    }
+
+    /// These settings with some options back at their default.
+    pub fn with_defaults(&self, keys: &[&str]) -> Self {
+        let (Ok(mut mine), Ok(default)) = (toml::Table::try_from(self), toml::Table::try_from(Self::default())) else {
+            return self.clone();
+        };
+        for key in keys {
+            match default.get(*key) {
+                Some(value) => mine.insert((*key).to_owned(), value.clone()),
+                None => mine.remove(*key),
+            };
+        }
+        mine.try_into().unwrap_or_else(|_| self.clone())
+    }
+
     pub fn import(&mut self, from: Self) {
         let mine = self.clone();
         let mut collections = mine.collections;
@@ -746,6 +821,7 @@ impl Settings {
             enabled_plugins: mine.enabled_plugins,
             remote_profiles: mine.remote_profiles,
             rules: mine.rules,
+            indexed_folders: mine.indexed_folders,
             last_version: mine.last_version,
             last_cleanup: mine.last_cleanup,
             window_pos: mine.window_pos,
@@ -996,7 +1072,7 @@ impl Bundle {
 }
 
 /// "line 12, `text_size = "big"`: …", from a TOML error.
-fn describe_error(text: &str, error: &toml::de::Error) -> String {
+pub(crate) fn describe_error(text: &str, error: &toml::de::Error) -> String {
     let message = error.message();
     match error.span() {
         Some(span) => {
@@ -1283,6 +1359,19 @@ mod tests {
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+
+    #[test]
+    fn options_go_back_to_their_default() {
+        let mut s = Settings::default();
+        s.density = "compact".into();
+        s.accent = Some("#ff0000".into());
+        s.show_hidden = !s.show_hidden;
+        let keys = ["density", "accent", "theme"];
+        assert_eq!(s.changed(&keys), ["density", "accent"]);
+        let back = s.with_defaults(&keys);
+        assert!(back.changed(&keys).is_empty());
+        assert_eq!(back.show_hidden, s.show_hidden, "the rest stays");
+    }
 
     #[test]
     fn toolbar_order_survives_unknown_and_missing_items() {

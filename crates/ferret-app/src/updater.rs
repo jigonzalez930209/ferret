@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "updater_github.rs"]
 mod github;
+#[path = "updater_safety.rs"]
+pub mod safety;
 pub use github::{DEFAULT_MANIFEST_URL, fetch_manifest_for};
 
 /// One downloadable release asset.
@@ -555,21 +557,32 @@ pub fn install_update(path: &Path) -> Result<InstallOutcome, String> {
     }
 
     let exe = current_exe_path().map_err(|e| format!("Cannot locate running executable: {e}"))?;
-    install_update_to(path, &exe)
+    let outcome = install_checked(path, &exe, &safety::probe)?;
+    if let Some(dir) = ferret_core::settings::config_dir().filter(|_| outcome.restart) {
+        safety::note_installed(&dir);
+    }
+    Ok(outcome)
 }
 
 pub fn install_update_to(path: &Path, exe: &Path) -> Result<InstallOutcome, String> {
+    install_checked(path, exe, &|_| Ok(()))
+}
+
+/// Tries a new program before it replaces the old one.
+type Check<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+fn install_checked(path: &Path, exe: &Path, check: Check<'_>) -> Result<InstallOutcome, String> {
     let parent = path.parent().ok_or_else(|| "Invalid update file path.".to_owned())?;
     let stage = parent.join(format!("stage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| format!("Cannot create staging folder: {e}"))?;
 
     let result = if cfg!(target_os = "linux") {
-        install_linux_tarball(path, &stage, exe)
+        install_linux_tarball(path, &stage, exe, check)
     } else if cfg!(target_os = "windows") {
-        install_windows_zip(path, &stage, exe)
+        install_windows_zip(path, &stage, exe, check)
     } else if cfg!(target_os = "macos") {
-        install_macos_zip_to(path, &stage, exe)
+        install_macos_zip_to(path, &stage, exe, check)
     } else {
         Err("Automatic installation is not supported on this platform.".to_owned())
     };
@@ -577,7 +590,7 @@ pub fn install_update_to(path: &Path, exe: &Path) -> Result<InstallOutcome, Stri
     result
 }
 
-fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
+fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path, check: Check<'_>) -> Result<InstallOutcome, String> {
     let status = Command::new("tar")
         .arg("-xzf")
         .arg(archive)
@@ -590,6 +603,7 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path) -> Result<Ins
     }
     let new_bin = find_file_named(stage, "ferret-rs")
         .ok_or_else(|| "The update archive does not contain bin/ferret-rs.".to_owned())?;
+    check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
             #[cfg(unix)]
@@ -638,7 +652,7 @@ fn no_window(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
+fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path, check: Check<'_>) -> Result<InstallOutcome, String> {
     let mut cmd = Command::new("tar");
     cmd.arg("-xf").arg(archive).arg("-C").arg(stage);
     let status = no_window(&mut cmd)
@@ -649,6 +663,7 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<Insta
     }
     let new_bin = find_file_named(stage, "ferret-rs.exe")
         .ok_or_else(|| "The update archive does not contain ferret-rs.exe.".to_owned())?;
+    check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => Ok(InstallOutcome {
             restart: true,
@@ -663,7 +678,7 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path) -> Result<Insta
     }
 }
 
-fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path) -> Result<InstallOutcome, String> {
+fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path, check: Check<'_>) -> Result<InstallOutcome, String> {
     let status = Command::new("unzip")
         .args(["-q", "-o"])
         .arg(archive)
@@ -676,6 +691,7 @@ fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path) -> Result<Inst
     }
     let new_bin = find_file_named(stage, "ferret-rs")
         .ok_or_else(|| "The update archive does not contain ferret-rs.".to_owned())?;
+    check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
             #[cfg(unix)]
@@ -700,7 +716,7 @@ enum ReplaceError {
 }
 
 fn replace_running_exe(exe: &Path, new_bin: &Path) -> Result<(), ReplaceError> {
-    let backup = exe.with_extension("old");
+    let backup = safety::backup_of(exe);
     let _ = fs::remove_file(&backup);
     if let Err(e) = fs::rename(exe, &backup) {
         return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
@@ -736,7 +752,7 @@ fn find_file_named(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn current_exe_path() -> std::io::Result<PathBuf> {
+pub fn current_exe_path() -> std::io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     #[cfg(unix)]
     if let Some(s) = exe.to_str()
