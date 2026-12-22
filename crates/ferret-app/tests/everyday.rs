@@ -320,3 +320,63 @@ fn chip_empty_states_and_history() {
     run(&mut h, Command::Go(Location::Dir(root.join("gone"))));
     assert!(h.query_by_label("Go to the Folder Above").is_some());
 }
+
+#[test]
+fn dragging_across_a_split_moves_the_file() {
+    let (_tmp, root, mut h) = setup();
+    run(&mut h, Command::OpenInOtherPane(root.join("backup")));
+    settle(&mut h);
+    let from = h.get_by_label("alpha.txt").rect().center();
+    let to = egui::pos2(1150.0, 600.0);
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    let press = |pressed, pos| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.event(press(true, from));
+    h.step();
+    for i in 1..=8 {
+        h.event(egui::Event::PointerMoved(from.lerp(to, i as f32 / 8.0)));
+        h.step();
+    }
+    h.step();
+    h.event(press(false, to));
+    h.step();
+    until(&mut h, "the drop", |_| root.join("backup/alpha.txt").exists());
+    assert!(!root.join("alpha.txt").exists(), "same drive: it moves");
+}
+
+#[test]
+fn rename_rules_are_saved_and_names_edited_as_text() {
+    let (_tmp, root, mut h) = setup();
+    select(&mut h, &root, &["alpha.txt", "beta.txt"]);
+    run(&mut h, Command::Rename);
+    {
+        let batch = h.state_mut().batch_rename.as_mut().unwrap();
+        batch.rules.template = "{name}-{n:02}".into();
+        batch.preset_name = "Numbered".into();
+    }
+    settle(&mut h);
+    h.get_by_label("Save Rules").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.rename_presets[0].name, "Numbered");
+    h.state_mut().batch_rename.as_mut().unwrap().rules = Default::default();
+    settle(&mut h);
+    h.get_by_label("Numbered").click();
+    settle(&mut h);
+    h.get_by_label("As text").click();
+    settle(&mut h);
+    let batch = h.state_mut().batch_rename.as_mut().unwrap();
+    assert!(batch.text.as_ref().unwrap().starts_with("alpha-01"), "{:?}", batch.text);
+    batch.text = Some("one.txt".into());
+    settle(&mut h);
+    assert!(h.query_by_label_contains("keep one per line").is_some());
+    h.state_mut().batch_rename.as_mut().unwrap().text = Some("one.txt\ntwo.txt".into());
+    settle(&mut h);
+    h.get_by_label("Rename 2 files").click();
+    settle(&mut h);
+    assert!(root.join("one.txt").exists() && root.join("two.txt").exists());
+}

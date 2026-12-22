@@ -17,6 +17,19 @@ pub struct BatchRename {
     /// Names in the folder, for clash detection.
     pub existing: BTreeSet<String>,
     pub error: Option<String>,
+    /// The names being edited as text, one per line, instead of with rules.
+    pub text: Option<String>,
+    /// Name for saving the rules.
+    pub preset_name: String,
+}
+
+impl BatchRename {
+    fn plans(&self) -> Result<Vec<Plan>, String> {
+        match &self.text {
+            Some(text) => rename::plan_lines(&self.items, text, &self.existing),
+            None => Ok(rename::plan(&self.items, &self.rules, &self.existing)),
+        }
+    }
 }
 
 const CASES: [(CaseMode, &str); 7] = [
@@ -50,14 +63,21 @@ impl App {
             rules: Rules::default(),
             existing,
             error: None,
+            text: None,
+            preset_name: String::new(),
         });
     }
 
     pub fn ui_batch_rename(&mut self, ctx: &egui::Context) {
         let Some(state) = &mut self.batch_rename else { return };
         let t = theme::current(ctx);
-        let plans = rename::plan(&state.items, &state.rules, &state.existing);
-        let ok = rename::all_ok(&plans);
+        let (plans, count_error) = match state.plans() {
+            Ok(plans) => (plans, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let ok = count_error.is_none() && rename::all_ok(&plans);
+        let presets = self.settings.rename_presets.clone();
+        let (mut save, mut remove) = (false, None);
         let changes = plans
             .iter()
             .filter(|p| {
@@ -72,51 +92,60 @@ impl App {
         Dialog::new("ferret-batch-rename", "Batch Rename", &mut open)
             .width(640.0)
             .show(ctx, |ui| {
-                let r = &mut state.rules;
                 ui.horizontal(|ui| {
-                    ui.label("Name template");
-                    ui.add(
-                        crate::fonts::field(&mut r.template)
-                            .font(crate::fonts::monospace(ui.ctx(), 12.5))
-                            .desired_width(f32::INFINITY),
-                    )
-                    .on_hover_text("{name} {ext} {n:03} {mtime:YYYY-MM-DD} {parent}");
-                });
-                ui.label(
-                    RichText::new("Tokens: {name} {ext} {n:03} {mtime:YYYY-MM-DD} {parent}")
-                        .color(t.text_muted)
-                        .size(crate::fonts::size(ui.ctx(), 11.5)),
-                );
-                ui.horizontal(|ui| {
-                    ui.label("Find");
-                    ui.add(crate::fonts::field(&mut r.find).desired_width(150.0));
-                    ui.label("Replace");
-                    ui.add(crate::fonts::field(&mut r.replace).desired_width(150.0));
-                    ui.checkbox(&mut r.regex, "Regex");
-                });
-                ui.horizontal(|ui| {
-                    let mut index = CASES.iter().position(|(c, _)| *c == r.case).unwrap_or(0);
-                    let labels: Vec<(usize, String)> = CASES
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (_, l))| (i, (*l).to_owned()))
-                        .collect();
-                    if Select::new("Case", &mut index, &labels).width(150.0).show(ui) {
-                        r.case = CASES.get(index).map_or(CaseMode::Keep, |c| c.0);
+                    let as_text = state.text.is_some();
+                    if ui.selectable_label(!as_text, "With rules").clicked() {
+                        state.text = None;
                     }
-                    ui.checkbox(&mut r.tidy_spaces, "Tidy spaces");
-                    ui.checkbox(&mut r.strip_accents, "Strip accents");
+                    if ui.selectable_label(as_text, "As text").clicked() && !as_text {
+                        // Starts from what the rules give.
+                        let names: Vec<&str> = plans.iter().map(|p| p.new_name.as_str()).collect();
+                        state.text = Some(names.join("\n"));
+                    }
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Counter starts at");
-                    ui.add(egui::DragValue::new(&mut r.counter_start).range(0..=1_000_000));
-                    ui.label("step");
-                    ui.add(egui::DragValue::new(&mut r.counter_step).range(1..=1000));
-                });
+                ui.add_space(4.0);
+                if let Some(text) = &mut state.text {
+                    ui.label(RichText::new("One name per line, in the same order.").color(t.text_muted));
+                    egui::ScrollArea::vertical()
+                        .id_salt("batch-rename-text")
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(text)
+                                    .font(egui::TextStyle::Monospace)
+                                    .desired_rows(8)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, preset) in presets.iter().enumerate() {
+                            if ui.selectable_label(state.rules == preset.rules, &preset.name).clicked() {
+                                state.rules = preset.rules.clone();
+                            }
+                            if ui
+                                .small_button("×")
+                                .on_hover_text(format!("Remove {}", preset.name))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                        }
+                        ui.add(
+                            crate::fonts::field(&mut state.preset_name)
+                                .hint_text("Name these rules")
+                                .desired_width(140.0),
+                        );
+                        save = ui
+                            .add_enabled(!state.preset_name.trim().is_empty(), egui::Button::new("Save Rules"))
+                            .clicked();
+                    });
+                    rules_ui(ui, &mut state.rules);
+                }
                 ui.add_space(6.0);
                 preview_table(ui, &plans);
                 ui.add_space(6.0);
-                if let Some(e) = &state.error {
+                if let Some(e) = state.error.as_ref().or(count_error.as_ref()) {
                     ui.label(RichText::new(e).color(t.danger));
                 }
                 ui.horizontal(|ui| {
@@ -127,11 +156,23 @@ impl App {
                     if ui.button("Cancel").clicked() {
                         close = true;
                     }
-                    if !ok {
+                    if !ok && count_error.is_none() {
                         ui.label(RichText::new("Fix the highlighted names first.").color(t.warning));
                     }
                 });
             });
+        if save && let Some(state) = &mut self.batch_rename {
+            let name = std::mem::take(&mut state.preset_name).trim().to_owned();
+            let rules = state.rules.clone();
+            let all = &mut self.settings.rename_presets;
+            all.retain(|p| p.name != name);
+            all.push(ferret_core::settings::RenamePreset { name, rules });
+            self.save_settings();
+        }
+        if let Some(i) = remove {
+            self.settings.rename_presets.remove(i);
+            self.save_settings();
+        }
         if apply {
             self.apply_batch_rename(&plans);
         } else if close || !open {
@@ -141,11 +182,10 @@ impl App {
 
     /// Applies the open dialog's rules (what the Rename button does).
     pub fn apply_current_batch(&mut self) {
-        if let Some(state) = &self.batch_rename {
-            let plans = rename::plan(&state.items, &state.rules, &state.existing);
-            if rename::all_ok(&plans) {
-                self.apply_batch_rename(&plans);
-            }
+        if let Some(Ok(plans)) = self.batch_rename.as_ref().map(BatchRename::plans)
+            && rename::all_ok(&plans)
+        {
+            self.apply_batch_rename(&plans);
         }
     }
 
@@ -176,6 +216,50 @@ impl App {
             }
         }
     }
+}
+
+fn rules_ui(ui: &mut egui::Ui, r: &mut Rules) {
+    let t = theme::current(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.label("Name template");
+        ui.add(
+            crate::fonts::field(&mut r.template)
+                .font(crate::fonts::monospace(ui.ctx(), 12.5))
+                .desired_width(f32::INFINITY),
+        )
+        .on_hover_text("{name} {ext} {n:03} {mtime:YYYY-MM-DD} {parent} {exif:DateTimeOriginal:YYYY-MM-DD}");
+    });
+    ui.label(
+        RichText::new("Tokens: {name} {ext} {n:03} {mtime:YYYY-MM-DD} {parent} {exif:DateTimeOriginal:YYYY-MM-DD}")
+            .color(t.text_muted)
+            .size(crate::fonts::size(ui.ctx(), 11.5)),
+    );
+    ui.horizontal(|ui| {
+        ui.label("Find");
+        ui.add(crate::fonts::field(&mut r.find).desired_width(150.0));
+        ui.label("Replace");
+        ui.add(crate::fonts::field(&mut r.replace).desired_width(150.0));
+        ui.checkbox(&mut r.regex, "Regex");
+    });
+    ui.horizontal(|ui| {
+        let mut index = CASES.iter().position(|(c, _)| *c == r.case).unwrap_or(0);
+        let labels: Vec<(usize, String)> = CASES
+            .iter()
+            .enumerate()
+            .map(|(i, (_, l))| (i, (*l).to_owned()))
+            .collect();
+        if Select::new("Case", &mut index, &labels).width(150.0).show(ui) {
+            r.case = CASES.get(index).map_or(CaseMode::Keep, |c| c.0);
+        }
+        ui.checkbox(&mut r.tidy_spaces, "Tidy spaces");
+        ui.checkbox(&mut r.strip_accents, "Strip accents");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Counter starts at");
+        ui.add(egui::DragValue::new(&mut r.counter_start).range(0..=1_000_000));
+        ui.label("step");
+        ui.add(egui::DragValue::new(&mut r.counter_step).range(1..=1000));
+    });
 }
 
 /// Before → after, one row per file; problems in red.

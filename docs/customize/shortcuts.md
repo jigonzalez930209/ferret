@@ -36,10 +36,25 @@ The same list is in **Settings › Shortcuts**.
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | Zoom in / out / reset (interface scale) |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / Redo |
+| <kbd>F3</kbd> / <kbd>F8</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd> | Split into two folders / go to the other / swap them |
+| <kbd>?</kbd> | Every shortcut |
 
 Shortcuts that act on files are ignored while you type in a text box (the filter,
 the path editor or a rename), so <kbd>Ctrl</kbd>+<kbd>C</kbd> there copies text as usual.
 Global ones, such as <kbd>Ctrl</kbd>+<kbd>T</kbd> or <kbd>Ctrl</kbd>+<kbd>L</kbd>, always work.
+
+## Typing on the list
+
+**Settings › Behavior › Typing on the list** decides what letters do:
+
+- **Select the name that starts with it** (the default).
+- **Filter the folder**.
+- **Two-key shortcuts**: <kbd>g</kbd> <kbd>h</kbd> home, <kbd>g</kbd> <kbd>d</kbd> Downloads, <kbd>g</kbd> <kbd>r</kbd> Recent, <kbd>v</kbd> <kbd>g</kbd> grid, <kbd>n</kbd> <kbd>f</kbd> new folder…
+- **Vim keys**: <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd>, <kbd>g</kbd> <kbd>g</kbd>, <kbd>G</kbd>, <kbd>/</kbd>, <kbd>y</kbd> <kbd>y</kbd>, <kbd>d</kbd> <kbd>d</kbd>, <kbd>p</kbd> <kbd>p</kbd>.
+
+**Settings › Shortcuts** has complete styles (Windows Explorer, macOS Finder, Vim) and
+exports and imports your shortcuts as a file.
 
 ## List navigation
 

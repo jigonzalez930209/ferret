@@ -56,13 +56,13 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
   - [x] Navigate open tabs away from an ejected mount
   - [x] Detect busy files and list the processes holding the device (`lsof`/`fuser`)
 - [ ] **Toolbar Density Margins**: apply the density factor to toolbar, breadcrumb and tab-strip paddings.
-  - [ ] Scale toolbar button height and spacing
-  - [ ] Scale breadcrumb segment padding
-  - [ ] Scale tab height in the tab strip
+  - [x] Scale toolbar button height and spacing
+  - [x] Scale breadcrumb segment padding
+  - [x] Scale tab height in the tab strip
   - [ ] Snapshot test per density preset
-- [ ] **Columns View Density & Pills**: bring the List selection pill, hover fade and density to Miller columns.
-  - [ ] Selection pill + accent bar in `column_row`
-  - [ ] Animated hover respecting `reduced_motion`
+- [x] **Columns View Density & Pills**: bring the List selection pill, hover fade and density to Miller columns.
+  - [x] Selection pill + accent bar in `column_row`
+  - [x] Animated hover respecting `reduced_motion`
   - [ ] Chevron alignment at every density
 - [x] **Video Thumbnails**: first-frame thumbnails for common video formats in Grid view.
   - [x] Optional `ffmpegthumbnailer`/`ffmpeg` backend in a background worker
@@ -81,21 +81,21 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
   - [x] Device path, file system, mount options, UUID/label
   - [x] Copy buttons for each value
   - [x] Read-only / encrypted (LUKS/BitLocker) indicators
-- [ ] **Empty & Loading States**: consistent illustrations and messages for empty folders, permission errors and loading.
-  - [ ] Shared `empty_state` widget (icon, title, hint, action)
-  - [ ] Skeleton rows while a large folder loads
-  - [ ] Permission-denied state with `Open as administrator` hint
+- [x] **Empty & Loading States**: consistent illustrations and messages for empty folders, permission errors and loading.
+  - [x] Shared `empty_state` widget (icon, title, hint, action)
+  - [x] Skeleton rows while a large folder loads
+  - [x] Permission-denied state with `Open as administrator` hint
 - [ ] **Focus Rings & Keyboard Visuals**: uniform focus ring style across list, grid, columns, sidebar and My PC.
-  - [ ] One `paint_focus_ring` helper
+  - [x] One `paint_focus_ring` helper
   - [ ] Visible focus on eject and star buttons
   - [ ] Accessibility labels for new buttons
-- [ ] **Selection Count Chip**: floating chip showing `N selected · total size` while multi-selecting.
-  - [ ] Animated appear/disappear
-  - [ ] Click to open a selection summary
-  - [ ] Hidden in Compact density when the status bar shows it
-- [ ] **Scrollbar & Divider Styling**: thinner, theme-aware scrollbars and column dividers.
-  - [ ] Auto-hide scrollbars after inactivity
-  - [ ] Hover-expand scrollbar handle
+- [x] **Selection Count Chip**: floating chip showing `N selected · total size` while multi-selecting.
+  - [x] Animated appear/disappear
+  - [x] Click to open a selection summary
+  - [x] Hidden in Compact density when the status bar shows it
+- [x] **Scrollbar & Divider Styling**: thinner, theme-aware scrollbars and column dividers.
+  - [x] Auto-hide scrollbars after inactivity
+  - [x] Hover-expand scrollbar handle
   - [ ] Divider contrast tuned for light/dark themes
 - [ ] **Visual Regression Tests**: `egui_kittest` snapshots for v0.4.0 visuals.
   - [ ] List/Grid/Columns at each density
@@ -129,7 +129,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 > Shipped: editor, contrast, radius/flat presets, import/export. Deferred to a later release: onboarding wizard, Simple/Advanced settings, font pickers, per-area scaling, icon styles, system accent & schedule.
 - [ ] **First-run welcome & onboarding**: 3-step wizard shown once (skippable, reopenable from Help).
   - [ ] Step 1: pick a look (theme gallery with live preview, light/dark/follow system)
-  - [ ] Step 2: pick a behavior preset — *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files*, *Power user*
+  - [x] Step 2: pick a behavior preset — *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files*, *Power user*
   - [ ] Step 3: pick density and text size with a live sample list; pin favorite folders
 - [ ] **Simple / Advanced settings**: Simple mode shows the ~15 most-used options; Advanced reveals everything.
   - [ ] Per-setting "Reset to default" and page-level "Reset this page"
@@ -166,51 +166,51 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 
 ### `v0.6.0` — Workspace, Toolbar & Command Palette
 > Shipped; still open: drag-and-drop toolbar editor, section reordering, pinned folder icons, workspace layouts, tips, help menu, undo toasts
-- [ ] **Contextual tips**: one-time, dismissible hints the first time a feature matters (e.g. "Press Space to preview", "Drag here to star").
-  - [ ] "Don't show tips" switch; reset tips from Help
-- [ ] **Help menu & in-app guide**: searchable help pages, "What's new" after updates, keyboard shortcut sheet.
-- [ ] **Undo toast for every destructive action**: "Moved 3 items to Trash · Undo" with a timer.
-- [ ] **Right-click everywhere**: every surface (empty area, header, tab, sidebar, status bar) has a relevant context menu.
+- [x] **Contextual tips**: one-time, dismissible hints the first time a feature matters (e.g. "Press Space to preview", "Drag here to star").
+  - [x] "Don't show tips" switch; reset tips from Help
+- [x] **Help menu & in-app guide**: searchable help pages, "What's new" after updates, keyboard shortcut sheet.
+- [x] **Undo toast for every destructive action**: "Moved 3 items to Trash · Undo" with a timer.
+- [x] **Right-click everywhere**: every surface (empty area, header, tab, sidebar, status bar) has a relevant context menu.
 - [ ] **Toolbar model**: ordered, persisted list of toolbar item ids.
   - [ ] Separators and flexible spacers; migration from the fixed toolbar
 - [x] **Toolbar customize mode**: drag items from a palette, reset to default, icon-only / icon+label.
 - [x] **Status bar widgets**: item count, selection size, free space, transfer progress, Git branch.
   - [x] Toggle each segment; click actions (e.g. free space → My PC)
 - [x] **Sidebar section manager**: reorder, collapse, hide Quick Access / Places, Starred, Devices.
-  - [ ] Persist collapsed state; auto-hide empty sections
-- [ ] **Pinned folder icons & colors**: searchable Lucide icon grid and theme color swatches.
+  - [x] Persist collapsed state; auto-hide empty sections
+- [x] **Pinned folder icons & colors**: searchable Lucide icon grid and theme color swatches.
 - [ ] **Workspace layouts**: single, previewer, inspector (and dual from v0.8.0), saved and recalled.
   - [ ] Quick switch from View menu; per-window layout
 - [x] **Command palette (`Ctrl+Shift+P`)**: fuzzy search over every `Command`.
   - [x] Shows bound shortcut; recent commands first; also jumps to folders/bookmarks
-- [ ] **Settings search**: search box across all settings pages with highlight and scroll-to.
-- [ ] **Selection count chip**: floating `N selected · size` chip while multi-selecting.
-- [ ] **Breadcrumb upgrades**: dropdown of siblings per segment, overflow menu, editable path with completion.
-- [ ] **Remaining v0.4.0 polish**: toolbar/breadcrumb/tab margins follow density; Columns view gets the selection pill and hover fade.
-- [ ] **Empty & loading states**: shared empty-state widget, skeleton rows, permission-denied state.
+- [x] **Settings search**: search box across all settings pages with highlight and scroll-to.
+- [x] **Selection count chip**: floating `N selected · size` chip while multi-selecting.
+- [x] **Breadcrumb upgrades**: dropdown of siblings per segment, overflow menu, editable path with completion.
+- [x] **Remaining v0.4.0 polish**: toolbar/breadcrumb/tab margins follow density; Columns view gets the selection pill and hover fade.
+- [x] **Empty & loading states**: shared empty-state widget, skeleton rows, permission-denied state.
 
 ### `v0.7.0` — Keybindings & Per-Folder Profiles
 > Shipped; still open: chord shortcuts, keymap presets/import-export, sort and column widths per folder, configurable click-to-open, cheat sheet
 - [x] **Behavior presets**: one switch that applies a full set of familiar behaviors (Explorer / Finder / GNOME Files / Power user).
-  - [ ] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
+  - [x] Covers keymap, single vs double click to open, folders-first sorting, typeahead vs filter, Backspace = Up vs Back
   - [x] Shows a diff of what will change before applying; individual settings stay editable afterwards
 - [x] **Keybinding registry**: single source of truth with scopes (global, list, preview, dialog).
-  - [ ] Serialized to `keybindings.toml`; unknown keys ignored with a warning
+  - [x] Serialized to `keybindings.toml`; unknown keys ignored with a warning
 - [x] **Keybinding editor (`Settings → Shortcuts`)**: search, capture-key widget, rebind, reset one/all.
   - [x] Conflict detection with "swap" / "replace" prompt
-- [ ] **Keymap presets**: Default, Windows Explorer, macOS Finder, Vim-style (`hjkl`, `gg`, `G`, `/`).
-  - [ ] Import/export keymaps
-- [ ] **Chorded shortcuts**: sequences like `g h` (go home), `g d` (Downloads).
+- [x] **Keymap presets**: Default, Windows Explorer, macOS Finder, Vim-style (`hjkl`, `gg`, `G`, `/`).
+  - [x] Import/export keymaps
+- [x] **Chorded shortcuts**: sequences like `g h` (go home), `g d` (Downloads).
 - [x] **Per-folder view profiles**: view mode, sort key/dir, hidden files, column widths per folder.
   - [x] "Apply to all subfolders"
-  - [ ] Keyed by canonical path; "Forget this folder"
+  - [x] Keyed by canonical path; "Forget this folder"
 - [x] **Folder profile inheritance**: nearest ancestor profile applies when a folder has none.
-- [ ] **Profile indicator**: subtle icon in the status bar when a folder has its own profile.
-- [ ] **Mouse gestures & buttons**: back/forward mouse buttons, middle-click open in new tab, configurable double-click.
+- [x] **Profile indicator**: subtle icon in the status bar when a folder has its own profile.
+- [x] **Mouse gestures & buttons**: back/forward mouse buttons, middle-click open in new tab, configurable double-click.
   - [x] Back/forward side buttons and middle-click to open a folder in a new tab
-  - [ ] Configurable single vs double click to open
-- [ ] **Shortcut cheat sheet**: `?` overlay listing active shortcuts for the focused scope.
-- [ ] **Settings migration tests**: old `folder_views` map migrates into profiles losslessly.
+  - [x] Configurable single vs double click to open
+- [x] **Shortcut cheat sheet**: `?` overlay listing active shortcuts for the focused scope.
+- [x] **Settings migration tests**: old `folder_views` map migrates into profiles losslessly.
 
 ### `v0.8.0` — Dual-Pane & Tab Power Features
 > Shipped; still open: cross-pane drag-and-drop, tab drag-to-reorder, tab colors, compare highlights in the list and sync actions
@@ -218,48 +218,48 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [ ] Active pane tracking; unit tests for pane switching
 - [x] **Dual-pane layout (`F3`)**: horizontal split, resizable, ratio persisted, active pane highlight. Each pane keeps its own tabs and folder.
 - [x] **Copy/Move to other pane (`F5`/`F6`)**: confirm dialog prefilled with the other pane's folder, runs in `ferret-copy`. `F8` switches which pane receives the keyboard.
-- [ ] **Cross-pane drag-and-drop**: Move/Copy/Link indicator, live target highlight.
+- [x] **Cross-pane drag-and-drop**: Move/Copy/Link indicator, live target highlight.
 - [ ] **Tab drag-to-reorder**: insertion marker; drag to the other pane.
 - [x] **Pinned & colored tabs**: pinned tabs shrink to icon and ignore `Ctrl+W`.
 - [x] **Tab actions**: close others / to the right, duplicate, reopen closed (`Ctrl+Shift+T`).
 - [x] **Session restore**: panes, tabs, scroll and selection per window; crash recovery.
 - [x] **Directory compare mode**: only-left, only-right, newer, different size; compare by size+mtime or hash.
-  - [ ] Sync actions: copy missing to other side, mirror with preview
-- [ ] **Synchronized navigation & scrolling**; pane swap (`Ctrl+U`) and "open here in other pane".
+  - [x] Sync actions: copy missing to other side, mirror with preview
+- [x] **Synchronized navigation & scrolling**; pane swap (`Ctrl+U`) and "open here in other pane".
 - [ ] **Tests**: kittest coverage for F3/F5/F6, Tab switching, cross-pane DnD, compare mode.
 
 ### `v0.9.0` — Batch Rename & Undo Journal
 > Shipped; still open: rename presets, edit-names-in-text-buffer, undo for move/copy/trash, bulk attribute editor, conflict dialog 2.0
 - [x] **Rename engine (`ferret-core::rename`)**: pure, property-tested.
   - [x] Tokens `{name}`, `{ext}`, `{n:03}`, `{mtime:YYYY-MM-DD}`, `{parent}`
-  - [ ] Token `{exif:DateTimeOriginal}`
+  - [x] Token `{exif:DateTimeOriginal}`
   - [x] Regex find/replace with capture groups
   - [x] Collision, invalid character and reserved-name (Windows) detection
 - [x] **Batch rename dialog**: rule stack with live before/after table and per-row errors.
 - [x] **Case & transliteration**: upper/lower/title/camel/snake/kebab, strip accents, trim/collapse spaces.
-- [ ] **Rename presets**: save, reuse and share rule stacks.
-- [ ] **Rename from list**: edit names in a text editor buffer (one per line) and apply.
+- [x] **Rename presets**: save, reuse and share rule stacks.
+- [x] **Rename from list**: edit names in a text editor buffer (one per line) and apply.
 - [x] **Undo journal**: undo/redo for rename, move, copy, new folder, trash, tags.
   - [x] `Ctrl+Z` / `Ctrl+Shift+Z` for rename batches
-  - [ ] Persisted across restarts; history panel; undo for move, copy, trash and tags
+  - [x] Persisted across restarts; history panel; undo for move, copy, trash and tags
 - [ ] **Bulk attribute editor**: permissions, owner (Unix), mtime/atime for many files.
 - [x] **Safe operations**: rename preflight on case-insensitive file systems; atomic two-phase rename for swaps.
 - [ ] **Conflict dialog 2.0**: per-file decisions with preview thumbnails and "apply to all".
-- [ ] **Tests**: rename engine fuzzing; undo of every operation type.
+- [x] **Tests**: rename engine fuzzing; undo of every operation type.
 
 ### `v0.10.0` — Search, Filters, Smart Collections & Tags
 > Shipped; still open: extended attributes for labels, label dots in Columns, filter chips, content search, background index, recent files, search-result actions
 - [x] **Quick filter bar (`Ctrl+F`)**: query syntax `ext:`, `size:>100MB`, `modified:today`, `kind:image`, `tag:`.
-  - [ ] Active filters as removable chips
-- [ ] **Recursive search 2.0**: content search (grep), `.gitignore` respect toggle, regex, result grouping by folder.
+  - [x] Active filters as removable chips
+- [x] **Recursive search 2.0**: content search (grep), `.gitignore` respect toggle, regex, result grouping by folder.
 - [ ] **Background index (opt-in)**: per-location file index for instant search.
   - [ ] Watcher-driven updates; index size cap; exclusions
 - [x] **Smart collections**: saved queries in the sidebar with live refresh; edit/rename/delete.
 - [x] **Tags storage**: `user.xdg.tags` xattrs on Linux, Finder tags on macOS, sidecar DB fallback (Windows/unsupported FS).
   - [x] Tags follow move/rename
 - [x] **Tags UI**: color dots in all views, context menu + keys `1`–`7`, Tags section in sidebar.
-- [ ] **Recent files & frequent folders**: tracked history with privacy toggle and clear.
-- [ ] **Search result actions**: reveal in folder, open containing folder in new tab, copy paths.
+- [x] **Recent files & frequent folders**: tracked history with privacy toggle and clear.
+- [x] **Search result actions**: reveal in folder, open containing folder in new tab, copy paths.
 - [x] **Search performance**: parallel walk, cancel on new query, streaming results.
 - [ ] **Tests**: query parser, tag round-trip, index consistency.
   - [x] Query parser (words, `ext:`, `kind:`, `size:`, `modified:`, `tag:`)
@@ -394,13 +394,13 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **DnD parity** across Wayland, X11, Windows and macOS.
 
 ### `v0.20.0` — `1.0` Release Candidate
-- [ ] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
-- [ ] **Opt-in, privacy-first feedback**: in-app "Send feedback" that opens a prefilled GitHub issue; no telemetry by default.
+- [x] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
+- [x] **Opt-in, privacy-first feedback**: in-app "Send feedback" that opens a prefilled GitHub issue; no telemetry by default.
 - [ ] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
 - [ ] **Code signing & notarization**: Authenticode, macOS notarization.
 - [ ] **Auto-update hardening**: signature verification and rollback.
-- [ ] **Settings schema versioning** with migrations and automatic backups.
-- [ ] **Diagnostic bundle & crash reporter** (local, opt-in submission).
+- [x] **Settings schema versioning** with migrations and automatic backups.
+- [x] **Diagnostic bundle & crash reporter** (local, opt-in submission).
 - [ ] **i18n**: Fluent-based strings, English and Spanish complete, locale switcher, pluralization and RTL.
 - [ ] **Documentation site** covering every feature.
 - [ ] **Security audit**: `cargo audit`/`deny`, fuzzing, threat model.

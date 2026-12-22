@@ -42,3 +42,17 @@ Right-click a file or folder for its actions, including **Open in New Tab**,
 **Add to Starred**, plugin actions and **Details**. Right-click the empty space of a
 folder for **New Folder**, **New File**, **Paste**, **Select All**, **Show Hidden
 Files**, **Refresh** and **Folder Details**.
+
+## Undo
+
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the last move, copy, new item, deletion to the
+trash, rename or label, also after closing Ferret. **Edit › Undo History…** lists them.
+An undo never overwrites anything: if something is in the way it stops and says so.
+A copy that replaced or skipped files cannot be undone. Copies that are undone go to the
+trash.
+
+## Two folders
+
+<kbd>F3</kbd> splits the window. **View › Mark Differences** shows what is only on one
+side, newer or different; **View › Update Other Side…** lists what is missing or older on
+the other side and copies it, and can move to the trash what is only there.
