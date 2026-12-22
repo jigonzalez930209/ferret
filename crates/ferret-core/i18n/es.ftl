@@ -55,6 +55,7 @@ about-ferret-0857d942 = Acerca de Ferret…
 about-duration-left-c17c9147 = Quedan unos { $duration }
 accent-and-density-71e6a5c6 = Color de acento y densidad
 accent-color-of-the-desktop-7aa1606a = Color de acento del escritorio
+accept-50b26149 = Aceptar
 access-denied-96b6fb3a = Acceso denegado
 accessed-bb182fca = Último acceso
 actual-size-970fd7cc = Tamaño real
@@ -1093,6 +1094,7 @@ scanning-connected-devices-0cf1a896 = Buscando dispositivos conectados…
 scanning-f-files-size-330508d7 = Analizando… { $f } archivos · { $size }
 search-c646a2c9 = Buscar
 search-again-1f01df71 = Buscar de nuevo
+search-commits-c46c5843 = Buscar commits
 search-icons-music-code-camera-f6c57af6 = Buscar iconos: music, code, camera…
 search-in-folder-bcf7b0ac = Buscar en la carpeta
 search-in-a-folder-c6886a11 = Buscar en una carpeta
@@ -1611,6 +1613,7 @@ n-folders-remember-their-own-ef502f8c = { $n ->
         [one] { $n } carpeta recuerda su propia vista
        *[other] { $n } carpetas recuerdan su propia vista
     }.
+n-found-daefa3c3 = { $n } encontrados
 n-groups-size-can-be-e3243461 = { $n ->
         [one] { $n } grupo
        *[other] { $n } grupos

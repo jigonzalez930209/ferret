@@ -85,6 +85,14 @@ pub struct CatalogState {
     job: Option<Job<CatalogMsg>>,
 }
 
+/// Whether an action for repositories, or for folders outside them, is offered here.
+fn in_right_place<'a>(action: &ferret_plugins::Action, paths: impl Iterator<Item = &'a Path>) -> bool {
+    let Some(side) = action.repository else { return true };
+    let mut paths = paths.peekable();
+    let inside = side == ferret_plugins::Side::Inside;
+    paths.peek().is_some() && paths.all(|p| ferret_plugins::repository_of(p).is_some() == inside)
+}
+
 impl CatalogState {
     /// Entries newer than what is installed.
     pub fn updates(&self, installed: &[Plugin]) -> Vec<CatalogEntry> {
@@ -367,6 +375,9 @@ fn ensure_executable(dir: &Path) {
 }
 
 pub struct PluginDone {
+    /// The call, and whether it only brings a window up to date.
+    pub call: crate::plugin_v3::Pending,
+    pub quiet: bool,
     pub plugin: String,
     pub result: Result<ferret_plugins::Response, String>,
 }
@@ -408,6 +419,7 @@ impl App {
     /// (plugin id, action id, title) for the selection.
     pub fn plugin_actions_for(&self, selection: &[Entry]) -> Vec<(String, String, String)> {
         let mut out = Vec::new();
+        let language = ferret_core::i18n::current().code();
         if selection.is_empty() {
             return out;
         }
@@ -419,14 +431,15 @@ impl App {
                     When::File => all_files,
                     When::Dir => all_dirs,
                     When::Any => true,
-                    When::Background => false,
+                    When::Background | When::Row | When::Badge | When::Result => false,
                 };
                 let ext_ok = a.extensions.is_empty()
                     || selection
                         .iter()
                         .all(|e| a.extensions.iter().any(|x| x.eq_ignore_ascii_case(&e.extension())));
-                if kind_ok && ext_ok {
-                    out.push((p.manifest.id.clone(), a.id.clone(), a.title.clone()));
+                let paths = selection.iter().map(|e| e.path.as_path());
+                if kind_ok && ext_ok && in_right_place(a, paths) {
+                    out.push((p.manifest.id.clone(), a.id.clone(), a.title_in(language).to_owned()));
                 }
             }
         }
@@ -434,13 +447,15 @@ impl App {
     }
 
     pub fn plugin_actions_background(&self) -> Vec<(String, String, String)> {
+        let language = ferret_core::i18n::current().code();
+        let dir = self.tab().location.dir();
         self.enabled_plugins()
             .flat_map(|p| {
                 p.manifest
                     .actions
                     .iter()
-                    .filter(|a| a.when == When::Background)
-                    .map(|a| (p.manifest.id.clone(), a.id.clone(), a.title.clone()))
+                    .filter(|a| a.when == When::Background && in_right_place(a, dir.into_iter()))
+                    .map(|a| (p.manifest.id.clone(), a.id.clone(), a.title_in(language).to_owned()))
             })
             .collect()
     }
@@ -449,10 +464,6 @@ impl App {
         let Some(p) = self.enabled_plugins().find(|p| p.manifest.id == plugin).cloned() else {
             return;
         };
-        if self.needs_consent(&p) {
-            self.plugin_consent = Some((plugin.to_owned(), action.to_owned()));
-            return;
-        }
         let action_def = p.manifest.actions.iter().find(|a| a.id == action).cloned();
         let paths = match action_def.map(|a| a.when) {
             Some(When::Background) => self
@@ -463,20 +474,7 @@ impl App {
                 .unwrap_or_default(),
             _ => self.tab().selected_paths(),
         };
-        let action = action.to_owned();
-        if p.manifest.actions.iter().any(|a| a.id == action && a.batch) && paths.len() > 1 {
-            self.start_batch(p, action, paths);
-            return;
-        }
-        let id = p.manifest.id.clone();
-        self.toasts.loading(trf!("{name} running…", name = p.manifest.name));
-        self.plugin_jobs
-            .push(worker::spawn("plugin", self.waker.clone(), move |out, _| {
-                let result = p
-                    .run_action(&action, &paths, Duration::from_secs(30))
-                    .map_err(|e| e.to_string());
-                out.send(PluginDone { plugin: id, result });
-            }));
+        self.start_plugin(crate::plugin_v3::Pending::new(plugin, action, paths));
     }
 
     pub fn poll_plugins(&mut self) {
@@ -487,37 +485,12 @@ impl App {
             done.extend(msgs);
             !finished
         });
-        if !done.is_empty() {
+        if done.iter().any(|d| !d.quiet) {
             // The loading toast is replaced by the result.
             self.toasts.dismiss_all();
         }
-        let mut refresh = false;
         for d in done {
-            let name = self
-                .plugins
-                .iter()
-                .find(|p| p.manifest.id == d.plugin)
-                .map(|p| p.manifest.name.clone())
-                .unwrap_or(d.plugin);
-            match d.result {
-                Ok(r) => {
-                    refresh |= r.refresh;
-                    if let Some(m) = r.message {
-                        self.toasts
-                            .add(Toast::new(ToastKind::Success, name.clone()).description(m));
-                    }
-                    if let Some(text) = r.text.filter(|t| !t.trim().is_empty()) {
-                        self.plugin_output = Some((name, text));
-                    }
-                }
-                Err(e) => {
-                    self.toasts
-                        .add(Toast::new(ToastKind::Error, name).description(e).duration(8.0));
-                }
-            }
-        }
-        if refresh {
-            self.reload_current();
+            self.plugin_answered(d);
         }
     }
 

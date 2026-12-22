@@ -65,7 +65,7 @@ fn api_1_still_loads_and_api_2_negotiates() {
     assert_eq!(v1.manifest.api, 1);
     // Every request carries what this Ferret can do.
     let hello: serde_json::Value = serde_json::from_str(&message(&v1, "hello", &[])).unwrap();
-    assert_eq!(hello["api"], 2);
+    assert_eq!(hello["api"], ferret_plugins::API_VERSION);
     assert!(hello["capabilities"].as_array().unwrap().iter().any(|c| c == "widgets"));
     // A v2 manifest with the new fields.
     let extra = "requires = [\"widgets\", \"batch\"]\npermissions = [\"write\", \"network\", \"read\"]\n\

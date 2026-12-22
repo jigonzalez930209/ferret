@@ -205,6 +205,8 @@ pub enum Command {
         plugin: String,
         action: String,
     },
+    /// An action on something a plugin shows: a commit or a branch of its graph.
+    RunPluginOn(Box<crate::plugin_v3::Pending>),
     Quit,
 }
 

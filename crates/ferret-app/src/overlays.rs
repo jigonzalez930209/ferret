@@ -32,7 +32,8 @@ impl App {
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
-        self.ui_plugin_output(&ctx);
+        commands.extend(self.ui_plugin_windows(&ctx));
+        self.ui_plugin_ask(&ctx);
         self.ui_update_dialog(&ctx);
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
@@ -221,37 +222,6 @@ impl App {
             }
             Some(_) => self.confirm_delete = None,
             None => {}
-        }
-    }
-
-    fn ui_plugin_output(&mut self, ctx: &egui::Context) {
-        let Some((name, text)) = &self.plugin_output else {
-            return;
-        };
-        let mut open = true;
-        let title = name.clone();
-        let text = text.clone();
-        Dialog::new("ferret-plugin-output", &title, &mut open)
-            .width(560.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::both().max_height(400.0).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&text).font(crate::fonts::monospace(ui.ctx(), 12.0)))
-                            .selectable(true),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    if Button::new(tr("Copy"))
-                        .variant(ButtonVariant::Secondary)
-                        .show(ui)
-                        .clicked()
-                    {
-                        ui.ctx().copy_text(text.clone());
-                    }
-                });
-            });
-        if !open {
-            self.plugin_output = None;
         }
     }
 

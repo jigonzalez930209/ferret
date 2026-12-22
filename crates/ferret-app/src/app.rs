@@ -165,9 +165,13 @@ pub struct App {
     pub plugins: Vec<Plugin>,
     pub plugin_errors: Vec<String>,
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
-    pub plugin_output: Option<(String, String)>,
+    /// What plugins answered, the last one in front.
+    pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
     /// A plugin action waiting for the user to answer its permission request.
-    pub plugin_consent: Option<(String, String)>,
+    pub plugin_consent: Option<crate::plugin_v3::Pending>,
+    /// One waiting for a text or for a "yes".
+    pub plugin_ask: Option<(crate::plugin_v3::Pending, String)>,
+    pub marks: crate::plugin_v3::Marks,
     pub batch: Option<crate::plugin_v2::Batch>,
     pub widgets: crate::plugin_v2::WidgetState,
     pub automation: crate::automation_ui::AutomationState,
@@ -400,8 +404,10 @@ impl App {
             plugins,
             plugin_errors,
             plugin_jobs: Vec::new(),
-            plugin_output: None,
+            plugin_windows: Vec::new(),
             plugin_consent: None,
+            plugin_ask: None,
+            marks: Default::default(),
             batch: None,
             widgets: Default::default(),
             automation: Default::default(),
@@ -2078,6 +2084,7 @@ impl App {
             Command::CheatSheet => self.cheat_sheet_open = true,
             Command::About => self.about_open = true,
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
+            Command::RunPluginOn(pending) => self.start_plugin(*pending),
             Command::Quit => {
                 self.sync_session_state();
                 self.save_settings();
@@ -2492,6 +2499,7 @@ impl App {
         }
         self.thumbs.poll(ctx);
         self.poll_plugins();
+        self.poll_marks(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
         if self.theme_changes.try_recv().is_ok() {

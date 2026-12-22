@@ -83,7 +83,7 @@ fn ui_previews_every_format() {
         ("notes.md", "Markdown Preview", "https://example.com", 0),
         ("page.html", "HTML Preview", "Welcome", 0),
         ("main.rs", "Code Syntax Highlighting", "main", 0),
-        ("repo", "Git Viewer", "Branch", 0),
+        ("repo", "Git", "Branch", 0),
     ] {
         let (name, blocks, count) = preview(&mut h, file);
         assert_eq!(name, plugin, "{file}");

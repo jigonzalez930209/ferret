@@ -64,7 +64,8 @@ pub fn frames_dir() -> PathBuf {
 
 impl Policy {
     /// The program and arguments to put before the plugin's command (empty = none).
-    pub fn wrapper(&self, plugin_dir: &Path, paths: &[PathBuf]) -> Vec<String> {
+    /// It is asked about `read`, and may change the folders `write` if it is allowed to.
+    pub fn wrapper(&self, plugin_dir: &Path, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
         if !self.sandbox {
             return Vec::new();
         }
@@ -72,7 +73,7 @@ impl Policy {
         if available()
             && let Some(bwrap) = which("bwrap")
         {
-            out.extend(self.bwrap_args(&bwrap, plugin_dir, paths));
+            out.extend(self.bwrap_args(&bwrap, plugin_dir, read, write));
         }
         if self.memory_mb > 0
             && let Some(prlimit) = which("prlimit")
@@ -86,7 +87,7 @@ impl Policy {
         out
     }
 
-    fn bwrap_args(&self, bwrap: &Path, plugin_dir: &Path, paths: &[PathBuf]) -> Vec<String> {
+    fn bwrap_args(&self, bwrap: &Path, plugin_dir: &Path, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let mut a: Vec<String> = vec![
             s(bwrap),
@@ -104,6 +105,14 @@ impl Policy {
             "--unshare-pid".into(),
             "--unshare-ipc".into(),
         ];
+        // The temporary folder is an empty one, except for what the plugin is asked about.
+        let temp = std::env::temp_dir();
+        for p in read
+            .iter()
+            .filter(|p| p.starts_with(&temp) && **p != temp && p.exists())
+        {
+            a.extend(["--ro-bind".into(), s(p), s(p)]);
+        }
         let frames = frames_dir();
         if std::fs::create_dir_all(&frames).is_ok() {
             a.extend(["--bind".into(), s(&frames), s(&frames)]);
@@ -111,18 +120,19 @@ impl Policy {
         a.extend(["--bind".into(), s(plugin_dir), s(plugin_dir)]);
         if !self.granted.contains(&Permission::Network) {
             a.push("--unshare-net".into());
+        } else if self.granted.contains(&Permission::Exec)
+            && let Some(agent) = std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from)
+            && agent.starts_with(&temp)
+            && agent.exists()
+        {
+            // The SSH agent, when it listens in the temporary folder.
+            a.extend(["--ro-bind".into(), s(&agent), s(&agent)]);
         }
         if self.granted.contains(&Permission::Write) {
-            let mut dirs: Vec<PathBuf> = paths
+            let mut dirs: Vec<PathBuf> = write
                 .iter()
-                .filter_map(|p| {
-                    if p.is_dir() {
-                        Some(p.clone())
-                    } else {
-                        p.parent().map(Path::to_path_buf)
-                    }
-                })
                 .filter(|d| d.is_dir() && d.parent().is_some())
+                .cloned()
                 .collect();
             dirs.sort();
             dirs.dedup();

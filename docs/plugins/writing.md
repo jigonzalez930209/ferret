@@ -28,7 +28,7 @@ id = "line-count"            # unique, lower case
 name = "Line count"
 version = "0.1.0"
 description = "Counts the lines of the selected files."
-api = 1                      # protocol version
+api = 1                      # protocol version (1 is enough here; the last one is 3)
 command = ["python3", "main.py"]   # run inside the plugin folder
 
 [[actions]]
