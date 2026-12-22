@@ -6,11 +6,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Program;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crisol::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ferret_app::App;
 use ferret_app::commands::Command;
 use ferret_app::plugin_v3::Pending;
@@ -19,7 +20,17 @@ use ferret_plugins::{Permission, PreviewBlock};
 const ID: &str = "official-git";
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Program::new("git").args(args).current_dir(dir).output().unwrap();
+    // A minute between commits, all in the past: with the same time, Git may show them in
+    // any order, also the one the test makes later.
+    static MINUTE: AtomicU32 = AtomicU32::new(0);
+    let date = format!("2026-01-01T10:{:02}:00Z", MINUTE.fetch_add(1, Ordering::Relaxed) % 60);
+    let out = Program::new("git")
+        .args(args)
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
+        .current_dir(dir)
+        .output()
+        .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{args:?}: {err}");
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
@@ -74,8 +85,20 @@ fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    let toasts = format!("{:?}", h.state().plugin_ask);
-    panic!("waiting for {what}: {toasts}");
+    let app = h.state();
+    let shown: Vec<_> = app
+        .plugin_windows
+        .iter()
+        .map(|w| (&w.call.action, rows_of(&w.blocks)))
+        .collect();
+    let labels: Vec<_> = h
+        .query_all_by_label_contains("")
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    panic!(
+        "waiting for {what}: asking {:?}, windows {shown:?}, on screen {labels:?}",
+        app.plugin_ask
+    );
 }
 
 fn shot(h: &mut Harness<'_, App>, name: &str) {
@@ -96,14 +119,19 @@ fn run(h: &mut Harness<'_, App>, action: &str, dir: &Path, target: Option<(&str,
     h.step();
 }
 
-/// The texts of the rows of the graph in the window in front.
-fn rows(app: &App) -> Vec<String> {
-    let blocks = app.plugin_windows.last().map(|w| w.blocks.as_slice());
-    let graph = blocks.unwrap_or_default().iter().find_map(|b| match b {
+/// The texts of the rows of a graph.
+fn rows_of(blocks: &[PreviewBlock]) -> Vec<String> {
+    let graph = blocks.iter().find_map(|b| match b {
         PreviewBlock::Graph { rows, .. } => Some(rows),
         _ => None,
     });
     graph.into_iter().flatten().map(|r| r.text.clone()).collect()
+}
+
+/// Those of the window in front.
+fn rows(app: &App) -> Vec<String> {
+    let blocks = app.plugin_windows.last().map(|w| w.blocks.as_slice());
+    rows_of(blocks.unwrap_or_default())
 }
 
 #[test]

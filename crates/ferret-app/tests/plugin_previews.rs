@@ -177,3 +177,138 @@ fn hint_to_install_then_to_enable() {
     settle(&mut h);
     assert!(h.query_by_label_contains("Enable PDF Preview").is_some());
 }
+
+fn shot(h: &mut Harness<'_, App>, name: &str) {
+    if let Some(out) = std::env::var_os("FERRET_SHOTS") {
+        let picture = h.render().unwrap();
+        picture.save(Path::new(&out).join(format!("{name}.png"))).unwrap();
+    }
+}
+
+/// Answers with its own name, or with nothing for folders that are not repositories.
+const NAMED: &str = r#"
+import json, os, sys
+path = json.loads(sys.stdin.readline())["params"]["path"]
+me = os.path.basename(os.getcwd())
+quiet = me == "git" and not os.path.exists(os.path.join(path, ".git"))
+blocks = [] if quiet else [{"type": "heading", "level": 1, "text": "From " + me}]
+print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"blocks": blocks}}))
+"#;
+
+#[test]
+fn the_user_chooses_what_shows_each_kind() {
+    let (tmp, mut h) = setup();
+    let files = tmp.path().join("files");
+    fs::create_dir_all(files.join("code/.git")).unwrap();
+    fs::write(files.join("code/main.rs"), "x").unwrap();
+    fs::write(files.join("one.csv"), "a,b\n").unwrap();
+    fs::write(files.join("two.csv"), "c,d\n").unwrap();
+    let both = "[[previewers]]\nextensions = [\"csv\", \"tsv\"]\n";
+    let folders = "[[previewers]]\ndirectories = true\n";
+    for (id, name, extra) in [
+        ("git", "Git View", folders),
+        ("tables", "Tables", both),
+        ("sheets", "Sheets", both),
+    ] {
+        add_plugin(&mut h, tmp.path(), id, name, extra);
+        fs::write(tmp.path().join(id).join("main.py"), NAMED).unwrap();
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, ferret_app::commands::Command::Refresh);
+    settle(&mut h);
+    let choose = |h: &mut Harness<'_, App>, from: &str, to: &str| {
+        h.get_by_label(&format!("Shown with {from}")).click();
+        settle(h);
+        h.get_by_label(to).click();
+        settle(h);
+    };
+    let contents = |h: &Harness<'_, App>| {
+        let loaded = h.state().preview.loaded.as_ref().unwrap();
+        matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })))
+    };
+
+    // A repository: its history, or the files in it.
+    select(&mut h, "code");
+    assert_eq!(heading(&h).as_deref(), Some("From git"));
+    h.get_by_label("Shown with Git View").click();
+    settle(&mut h);
+    shot(&mut h, "viewers-menu");
+    h.get_by_label("Ferret's own preview").click();
+    settle(&mut h);
+    assert!(contents(&h));
+    choose(&mut h, "Ferret's own preview", "Git View");
+    assert_eq!(heading(&h).as_deref(), Some("From git"));
+
+    // A folder it has nothing to say about offers no choice, until another plugin does.
+    select(&mut h, "project");
+    assert!(contents(&h) && h.query_by_label_contains("Shown with").is_none());
+    add_plugin(&mut h, tmp.path(), "sizes", "Sizes", folders);
+    fs::write(tmp.path().join("sizes/main.py"), NAMED).unwrap();
+    select(&mut h, "one.csv");
+    h.state_mut().preview.clear_cache();
+    select(&mut h, "project");
+    assert_eq!(heading(&h).as_deref(), Some("From sizes"), "the next one is asked");
+
+    // Chosen with one file, kept for all of its kind and for the next time.
+    select(&mut h, "one.csv");
+    assert_eq!(heading(&h).as_deref(), Some("From tables"));
+    choose(&mut h, "Tables", "Sheets");
+    assert_eq!(heading(&h).as_deref(), Some("From sheets"));
+    select(&mut h, "two.csv");
+    assert_eq!(heading(&h).as_deref(), Some("From sheets"));
+    let kept = fs::read_to_string(tmp.path().join("cfg/settings.toml")).unwrap();
+    assert!(kept.contains("csv = \"sheets\""), "{kept}");
+
+    // Settings has the same choices.
+    h.state_mut().settings_open = true;
+    h.state_mut().settings_page = ferret_app::app::SettingsPage::Plugins;
+    settle(&mut h);
+    assert!(h.query_by_label_contains("What shows each kind").is_some());
+    h.get_by_label_contains("What shows each kind").scroll_to_me();
+    settle(&mut h);
+    shot(&mut h, "viewers-settings");
+    h.state_mut().settings_open = false;
+
+    // Switched off, the chosen one gives way to the other.
+    h.state_mut().settings.enabled_plugins.retain(|id| id != "sheets");
+    h.state_mut().preview.clear_cache();
+    select(&mut h, "one.csv");
+    assert_eq!(heading(&h).as_deref(), Some("From tables"));
+}
+
+/// The first time it cannot answer, as Git while another program holds its lock.
+const FAILS_ONCE: &str = r#"
+import json, os, sys
+sys.stdin.readline()
+if not os.path.exists("tried"):
+    open("tried", "w").close()
+    print(json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": 1, "message": "locked"}}))
+else:
+    marks = {"a.pic": {"text": "M", "kind": "warning"}}
+    print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"marks": marks}}))
+"#;
+
+#[test]
+fn marks_are_asked_again_soon_after_a_failure() {
+    let (tmp, mut h) = setup();
+    let files = tmp.path().join("files");
+    fs::create_dir_all(files.join(".git")).unwrap();
+    add_plugin(&mut h, tmp.path(), "state", "State", "marks = true\n");
+    let dir = tmp.path().join("state");
+    fs::write(dir.join("main.py"), FAILS_ONCE).unwrap();
+    // The folder is known already from before the plugin was there.
+    let ctx = h.ctx.clone();
+    for to in [files.join("project"), files.clone()] {
+        let to = ferret_app::tab::Location::Dir(to);
+        h.state_mut().handle(&ctx, ferret_app::commands::Command::Go(to));
+        settle(&mut h);
+    }
+    let theme = crisol::theme::current(&ctx);
+    let start = std::time::Instant::now();
+    while h.state().file_mark(&files.join("a.pic"), &theme).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(6), "never asked again");
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(dir.join("tried").exists());
+}

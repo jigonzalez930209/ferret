@@ -172,6 +172,8 @@ pub struct App {
     /// One waiting for a text or for a "yes".
     pub plugin_ask: Option<(crate::plugin_v3::Pending, String)>,
     pub marks: crate::plugin_v3::Marks,
+    /// Grows with each change: an answer from before is not shown over a newer one.
+    pub(crate) plugin_turn: u64,
     pub batch: Option<crate::plugin_v2::Batch>,
     pub widgets: crate::plugin_v2::WidgetState,
     pub automation: crate::automation_ui::AutomationState,
@@ -408,6 +410,7 @@ impl App {
             plugin_consent: None,
             plugin_ask: None,
             marks: Default::default(),
+            plugin_turn: 0,
             batch: None,
             widgets: Default::default(),
             automation: Default::default(),

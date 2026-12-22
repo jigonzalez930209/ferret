@@ -669,6 +669,7 @@ impl App {
                         .color(t.text_muted),
                     );
                 }
+                self.ui_viewer_settings(ui);
                 let plugins = self.plugins.clone();
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;

@@ -75,6 +75,10 @@ view = "list"                  # default view: "list" | "grid" | "columns"
 favorites = ["/home/me/Projects"]
 enabled_plugins = ["word-count"]
 
+[preview_with]                 # the plugin that shows each kind; "" is Ferret's own preview
+csv = "official-csv"
+"/repository" = ""             # Git repositories; "/folder" is any other folder
+
 [folder_views]                 # the view remembered for each folder
 "/home/me/Pictures" = "grid"
 

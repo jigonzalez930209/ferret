@@ -225,7 +225,7 @@ fn extensions(m: &Manifest) -> Vec<String> {
 }
 
 /// The first names, and how many more there are.
-fn short_list(names: &[String], most: usize) -> String {
+pub(crate) fn short_list(names: &[String], most: usize) -> String {
     let mut out = names.iter().take(most).cloned().collect::<Vec<_>>().join(", ");
     if names.len() > most {
         let _ = write!(out, " +{}", names.len() - most);

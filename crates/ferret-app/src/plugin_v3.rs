@@ -58,6 +58,8 @@ struct FolderMarks {
     repository: bool,
     /// When they are out of date.
     until: Instant,
+    /// The plugin could not say.
+    failed: bool,
 }
 
 /// Marks of the folders on screen.
@@ -179,6 +181,7 @@ impl App {
             .iter()
             .find(|a| a.id == call.action)
             .map_or(Duration::from_secs(30), ferret_plugins::Action::timeout);
+        let turn = self.plugin_turn;
         self.plugin_jobs
             .push(worker::spawn("plugin", self.waker.clone(), move |out, _| {
                 let target = call.target.as_ref().map(|(id, _)| id.as_str());
@@ -189,6 +192,7 @@ impl App {
                     plugin: plugin.manifest.id.clone(),
                     call,
                     quiet,
+                    turn,
                     result,
                 });
             }));
@@ -197,6 +201,10 @@ impl App {
     pub(crate) fn plugin_answered(&mut self, done: PluginDone) {
         let plugin = self.plugins.iter().find(|p| p.manifest.id == done.plugin);
         let name = plugin.map_or(done.plugin.clone(), |p| p.manifest.name.clone());
+        // Something changed after it was asked: a newer answer is on its way.
+        if done.quiet && done.turn != self.plugin_turn {
+            return;
+        }
         let r = match done.result {
             Ok(r) => r,
             // The window keeps what it had.
@@ -246,6 +254,7 @@ impl App {
     /// Something changed on disk: the folder, the previews, the marks and the windows
     /// that show it are read again.
     fn after_plugin_change(&mut self) {
+        self.plugin_turn += 1;
         self.marks.expire();
         self.preview.clear_cache();
         self.preview.path = None;
@@ -452,8 +461,17 @@ impl App {
     /// Asks for the marks of the folders in sight, now and again while they are used.
     pub(crate) fn poll_marks(&mut self, ctx: &egui::Context) {
         if let Some(job) = &self.marks.job
-            && let Some((folder, found)) = job.drain().pop()
+            && let Some((folder, mut found)) = job.drain().pop()
         {
+            // Those of before are better than none, and once is often for a moment only.
+            if found.failed
+                && let Some(before) = self.marks.folders.remove(&folder)
+            {
+                found.marks = before.marks;
+                if before.failed {
+                    found.until = Instant::now() + Duration::from_secs(8);
+                }
+            }
             self.marks.job = None;
             self.marks.folders.insert(folder, found);
         }
@@ -485,14 +503,20 @@ impl App {
         self.marks.job = Some(worker::spawn("plugin-marks", self.waker.clone(), move |out, _| {
             let repository = ferret_plugins::repository_of(&folder).is_some();
             let started = Instant::now();
-            let marks = match plugin.filter(|_| repository) {
-                Some(p) => p.folder_marks(&folder, Duration::from_secs(20)).unwrap_or_default(),
-                None => BTreeMap::new(),
+            let answer = match plugin.filter(|_| repository) {
+                Some(p) => p.folder_marks(&folder, Duration::from_secs(20)),
+                None => Ok(BTreeMap::new()),
             };
+            let failed = answer.is_err();
+            if let Err(e) = &answer {
+                log::warn!("marks of a folder: {e}");
+            }
             // A repository that takes long is asked less often.
-            let wait = Duration::from_secs(8).max(started.elapsed() * 30);
+            let usual = Duration::from_secs(8).max(started.elapsed() * 30);
+            let wait = if failed { Duration::from_secs(1) } else { usual };
             let found = FolderMarks {
-                marks,
+                marks: answer.unwrap_or_default(),
+                failed,
                 repository,
                 until: Instant::now() + wait,
             };

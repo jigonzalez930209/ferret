@@ -13,6 +13,11 @@ right-click menu, or to show the state of a Git repository.
 Its help appears here, under **Plugins**, as soon as it is installed, and leaves when you
 uninstall it. The question mark of its card opens it too.
 
+## When several can show the same
+
+The previewer has a button, **Shown with…**, to choose which one shows it. Ferret remembers it
+for all the files of that kind.
+
 ## Your files are safe
 
 - On Linux with bubblewrap, plugins run in a **sandbox**: they can read files, but not change

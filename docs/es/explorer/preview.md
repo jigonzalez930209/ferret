@@ -11,6 +11,16 @@ El panel de la derecha muestra el elemento seleccionado. Se muestra u oculta con
 | Carpetas | Su contenido con iconos y tamaños; doble clic para abrir |
 | Formatos de complementos | Lo que dibuje un [complemento](/plugins/) activado: Markdown, HTML, código en color, PDF, Office, SVG, tablas CSV |
 
+## Elegir con qué se muestra
+
+Cuando un complemento puede mostrar el elemento, un botón bajo su nombre dice cuál lo hace:
+**Se muestra con Git**. Haz clic para cambiar a otro complemento o a la **vista propia de
+Ferret**. En un repositorio de Git, por ejemplo, eliges entre su historia y sus archivos.
+
+Ferret lo recuerda para todo lo de ese tipo: todos los `.csv`, todas las carpetas o todos los
+repositorios de Git. Las elecciones están juntas en **Ajustes › Complementos**, en **Con qué se
+muestra cada tipo**; **Automático** deja que decida Ferret otra vez.
+
 ## Sonido y vídeo
 
 Las canciones y los vídeos se reproducen ahí mismo, con pausa, posición y volumen. Se usan

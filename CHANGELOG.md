@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
+### Added
+
+- **Choose what shows each kind of item.** When a plugin can preview something, the previewer has
+  a button with its name: change to another plugin or to Ferret's own preview, and Ferret
+  remembers it for all the files of that kind, for folders or for Git repositories. The choices
+  are also in **Settings › Plugins**.
+
+### Fixed
+
+- With several plugins for folders, when the first had nothing to show, the others were never
+  asked.
+- The state of the files of a repository no longer disappears for some seconds when Git cannot
+  answer once, and an old answer of a plugin never replaces a newer one in its window.
+
 ## [0.25.0] - 2026-12-22
 
 ### Added
