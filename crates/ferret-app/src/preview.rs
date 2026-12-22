@@ -120,6 +120,11 @@ impl Default for PreviewState {
 }
 
 impl PreviewState {
+    /// Whether a preview is still being made.
+    pub fn loading(&self) -> bool {
+        self.job.is_some()
+    }
+
     pub fn clear_cache(&mut self) {
         self.cache.clear();
     }
