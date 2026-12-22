@@ -20,7 +20,19 @@ fn window_icon() -> Option<Arc<egui::IconData>> {
 }
 
 fn main() -> eframe::Result {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    // Kept in memory too, for the diagnostic report.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
+        .format(|out, record| {
+            use std::io::Write;
+            let line = format!("{} {}: {}", record.level(), record.target(), record.args());
+            ferret_app::diagnostics::remember(line.clone());
+            writeln!(out, "{line}")
+        })
+        .init();
+    if let Some(dir) = ferret_core::settings::config_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        ferret_app::diagnostics::install_crash_log(dir);
+    }
     let start = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)

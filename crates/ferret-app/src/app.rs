@@ -41,6 +41,11 @@ pub enum PromptKind {
     ArchivePassword,
     ResizeImages,
     ConvertImages,
+    SaveWorkspace,
+    ExportSettings,
+    ImportSettings,
+    ExportKeys,
+    ImportKeys,
 }
 
 pub struct Prompt {
@@ -66,6 +71,7 @@ pub enum SettingsPage {
     Plugins,
     Shortcuts,
     Copy,
+    Behavior,
     General,
 }
 
@@ -216,6 +222,20 @@ pub struct App {
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
     pub about_open: bool,
     pub cheat_sheet_open: bool,
+    /// Step of the welcome in front.
+    pub welcome_step: Option<usize>,
+    pub guide_open: Option<crate::help::Guide>,
+    /// Text of the feedback being written.
+    pub feedback: Option<String>,
+    /// The report shown before it is saved.
+    pub diagnostics: Option<String>,
+    /// Folder of the sidebar whose icon is being chosen, and the search text.
+    pub icon_picker: Option<(PathBuf, String)>,
+    /// Hints may appear (never in tests that do not ask for them).
+    pub tips_on: bool,
+    /// The pointer is on a sidebar item with its own menu.
+    pub(crate) sidebar_hot: bool,
+    pub(crate) ctx: egui::Context,
     last_window_sync: f64,
     pub closed_tabs: Vec<(Location, ViewMode)>,
     /// The folder pane that is not receiving keys. `None` is a single pane.
@@ -232,7 +252,9 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
-        Self::with_config_dir(ctx, start, settings::config_dir())
+        let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
+        app.greet();
+        app
     }
 
     /// `config_dir` holds `settings.toml` and `themes/` (tests pass a temporary folder).
@@ -398,6 +420,14 @@ impl App {
             auto_update: None,
             about_open: false,
             cheat_sheet_open: false,
+            welcome_step: None,
+            guide_open: None,
+            feedback: None,
+            diagnostics: None,
+            icon_picker: None,
+            tips_on: false,
+            sidebar_hot: false,
+            ctx: ctx.clone(),
             last_window_sync: 0.0,
             closed_tabs: Vec::new(),
             other: None,
@@ -1846,6 +1876,72 @@ impl App {
             }
             Command::Settings => self.settings_open = true,
             Command::CheckUpdates => self.check_for_updates(),
+            Command::CustomizeToolbar => {
+                self.settings_open = true;
+                self.settings.advanced_settings = true;
+                self.find_setting(&ctx.clone(), SettingsPage::General, "Toolbar");
+            }
+            Command::ToggleFoldersFirst => {
+                self.settings.folders_first = !self.settings.folders_first;
+                self.resort_all();
+                self.save_settings();
+            }
+            Command::ResetColumns => {
+                if let Some(dir) = self.current_dir() {
+                    self.settings.folder_columns.remove(&*dir.to_string_lossy());
+                }
+                self.settings.list_columns = settings::DEFAULT_LIST_COLUMNS;
+                self.save_settings();
+            }
+            Command::ToggleSection(id) => {
+                if !self.settings.collapsed_sections.remove(id) {
+                    self.settings.collapsed_sections.insert(id.to_owned());
+                }
+                self.save_settings();
+            }
+            Command::MoveSection { id, delta } => {
+                self.settings.move_section(id, delta);
+                self.save_settings();
+            }
+            Command::ToggleSidebarSection(id) => {
+                let sec = &mut self.settings.sidebar_sections;
+                match id {
+                    "starred" => sec.starred = !sec.starred,
+                    "frequent" => sec.frequent = !sec.frequent,
+                    _ => sec.devices = !sec.devices,
+                }
+                self.save_settings();
+            }
+            Command::ToggleStatusItem(id) => {
+                let sb = &mut self.settings.status_bar;
+                let item = match id {
+                    "items" => &mut sb.item_count,
+                    "selection" => &mut sb.selection,
+                    "free" => &mut sb.free_space,
+                    "clipboard" => &mut sb.clipboard,
+                    "transfers" => &mut sb.transfers,
+                    _ => &mut sb.hints,
+                };
+                *item = !*item;
+                self.save_settings();
+            }
+            Command::PlaceIcon(path) => self.icon_picker = Some((path, String::new())),
+            Command::ApplyWorkspace(w) => self.apply_workspace(ctx, &w),
+            Command::SaveWorkspace => self.ask(PromptKind::SaveWorkspace, "My layout".into()),
+            Command::Welcome => self.welcome_step = Some(0),
+            Command::Guide => self.guide_open = Some(crate::help::Guide::default()),
+            Command::WhatsNew => {
+                self.guide_open = Some(crate::help::Guide {
+                    page: Some(crate::help::WHATS_NEW),
+                    ..Default::default()
+                });
+            }
+            Command::Feedback => self.feedback = Some(String::new()),
+            Command::Diagnostics => self.diagnostics = Some(self.diagnostics_report()),
+            Command::ExportSettings => self.ask_file(PromptKind::ExportSettings, "ferret-settings.toml"),
+            Command::ImportSettings => self.ask_file(PromptKind::ImportSettings, "ferret-settings.toml"),
+            Command::ExportKeys => self.ask_file(PromptKind::ExportKeys, "keybindings.toml"),
+            Command::ImportKeys => self.ask_file(PromptKind::ImportKeys, "keybindings.toml"),
             Command::CheatSheet => self.cheat_sheet_open = true,
             Command::About => self.about_open = true,
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
@@ -2012,6 +2108,11 @@ impl App {
             PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
             PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
             PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
+            PromptKind::SaveWorkspace
+            | PromptKind::ExportSettings
+            | PromptKind::ImportSettings
+            | PromptKind::ExportKeys
+            | PromptKind::ImportKeys => return self.submit_preferences(prompt),
             _ => {}
         }
         let Some(dir) = self.current_dir() else { return };
@@ -2043,11 +2144,7 @@ impl App {
                     }
                 });
             }
-            PromptKind::ExtractTo
-            | PromptKind::ArchivePassword
-            | PromptKind::ResizeImages
-            | PromptKind::ConvertImages => {}
-            PromptKind::CopyTo | PromptKind::MoveTo => {
+            _ => {
                 let dest = PathBuf::from(&text);
                 if !dest.is_dir() {
                     self.prompt = Some(Prompt {

@@ -156,6 +156,68 @@ impl Default for ToolbarItems {
     }
 }
 
+/// Everything the toolbar can hold, in the default order: id and name. What comes after
+/// the path is drawn on its right.
+pub const TOOLBAR: [(&str, &str); 14] = [
+    ("navigation", "Back / Forward / Up"),
+    ("home", "Home"),
+    ("refresh", "Refresh"),
+    ("new", "New"),
+    ("path", "Path"),
+    ("filter", "Filter"),
+    ("view_switcher", "View switcher"),
+    ("plugins", "Plugin buttons"),
+    ("undo", "Undo"),
+    ("hidden", "Show hidden files"),
+    ("split", "Split into two folders"),
+    ("new_folder", "New folder"),
+    ("terminal", "Terminal"),
+    ("previewer", "Previewer"),
+];
+
+/// An arrangement of the window that can be called back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspace {
+    pub name: String,
+    pub sidebar: bool,
+    pub preview: bool,
+    pub split: bool,
+    pub sidebar_width: u16,
+    pub preview_width: u16,
+}
+
+impl Workspace {
+    /// The ones Ferret comes with.
+    pub fn builtin() -> [Self; 4] {
+        let make = |name: &str, preview, split, preview_width| Self {
+            name: name.into(),
+            sidebar: true,
+            preview,
+            split,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            preview_width,
+        };
+        [
+            make("Single", false, false, DEFAULT_PREVIEW_WIDTH),
+            make("With Previewer", true, false, DEFAULT_PREVIEW_WIDTH),
+            make("Inspector", true, false, 480),
+            make("Two Folders", false, true, DEFAULT_PREVIEW_WIDTH),
+        ]
+    }
+
+    pub fn of(settings: &Settings, name: &str) -> Self {
+        Self {
+            name: name.into(),
+            sidebar: settings.sidebar_open,
+            preview: settings.show_preview,
+            split: settings.split_open,
+            sidebar_width: settings.sidebar_width,
+            preview_width: settings.preview_width,
+        }
+    }
+}
+
 /// Which status bar segments are shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -187,13 +249,19 @@ impl Default for StatusItems {
 pub struct SidebarSections {
     pub starred: bool,
     pub devices: bool,
+    /// Folders visited most.
+    pub frequent: bool,
 }
+
+/// The sidebar sections that can be folded and moved, in the default order.
+pub const SECTIONS: [&str; 5] = ["pinned", "starred", "frequent", "collections", "devices"];
 
 impl Default for SidebarSections {
     fn default() -> Self {
         Self {
             starred: true,
             devices: true,
+            frequent: false,
         }
     }
 }
@@ -232,6 +300,8 @@ pub struct Settings {
     pub advanced_settings: bool,
     /// The floating "N selected" chip.
     pub selection_chip: bool,
+    /// Order of the sidebar sections (see [`SECTIONS`]).
+    pub section_order: Vec<String>,
     /// Sidebar sections folded by the user.
     pub collapsed_sections: BTreeSet<String>,
     /// Icon and color of pinned folders: path → (icon, `#rrggbb` or empty).
@@ -243,6 +313,12 @@ pub struct Settings {
     /// Saved queries shown in the sidebar.
     pub collections: Vec<Collection>,
     pub toolbar: ToolbarItems,
+    /// Order of the toolbar, by id (see [`TOOLBAR`]). Missing ids keep their place.
+    pub toolbar_order: Vec<String>,
+    /// Toolbar buttons that are hidden unless they are listed here.
+    pub toolbar_extra: BTreeSet<String>,
+    /// Saved arrangements of the window.
+    pub workspaces: Vec<Workspace>,
     pub status_bar: StatusItems,
     pub sidebar_sections: SidebarSections,
     /// crisol theme id ("github-dark") or `custom:<file stem>`.
@@ -380,6 +456,106 @@ pub const TEXT_SIZES: [u16; 6] = [75, 90, 100, 110, 125, 150];
 pub const UI_SCALES: [u16; 8] = [75, 90, 100, 110, 125, 150, 175, 200];
 
 impl Settings {
+    /// The toolbar in the user's order: id, name and whether it is shown.
+    pub fn toolbar_items(&self) -> Vec<(&'static str, &'static str, bool)> {
+        let mut ids: Vec<(&str, &str)> = self
+            .toolbar_order
+            .iter()
+            .filter_map(|id| TOOLBAR.iter().find(|(i, _)| i == id).copied())
+            .collect();
+        // A name written twice counts once.
+        let mut seen = BTreeSet::new();
+        ids.retain(|(id, _)| seen.insert(*id));
+        for (at, item) in TOOLBAR.into_iter().enumerate() {
+            if !ids.contains(&item) {
+                ids.insert(at.min(ids.len()), item);
+            }
+        }
+        ids.into_iter()
+            .map(|(id, name)| (id, name, self.toolbar_shows(id)))
+            .collect()
+    }
+
+    /// The sidebar sections in the user's order.
+    pub fn sections(&self) -> Vec<&'static str> {
+        let mut all: Vec<&str> = Vec::new();
+        let mine = self
+            .section_order
+            .iter()
+            .filter_map(|id| SECTIONS.into_iter().find(|s| s == id));
+        for id in mine {
+            if !all.contains(&id) {
+                all.push(id);
+            }
+        }
+        for (at, id) in SECTIONS.into_iter().enumerate() {
+            if !all.contains(&id) {
+                all.insert(at.min(all.len()), id);
+            }
+        }
+        all
+    }
+
+    pub fn move_section(&mut self, id: &str, delta: i32) {
+        let mut all = self.sections();
+        let Some(from) = all.iter().position(|s| *s == id) else {
+            return;
+        };
+        let to = (from as i32 + delta).clamp(0, all.len() as i32 - 1) as usize;
+        let id = all.remove(from);
+        all.insert(to, id);
+        self.section_order = all.into_iter().map(str::to_owned).collect();
+    }
+
+    fn toolbar_shows(&self, id: &str) -> bool {
+        match id {
+            "navigation" => self.toolbar.navigation,
+            "filter" => self.toolbar.filter,
+            "view_switcher" => self.toolbar.view_switcher,
+            "previewer" => self.toolbar.previewer,
+            "terminal" => self.toolbar.terminal,
+            "new_folder" => self.toolbar.new_folder,
+            "path" => true,
+            "new" | "plugins" => !self.toolbar_extra.contains(&format!("-{id}")),
+            _ => self.toolbar_extra.contains(id),
+        }
+    }
+
+    pub fn set_toolbar_item(&mut self, id: &str, shown: bool) {
+        let tb = &mut self.toolbar;
+        match id {
+            "navigation" => tb.navigation = shown,
+            "filter" => tb.filter = shown,
+            "view_switcher" => tb.view_switcher = shown,
+            "previewer" => tb.previewer = shown,
+            "terminal" => tb.terminal = shown,
+            "new_folder" => tb.new_folder = shown,
+            "path" => {}
+            "new" | "plugins" if shown => {
+                self.toolbar_extra.remove(&format!("-{id}"));
+            }
+            "new" | "plugins" => {
+                self.toolbar_extra.insert(format!("-{id}"));
+            }
+            _ if shown => {
+                self.toolbar_extra.insert(id.to_owned());
+            }
+            _ => {
+                self.toolbar_extra.remove(id);
+            }
+        }
+    }
+
+    /// Puts the item at `from` where the one at `to` is.
+    pub fn move_toolbar_item(&mut self, from: usize, to: usize) {
+        let mut ids: Vec<String> = self.toolbar_items().iter().map(|i| i.0.to_owned()).collect();
+        if from < ids.len() && to < ids.len() {
+            let id = ids.remove(from);
+            ids.insert(to, id);
+            self.toolbar_order = ids;
+        }
+    }
+
     /// The text scale factor, held to what crisol supports.
     pub fn text_scale(&self) -> f32 {
         (f32::from(self.text_size) / 100.0).clamp(0.75, 1.5)
@@ -411,12 +587,16 @@ impl Default for Settings {
             seen_tips: BTreeSet::new(),
             advanced_settings: false,
             selection_chip: true,
+            section_order: Vec::new(),
             collapsed_sections: BTreeSet::new(),
             place_icons: BTreeMap::new(),
             keybindings: BTreeMap::new(),
             file_labels: BTreeMap::new(),
             collections: Vec::new(),
             toolbar: ToolbarItems::default(),
+            toolbar_order: Vec::new(),
+            toolbar_extra: BTreeSet::new(),
+            workspaces: Vec::new(),
             status_bar: StatusItems::default(),
             sidebar_sections: SidebarSections::default(),
             theme: "github-dark".into(),
@@ -867,6 +1047,15 @@ pub fn load_checked(path: &Path) -> (Settings, Option<String>) {
         }
         // Someone who already uses Ferret does not need the welcome.
         settings.welcomed = true;
+        settings.advanced_settings = true;
+        // Older versions left a "/" after the name of labelled files that were renamed.
+        settings.file_labels = std::mem::take(&mut settings.file_labels)
+            .into_iter()
+            .map(|(path, id)| match path.strip_suffix(['/', '\\']) {
+                Some(clean) if clean.contains(['/', '\\']) => (clean.to_owned(), id),
+                _ => (path, id),
+            })
+            .collect();
         settings.schema = SCHEMA;
     }
     (settings, None)
@@ -1094,6 +1283,32 @@ mod tests {
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+
+    #[test]
+    fn toolbar_order_survives_unknown_and_missing_items() {
+        let mut s = Settings::default();
+        assert_eq!(s.toolbar_items().len(), TOOLBAR.len());
+        s.move_toolbar_item(0, 4);
+        assert_eq!(s.toolbar_items()[4].0, "navigation");
+        s.toolbar_order = vec!["gone".into(), "previewer".into(), "previewer".into()];
+        let ids: Vec<_> = s.toolbar_items().iter().map(|i| i.0).collect();
+        assert_eq!(ids.len(), TOOLBAR.len(), "{ids:?}");
+        for (id, _) in TOOLBAR {
+            s.set_toolbar_item(id, true);
+            assert!(s.toolbar_items().iter().any(|i| i.0 == id && i.2));
+            s.set_toolbar_item(id, false);
+            assert_eq!(s.toolbar_items().iter().any(|i| i.0 == id && i.2), id == "path");
+        }
+    }
+
+    #[test]
+    fn sidebar_sections_move() {
+        let mut s = Settings::default();
+        s.move_section("devices", -9);
+        assert_eq!(s.sections()[0], "devices");
+        s.section_order = vec!["x".into(), "starred".into(), "starred".into()];
+        assert_eq!(s.sections().len(), SECTIONS.len());
+    }
 
     #[test]
     fn old_files_migrate_and_broken_ones_are_kept() {

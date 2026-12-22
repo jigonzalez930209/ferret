@@ -33,6 +33,8 @@ impl App {
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
         self.ui_undo_history(&ctx);
+        self.ui_help(&ctx);
+        self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);
         self.ui_about(&ctx);
         for event in self.toasts.show(&ctx, &mut self.icons) {
@@ -129,6 +131,31 @@ impl App {
                 "Longest side in pixels",
                 "Resize",
                 "Saved as new files (name-1920px.jpg); smaller images keep their size.",
+            ),
+            PromptKind::SaveWorkspace => (
+                "Save Layout",
+                "Name",
+                "Save",
+                "Keeps which panels are open and how wide they are.",
+            ),
+            PromptKind::ExportSettings => (
+                "Export Settings",
+                "File",
+                "Export",
+                "Themes, shortcuts, layout and options. No folders, labels, servers or permissions.",
+            ),
+            PromptKind::ImportSettings => (
+                "Import Settings",
+                "File",
+                "Import",
+                "Replaces your options; your folders, labels, servers and permissions stay.",
+            ),
+            PromptKind::ExportKeys => ("Export Shortcuts", "File", "Export", "Only the shortcuts you changed."),
+            PromptKind::ImportKeys => (
+                "Import Shortcuts",
+                "File",
+                "Import",
+                "Replaces the shortcuts you changed.",
             ),
             PromptKind::ConvertImages => (
                 "Convert Images",
@@ -304,6 +331,15 @@ impl App {
             ("Redo", "Ctrl+Shift+Z", Command::Redo),
             ("Undo History…", "", Command::UndoHistory),
             ("Keyboard Shortcuts…", "?", Command::CheatSheet),
+            ("Guide…", "", Command::Guide),
+            ("What's New…", "", Command::WhatsNew),
+            ("Welcome Tour…", "", Command::Welcome),
+            ("Send Feedback…", "", Command::Feedback),
+            ("Diagnostic Report…", "", Command::Diagnostics),
+            ("Customize Toolbar…", "", Command::CustomizeToolbar),
+            ("Save Layout…", "", Command::SaveWorkspace),
+            ("Export Settings…", "", Command::ExportSettings),
+            ("Import Settings…", "", Command::ImportSettings),
             ("Swap the Two Folders", "", Command::SwapPanes),
             ("Synchronize the Two Folders' Navigation", "", Command::ToggleSyncPanes),
             ("Update Other Side…", "", Command::SyncToOther),

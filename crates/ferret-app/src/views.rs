@@ -373,116 +373,219 @@ impl App {
         let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
         let can_up =
             self.tab().location.dir().and_then(Path::parent).is_some() || self.tab().location.archive().is_some();
-        let tb = self.settings.toolbar;
+        let items = self.settings.toolbar_items();
+        // In a narrow pane the path matters more than the view buttons (Ctrl+1…4 and the
+        // View menu still change the view).
+        let narrow = ui.available_width() < 600.0;
+        let shown: Vec<&str> = items
+            .iter()
+            .filter(|i| i.2 && !(narrow && i.0 == "view_switcher"))
+            .map(|i| i.0)
+            .collect();
+        let at = shown.iter().position(|id| *id == "path").unwrap_or(0);
+        let (left, right) = shown.split_at(at);
+        let bar = ui.available_rect_before_wrap();
+        // Behind the buttons: what is not one of them opens the toolbar's own menu.
+        let height = 28f32.max(ui.spacing().interact_size.y);
+        let behind = ui.interact(
+            Rect::from_min_size(bar.min, vec2(bar.width(), height)),
+            ui.scope_id().with("ferret-toolbar-menu"),
+            Sense::click(),
+        );
+        behind.context_menu(|ui| self.toolbar_menu(ui, commands));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = (4.0 * crate::chrome::density_factor(ui.ctx())).round();
-            if tb.navigation {
-                if IconButton::new("chevron-left", "Back (Alt+Left)")
-                    .enabled(can_back)
-                    .show(ui, &mut self.icons)
-                    .clicked()
-                {
-                    commands.push(Command::Back);
-                }
-                if IconButton::new("chevron-right", "Forward (Alt+Right)")
-                    .enabled(can_fwd)
-                    .show(ui, &mut self.icons)
-                    .clicked()
-                {
-                    commands.push(Command::Forward);
-                }
-                if IconButton::new("arrow-up", "Parent folder (Alt+Up)")
-                    .enabled(can_up)
-                    .show(ui, &mut self.icons)
-                    .clicked()
-                {
-                    commands.push(Command::Up);
-                }
+            for id in left {
+                self.toolbar_item(ui, id, false, (can_back, can_fwd, can_up), commands);
             }
-            ui.add_space(4.0);
-            let can_create = self.current_dir().is_some();
-            let new_button = Button::new("New")
-                .variant(ButtonVariant::Secondary)
-                .enabled(can_create)
-                .show(ui);
-            egui::Popup::menu(&new_button).show(|ui| {
-                ui.set_min_width(150.0);
-                if ui.button("New Folder…").clicked() {
-                    commands.push(Command::NewFolder);
-                }
-                if ui.button("New File…").clicked() {
-                    commands.push(Command::NewFile);
-                }
-            });
             ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let in_folder = self.current_dir().is_some();
-                let my_pc = self.tab().location == Location::MyPc;
-                let preview = self.settings.show_preview;
-                if tb.previewer
-                    && IconButton::new("panel-right", "Previewer (Space)")
-                        .active(preview)
-                        .enabled(!my_pc || self.selected_device.is_some())
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                {
-                    commands.push(Command::TogglePreview);
-                }
-                if tb.terminal
-                    && IconButton::new("terminal", "Open in terminal (F4)")
-                        .enabled(in_folder)
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                {
-                    commands.push(Command::OpenInTerminal(None));
-                }
-                if tb.new_folder
-                    && IconButton::new("folder-plus", "New folder (Ctrl+Shift+N)")
-                        .enabled(in_folder)
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                {
-                    commands.push(Command::NewFolder);
-                }
-                for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
-                    if IconButton::new(&icon, &title)
-                        .enabled(in_folder)
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                    {
-                        commands.push(Command::RunPluginAction { plugin, action });
-                    }
-                }
-                let view = self.tab().view;
-                for (mode, icon, tip) in tb
-                    .view_switcher
-                    .then_some([
-                        (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
-                        (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
-                        (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
-                        (ViewMode::List, "list", "List (Ctrl+1)"),
-                    ])
-                    .into_iter()
-                    .flatten()
-                {
-                    if IconButton::new(icon, tip)
-                        .active(view == mode)
-                        .enabled(!my_pc)
-                        .show(ui, &mut self.icons)
-                        .clicked()
-                    {
-                        commands.push(Command::SetView(mode));
-                    }
+                for id in right.iter().skip(1).rev() {
+                    self.toolbar_item(ui, id, true, (can_back, can_fwd, can_up), commands);
                 }
                 ui.add_space(6.0);
-                if tb.filter {
-                    self.filter_field(ui, in_folder);
-                    ui.add_space(6.0);
-                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
             });
         });
+    }
+
+    fn toolbar_menu(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let mut set = None;
+        for (id, name, shown) in self.settings.toolbar_items() {
+            let mut value = shown;
+            if id != "path" && ui.checkbox(&mut value, name).changed() {
+                set = Some((id, value));
+            }
+        }
+        if let Some((id, value)) = set {
+            self.settings.set_toolbar_item(id, value);
+            self.save_settings();
+        }
+        ui.separator();
+        if ui.button("Customize Toolbar…").clicked() {
+            commands.push(Command::CustomizeToolbar);
+            ui.close();
+        }
+    }
+
+    /// One toolbar item. `rtl`: it is being laid out from the right.
+    fn toolbar_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        rtl: bool,
+        (can_back, can_fwd, can_up): (bool, bool, bool),
+        commands: &mut Vec<Command>,
+    ) {
+        let in_folder = self.current_dir().is_some();
+        let my_pc = self.tab().location == Location::MyPc;
+        let mut button =
+            |app: &mut Self, ui: &mut egui::Ui, icon: &str, tip: &str, enabled: bool, active: bool, command| {
+                if IconButton::new(icon, tip)
+                    .enabled(enabled)
+                    .active(active)
+                    .show(ui, &mut app.icons)
+                    .clicked()
+                {
+                    commands.push(command);
+                }
+            };
+        match id {
+            "navigation" => {
+                let mut all = [
+                    ("chevron-left", "Back (Alt+Left)", can_back, Command::Back),
+                    ("chevron-right", "Forward (Alt+Right)", can_fwd, Command::Forward),
+                    ("arrow-up", "Parent folder (Alt+Up)", can_up, Command::Up),
+                ];
+                if rtl {
+                    all.reverse();
+                }
+                for (icon, tip, enabled, command) in all {
+                    button(self, ui, icon, tip, enabled, false, command);
+                }
+            }
+            "home" => button(self, ui, "house", "Home folder (Alt+Home)", true, false, Command::Home),
+            "refresh" => button(
+                self,
+                ui,
+                "refresh-cw",
+                "Refresh (Ctrl+R)",
+                true,
+                false,
+                Command::Refresh,
+            ),
+            "undo" => {
+                let last = self.journal.undo.last().map(ferret_core::undo::Step::describe);
+                let tip = last
+                    .as_ref()
+                    .map_or_else(|| "Nothing to undo".to_owned(), |l| format!("Undo: {l} (Ctrl+Z)"));
+                button(self, ui, "undo-2", &tip, last.is_some(), false, Command::Undo);
+            }
+            "hidden" => {
+                let on = self.settings.show_hidden;
+                button(
+                    self,
+                    ui,
+                    "eye",
+                    "Show hidden files (Ctrl+H)",
+                    true,
+                    on,
+                    Command::ToggleHidden,
+                );
+            }
+            "split" => {
+                let on = self.other.is_some();
+                button(
+                    self,
+                    ui,
+                    "columns-2",
+                    "Split into two folders (F3)",
+                    true,
+                    on,
+                    Command::ToggleSplit,
+                );
+            }
+            "new_folder" => button(
+                self,
+                ui,
+                "folder-plus",
+                "New folder (Ctrl+Shift+N)",
+                in_folder,
+                false,
+                Command::NewFolder,
+            ),
+            "terminal" => button(
+                self,
+                ui,
+                "terminal",
+                "Open in terminal (F4)",
+                in_folder,
+                false,
+                Command::OpenInTerminal(None),
+            ),
+            "previewer" => {
+                let on = self.settings.show_preview;
+                let enabled = !my_pc || self.selected_device.is_some();
+                button(
+                    self,
+                    ui,
+                    "panel-right",
+                    "Previewer (Space)",
+                    enabled,
+                    on,
+                    Command::TogglePreview,
+                );
+            }
+            "plugins" => {
+                for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
+                    button(
+                        self,
+                        ui,
+                        &icon,
+                        &title,
+                        in_folder,
+                        false,
+                        Command::RunPluginAction { plugin, action },
+                    );
+                }
+            }
+            "view_switcher" => {
+                let view = self.tab().view;
+                let mut all = [
+                    (ViewMode::List, "list", "List (Ctrl+1)"),
+                    (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
+                    (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
+                    (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
+                ];
+                if rtl {
+                    all.reverse();
+                }
+                for (mode, icon, tip) in all {
+                    button(self, ui, icon, tip, !my_pc, view == mode, Command::SetView(mode));
+                }
+            }
+            "filter" => {
+                ui.add_space(6.0);
+                self.filter_field(ui, in_folder);
+            }
+            "new" => {
+                let new_button = Button::new("New")
+                    .variant(ButtonVariant::Secondary)
+                    .enabled(in_folder)
+                    .show(ui);
+                egui::Popup::menu(&new_button).show(|ui| {
+                    ui.set_min_width(150.0);
+                    if ui.button("New Folder…").clicked() {
+                        commands.push(Command::NewFolder);
+                    }
+                    if ui.button("New File…").clicked() {
+                        commands.push(Command::NewFile);
+                    }
+                });
+            }
+            _ => {}
+        }
     }
 
     /// Typing filters this folder; Enter searches recursively below it.
@@ -601,7 +704,9 @@ impl App {
                                     commands.push(Command::Go(Location::Dir(path.clone())));
                                 }
                             }
+                            // The root is itself a "/".
                             if !last
+                                && path.parent().is_some()
                                 && let Some(to) = self.crumb_menu(ui, &path, paths.get(i + 1).map(PathBuf::as_path))
                             {
                                 navigated = true;
@@ -710,6 +815,36 @@ impl App {
                 commands.push(Command::SortBy(k));
             }
         }
+        ui.interact(rect, ui.scope_id().with("ferret-header-menu"), Sense::hover());
+        if ui.rect_contains_pointer(rect) && ui.input(|i| i.pointer.secondary_clicked()) {
+            egui::Popup::open_id(ui.ctx(), ui.scope_id().with("ferret-header-popup"));
+        }
+        let menu = Menu::new()
+            .toggle(
+                "arrow-up-down",
+                "Keep Own Order and Columns Here",
+                "",
+                self.has_own_order(),
+                Command::ToggleFolderSort,
+            )
+            .toggle(
+                "folder",
+                "Folders First",
+                "",
+                self.settings.folders_first,
+                Command::ToggleFoldersFirst,
+            )
+            .separator()
+            .item("rotate-ccw", "Reset Column Widths", "", Command::ResetColumns);
+        egui::Popup::new(
+            ui.scope_id().with("ferret-header-popup"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .open_memory(None)
+        .show(|ui| commands.extend(menu.show(ui, &mut self.icons)));
         // The column dividers: a line each, draggable.
         let defaults = ferret_core::settings::DEFAULT_LIST_COLUMNS;
         for (i, x) in [cols.name_end, cols.size_end].into_iter().enumerate() {
@@ -930,7 +1065,12 @@ impl App {
             let name = entry.name.clone();
             // On the right of the name: how it compares with the other pane, or the
             // folder a search result is in.
-            let note = match self.compared.as_ref().and_then(|c| c.marks.get(&entry.path)) {
+            let note = match self
+                .compared
+                .as_ref()
+                .filter(|_| self.other.is_some())
+                .and_then(|c| c.marks.get(&entry.path))
+            {
                 Some(diff) => crate::panes::mark_look(*diff, &t).map(|(text, color)| (text.to_owned(), color)),
                 None => self.result_folder(&entry.path).map(|f| (f, t.text_muted)),
             };

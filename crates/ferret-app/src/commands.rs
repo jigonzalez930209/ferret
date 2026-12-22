@@ -167,6 +167,31 @@ pub enum Command {
     OpenMarketplace,
     Settings,
     CheckUpdates,
+    CustomizeToolbar,
+    ToggleFoldersFirst,
+    ResetColumns,
+    /// Folds or unfolds a sidebar section.
+    ToggleSection(&'static str),
+    MoveSection {
+        id: &'static str,
+        delta: i32,
+    },
+    /// Shows or hides a sidebar section or a part of the status bar.
+    ToggleSidebarSection(&'static str),
+    ToggleStatusItem(&'static str),
+    /// Chooses the icon and color of a folder of the sidebar.
+    PlaceIcon(PathBuf),
+    ApplyWorkspace(Box<ferret_core::settings::Workspace>),
+    SaveWorkspace,
+    Welcome,
+    Guide,
+    WhatsNew,
+    Feedback,
+    Diagnostics,
+    ExportSettings,
+    ImportSettings,
+    ExportKeys,
+    ImportKeys,
     /// Every shortcut on one screen (`?`).
     CheatSheet,
     About,
@@ -592,6 +617,83 @@ pub fn triggers(pattern: Modifiers, pressed: Modifiers) -> bool {
 /// The other binding that `(mods, key)` would clash with in a scope that can clash with
 /// `id` (the global scope clashes with everything): the same key, and either chord
 /// would also fire the other one.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct KeysFile {
+    keybindings: BTreeMap<String, String>,
+}
+
+pub fn keys_to_file(keys: &BTreeMap<String, String>, path: &std::path::Path) -> std::io::Result<()> {
+    let file = KeysFile {
+        keybindings: keys.clone(),
+    };
+    let text = toml::to_string_pretty(&file).map_err(std::io::Error::other)?;
+    ferret_core::settings::write_atomic(path, text.as_bytes())
+}
+
+/// The shortcuts of a file, and the entries that mean nothing to this version.
+pub fn keys_from_file(path: &std::path::Path) -> Result<(BTreeMap<String, String>, Vec<String>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let file: KeysFile = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+    let known = bindings();
+    let (good, bad): (BTreeMap<_, _>, BTreeMap<_, _>) = file
+        .keybindings
+        .into_iter()
+        .partition(|(id, keys)| known.iter().any(|b| !b.alias && b.id == id) && parse_shortcut(keys).is_some());
+    Ok((good, bad.into_keys().collect()))
+}
+
+/// Shortcuts and typing habits of other file managers: name, what it changes, typing,
+/// Backspace goes back, rebound keys.
+#[allow(clippy::type_complexity)]
+pub fn keymap_presets() -> [(
+    &'static str,
+    &'static str,
+    ferret_core::settings::Typing,
+    bool,
+    &'static [(&'static str, &'static str)],
+); 4] {
+    use ferret_core::settings::Typing;
+    [
+        ("Ferret", "The default shortcuts.", Typing::Select, false, &[]),
+        (
+            "Windows Explorer",
+            "F5 refreshes, F7 copies to a folder, Alt+D edits the path, Alt+P shows the previewer, Backspace goes back.",
+            Typing::Select,
+            true,
+            &[
+                ("refresh", "F5"),
+                ("copy_to", "F7"),
+                ("compare", "Ctrl+Alt+D"),
+                ("edit_path", "Alt+D"),
+                ("preview", "Alt+P"),
+            ],
+        ),
+        (
+            "macOS Finder",
+            "Enter renames, Ctrl/⌘ with ↓ opens and with ↑ goes up, with Backspace moves to the trash.",
+            Typing::Select,
+            false,
+            &[
+                ("rename", "Enter"),
+                ("open", "Ctrl+Down"),
+                ("up", "Ctrl+Up"),
+                ("trash", "Ctrl+Backspace"),
+                ("details", "Ctrl+I"),
+                ("edit_path", "Ctrl+Shift+G"),
+                ("hidden", "Ctrl+Shift+Period"),
+            ],
+        ),
+        (
+            "Vim",
+            "h j k l move, gg and G jump to the ends, / searches, yy dd pp copy, cut and paste.",
+            Typing::Vim,
+            false,
+            &[],
+        ),
+    ]
+}
+
 pub fn conflict(id: &str, mods: Modifiers, key: Key, overrides: &BTreeMap<String, String>) -> Option<Binding> {
     let all = bindings();
     // The order keys are tried in: global bindings first, then the list's.
@@ -662,6 +764,20 @@ pub fn list_keymap_with(overrides: &BTreeMap<String, String>) -> Keymap<Command>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keymap_presets_have_no_conflicts() {
+        for (name, _, _, _, keys) in keymap_presets() {
+            let map: BTreeMap<String, String> = keys.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
+            for (id, keys) in &map {
+                let (mods, key) = parse_shortcut(keys).unwrap_or_else(|| panic!("{name}: {keys}"));
+                assert!(bindings().iter().any(|b| b.id == id), "{name}: {id}");
+                if let Some(other) = conflict(id, mods, key, &map) {
+                    panic!("{name}: {id} and {}", other.id);
+                }
+            }
+        }
+    }
 
     #[test]
     fn shortcut_text_round_trips() {

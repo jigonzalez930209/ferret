@@ -44,6 +44,28 @@ fn vim_chords() -> Vec<(&'static str, &'static str, Command)> {
     ]
 }
 
+/// What the shortcut sheet lists: keys and name.
+pub fn sheet(vim: bool) -> Vec<(String, &'static str)> {
+    let mut all: Vec<(String, &'static str)> = Vec::new();
+    if vim {
+        for (keys, name) in [
+            ("h / l", "Parent folder / open"),
+            ("j / k", "Down / up"),
+            ("gg / G", "First / last"),
+            ("/", "Search"),
+            ("u", "Undo"),
+        ] {
+            all.push((keys.to_owned(), name));
+        }
+    }
+    let spaced = |keys: &str| keys.chars().map(String::from).collect::<Vec<_>>().join(" ");
+    all.extend(chords().iter().map(|(k, name, _)| (spaced(k), *name)));
+    if vim {
+        all.extend(vim_chords().iter().map(|(k, name, _)| (spaced(k), *name)));
+    }
+    all
+}
+
 impl App {
     /// Handles the text typed this frame; true when it was used.
     pub(crate) fn typing(&mut self, ctx: &egui::Context) -> bool {

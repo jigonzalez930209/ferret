@@ -7,10 +7,12 @@ use ferret_core::props::HashAlgo;
 use ferret_core::settings::{ConflictPolicy, TEXT_SIZES, UI_SCALES, ViewMode};
 
 use crate::app::{App, SettingsPage};
+use crate::preferences::{heading, spotlight};
 use crate::themes;
 
-const PAGES: [(SettingsPage, &str, &str); 5] = [
+const PAGES: [(SettingsPage, &str, &str); 6] = [
     (SettingsPage::Appearance, "palette", "Themes & Mode"),
+    (SettingsPage::Behavior, "mouse-pointer-click", "Behavior"),
     (SettingsPage::Plugins, "puzzle", "Plugins"),
     (SettingsPage::Shortcuts, "keyboard", "Shortcuts"),
     (SettingsPage::Copy, "zap", "Copy Engine"),
@@ -90,7 +92,7 @@ fn paint_truncated_title(ui: &mut egui::Ui, text: &str, max_width: f32, color: C
 
 /// Labelled switches in as many columns as fit. A narrow pane uses one column
 /// and the label wraps, so nothing runs off the side of the dialog.
-fn switch_grid(ui: &mut egui::Ui, items: &mut [(&mut bool, &str)]) -> bool {
+pub(crate) fn switch_grid(ui: &mut egui::Ui, items: &mut [(&mut bool, &str)]) -> bool {
     if items.is_empty() {
         return false;
     }
@@ -127,6 +129,7 @@ fn switch_grid(ui: &mut egui::Ui, items: &mut [(&mut bool, &str)]) -> bool {
 /// The 36 pt switch plus a label that wraps inside whatever width is left.
 fn labelled_switch(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
     let mut changed = crisol::switch(ui, value, label);
+    let from = ui.min_rect();
     let rest = ui.available_width().max(24.0);
     ui.scope(|ui| {
         ui.set_max_width(rest);
@@ -135,6 +138,7 @@ fn labelled_switch(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
                 .wrap_mode(egui::TextWrapMode::Wrap)
                 .sense(Sense::click()),
         );
+        spotlight(ui, &response.clone().with_new_rect(response.rect.union(from)), label);
         if response.clicked() {
             *value = !*value;
             changed = true;
@@ -172,8 +176,11 @@ impl App {
                     ui.vertical(|ui| {
                         let content = ui.available_width();
                         ui.set_min_height(440.0);
+                        if self.settings_search(ui) {
+                            return;
+                        }
                         egui::ScrollArea::vertical()
-                            .max_height(520.0)
+                            .max_height(490.0)
                             .max_width(content)
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
@@ -186,6 +193,7 @@ impl App {
                                     SettingsPage::Plugins => self.page_plugins(ui),
                                     SettingsPage::Shortcuts => self.page_shortcuts(ui),
                                     SettingsPage::Copy => self.page_copy(ui),
+                                    SettingsPage::Behavior => self.page_behavior(ui),
                                     SettingsPage::General => self.page_general(ui),
                                 }
                             });
@@ -219,7 +227,7 @@ impl App {
             self.save_settings();
         }
         ui.add_space(8.0);
-        Label::new("Built-in themes").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Built-in themes");
         let custom_active = self.settings.theme.strip_prefix("custom:").map(str::to_owned);
         ui.horizontal_wrapped(|ui| {
             for id in ThemeId::ALL {
@@ -229,76 +237,12 @@ impl App {
                 }
             }
         });
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            Label::new("Custom themes").size(Size::Sm).tone(Tone::Muted).show(ui);
-            if let Some(dir) = self.themes_dir()
-                && Button::new("Open themes folder")
-                    .size(Size::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
-                    .clicked()
-            {
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = open::that_detached(&dir);
-            }
-        });
-        ui.label(
-            RichText::new("Drop a .toml theme in the themes folder; it is loaded without restarting.")
-                .size(crate::fonts::size(ui.ctx(), 11.5))
-                .color(t.text_muted),
-        );
-        let customs = self.custom_themes.clone();
-        ui.horizontal_wrapped(|ui| {
-            for theme in &customs {
-                let active = custom_active.as_deref() == Some(theme.id.as_str());
-                let family = if theme.file.dark {
-                    "Custom · Dark"
-                } else {
-                    "Custom · Light"
-                };
-                if theme_card(ui, &themes::to_crisol(theme), &theme.file.name, family, active) {
-                    self.set_custom_theme(&ctx, &theme.id);
-                }
-            }
-        });
-        for e in &self.theme_errors {
-            ui.label(
-                RichText::new(e)
-                    .color(t.danger)
-                    .size(crate::fonts::size(ui.ctx(), 11.5)),
-            );
+        let all = self.settings.advanced_settings || custom_active.is_some();
+        if all {
+            self.custom_themes_section(ui, custom_active.as_deref());
         }
         ui.add_space(8.0);
-        self.theme_editor_ui(ui);
-        ui.add_space(8.0);
-        Label::new("Shape and depth").size(Size::Sm).tone(Tone::Muted).show(ui);
-        ui.horizontal_wrapped(|ui| {
-            let corners = [
-                ("sharp".to_owned(), "Sharp".to_owned()),
-                ("rounded".to_owned(), "Rounded".to_owned()),
-                ("pill".to_owned(), "Pill".to_owned()),
-            ];
-            let labels: Vec<(usize, String)> = corners.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
-            let mut index = corners
-                .iter()
-                .position(|(k, _)| *k == self.settings.corner_style)
-                .unwrap_or(1);
-            if Select::new("Corners", &mut index, &labels).width(140.0).show(ui) {
-                self.settings.corner_style = corners.get(index).map(|c| c.0.clone()).unwrap_or_default();
-                self.apply_appearance(&ctx);
-                self.save_settings();
-            }
-        });
-        if switch_grid(ui, &mut [(&mut self.settings.flat_shadows, "Flat (no shadows)")]) {
-            self.apply_appearance(&ctx);
-            self.save_settings();
-        }
-        ui.add_space(8.0);
-        Label::new("Accent and density")
-            .size(Size::Sm)
-            .tone(Tone::Muted)
-            .show(ui);
+        heading(ui, "Accent and density");
         ui.horizontal_wrapped(|ui| {
             let accents: [(Option<&str>, &str); 6] = [
                 (None, "Theme"),
@@ -343,7 +287,7 @@ impl App {
             }
         });
         ui.add_space(8.0);
-        Label::new("Size").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Size");
         ui.horizontal_wrapped(|ui| {
             if let Some(percent) = percent_select(ui, "Text size", &TEXT_SIZES, self.settings.text_size) {
                 self.set_text_size(&ctx, percent);
@@ -360,6 +304,76 @@ impl App {
             .color(t.text_muted)
             .size(crate::fonts::size(ui.ctx(), 11.5)),
         );
+    }
+
+    fn custom_themes_section(&mut self, ui: &mut egui::Ui, custom_active: Option<&str>) {
+        let ctx = ui.ctx().clone();
+        let t = theme::current(&ctx);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            heading(ui, "Custom themes");
+            if let Some(dir) = self.themes_dir()
+                && Button::new("Open themes folder")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+            {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open::that_detached(&dir);
+            }
+        });
+        ui.label(
+            RichText::new("Drop a .toml theme in the themes folder; it is loaded without restarting.")
+                .size(crate::fonts::size(ui.ctx(), 11.5))
+                .color(t.text_muted),
+        );
+        let customs = self.custom_themes.clone();
+        ui.horizontal_wrapped(|ui| {
+            for theme in &customs {
+                let active = custom_active == Some(theme.id.as_str());
+                let family = if theme.file.dark {
+                    "Custom · Dark"
+                } else {
+                    "Custom · Light"
+                };
+                if theme_card(ui, &themes::to_crisol(theme), &theme.file.name, family, active) {
+                    self.set_custom_theme(&ctx, &theme.id);
+                }
+            }
+        });
+        for e in &self.theme_errors {
+            ui.label(
+                RichText::new(e)
+                    .color(t.danger)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
+            );
+        }
+        ui.add_space(8.0);
+        self.theme_editor_ui(ui);
+        ui.add_space(8.0);
+        heading(ui, "Shape and depth");
+        ui.horizontal_wrapped(|ui| {
+            let corners = [
+                ("sharp".to_owned(), "Sharp".to_owned()),
+                ("rounded".to_owned(), "Rounded".to_owned()),
+                ("pill".to_owned(), "Pill".to_owned()),
+            ];
+            let labels: Vec<(usize, String)> = corners.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
+            let mut index = corners
+                .iter()
+                .position(|(k, _)| *k == self.settings.corner_style)
+                .unwrap_or(1);
+            if select_found(ui, "Corners", &mut index, &labels) {
+                self.settings.corner_style = corners.get(index).map(|c| c.0.clone()).unwrap_or_default();
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+        });
+        if switch_grid(ui, &mut [(&mut self.settings.flat_shadows, "Flat (no shadows)")]) {
+            self.apply_appearance(&ctx);
+            self.save_settings();
+        }
     }
 
     fn page_plugins(&mut self, ui: &mut egui::Ui) {
@@ -903,21 +917,8 @@ impl App {
     /// Toolbar buttons, status bar segments and sidebar sections to show.
     fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        Label::new("Toolbar").size(Size::Sm).tone(Tone::Muted).show(ui);
-        let tb = &mut self.settings.toolbar;
-        changed |= switch_grid(
-            ui,
-            &mut [
-                (&mut tb.navigation, "Back / Forward / Up"),
-                (&mut tb.filter, "Filter"),
-                (&mut tb.view_switcher, "View switcher"),
-                (&mut tb.previewer, "Previewer"),
-                (&mut tb.terminal, "Terminal"),
-                (&mut tb.new_folder, "New folder"),
-            ],
-        );
-        ui.add_space(6.0);
-        Label::new("Status bar").size(Size::Sm).tone(Tone::Muted).show(ui);
+        changed |= self.toolbar_editor(ui);
+        heading(ui, "Status bar");
         let sb = &mut self.settings.status_bar;
         changed |= switch_grid(
             ui,
@@ -931,9 +932,16 @@ impl App {
             ],
         );
         ui.add_space(6.0);
-        Label::new("Sidebar sections").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Sidebar sections");
         let sec = &mut self.settings.sidebar_sections;
-        changed |= switch_grid(ui, &mut [(&mut sec.starred, "Starred"), (&mut sec.devices, "Devices")]);
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut sec.starred, "Starred"),
+                (&mut sec.devices, "Devices"),
+                (&mut sec.frequent, "Frequent folders"),
+            ],
+        );
         if Button::new("Reset layout")
             .size(Size::Sm)
             .variant(ButtonVariant::Ghost)
@@ -941,6 +949,10 @@ impl App {
             .clicked()
         {
             self.settings.toolbar = Default::default();
+            self.settings.toolbar_order.clear();
+            self.settings.toolbar_extra.clear();
+            self.settings.section_order.clear();
+            self.settings.collapsed_sections.clear();
             self.settings.status_bar = Default::default();
             self.settings.sidebar_sections = Default::default();
             changed = true;
@@ -955,7 +967,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let id = egui::Id::unique("preset-pending");
         let pending: Option<usize> = ctx.data(|d| d.get_temp(id));
-        Label::new("Behavior preset").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Behavior preset");
         ui.horizontal_wrapped(|ui| {
             for (i, preset) in Preset::ALL.iter().enumerate() {
                 if Button::new(preset.label())
@@ -1007,27 +1019,38 @@ impl App {
         Label::new("General").strong().show(ui);
         ui.add_space(6.0);
         self.presets_section(ui);
-        let mut changed = self.layout_section(ui);
+        let all = self.settings.advanced_settings;
+        let mut changed = false;
+        if all {
+            changed |= self.layout_section(ui);
+            self.layouts_section(ui);
+        }
         let mut hidden = self.settings.show_hidden;
         if switch_grid(ui, &mut [(&mut hidden, "Show hidden files")]) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
-        changed |= switch_grid(
-            ui,
-            &mut [
-                (&mut self.settings.list_zebra, "Alternate row shading in List view"),
-                (&mut self.settings.list_dividers, "Row dividers in List view"),
-                (&mut self.settings.show_preview, "Show the previewer"),
-            ],
-        );
+        changed |= switch_grid(ui, &mut [(&mut self.settings.show_preview, "Show the previewer")]);
+        if all {
+            changed |= switch_grid(
+                ui,
+                &mut [
+                    (&mut self.settings.list_zebra, "Alternate row shading in List view"),
+                    (&mut self.settings.list_dividers, "Row dividers in List view"),
+                ],
+            );
+        }
         let views = [
             (ViewMode::List, "List".to_owned()),
             (ViewMode::Grid, "Grid".to_owned()),
             (ViewMode::Columns, "Columns".to_owned()),
         ];
-        changed |= Select::new("Default view", &mut self.settings.view, &views)
-            .width(200.0)
-            .show(ui);
+        let view = ui.scope(|ui| {
+            Select::new("Default view", &mut self.settings.view, &views)
+                .width(200.0)
+                .show(ui)
+        });
+        spotlight(ui, &view.response, "Default view");
+        changed |= view.inner;
         ui.horizontal(|ui| {
             ui.label(format!(
                 "{} folders remember their own view.",
@@ -1043,13 +1066,15 @@ impl App {
                 changed = true;
             }
         });
-        changed |= self.media_section(ui);
-        changed |= self.usage_section(ui);
+        if all {
+            changed |= self.media_section(ui);
+            changed |= self.usage_section(ui);
+        }
         if let Some(path) = self.config_dir.as_ref().map(|d| d.join("settings.toml")) {
             ui.label(RichText::new(path.display().to_string()).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
         ui.add_space(10.0);
-        Label::new("Updates").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Updates");
         changed |= switch_grid(
             ui,
             &mut [
@@ -1068,6 +1093,7 @@ impl App {
         {
             self.check_for_updates();
         }
+        self.transfer_section(ui);
         if changed {
             self.save_settings();
         }
@@ -1080,7 +1106,7 @@ impl App {
         let t = theme::current(ui.ctx());
         let mut changed = false;
         ui.add_space(10.0);
-        Label::new("Disk usage").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Disk usage");
         changed |= switch_grid(
             ui,
             &mut [(
@@ -1152,7 +1178,7 @@ impl App {
         let t = theme::current(ui.ctx());
         let mut changed = false;
         ui.add_space(10.0);
-        Label::new("Pictures & video").size(Size::Sm).tone(Tone::Muted).show(ui);
+        heading(ui, "Pictures & video");
         if switch_grid(
             ui,
             &mut [(&mut self.settings.gallery, "Gallery: large thumbnails in Grid view")],
@@ -1224,7 +1250,51 @@ impl App {
     fn page_shortcuts(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
         let ctx = ui.ctx().clone();
-        Label::new("Keyboard Shortcuts").strong().show(ui);
+        let title = Label::new("Keyboard Shortcuts").strong().show(ui);
+        spotlight(ui, &title, "Keyboard Shortcuts");
+        ui.add_space(6.0);
+        heading(ui, "Shortcut style");
+        ui.horizontal_wrapped(|ui| {
+            for (name, blurb, typing, back, keys) in crate::commands::keymap_presets() {
+                let mine = &self.settings;
+                let on = mine.typing == typing
+                    && mine.backspace_back == back
+                    && mine.keybindings.len() == keys.len()
+                    && keys
+                        .iter()
+                        .all(|(id, k)| mine.keybindings.get(*id).is_some_and(|m| m == k));
+                let button = Button::new(name)
+                    .size(Size::Sm)
+                    .variant(if on {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    })
+                    .show(ui)
+                    .on_hover_text(blurb);
+                if button.clicked() {
+                    self.settings.typing = typing;
+                    self.settings.backspace_back = back;
+                    self.settings.keybindings = keys.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
+                    self.rebuild_keymaps();
+                    self.save_settings();
+                }
+            }
+            for (label, command) in [
+                ("Export…", crate::commands::Command::ExportKeys),
+                ("Import…", crate::commands::Command::ImportKeys),
+            ] {
+                if Button::new(label)
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.settings_open = false;
+                    self.handle(&ctx, command);
+                }
+            }
+        });
         ui.add_space(6.0);
         let search_id = egui::Id::unique("shortcut-search");
         let capture_id = egui::Id::unique("shortcut-capture");
@@ -1391,8 +1461,15 @@ fn percent_select(ui: &mut egui::Ui, label: &str, offered: &[u16], current: u16)
         })
         .collect();
     let mut index = values.iter().position(|v| *v == current).unwrap_or(0);
-    if Select::new(label, &mut index, &labels).width(150.0).show(ui) {
+    if select_found(ui, label, &mut index, &labels) {
         return values.get(index).copied();
     }
     None
+}
+
+/// A select the settings search can go to.
+fn select_found(ui: &mut egui::Ui, label: &str, index: &mut usize, labels: &[(usize, String)]) -> bool {
+    let r = ui.scope(|ui| Select::new(label, index, labels).width(150.0).show(ui));
+    spotlight(ui, &r.response, label);
+    r.inner
 }
