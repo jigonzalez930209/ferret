@@ -203,14 +203,25 @@ fn the_window_speaks_spanish() {
         shoot(&mut h, name);
     }
     h.state_mut().settings_open = false;
-    h.state_mut().guide_open = Some(ferret_app::help::Guide {
-        query: "carpeta personal".into(),
-        page: Some(3),
-    });
+    h.state_mut().guide_open = Some(ferret_app::help::Guide::at(Some(3)));
+    h.state_mut().guide_open.as_mut().unwrap().query = "carpeta personal".into();
     settle(&mut h);
     assert!(h.query_by_label_contains("Navegación, pestañas e historial").is_some());
     shoot(&mut h, "guide");
+    h.state_mut().guide_open = Some(ferret_app::help::Guide::default());
+    settle(&mut h);
+    assert!(h.query_by_label("¿Adónde quieres ir?").is_some());
+    shoot(&mut h, "map");
+    for page in [2, 5, 6, 11] {
+        h.state_mut().guide_open.as_mut().unwrap().page = Some(page);
+        settle(&mut h);
+        shoot(&mut h, &format!("guide{page}"));
+    }
     h.state_mut().guide_open = None;
+    h.state_mut().handle(&ctx, Command::CheatSheet);
+    settle(&mut h);
+    shoot(&mut h, "keys");
+    h.state_mut().cheat_sheet_open = false;
     h.state_mut().palette_open = true;
     settle(&mut h);
     shoot(&mut h, "palette");

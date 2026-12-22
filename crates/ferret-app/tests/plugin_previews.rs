@@ -35,9 +35,21 @@ print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": out}))
 "#;
 
 fn settle(h: &mut Harness<'_, App>) {
-    for _ in 0..50 {
+    let steps = |h: &mut Harness<'_, App>| {
+        for _ in 0..50 {
+            h.step();
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    };
+    steps(h);
+    // Starting Python can take seconds on a busy computer. The app gives it 10.
+    let start = std::time::Instant::now();
+    while h.state().preview.loading() && start.elapsed() < Duration::from_secs(15) {
         h.step();
         std::thread::sleep(Duration::from_millis(8));
+    }
+    if start.elapsed() > Duration::from_millis(8) {
+        steps(h);
     }
 }
 

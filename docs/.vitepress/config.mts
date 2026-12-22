@@ -29,6 +29,7 @@ export default defineConfig({
             items: [
               { text: 'Primeros pasos', link: '/es/guide/first-steps' },
               { text: 'La ventana de un vistazo', link: '/es/guide/interface' },
+              { text: 'Complementos', link: '/es/guide/plugins' },
             ],
           },
           {
@@ -72,6 +73,7 @@ export default defineConfig({
           { text: 'Installation', link: '/guide/installation' },
           { text: 'First steps', link: '/guide/first-steps' },
           { text: 'The window at a glance', link: '/guide/interface' },
+          { text: 'Plugins', link: '/guide/plugins' },
         ],
       },
       {

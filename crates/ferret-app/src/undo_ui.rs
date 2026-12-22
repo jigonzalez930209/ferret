@@ -13,6 +13,7 @@ use ferret_core::worker;
 use crate::app::App;
 use crate::button::Button;
 use crate::commands::Command;
+use crate::sheet::{self, Sheet, footer, note};
 
 /// A step taken back (or done again) on a worker.
 pub struct Undone {
@@ -25,6 +26,42 @@ pub fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// A step as a stop of the line of the history. The undone ones are hollow.
+fn history_row(app: &mut App, ui: &mut egui::Ui, step: &Step, undone: bool, next: bool, line: (bool, bool)) {
+    let t = theme::current(ui.ctx());
+    let s = sheet::scale(ui.ctx());
+    let (icon, color) = match step {
+        Step::Rename { .. } => ("pencil", t.accent),
+        Step::Move { .. } => ("folder-input", t.done),
+        Step::Copy { .. } => ("copy", t.success),
+        Step::Create { .. } => ("plus", t.success),
+        Step::Trash { .. } => ("trash-2", t.danger),
+        Step::Label { .. } => ("tag", t.warning),
+    };
+    let color = if undone { t.text_muted } else { color };
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(34.0 * s, 36.0 * s), egui::Sense::hover());
+        let c = rect.center();
+        let top = if line.0 { rect.top() } else { c.y };
+        let bottom = if line.1 { rect.bottom() } else { c.y };
+        ui.painter().vline(c.x, top..=bottom, egui::Stroke::new(2.0, t.border));
+        ui.painter().circle_filled(c, 12.0 * s, t.surface);
+        ui.painter()
+            .circle_filled(c, 12.0 * s, sheet::tint(color, if undone { 0.0 } else { 0.2 }));
+        ui.painter().circle_stroke(c, 12.0 * s, egui::Stroke::new(1.5, color));
+        app.icons.paint(ui, icon, c, 13.0 * s, color);
+        let text = if undone {
+            trf!("{describe} (undone)", describe = step.describe())
+        } else {
+            step.describe()
+        };
+        ui.label(RichText::new(text).color(if undone { t.text_muted } else { t.text }));
+        if next {
+            sheet::keycaps(ui, "Ctrl+Z", t.text_muted);
+        }
+    });
 }
 
 impl App {
@@ -159,50 +196,47 @@ impl App {
         let t = theme::current(ctx);
         let mut open = true;
         let (mut undo, mut redo, mut clear) = (false, false, false);
-        Dialog::new("ferret-undo-history", tr("Undo History"), &mut open)
-            .width(460.0)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new(tr(
-                        "Operations are undone from the last one back. Nothing is ever overwritten.",
-                    ))
-                    .color(t.text_muted),
-                );
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical()
-                    .max_height(320.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        for step in &self.journal.redo {
-                            ui.label(
-                                RichText::new(trf!("{describe} (undone)", describe = step.describe()))
-                                    .color(t.text_muted),
-                            );
-                        }
-                        if self.journal.undo.is_empty() {
-                            ui.label(RichText::new(tr("Nothing to undo.")).color(t.text_muted));
-                        }
-                        for step in self.journal.undo.iter().rev() {
-                            ui.label(step.describe());
-                        }
-                    });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
+        let frame = Sheet::new("ferret-undo-history", "history", tr("Undo History"))
+            .subtitle(tr(
+                "Operations are undone from the last one back. Nothing is ever overwritten.",
+            ))
+            .color(t.done)
+            .width(560.0);
+        self.sheet(ctx, frame, &mut open, |app, ui| {
+            if app.journal.undo.is_empty() {
+                note(ui, tr("Nothing to undo."));
+            }
+            egui::ScrollArea::vertical()
+                .max_height(sheet::room(ui.ctx(), 360.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let undone: Vec<_> = app.journal.redo.iter().map(|s| (s.clone(), true)).collect();
+                    let done = app.journal.undo.iter().rev().map(|s| (s.clone(), false));
+                    let all: Vec<_> = undone.into_iter().chain(done).collect();
+                    let next = app.journal.redo.len();
+                    for (n, (step, undone)) in all.iter().enumerate() {
+                        history_row(app, ui, step, *undone, n == next, (n > 0, n + 1 < all.len()));
+                    }
+                });
+            footer(ui, |ui| {
+                clear = Button::new(tr("Clear History"))
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     undo = Button::new(tr("Undo Last"))
-                        .enabled(!self.journal.undo.is_empty())
+                        .enabled(!app.journal.undo.is_empty())
                         .show(ui)
                         .clicked();
                     redo = Button::new(tr("Redo"))
                         .variant(ButtonVariant::Secondary)
-                        .enabled(!self.journal.redo.is_empty())
-                        .show(ui)
-                        .clicked();
-                    clear = Button::new(tr("Clear History"))
-                        .variant(ButtonVariant::Ghost)
+                        .enabled(!app.journal.redo.is_empty())
                         .show(ui)
                         .clicked();
                 });
             });
+        });
         if undo {
             self.undo_last();
         }

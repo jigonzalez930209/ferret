@@ -53,6 +53,8 @@ const MAX_ACTION_SECS: u64 = 600;
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 /// Maximum `plugin.toml` manifest size.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+/// The help of a plugin is a page or two.
+const MAX_HELP_BYTES: u64 = 256 * 1024;
 const MAX_MESSAGE_BYTES: usize = 4 * 1024;
 const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_BLOCK_BYTES: usize = 64 * 1024;
@@ -420,6 +422,22 @@ impl Plugin {
             dir: dir.to_path_buf(),
             policy: sandbox::Policy::default(),
             language: "en".into(),
+        })
+    }
+
+    /// The help that comes with it, in Markdown: `help.es.md` for Spanish, or `help.md`.
+    pub fn help(&self, language: &str) -> Option<String> {
+        let own = language.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let names = own.then(|| format!("help.{language}.md")).into_iter();
+        names.chain(["help.md".to_owned()]).find_map(|name| {
+            let file = self.dir.join(name);
+            // Not a link: it could name any file of the computer.
+            let meta = std::fs::symlink_metadata(&file).ok()?;
+            if !meta.is_file() || meta.len() > MAX_HELP_BYTES {
+                return None;
+            }
+            let text = std::fs::read_to_string(&file).ok()?;
+            (!text.trim().is_empty()).then(|| text.replace("\r\n", "\n"))
         })
     }
 
@@ -991,6 +1009,26 @@ mod tests {
         .unwrap();
         fs::write(dir.join("main.sh"), script).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn help_in_the_language_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = write_plugin(root.path(), "helped", "");
+        let plugin = Plugin::load(&dir).unwrap();
+        assert_eq!(plugin.help("en"), None);
+        fs::write(dir.join("help.md"), "# Help\r\n").unwrap();
+        fs::write(dir.join("help.es.md"), "# Ayuda\n").unwrap();
+        assert_eq!(plugin.help("en").as_deref(), Some("# Help\n"));
+        assert_eq!(plugin.help("es").as_deref(), Some("# Ayuda\n"));
+        assert_eq!(plugin.help("../x").as_deref(), Some("# Help\n"));
+        fs::remove_file(dir.join("help.es.md")).unwrap();
+        fs::write(root.path().join("secret"), "x").unwrap();
+        std::os::unix::fs::symlink(root.path().join("secret"), dir.join("help.es.md")).unwrap();
+        assert_eq!(plugin.help("es").as_deref(), Some("# Help\n"));
+        fs::write(dir.join("help.md"), vec![b'a'; MAX_HELP_BYTES as usize + 1]).unwrap();
+        assert_eq!(plugin.help("en"), None);
     }
 
     #[cfg(unix)]

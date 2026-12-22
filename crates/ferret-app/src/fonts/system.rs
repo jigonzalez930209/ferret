@@ -1,7 +1,7 @@
 //! System font catalog.
 //!
 //! The UI face is the desktop's own sans or mono (Segoe UI, the macOS system
-//! face, fontconfig's sans on Linux, Roboto on Android). Any character that
+//! face, the one in the settings of a Linux desktop, Roboto on Android). Any character that
 //! face does not have is taken from another installed face — CJK, Arabic,
 //! emoji, symbols — and drawn with the same grid-fitting hinting.
 
@@ -137,17 +137,12 @@ fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
 
 impl Inner {
     fn pick_ui(&mut self, mono: bool) -> Option<Arc<Face>> {
-        // Linux already resolved "sans" / "mono" through fontconfig. Everywhere
-        // else the generic names are Arial and Courier New, which are not the UI faces.
-        let mut names: Vec<&str> = Vec::new();
-        if cfg!(all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        )) && let Some(face) = self.by_generic(mono)
-        {
+        // The generic families are the last resort: on Linux they are often FreeSans and
+        // FreeMono, made for paper and uneven on a screen.
+        if let Some(face) = ferret_core::desktop::font(mono).and_then(|name| self.open_described(&name)) {
             return Some(face);
         }
-        names.extend(if mono { monospace_names() } else { proportional_names() });
+        let names = if mono { monospace_names() } else { proportional_names() };
         for name in names {
             if let Some(face) = self.open_named(name) {
                 return Some(face);
@@ -167,6 +162,20 @@ impl Inner {
             ..fontdb::Query::default()
         })?;
         self.open(id)
+    }
+
+    /// `Ubuntu Sans Medium 11`: the family is the longest start that is installed.
+    fn open_described(&mut self, text: &str) -> Option<Arc<Face>> {
+        let mut name = text
+            .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+            .trim_end();
+        while !name.is_empty() {
+            if let Some(face) = self.open_named(name) {
+                return Some(face);
+            }
+            name = name.rsplit_once(' ')?.0.trim_end();
+        }
+        None
     }
 
     fn open_named(&mut self, name: &str) -> Option<Arc<Face>> {
@@ -389,10 +398,13 @@ fn proportional_names() -> &'static [&'static str] {
         &["Roboto", "Noto Sans", "Droid Sans"]
     } else {
         &[
-            "Noto Sans",
-            "DejaVu Sans",
+            "Adwaita Sans",
+            "Inter",
+            "Ubuntu Sans",
             "Ubuntu",
             "Cantarell",
+            "Noto Sans",
+            "DejaVu Sans",
             "Liberation Sans",
             "FreeSans",
         ]
@@ -414,10 +426,12 @@ fn monospace_names() -> &'static [&'static str] {
         &["Droid Sans Mono", "Noto Sans Mono", "Roboto Mono"]
     } else {
         &[
+            "Adwaita Mono",
+            "Ubuntu Sans Mono",
+            "Ubuntu Mono",
             "DejaVu Sans Mono",
             "Noto Sans Mono",
             "Liberation Mono",
-            "Ubuntu Mono",
             "FreeMono",
         ]
     }
@@ -439,6 +453,26 @@ mod tests {
         assert!(!preferred_names('ع').is_empty());
         assert!(!preferred_names('😀').is_empty());
         assert!(preferred_names('A').is_empty(), "the UI face already draws Latin");
+    }
+
+    #[test]
+    fn a_description_finds_its_family() {
+        let catalog = shared();
+        let Some(name) = catalog
+            .families(false)
+            .into_iter()
+            .find(|n| !n.ends_with(char::is_numeric))
+        else {
+            return;
+        };
+        let mut inner = super::lock(&catalog.inner);
+        let face = inner.open_described(&format!("{name} Semi-Bold 10.5")).unwrap();
+        assert!(
+            name.starts_with(&face.family) || face.family.starts_with(&name),
+            "{name} {}",
+            face.family
+        );
+        assert!(inner.open_described("Zzqx 11").is_none());
     }
 
     #[test]

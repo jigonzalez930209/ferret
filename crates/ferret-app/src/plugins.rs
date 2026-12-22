@@ -499,6 +499,10 @@ impl App {
         self.plugins = plugins;
         self.plugin_errors = errors;
         self.apply_plugin_policies();
+        // The open guide shows the help of those there are now.
+        if let Some(guide) = &mut self.guide_open {
+            guide.forget_plugins();
+        }
     }
 
     pub fn refresh_plugin_catalog(&mut self) {

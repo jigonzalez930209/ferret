@@ -36,6 +36,39 @@ pub fn accent() -> Option<[u8; 3]> {
     }
 }
 
+/// The fonts of the interface and of code in the settings of a Linux desktop, as written there:
+/// `Ubuntu Sans 11`. The other systems have theirs by name.
+pub fn font(mono: bool) -> Option<String> {
+    if cfg!(any(windows, target_os = "macos")) {
+        return None;
+    }
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if desktop.to_uppercase().contains("KDE") {
+        let file = dirs::config_dir()?.join("kdeglobals");
+        // Without the line, the one that Plasma comes with.
+        let own = std::fs::read_to_string(file).ok().and_then(|t| parse_kde(&t, mono));
+        return own.or_else(|| Some(if mono { "Hack" } else { "Noto Sans" }.into()));
+    }
+    let key = if mono { "monospace-font-name" } else { "font-name" };
+    let text = output("gsettings", &["get", "org.gnome.desktop.interface", key])?;
+    let name = text.trim().trim_matches('\'').trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// `font=Noto Sans,10,-1,5,50,0` in the section `[General]`.
+fn parse_kde(text: &str, mono: bool) -> Option<String> {
+    let key = if mono { "fixed=" } else { "font=" };
+    let general = text.split_once("[General]")?.1;
+    general
+        .lines()
+        .skip(1)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix(key))
+        .and_then(|v| v.split(',').next())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+}
+
 fn output(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
     command.args(args);
@@ -116,6 +149,14 @@ mod tests {
             Some([0x00, 0x78, 0xd4])
         );
         assert_eq!(parse_macos("0\n"), Some([0xe0, 0x38, 0x3e]));
+    }
+
+    #[test]
+    fn fonts_of_plasma() {
+        let text = "[Colors]\nfont=No\n[General]\nfixed=Hack,10,-1\nfont=Inter,11,-1\n[KDE]\nfixed=No\n";
+        assert_eq!(parse_kde(text, false).as_deref(), Some("Inter"));
+        assert_eq!(parse_kde(text, true).as_deref(), Some("Hack"));
+        assert_eq!(parse_kde("[General]\nx=1\n[Other]\nfont=No\n", false), None);
     }
 
     #[test]

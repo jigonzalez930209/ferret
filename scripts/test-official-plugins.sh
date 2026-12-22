@@ -19,8 +19,9 @@ for manifest in "$repo"/crates/*/plugin.toml; do
     crate=$(basename "$(dirname "$manifest")")
     id=$(sed -nE 's/^id = "(.*)"/\1/p' "$manifest" | head -1)
     mkdir "$stage/$id"
-    # plugin.toml, and the manifest for newer versions of Ferret if it has one.
-    cp "$(dirname "$manifest")"/plugin*.toml "$repo/target/release/$crate" "$stage/$id/"
+    # Its manifests, its help in each language and its program.
+    cp "$(dirname "$manifest")"/plugin*.toml "$(dirname "$manifest")"/help*.md \
+        "$repo/target/release/$crate" "$stage/$id/"
 done
 
 cp "$repo/crates/ferret-plugin-font/tests/tiny.woff2" "$fixtures/font.woff2"
@@ -56,3 +57,4 @@ PY
 export FERRET_OFFICIAL_STAGE="$stage" FERRET_OFFICIAL_FIXTURES="$fixtures"
 cargo test -p ferret-plugins --test official_stage -- --ignored
 cargo test -p ferret-app --test official_plugins_ui --test official_git -- --ignored
+FERRET_PLUGIN_PATH="$stage" cargo test -p ferret-app --test help_tour -- --ignored

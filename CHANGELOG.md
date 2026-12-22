@@ -6,6 +6,28 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
+### Added
+
+- **The guide is a map**: five colored routes, each stop a page, with a drawing of how things
+  work, buttons to try them and the next page at hand.
+- **A keyboard with colors** in **Help › Keyboard Shortcuts**: each group has its own, and the
+  keys show what they do. The shortcuts can be searched.
+- **Help for each plugin**: when you install one, its page appears in the guide, under
+  **Plugins**, with what it adds, what it asks for and how to use it. Its card in Settings has a
+  button for it. Plugins bring their help in `help.md`, in several languages.
+
+### Changed
+
+- The windows of the Help menu, the welcome, the undo history and the updates have a new top bar,
+  their buttons in one place, and tables, keys and steps that read well.
+
+### Fixed
+
+- On Linux, Ferret uses the font of your desktop. Many computers showed it in FreeSans and
+  FreeMono, with uneven letters.
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

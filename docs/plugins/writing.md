@@ -94,6 +94,27 @@ if request["method"] == "preview/render":
 
 The `text` is shown in the previewer in a monospace font.
 
+## Its help
+
+Put a `help.md` in the folder of the plugin, next to `plugin.toml`. Its page appears in
+**Help › User Guide**, under **Plugins**, as soon as the plugin is installed. Add other
+languages as `help.es.md`, `help.fr.md`…
+
+```
+line-count/
+├── plugin.toml
+├── help.md
+├── help.es.md
+└── main.py
+```
+
+- Ferret already draws what the plugin adds and shows its version and its switch: tell how to
+  use it, what it does not do and what to do when something fails.
+- It is Markdown: headings, lists, tables, `code`, <kbd>keys</kbd> and links. Pictures and
+  HTML are not shown.
+- Up to 256 KB. Without a `help.md`, the page is made from the manifest.
+- Ferret versions before 0.25 ignore these files.
+
 ## Tips
 
 - Read exactly **one** line and print exactly **one** line. Anything printed on

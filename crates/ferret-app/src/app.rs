@@ -2070,10 +2070,7 @@ impl App {
             Command::Welcome => self.welcome_step = Some(0),
             Command::Guide => self.guide_open = Some(crate::help::Guide::default()),
             Command::WhatsNew => {
-                self.guide_open = Some(crate::help::Guide {
-                    page: Some(crate::help::WHATS_NEW),
-                    ..Default::default()
-                });
+                self.guide_open = Some(crate::help::Guide::at(Some(crate::help::WHATS_NEW)));
             }
             Command::Feedback => self.feedback = Some(String::new()),
             Command::Diagnostics => self.diagnostics = Some(self.diagnostics_report()),
