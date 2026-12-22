@@ -559,10 +559,16 @@ impl App {
         }
         ui.add_space(8.0);
         heading(ui, tr("File icons"));
+        let filled = self.settings.filled_icons;
         changed |= switch_grid(
             ui,
-            &mut [(&mut self.settings.plain_icons, tr("Plain icons in one color"))],
+            &mut [
+                (&mut self.settings.plain_icons, tr("Plain icons in one color")),
+                (&mut self.settings.filled_icons, tr("Filled icons")),
+            ],
         );
+        // The color icons are always filled: asking for it means the plain ones.
+        self.settings.plain_icons |= self.settings.filled_icons && !filled;
         if self.settings.plain_icons {
             changed |= icon_colors(ui, &mut self.settings.icon_colors);
         }

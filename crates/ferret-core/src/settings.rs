@@ -356,6 +356,8 @@ pub struct Settings {
     pub mono_font: String,
     /// File icons in one color instead of a color per type.
     pub plain_icons: bool,
+    /// The plain icons filled in instead of drawn with lines.
+    pub filled_icons: bool,
     /// Colors by extension for the plain icons: "pdf" → "#e5534b".
     pub icon_colors: BTreeMap<String, String>,
     /// Use the accent color of the desktop.
@@ -654,6 +656,7 @@ impl Default for Settings {
             ui_font: String::new(),
             mono_font: String::new(),
             plain_icons: false,
+            filled_icons: false,
             icon_colors: BTreeMap::new(),
             system_accent: false,
             theme_schedule: false,

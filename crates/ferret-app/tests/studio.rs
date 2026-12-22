@@ -284,3 +284,40 @@ fn files_go_in_and_out_of_an_archive_by_dragging() {
         &[zip]
     ));
 }
+
+/// Every kind of file has its filled icon.
+#[test]
+fn filled_icons_are_drawn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("files");
+    fs::create_dir_all(root.join("folder")).unwrap();
+    for name in ["a.bin", "b.png", "c.mp4", "d.mp3", "e.zip", "f.rs", "g.pdf"] {
+        fs::write(root.join(name), "x").unwrap();
+    }
+    let config = tmp.path().join("config");
+    fs::create_dir_all(&config).unwrap();
+    let look = "schema = 2\nplain_icons = true\nfilled_icons = true\nview = \"list\"\n";
+    fs::write(config.join("settings.toml"), look).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(root), Some(config)));
+    for _ in 0..25 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    let image = h.render().unwrap();
+    // The middle of a filled folder is painted; with lines it is empty.
+    let row = h.get_by_label("folder").rect();
+    let scale = image.width() as f32 / 900.0;
+    let mut painted = 0;
+    for dx in 0..24 {
+        let x = ((row.left() + 6.0 + dx as f32) * scale) as u32;
+        let y = ((row.center().y + 2.0) * scale) as u32;
+        let p = image.get_pixel(x, y);
+        painted += u32::from(p[2] > 120);
+    }
+    assert!(painted >= 10, "{painted}");
+    if let Some(dir) = std::env::var_os("FERRET_SHOTS") {
+        image.save(std::path::Path::new(&dir).join("filled.png")).unwrap();
+    }
+}

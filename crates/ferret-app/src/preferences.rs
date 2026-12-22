@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 57] = {
+pub const INDEX: [(SettingsPage, &str, bool); 58] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -38,6 +38,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 57] = {
         (A, later("Fixed-width font"), true),
         (A, later("File icons"), true),
         (A, later("Plain icons in one color"), true),
+        (A, later("Filled icons"), true),
         (G, later("Instant search"), true),
         (B, later("Open with one click"), false),
         (B, later("Folders before files"), false),
@@ -746,6 +747,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "ui_font",
             "mono_font",
             "plain_icons",
+            "filled_icons",
             "icon_colors",
             "ui_scale",
         ],

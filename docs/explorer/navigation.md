@@ -28,8 +28,14 @@ history, as in a web browser.
 
 ## Servers and network drives
 
-**My PC › Network Locations** connects to SFTP, SMB, WebDAV and FTP servers (Linux, with
-GVFS). **Remember the password** keeps it in the system's keyring, never in Ferret's
+**My PC › Network Locations** connects to servers and opens them as folders:
+
+| | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
+|---|---|---|---|---|
+| Linux, with GVFS | Yes | Yes | Yes | Yes |
+| Windows, macOS | Yes | Yes | No | No |
+
+On Linux, **Remember the password** keeps it in the system's keyring, never in Ferret's
 settings. If the connection is lost the folder offers **Connect Again** and goes back to
 where you were. Folders you have seen show their last content while the server answers.
 

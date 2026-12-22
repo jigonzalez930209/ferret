@@ -126,7 +126,7 @@ Ferret wins users by being **the easiest file explorer to pick up** and **the mo
 Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG + AppStream `<release>` entry, version bump in `Cargo.toml`/`packager.toml`, docs in `docs/`, and zero clippy warnings.
 
 ### `v0.5.0` — Theme Studio
-> Shipped: editor, contrast, radius/flat presets, import/export. The rest came in 0.20 and 0.21. Still open: filled icons, which Lucide does not have.
+> Shipped: editor, contrast, radius/flat presets, import/export. The rest came in 0.20 and 0.21.
 - [x] **First-run welcome & onboarding**: 3-step wizard shown once (skippable, reopenable from Help).
   - [x] Step 1: pick a look (theme gallery with live preview, light/dark/follow system)
   - [x] Step 2: pick a behavior preset — *Like Windows Explorer*, *Like macOS Finder*, *Like GNOME Files*, *Power user*
@@ -158,7 +158,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
   - [x] Enumerate fonts with `fontdb`; CJK/emoji fallback chain
   - [x] Live reload of egui font definitions without restart
 - [x] **Per-area text scaling**: independent sidebar / list / previewer scale on top of global text size.
-- [ ] **Icon styles**: filled icons (Lucide only has outlines, so it needs another set).
+- [x] **Icon styles**: outline or filled file icons (Lucide only has outlines: the filled ones are drawn by Ferret).
   - [x] Colorful vs plain file icons, color per extension
 - [x] **Theme import/export & gallery**: single-file `.toml` share flow.
   - [x] Export draft/current; import with preview-before-apply; drop a `.toml` on the window to install
@@ -336,8 +336,9 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Tests**: duplicate detection correctness and safety of keep rules.
 
 ### `v0.16.0` — Remote Filesystems & Resumable Transfers
-> Shipped; still open: servers are mounted through GVFS (Linux) rather than an in-process VFS, so they need gio and are not yet available on Windows or macOS; discovery is mDNS only (no WS-Discovery); the VFS inside Ferret, which would bring servers to Windows and macOS, is still to do.
-- [ ] **Remote VFS abstraction**: async trait in core, shared with archives.
+> Shipped. Servers are connected by the system (GVFS on Linux, its own tools on Windows and macOS), which gives them a path that every part of Ferret understands. Still open: SFTP and FTP on Windows and macOS, which those systems do not mount; discovery is mDNS only (no WS-Discovery).
+- [x] **Servers on Windows and macOS**: SMB and WebDAV, through the system instead of a file system inside Ferret.
+- [ ] **SFTP and FTP on Windows and macOS**: they need a client inside Ferret.
 - [x] **SFTP/SSH**: key, agent and password auth; known-hosts verification.
 - [x] **SMB**: browse shares with credentials.
 - [x] **WebDAV**: Nextcloud/ownCloud compatible.
@@ -385,7 +386,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [ ] **Usability study pass**: scripted tasks with first-time users on each platform; fix every blocker found.
 - [x] **Large-text & touch mode**: bigger hit targets, touch scrolling and long-press context menus for tablets/convertibles.
 - [x] **100k+ entry virtualization**: incremental sort and render, no frame drops.
-- [ ] **Async icon atlas** with LRU eviction.
+- [x] **Icon cache** that lets go of sizes no longer shown. Measured: an icon takes under 0.5 ms to draw at 256 px and about 0.03 ms in a list, so drawing them in the background is not worth it.
 - [x] **Startup and memory budgets** enforced in CI with profiling.
 - [x] **Benchmark suite** (criterion) for listing, sort, search.
 - [x] **AccessKit coverage**: roles/labels for all widgets incl. My PC, treemap cells, panes.

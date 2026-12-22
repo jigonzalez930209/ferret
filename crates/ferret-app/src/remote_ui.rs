@@ -64,7 +64,14 @@ impl App {
     pub fn open_connect(&mut self, profile: Option<usize>) {
         let (p, editing) = match profile.and_then(|i| self.settings.remote_profiles.get(i).map(|p| (p.clone(), i))) {
             Some((p, i)) => (p, Some(i)),
-            None => (Profile::default(), None),
+            None => {
+                let protocol = remote::protocols().first().copied().unwrap_or_default();
+                let empty = Profile {
+                    protocol,
+                    ..Profile::default()
+                };
+                (empty, None)
+            }
         };
         self.remote.dialog = Some(ConnectDialog {
             address: if editing.is_some() { p.uri() } else { String::new() },
@@ -290,7 +297,11 @@ impl App {
                 ui.label(RichText::new(tr("Address")).color(t.text_muted));
                 let r = ui.add(
                     crate::fonts::field(&mut dialog.address)
-                        .hint_text("sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…")
+                        .hint_text(if remote::protocols().contains(&Protocol::Sftp) {
+                            "sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…"
+                        } else {
+                            "smb://nas/share  ·  davs://cloud…"
+                        })
                         .desired_width(f32::INFINITY),
                 );
                 if r.changed()
@@ -311,7 +322,7 @@ impl App {
                             .width(300.0)
                             .selected_text(p.protocol.label())
                             .show_ui(ui, |ui| {
-                                for proto in Protocol::ALL {
+                                for &proto in remote::protocols() {
                                     edited |= ui.selectable_value(&mut p.protocol, proto, proto.label()).changed();
                                 }
                             });
@@ -555,7 +566,11 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 let text = if remote::available() {
-                    tr("No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.")
+                    if remote::protocols().contains(&Protocol::Sftp) {
+                        tr("No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.")
+                    } else {
+                        tr("No servers yet. Connect to a Windows (SMB) or WebDAV server to browse it like a folder.")
+                    }
                 } else {
                     tr("Connecting to servers needs GVFS (the gio tool).")
                 };

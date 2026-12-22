@@ -139,6 +139,7 @@ pub fn grid_columns(ctx: &egui::Context) -> usize {
 #[derive(Clone, Default)]
 pub struct IconLook {
     pub plain: bool,
+    pub filled: bool,
     /// Colors by extension for the plain ones.
     pub colors: std::collections::BTreeMap<String, String>,
 }
@@ -162,21 +163,78 @@ fn can_add(path: &Path) -> bool {
     known && browse_as_folder(path)
 }
 
-fn plain_icon(entry: &Entry) -> &'static str {
+/// Lucide, where the other icons come from, only draws with lines: these are the same
+/// shapes filled in, with what they hold cut out.
+pub(crate) fn register_filled(icons: &mut Icons) {
+    const PAGE: &str = "M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z";
+    let holes = [
+        ("filled-file", ""),
+        (
+            "filled-image",
+            "M7 19h10l-3.4-5-2.4 3-1.7-2zM9 9a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 0 0 9 9z",
+        ),
+        ("filled-play", "M9.5 10.5v7l6-3.5z"),
+        ("filled-music", "M11 9.5v5.2a2 2 0 1 0 1.5 1.9V12l3 1v-1.8z"),
+        (
+            "filled-archive",
+            "M9 4h2v2H9zM11 6h2v2h-2zM9 8h2v2H9zM11 10h2v2h-2zM9 13h4v5H9z",
+        ),
+        (
+            "filled-code",
+            "M10 10.5l-3.5 3.5 3.5 3.5 1-1L8.5 14l2.5-2.5zM14 10.5l-1 1 2.5 2.5-2.5 2.5 1 1 3.5-3.5z",
+        ),
+        ("filled-text", "M8 11h8v1.5H8zM8 14h8v1.5H8zM8 17h5v1.5H8z"),
+    ];
+    let svg = |path: &str| {
+        let head = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">"#;
+        format!(r##"{head}<path fill="#ffffff" fill-rule="evenodd" d="{path}"/></svg>"##).into_bytes()
+    };
+    for (name, hole) in holes {
+        icons.register(name, svg(&format!("{PAGE}{hole}")));
+    }
+    let folder = "M4 3h5l2 3h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z";
+    icons.register("filled-folder", svg(folder));
+}
+
+fn plain_icon(entry: &Entry, filled: bool) -> &'static str {
     if entry.is_dir() {
-        return "folder";
+        return if filled { "filled-folder" } else { "folder" };
     }
     [
-        ("image", "file-image"),
-        ("video", "file-play"),
-        ("audio", "file-music"),
-        ("archive", "file-archive"),
-        ("code", "file-code"),
-        ("document", "file-text"),
+        ("image", "file-image", "filled-image"),
+        ("video", "file-play", "filled-play"),
+        ("audio", "file-music", "filled-music"),
+        ("archive", "file-archive", "filled-archive"),
+        ("code", "file-code", "filled-code"),
+        ("document", "file-text", "filled-text"),
     ]
     .into_iter()
-    .find(|(kind, _)| ferret_core::query::kind_matches(kind, entry))
-    .map_or("file", |(_, icon)| icon)
+    .find(|(kind, ..)| ferret_core::query::kind_matches(kind, entry))
+    .map_or(if filled { "filled-file" } else { "file" }, |(_, line, fill)| {
+        if filled { fill } else { line }
+    })
+}
+
+/// Sizes of file icons kept drawn at once.
+const ICON_SIZES: usize = 8;
+
+/// Every zoom draws the icons again at its own size, and nobody lets go of the old
+/// ones: after a few sizes they are all dropped, and those in use drawn again. That
+/// takes about a millisecond, less than keeping count of each one.
+fn forget_old_sizes(icons: &mut Icons, ctx: &egui::Context, size: f32) {
+    let pixels = (size * ctx.pixels_per_point()).round() as u32;
+    let full = ctx.data_mut(|d| {
+        let sizes = d.get_temp_mut_or_default::<std::collections::BTreeSet<u32>>(egui::Id::unique("ferret-icon-sizes"));
+        let full = !sizes.contains(&pixels) && sizes.len() >= ICON_SIZES;
+        if full {
+            sizes.clear();
+        }
+        sizes.insert(pixels);
+        full
+    });
+    if full {
+        icons.material = crisol::MaterialIcons::new();
+    }
 }
 
 /// The icon of an entry and the color to paint it with.
@@ -197,8 +255,9 @@ pub fn file_icon(
             .map_or(if entry.is_dir() { t.accent } else { t.text_muted }, |[r, g, b]| {
                 Color32::from_rgb(r, g, b)
             });
-        return Some((icons.texture_sized(ctx, plain_icon(entry), size)?, tint));
+        return Some((icons.texture_sized(ctx, plain_icon(entry, look.filled), size)?, tint));
     }
+    forget_old_sizes(icons, ctx, size);
     let id = if entry.is_dir() {
         icons.material.folder_icon(&entry.name, false, false, light)
     } else {
@@ -2215,6 +2274,21 @@ fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icons_of_old_sizes_are_let_go() {
+        let ctx = egui::Context::default();
+        let mut icons = Icons::new();
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.rs"), "").unwrap();
+        let entry = &ferret_core::entry::list_dir(tmp.path(), false).unwrap()[0];
+        let alive = || ctx.tex_manager().read().allocated().count();
+        let before = alive();
+        for size in 16..116 {
+            assert!(super::file_icon(&mut icons, &ctx, entry, false, size as f32).is_some());
+        }
+        assert!(alive() - before <= super::ICON_SIZES, "{}", alive() - before);
+    }
 
     #[test]
     fn crumbs() {

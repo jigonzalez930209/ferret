@@ -23,6 +23,7 @@ pub mod labels;
 pub mod media;
 pub mod network_drives;
 pub mod ops;
+pub mod os_servers;
 pub mod places;
 pub mod platform;
 pub mod player;

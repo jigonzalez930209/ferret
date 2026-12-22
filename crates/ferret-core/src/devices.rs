@@ -334,7 +334,7 @@ pub fn gvfs_devices() -> Vec<GvfsDevice> {
         .and_then(|root| std::fs::read_dir(root).ok())
         .map(|read| read.flatten().filter_map(|e| parse_gvfs_dir(&e.path())).collect())
         .unwrap_or_default();
-    if crate::remote::available()
+    if crate::media::has_tool("gio")
         && let Some(text) = run_with_timeout(Command::new("gio").args(["mount", "-li"]), Duration::from_secs(3))
     {
         for v in parse_gio_volumes(&text) {

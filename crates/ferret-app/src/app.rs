@@ -321,6 +321,7 @@ impl App {
         let (custom_themes, theme_errors) = themes::load_all(themes_dir.as_deref());
         let (plugins, plugin_errors) = plugins::discover();
         let mut icons = Icons::new();
+        crate::views::register_filled(&mut icons);
         icons.register("logo", include_bytes!("../../../assets/logo.svg").to_vec());
         icons.register(
             "bubbles",
@@ -674,6 +675,7 @@ impl App {
             ctx,
             crate::views::IconLook {
                 plain: self.settings.plain_icons,
+                filled: self.settings.filled_icons,
                 colors: self.settings.icon_colors.clone(),
             },
         );
