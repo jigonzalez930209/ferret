@@ -181,17 +181,23 @@ pub(crate) fn encode(s: &str) -> String {
 /// Whether servers are connected by GVFS, and not by the system itself.
 const GVFS: bool = cfg!(not(any(windows, target_os = "macos")));
 
-/// Whether servers can be connected here (on Linux, GVFS's `gio` is installed).
+/// Whether the system can open servers as folders (on Linux, GVFS's `gio` is installed).
 pub fn available() -> bool {
     !GVFS || crate::media::has_tool("gio")
 }
 
+/// Whether Ferret opens these servers itself ([`crate::net_client`]), because the system
+/// does not make folders of them.
+pub fn own_client(protocol: Protocol) -> bool {
+    crate::net_client::PROTOCOLS.contains(&protocol) && !(GVFS && available())
+}
+
 /// The kinds of server that can be connected here.
 pub fn protocols() -> &'static [Protocol] {
-    if GVFS {
+    if !GVFS || available() {
         &Protocol::ALL
     } else {
-        &crate::os_servers::PROTOCOLS
+        &crate::net_client::PROTOCOLS
     }
 }
 
@@ -466,8 +472,26 @@ impl Discovered {
     }
 }
 
-/// Servers announced over mDNS (Avahi), waiting at most `timeout`.
+/// Servers announced on the local network: over mDNS (Avahi, on Linux) and, for the
+/// computers with Windows, over WS-Discovery. Waits about `timeout` for each kind.
 pub fn discover(timeout: Duration) -> Vec<Discovered> {
+    let windows = std::thread::spawn(move || crate::wsd::discover(timeout));
+    let mut all = discover_mdns(timeout);
+    for found in windows.join().unwrap_or_default() {
+        // A computer can announce itself in both ways.
+        let same = |d: &Discovered| {
+            let name = |n: &str| n.trim_end_matches(".local").to_lowercase();
+            d.protocol == found.protocol && (name(&d.name) == name(&found.name) || name(&d.host) == name(&found.name))
+        };
+        if !all.iter().any(same) {
+            all.push(found);
+        }
+    }
+    all.sort_by(|a, b| a.name.cmp(&b.name).then(a.port.cmp(&b.port)));
+    all
+}
+
+fn discover_mdns(timeout: Duration) -> Vec<Discovered> {
     if !crate::media::has_tool("avahi-browse") {
         return Vec::new();
     }

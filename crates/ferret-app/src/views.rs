@@ -497,8 +497,7 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let (can_back, can_fwd) = (!self.tab().back.is_empty(), !self.tab().forward.is_empty());
-        let can_up =
-            self.tab().location.dir().and_then(Path::parent).is_some() || self.tab().location.archive().is_some();
+        let can_up = self.tab().location.has_parent();
         let items = self.settings.toolbar_items();
         // In a narrow pane the path matters more than the view buttons (Ctrl+1…4 and the
         // View menu still change the view).
@@ -713,7 +712,7 @@ impl App {
             "new" => {
                 let new_button = Button::new(tr("New"))
                     .variant(ButtonVariant::Secondary)
-                    .enabled(in_folder)
+                    .enabled(in_folder || self.tab().location.server().is_some())
                     .show(ui);
                 egui::Popup::menu(&new_button).show(|ui| {
                     ui.set_min_width(150.0);
@@ -737,6 +736,8 @@ impl App {
         let waker = self.waker.clone();
         let focus = std::mem::take(&mut self.focus_filter);
         let index = self.index_for(self.tab().location.dir());
+        // Inside an archive or a server only what is listed is filtered.
+        let listed = self.tab().location.archive().is_some() || self.tab().location.server().is_some();
         let tab = self.tab_mut();
         let searching = tab.search.is_some();
         // A stable box: tall as the icons beside it, never half the window.
@@ -744,9 +745,11 @@ impl App {
         let response = ui.add(
             crate::fonts::field(&mut tab.filter)
                 .id(id)
-                .interactive(enabled)
+                .interactive(enabled || listed)
                 .hint_text(if enabled {
                     tr("Filter · Enter searches")
+                } else if listed {
+                    tr("Filter")
                 } else {
                     tr("Search in a folder")
                 })
@@ -874,10 +877,22 @@ impl App {
                             }
                         }
                     }
-                    Location::Archive(archive, inner) => {
-                        // Folder of the archive › archive › folders inside it.
+                    Location::Archive(..) | Location::Server(..) => {
+                        // Folder of the archive › archive (or server) › folders inside it.
+                        let (top, inner) = match &location {
+                            Location::Archive(archive, inner) => (archive.clone(), inner),
+                            Location::Server(base, inner) => (PathBuf::from(base), inner),
+                            _ => return,
+                        };
+                        let archive = &top;
+                        let at = |inner: String| match &location {
+                            Location::Server(base, _) => Location::Server(base.clone(), inner),
+                            _ => Location::Archive(top.clone(), inner),
+                        };
                         let mut crumbs: Vec<(String, Location)> = Vec::new();
-                        if let Some(parent) = archive.parent() {
+                        if location.archive().is_some()
+                            && let Some(parent) = archive.parent()
+                        {
                             let label = parent
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
@@ -888,17 +903,27 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        crumbs.push((name, Location::Archive(archive.clone(), String::new())));
+                        crumbs.push((name, at(String::new())));
                         let mut acc = String::new();
                         for part in inner.split('/').filter(|p| !p.is_empty()) {
                             if !acc.is_empty() {
                                 acc.push('/');
                             }
                             acc.push_str(part);
-                            crumbs.push((part.to_owned(), Location::Archive(archive.clone(), acc.clone())));
+                            crumbs.push((part.to_owned(), at(acc.clone())));
                         }
                         let n = crumbs.len();
-                        for (i, (label, target)) in crumbs.into_iter().enumerate() {
+                        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                        let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
+                        if let Some((name, hidden)) = first.checked_sub(1).and_then(|i| crumbs.get(i)) {
+                            let more = egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false);
+                            if ui.add(more).on_hover_text(name).clicked() {
+                                navigated = true;
+                                commands.push(Command::Go(hidden.clone()));
+                            }
+                            ui.label(RichText::new("/").color(t.text_muted));
+                        }
+                        for (i, (label, target)) in crumbs.into_iter().enumerate().skip(first) {
                             let last = i + 1 == n;
                             let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
                             let btn = ui.add(egui::Button::new(if last { text.strong() } else { text }).frame(false));
@@ -1372,7 +1397,9 @@ impl App {
         if let Some((archive, inner)) = self.tab().location.archive() {
             return can_add(archive).then(|| DropAction::AddToArchive(archive.to_path_buf(), inner.to_owned()));
         }
-        self.current_dir().map(DropAction::MoveInto)
+        self.current_dir()
+            .or_else(|| self.server_folder())
+            .map(DropAction::MoveInto)
     }
 
     /// What dropping files on an entry does.
@@ -1497,6 +1524,9 @@ impl App {
 
     /// Context menu for one or more selected items.
     pub fn item_menu_def(&self, entry: &Entry) -> Menu {
+        if self.tab().location.server().is_some() {
+            return self.server_item_menu(entry);
+        }
         if self.tab().location.archive().is_some() {
             // Inside an archive: open, and ways to get the files out.
             let open = if entry.is_dir() {
@@ -1792,10 +1822,11 @@ impl App {
     }
 
     fn background_menu(&mut self, response: &egui::Response, commands: &mut Vec<Command>) {
-        if self.tab().location.dir().is_none() {
-            return;
-        }
-        let menu = self.background_menu_def();
+        let menu = match self.tab().location {
+            Location::Dir(_) => self.background_menu_def(),
+            Location::Server(..) => self.server_background_menu(),
+            _ => return,
+        };
         let icons = &mut self.icons;
         response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
     }
@@ -2159,7 +2190,7 @@ impl App {
 /// home folder collapsed into a single "Home" crumb.
 /// Index of the first crumb to show so the rest fits in `width` (0: all fit). The last
 /// crumb always shows.
-fn first_fitting_crumb(ui: &egui::Ui, crumbs: &[(String, PathBuf)], width: f32) -> usize {
+fn first_fitting_crumb<T>(ui: &egui::Ui, crumbs: &[(String, T)], width: f32) -> usize {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let text = |t: &str| {
         ui.fonts_mut(|f| {

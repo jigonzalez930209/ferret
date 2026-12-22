@@ -19,6 +19,16 @@ use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
 use crate::app::App;
 use crate::commands::Command;
 
+/// The copy of the last file of a server that was previewed.
+static SERVER_COPY: std::sync::Mutex<Option<tempfile::TempDir>> = std::sync::Mutex::new(None);
+
+/// Deletes it, on leaving.
+pub(crate) fn forget_server_copy() {
+    if let Ok(mut last) = SERVER_COPY.lock() {
+        *last = None;
+    }
+}
+
 const MAX_PLUGIN_FRAMES: usize = 60;
 const MAX_CACHE_ENTRIES: usize = 16;
 
@@ -293,6 +303,17 @@ impl App {
             let password = self.archives.passwords.get(&a).cloned();
             Some((a, inner, password))
         });
+        // From a server, a small file is brought too.
+        let from_server = target
+            .as_ref()
+            .filter(|_| self.tab().location.server().is_some())
+            .and_then(|t| ferret_core::net_client::split(t));
+        let listed = from_server.as_ref().and_then(|_| {
+            let shown = self.tab().shown();
+            shown.iter().find(|e| Some(&e.path) == target.as_ref())
+        });
+        let small = |e: &ferret_core::Entry| !e.is_dir() && e.size <= crate::server_ui::PREVIEW_LIMIT;
+        let target = target.filter(|_| from_server.is_none() || listed.is_some_and(small));
         let dark = self.is_dark();
         if target == self.preview.path && dark == self.preview.dark {
             return;
@@ -315,6 +336,7 @@ impl App {
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             let opts = self.preview.opts;
             if opts == preview::LoadOptions::default()
+                && from_server.is_none()
                 && let Some(cached) = self.preview.take_cached(&path, dark, modified)
             {
                 self.preview.loaded = Some(cached);
@@ -336,6 +358,23 @@ impl App {
                     .cloned()
             };
             self.preview.job = Some(worker::spawn("preview", self.waker.clone(), move |out, cancel| {
+                // The copy lives until the next one of a server takes its place.
+                let mut copy = None;
+                if let Some((base, inner)) = &from_server {
+                    match ferret_core::net_client::copy_to_preview(base, inner, cancel) {
+                        Ok(found) => copy = Some(found),
+                        Err(_) => return,
+                    }
+                }
+                let path = match copy {
+                    Some((folder, file)) => {
+                        if let Ok(mut last) = SERVER_COPY.lock() {
+                            *last = Some(folder);
+                        }
+                        file
+                    }
+                    None => path,
+                };
                 let path = match archive_job {
                     Some((archive, inner, password)) => {
                         match ferret_core::archive::materialize(&archive, &inner, password.as_deref()) {

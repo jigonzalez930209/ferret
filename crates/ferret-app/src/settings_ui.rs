@@ -1115,7 +1115,7 @@ impl App {
                 tr("Show servers on this network in My PC"),
             )
             .on_hover_text(tr(
-                "Looks for SMB, SFTP, WebDAV and FTP servers that announce themselves (mDNS)",
+                "Looks for computers and servers that announce themselves (WS-Discovery, and mDNS on Linux)",
             ))
             .changed();
         ui.horizontal(|ui| {

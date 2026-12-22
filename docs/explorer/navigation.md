@@ -33,13 +33,29 @@ history, as in a web browser.
 | | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
 |---|---|---|---|---|
 | Linux, with GVFS | Yes | Yes | Yes | Yes |
-| Windows, macOS | Yes | Yes | No | No |
+| Windows, macOS | Yes | Yes | Yes | Yes |
 
 Windows itself limits the files of a WebDAV server to 50 MB unless its settings are changed.
+
+On Windows and macOS, and on a Linux without GVFS, Ferret opens SFTP, FTP and FTPS servers by
+itself:
+
+- The first time, it shows the **fingerprint** of an SFTP server for you to accept. It is kept in
+  the `known_hosts` file of SSH, and if the server is another one later, Ferret does not connect.
+- SFTP uses your password, the keys of your `.ssh` folder or the SSH agent. The password also
+  opens a key that has a phrase.
+- You can list, preview, copy in both directions, make folders, rename and delete. Nothing is
+  replaced: a name that is taken gets a number. There is no trash on a server.
+- Opening a file opens **a copy**: what you change in it does not go to the server.
+- FTPS needs a certificate that a public authority has signed. FTP protects nothing: use it only
+  on a network you trust.
 
 On Linux, **Remember the password** keeps it in the system's keyring, never in Ferret's
 settings. If the connection is lost the folder offers **Connect Again** and goes back to
 where you were. Folders you have seen show their last content while the server answers.
+
+Computers with Windows, and NAS that announce themselves like them, appear there when they are on
+the same network; on Linux, also the servers that use mDNS. **Settings** can turn this off.
 
 On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
 lists its shared folders.

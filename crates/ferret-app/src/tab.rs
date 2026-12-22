@@ -22,6 +22,9 @@ pub enum Location {
     /// Inside an archive file, read-only: the archive and a folder in it (`""` = top,
     /// `a/b` with `/`). Entries carry virtual paths `archive/inner/name`.
     Archive(PathBuf, String),
+    /// A folder of a server that Ferret opens itself: the address of the server and the
+    /// folder in it. Entries carry virtual paths `sftp://ana@nas/folder/name`.
+    Server(String, String),
 }
 
 impl Location {
@@ -56,6 +59,44 @@ impl Location {
                     _ => name,
                 }
             }
+            Self::Server(base, inner) => match inner.rsplit('/').next() {
+                Some(last) if !inner.is_empty() => last.to_owned(),
+                _ => crate::server_ui::host(base).to_owned(),
+            },
+        }
+    }
+
+    /// The server and folder in it, when in one that Ferret opens itself.
+    pub fn server(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Server(base, inner) => Some((base, inner)),
+            _ => None,
+        }
+    }
+
+    /// Whether there is a folder above.
+    pub fn has_parent(&self) -> bool {
+        match self {
+            Self::Dir(dir) => dir.parent().is_some(),
+            Self::Archive(..) => true,
+            Self::Server(_, inner) => !inner.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The same place, for a folder that is an address of a server or, seen from inside
+    /// an archive, a folder of it.
+    pub(crate) fn resolved(self, from: &Self) -> Self {
+        let Self::Dir(path) = &self else { return self };
+        if let Some((base, inner)) = ferret_core::net_client::split(path) {
+            return Self::Server(base, inner);
+        }
+        match from {
+            Self::Archive(archive, _) => match archive_inner(archive, path) {
+                Some(inner) => Self::Archive(archive.clone(), inner),
+                None => self,
+            },
+            _ => self,
         }
     }
 
@@ -355,6 +396,7 @@ impl Tab {
                 Location::Starred => Ok(listed.iter().filter_map(|p| Entry::from_path(p, true).ok()).collect()),
                 Location::MyPc => Ok(Vec::new()),
                 Location::Archive(archive, inner) => archive_entries(archive, inner, password.as_deref()),
+                Location::Server(base, inner) => crate::server_ui::entries(base, inner, show_hidden),
             };
             let result = result.map(|mut entries| {
                 // Recent starts with the last one used.

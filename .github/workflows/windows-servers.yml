@@ -1,0 +1,69 @@
+# Uses real SFTP and FTP servers from Windows, with the client that Ferret has inside.
+name: Windows servers
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-servers.yml
+      - crates/ferret-core/src/net_client.rs
+      - crates/ferret-core/tests/servers.rs
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-servers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  servers:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: A Linux with an SSH and an FTP server
+        env:
+          ROOTFS: alpine-minirootfs-3.22.8-x86_64.tar.gz
+          ROOTFS_SHA256: 2d7f46af9b7e86ad64ebeba3fe9b75b62dd5b259e708afb2ab21268f627696e5
+        run: |
+          $file = "$env:RUNNER_TEMP\rootfs.tar.gz"
+          Invoke-WebRequest "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/$env:ROOTFS" -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $env:ROOTFS_SHA256) { throw 'not the expected file' }
+          wsl --set-default-version 1
+          wsl --import server C:\server $file --version 1
+          if ($LASTEXITCODE) { throw 'the server was not created' }
+          $password = 'Aa1' + [guid]::NewGuid().ToString('N')
+          echo "::add-mask::$password"
+          $setup = @(
+            'set -e', 'apk add --no-cache openssh vsftpd', 'ssh-keygen -A', 'adduser -D ferret',
+            "echo 'ferret:$password' | chpasswd",
+            'mkdir -p /srv/ssh /srv/ftp', 'chown ferret /srv/ssh /srv/ftp',
+            "printf 'listen=YES\nlisten_port=2121\nbackground=NO\nlocal_enable=YES\nanonymous_enable=NO\nwrite_enable=YES\nseccomp_sandbox=NO\n' > /etc/ferret-ftp.conf"
+          ) -join "`n"
+          $setup | wsl -d server -- sh -c "tr -d '\r' | sh"
+          if ($LASTEXITCODE) { throw 'the server was not prepared' }
+          Start-Process wsl -ArgumentList '-d server -- /usr/sbin/sshd -D -p 2222' -WindowStyle Hidden
+          Start-Process wsl -ArgumentList '-d server -- /usr/sbin/vsftpd /etc/ferret-ftp.conf' -WindowStyle Hidden
+          $uris = @()
+          foreach ($s in @(@('sftp', 2222, 'ssh'), @('ftp', 2121, 'ftp'))) {
+            foreach ($i in 1..30) {
+              if (Test-NetConnection 127.0.0.1 -Port $s[1] -InformationLevel Quiet -WarningAction SilentlyContinue) { break }
+              Start-Sleep 1
+            }
+            $uris += "$($s[0])://ferret@127.0.0.1:$($s[1])/srv/$($s[2])"
+          }
+          "FERRET_SERVER_URIS=$($uris -join ' ')" >> $env:GITHUB_ENV
+          "FERRET_SERVER_PASSWORD=$password" >> $env:GITHUB_ENV
+      - name: Everything that can be done in them
+        run: |
+          if (-not $env:FERRET_SERVER_URIS) { throw 'no servers' }
+          cargo test -p ferret-core --test servers -- --nocapture

@@ -88,7 +88,12 @@ impl App {
         let profile = server
             .as_ref()
             .and_then(|d| ferret_core::remote::profile_of(d, &self.settings.remote_profiles).cloned());
-        let (icon, title, hint) = if server.is_some() {
+        let lost = self
+            .tab()
+            .location
+            .server()
+            .is_some_and(|(base, _)| !ferret_core::net_client::connected().iter().any(|b| b == base));
+        let (icon, title, hint) = if server.is_some() || lost {
             (
                 "wifi-off",
                 tr("The connection to the server was lost"),
@@ -125,7 +130,17 @@ impl App {
                         }
                         ui.add_space(6.0);
                     }
-                    if Button::new(tr("Go to the Folder Above")).show(ui).clicked() {
+                    if lost {
+                        let busy = self.remote.job.is_some();
+                        let label = if busy { tr("Connecting…") } else { tr("Connect Again") };
+                        let button = Button::new(label).variant(ButtonVariant::Primary).enabled(!busy);
+                        if button.show(ui).clicked() {
+                            self.reconnect_server();
+                        }
+                        ui.add_space(6.0);
+                    }
+                    if self.tab().location.has_parent() && Button::new(tr("Go to the Folder Above")).show(ui).clicked()
+                    {
                         commands.push(Command::Up);
                     }
                     if denied

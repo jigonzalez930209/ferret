@@ -292,6 +292,14 @@ pub fn action_accepts_kind(kind: DragKind, action: &DropAction, paths: &[PathBuf
             }
             match action {
                 DropAction::MoveInto(dest) => {
+                    use ferret_core::net_client::split;
+                    let from_server = paths.first().is_some_and(|p| split(p).is_some());
+                    if split(dest).is_some() {
+                        return !from_server && paths.iter().any(|p| fs::symlink_metadata(p).is_ok());
+                    }
+                    if from_server {
+                        return dest.is_dir();
+                    }
                     !plan_move(paths, dest).accepted.is_empty()
                         || dest.is_dir() && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
                 }
@@ -1037,8 +1045,10 @@ fn paint_drag_badge(ctx: &Context, pointer: Pos2, drag: &ActiveDrag, target: Opt
         many => trf!("{n} items", n = many.len()),
     };
     let action_text = target.map(|tgt| match &tgt.action {
-        DropAction::MoveInto(_) => {
-            if drag.copy {
+        DropAction::MoveInto(dest) => {
+            // To and from a server it is always a copy.
+            let server = |p: &Path| ferret_core::net_client::split(p).is_some();
+            if drag.copy || server(dest) || drag.paths.first().is_some_and(|p| server(p)) {
                 trf!("Copy to {what}", what = tgt.label)
             } else {
                 trf!("Move to {what}", what = tgt.label)

@@ -21,6 +21,7 @@ pub mod image_ops;
 pub mod index;
 pub mod labels;
 pub mod media;
+pub mod net_client;
 pub mod network_drives;
 pub mod ops;
 pub mod os_servers;
@@ -44,6 +45,7 @@ pub mod undo;
 pub mod usage;
 pub mod usage_chart;
 pub mod worker;
+pub mod wsd;
 
 pub use entry::{Entry, EntryKind, SortDir, SortKey, filter_entries, list_dir, sort_entries};
 pub use error::{Error, Result};

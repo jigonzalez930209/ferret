@@ -348,7 +348,7 @@ impl App {
             .item("arrow-right", tr("Forward"), "Alt+Right", Command::Forward)
             .enabled(!tab.forward.is_empty())
             .item("arrow-up", tr("Parent Folder"), "Alt+Up", Command::Up)
-            .enabled(tab.location.dir().and_then(Path::parent).is_some())
+            .enabled(tab.location.has_parent())
             .item("house", tr("Home"), "Alt+Home", Command::Home)
             .separator()
             .item("text-cursor-input", tr("Location…"), "Ctrl+L", Command::EditPath)

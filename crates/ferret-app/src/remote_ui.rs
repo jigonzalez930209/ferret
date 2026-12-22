@@ -9,6 +9,7 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::devices::{self, GvfsDevice};
+use ferret_core::net_client::{self as net, Login, NetError};
 use ferret_core::remote::{self, Discovered, Mounted, Profile, Protocol};
 use ferret_core::secrets;
 use ferret_core::worker::{self, Job};
@@ -20,6 +21,8 @@ use crate::tab::Location;
 pub enum RemoteMsg {
     /// A connection attempt ended: the address and its folder, or why not.
     Mounted(String, Result<PathBuf, String>),
+    /// The same for a server that Ferret opens itself.
+    Entered(Box<Profile>, String, Result<String, NetError>),
     /// The keyring did not take the password.
     NotKept(String),
     Unmounted(Result<(), String>),
@@ -40,6 +43,8 @@ pub struct ConnectDialog {
     /// Keep the password in the system's keyring.
     pub keep_password: bool,
     pub error: Option<String>,
+    /// The fingerprint of a server never seen before, to be accepted.
+    pub unknown: Option<String>,
 }
 
 #[derive(Default)]
@@ -50,6 +55,10 @@ pub struct RemoteState {
     pub connecting: Option<String>,
     /// The folder to go back to after connecting again.
     return_to: Option<PathBuf>,
+    /// The folder of SSH keys and known servers, when it is not the usual one (tests).
+    pub ssh_folder: Option<PathBuf>,
+    /// Open SFTP and FTP without the system even where it can.
+    pub always_own: bool,
     pub mounted: Vec<Mounted>,
     pub discovered: Vec<Discovered>,
     /// Phones, cameras and cloud drives.
@@ -84,7 +93,43 @@ impl App {
 
     /// Mounts `profile` in the background and opens it when it is ready.
     pub fn connect(&mut self, profile: Profile, password: Option<String>) {
-        self.connect_uri(profile.uri(), profile.title(), password);
+        if self.opens_itself(&profile) {
+            self.enter(profile, password, None);
+        } else {
+            self.connect_uri(profile.uri(), profile.title(), password);
+        }
+    }
+
+    /// Connects to a server that Ferret opens itself. `trust` is the fingerprint the user
+    /// has accepted.
+    fn enter(&mut self, profile: Profile, password: Option<String>, trust: Option<String>) {
+        if self.remote.job.is_some() {
+            return;
+        }
+        self.remote.connecting = Some(profile.title());
+        let timeout = Duration::from_secs(u64::from(self.settings.remote_timeout_secs.clamp(5, 120)));
+        let keyring = secrets::available() && !self.suppress_window_spawn;
+        let keep = keyring && self.remote.dialog.as_ref().is_some_and(|d| d.save && d.keep_password);
+        let ssh = self.remote.ssh_folder.clone();
+        self.remote.job = Some(worker::spawn("server-enter", self.waker.clone(), move |out, _| {
+            let typed = password.filter(|p| !p.is_empty());
+            let kept = || keyring.then(|| secrets::load(&profile.uri())).flatten();
+            let password = typed.clone().or_else(kept).unwrap_or_default();
+            let mut login = Login::new(profile.clone(), &password, timeout);
+            login.trust = trust;
+            if let Some(ssh) = ssh {
+                login.known_hosts = ssh.join("known_hosts");
+                login.keys = vec![ssh.join("id_ed25519")];
+                login.agent = false;
+            }
+            let result = net::connect(login);
+            if let (Ok(_), Some(typed), true) = (&result, &typed, keep)
+                && let Err(e) = secrets::save(&profile.uri(), typed)
+            {
+                out.send(RemoteMsg::NotKept(e));
+            }
+            out.send(RemoteMsg::Entered(Box::new(profile), typed.unwrap_or_default(), result));
+        }));
     }
 
     /// Connects to the server of `folder` and goes back to it.
@@ -121,6 +166,10 @@ impl App {
     }
 
     pub fn disconnect(&mut self, uri: String) {
+        if net::connected().contains(&uri) {
+            self.leave_server(&uri);
+            return;
+        }
         if self.remote.job.is_some() {
             return;
         }
@@ -225,6 +274,35 @@ impl App {
                         }
                     }
                 }
+                RemoteMsg::Entered(profile, password, result) => {
+                    self.remote.connecting = None;
+                    match result {
+                        Ok(base) => {
+                            if let Some(d) = self.remote.dialog.take()
+                                && d.save
+                            {
+                                self.save_profile(d.profile, d.editing);
+                            }
+                            let inner = match profile.path.trim_matches('/') {
+                                "" => net::home(&base),
+                                path => path.to_owned(),
+                            };
+                            self.navigate(Location::Server(base, inner));
+                        }
+                        Err(e) => {
+                            let dialog = self.remote.dialog.get_or_insert_with(|| ConnectDialog {
+                                address: profile.uri(),
+                                profile: *profile,
+                                ..ConnectDialog::default()
+                            });
+                            dialog.password = password;
+                            match e {
+                                NetError::UnknownServer(fingerprint) => dialog.unknown = Some(fingerprint),
+                                e => dialog.error = Some(e.to_string()),
+                            }
+                        }
+                    }
+                }
                 RemoteMsg::NotKept(e) => {
                     self.toasts.warning(trf!("The password was not saved: {e}", e = e));
                 }
@@ -288,20 +366,15 @@ impl App {
                 if !available {
                     ui.label(
                         RichText::new(tr(
-                            "Connecting to servers needs GVFS (the gio tool), which is part of most Linux desktops.",
+                            "Windows (SMB) and WebDAV servers need GVFS (the gio tool), which is part of most Linux desktops.",
                         ))
-                        .color(t.danger),
+                        .color(t.text_muted),
                     );
-                    return;
                 }
                 ui.label(RichText::new(tr("Address")).color(t.text_muted));
                 let r = ui.add(
                     crate::fonts::field(&mut dialog.address)
-                        .hint_text(if remote::protocols().contains(&Protocol::Sftp) {
-                            "sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…"
-                        } else {
-                            "smb://nas/share  ·  davs://cloud…"
-                        })
+                        .hint_text("sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…")
                         .desired_width(f32::INFINITY),
                 );
                 if r.changed()
@@ -380,9 +453,29 @@ impl App {
                         .label(tr("Remember the password in the system's keyring"))
                         .show(ui);
                 }
+                if dialog.profile.protocol == Protocol::Ftp {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(tr(
+                            "FTP sends the password and the files without protection. Use SFTP or FTPS if the server has it.",
+                        ))
+                        .color(t.warning),
+                    );
+                }
                 if let Some(e) = &dialog.error {
                     ui.add_space(4.0);
                     ui.label(RichText::new(e).color(t.danger));
+                }
+                if let Some(fingerprint) = &dialog.unknown {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr("This is the first time Ferret sees this server.")).strong());
+                    ui.label(tr(
+                        "Whoever runs it can tell you its fingerprint. If it is this one, nobody is pretending to be the server:",
+                    ));
+                    ui.add(
+                        egui::Label::new(RichText::new(fingerprint).font(crate::fonts::monospace(ui.ctx(), 12.0)))
+                            .selectable(true),
+                    );
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -392,7 +485,12 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ready = !dialog.profile.host.trim().is_empty() && !busy;
-                        if Button::new(tr("Connect"))
+                        let label = if dialog.unknown.is_some() {
+                            tr("Trust It and Connect")
+                        } else {
+                            tr("Connect")
+                        };
+                        if Button::new(label)
                             .variant(ButtonVariant::Primary)
                             .enabled(ready)
                             .show(ui)
@@ -407,7 +505,10 @@ impl App {
         if go && let Some(d) = &mut self.remote.dialog {
             d.error = None;
             let (profile, password) = (d.profile.clone(), std::mem::take(&mut d.password));
-            self.connect(profile, Some(password));
+            match d.unknown.take() {
+                Some(trust) if self.opens_itself(&profile) => self.enter(profile, Some(password), Some(trust)),
+                _ => self.connect(profile, Some(password)),
+            }
         }
         if !open {
             self.remote.dialog = None;
@@ -442,6 +543,29 @@ impl App {
         let mut shown_uris: Vec<String> = Vec::new();
         let discovered = self.remote.discovered.clone();
         let icons = &mut self.icons;
+        for base in net::connected() {
+            let profile = profiles.iter().find(|p| net::base_of(p) == base);
+            let title = profile.map_or_else(|| crate::server_ui::host(&base).to_owned(), Profile::title);
+            let icon = Profile::parse(&base).map_or("server", |p| p.protocol.icon());
+            let mut open = false;
+            ui.horizontal(|ui| {
+                open = row(ui, icons, &t, icon, &title, tr("Connected"), true).clicked();
+                if Button::new(tr("Disconnect"))
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    commands.push(Command::DisconnectServer(base.clone()));
+                }
+            });
+            if open {
+                let folder = profile.map(|p| p.path.trim_matches('/').to_owned());
+                let folder = folder.filter(|f| !f.is_empty()).unwrap_or_else(|| net::home(&base));
+                commands.push(Command::Go(Location::Server(base.clone(), folder)));
+            }
+            shown_uris.extend(profiles.iter().filter(|p| net::base_of(p) == base).map(Profile::uri));
+            shown_uris.push(base);
+        }
         for m in &mounted {
             let uri = m.uri();
             shown_uris.push(uri.clone());
@@ -565,15 +689,9 @@ impl App {
         if mounted.is_empty() && profiles.is_empty() && discovered.is_empty() && gvfs.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                let text = if remote::available() {
-                    if remote::protocols().contains(&Protocol::Sftp) {
-                        tr("No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.")
-                    } else {
-                        tr("No servers yet. Connect to a Windows (SMB) or WebDAV server to browse it like a folder.")
-                    }
-                } else {
-                    tr("Connecting to servers needs GVFS (the gio tool).")
-                };
+                let text = tr(
+                    "No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.",
+                );
                 ui.label(RichText::new(text).color(t.text_muted));
             });
         }

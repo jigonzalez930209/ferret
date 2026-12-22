@@ -35,6 +35,7 @@ pub mod preferences;
 pub mod preview;
 pub mod preview_tools;
 pub mod remote_ui;
+pub mod server_ui;
 pub mod settings_ui;
 pub mod sizes;
 pub mod states;
