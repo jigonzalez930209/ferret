@@ -400,9 +400,9 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 ### `v0.20.0` — `1.0` Release Candidate
 - [x] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
 - [x] **Opt-in, privacy-first feedback**: in-app "Send feedback" that opens a prefilled GitHub issue; no telemetry by default.
-- [ ] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
+- [x] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
   - [x] `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS and MSI
-  - [ ] `.dmg`, when the macOS release job is back
+  - [x] `.dmg` and `.pkg`, in a workflow of their own while the macOS release job is paused
 - [ ] **Code signing & notarization**: Authenticode, macOS notarization (need paid certificates in the name of the project).
 - [x] **Auto-update hardening**: signature verification (once the project makes its key, see `docs/develop/releasing.md`) and rollback.
 - [x] **Settings schema versioning** with migrations and automatic backups.

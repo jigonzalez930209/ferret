@@ -1,0 +1,45 @@
+# Makes the macOS packages, installs them and starts Ferret. Nothing is published: the
+# macOS job of the release is paused.
+name: macOS packages
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/macos-packages.yml
+      - scripts/package-macos.sh
+      - scripts/platform/macos-packages.sh
+      - packaging/macos/**
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Smoke test (.dmg, .pkg)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Make the packages
+        run: scripts/package-macos.sh
+      - name: Install and start each one
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          scripts/platform/macos-packages.sh dist "$version" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-packages
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14
