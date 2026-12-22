@@ -378,6 +378,8 @@ pub struct PluginDone {
     /// The call, and whether it only brings a window up to date.
     pub call: crate::plugin_v3::Pending,
     pub quiet: bool,
+    /// How many changes there had been when it was asked.
+    pub turn: u64,
     pub plugin: String,
     pub result: Result<ferret_plugins::Response, String>,
 }

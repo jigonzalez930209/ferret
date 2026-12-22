@@ -13,6 +13,11 @@ menú del botón derecho o mostrar el estado de un repositorio de Git.
 Su ayuda aparece aquí, en **Complementos**, en cuanto lo instalas, y se va cuando lo
 desinstalas. El signo de interrogación de su tarjeta también la abre.
 
+## Cuando varios sirven para lo mismo
+
+La vista previa tiene un botón, **Se muestra con…**, para elegir cuál lo muestra. Ferret lo
+recuerda para todos los archivos de ese tipo.
+
 ## Tus archivos están seguros
 
 - En Linux con bubblewrap, los complementos funcionan **aislados**: pueden leer archivos, pero

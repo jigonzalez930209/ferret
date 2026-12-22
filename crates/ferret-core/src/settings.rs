@@ -412,6 +412,9 @@ pub struct Settings {
     pub plugin_memory_mb: u64,
     /// Permissions answered per plugin id (present = the user was asked).
     pub plugin_grants: std::collections::BTreeMap<String, Vec<String>>,
+    /// What previews each kind when several plugins can: a plugin id, or nothing for
+    /// Ferret's own preview, by extension, `/folder` or `/repository`.
+    pub preview_with: BTreeMap<String, String>,
     /// Automation rules.
     pub rules: Vec<crate::rules::Rule>,
     /// A toast when a drive or phone is plugged in.
@@ -684,6 +687,7 @@ impl Default for Settings {
             plugin_sandbox: true,
             plugin_memory_mb: 4096,
             plugin_grants: Default::default(),
+            preview_with: BTreeMap::new(),
             rules: Vec::new(),
             notify_devices: true,
             remote_profiles: Vec::new(),

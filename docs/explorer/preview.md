@@ -11,6 +11,16 @@ toolbar button or **View › Previewer**.
 | Folders | Structured list of folders and files with icons and sizes (or item counts); double-click to open |
 | Plugin formats | Whatever an enabled [previewer plugin](/plugins/) renders: Markdown, HTML, highlighted code, PDF, Office, SVG, CSV tables |
 
+## Choosing what shows it
+
+When a plugin can show the item, a button under its name says which one does: **Shown with
+Git**. Click it to change to another plugin, or to **Ferret's own preview**. In a Git
+repository, for example, you choose between its history and the files in it.
+
+Ferret remembers it for everything of that kind: all the `.csv` files, all the folders or all
+the Git repositories. The choices are together in **Settings › Plugins**, under **What shows
+each kind**; **Automatic** goes back to letting Ferret decide.
+
 ## Sound and video
 
 Songs and videos play right there, with pause, position and volume. It uses `ffmpeg` and

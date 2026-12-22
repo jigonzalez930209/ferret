@@ -54,6 +54,7 @@ pub mod undo_ui;
 pub mod update_ui;
 pub mod updater;
 pub mod usage_ui;
+pub mod viewers;
 pub mod views;
 pub mod windows;
 

@@ -64,6 +64,9 @@ pub struct Loaded {
     pub body: Result<Body, String>,
     /// EXIF of a photo, or streams and tags of an audio / video file.
     pub media: Option<ferret_core::media::MediaInfo>,
+    /// The first plugin that was asked, and those with nothing to show for this folder.
+    pub asked: String,
+    pub nothing: Vec<String>,
 }
 
 struct CachedPreview {
@@ -94,6 +97,8 @@ pub struct PreviewState {
     graph_of: Option<PathBuf>,
     /// Reload with `opts` kept (Load more, source toggle).
     keep_opts: bool,
+    /// The plugins that can show the item.
+    pub viewers: crate::viewers::Viewers,
 }
 
 impl Default for PreviewState {
@@ -115,6 +120,7 @@ impl Default for PreviewState {
             graph: Default::default(),
             graph_of: None,
             keep_opts: false,
+            viewers: Default::default(),
         }
     }
 }
@@ -123,6 +129,12 @@ impl PreviewState {
     /// Whether a preview is still being made.
     pub fn loading(&self) -> bool {
         self.job.is_some()
+    }
+
+    /// Makes the preview again, with nothing of before.
+    pub(crate) fn start_again(&mut self) {
+        self.cache.clear();
+        self.path = None;
     }
 
     pub fn clear_cache(&mut self) {
@@ -224,42 +236,53 @@ fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
 fn load(
     path: PathBuf,
     dark: bool,
-    plugin: Option<Plugin>,
+    plugins: &[Plugin],
     opts: preview::LoadOptions,
     cancel: &worker::Cancel,
 ) -> Option<Loaded> {
     let props = props::properties(&path).ok()?;
-    let body = match plugin {
-        Some(p) if !props.is_dir || p.previews_directories() => {
+    let own = || {
+        preview::load_with(&path, dark, 600, opts, cancel)
+            .map(Body::Core)
+            .map_err(|e| e.to_string())
+    };
+    let shown_by = |p: &Plugin, r: ferret_plugins::Response| Body::Plugin {
+        plugin: p.manifest.id.clone(),
+        actions: r.actions,
+        name: p.manifest.name.clone(),
+        text: r.text.unwrap_or_default(),
+        blocks: r.blocks,
+        frames: decode_frames(r.frames),
+        total_pages: r.total_pages,
+    };
+    let mut nothing = Vec::new();
+    let body = if props.is_dir {
+        // The first with something to show; when there is none, the contents.
+        let mut found = None;
+        for p in plugins {
+            if cancel.is_cancelled() {
+                return None;
+            }
             match p.render_preview(&path, dark, Duration::from_secs(15)) {
                 Ok(r)
-                    if props.is_dir
-                        && r.blocks.is_empty()
-                        && r.frames.is_empty()
-                        && r.text.as_deref().unwrap_or("").trim().is_empty() =>
+                    if !r.blocks.is_empty()
+                        || !r.frames.is_empty()
+                        || !r.text.as_deref().unwrap_or("").trim().is_empty() =>
                 {
-                    preview::load_with(&path, dark, 600, opts, cancel)
-                        .map(Body::Core)
-                        .map_err(|e| e.to_string())
+                    found = Some(shown_by(p, r));
+                    break;
                 }
-                Ok(r) => Ok(Body::Plugin {
-                    plugin: p.manifest.id.clone(),
-                    actions: r.actions,
-                    name: p.manifest.name.clone(),
-                    text: r.text.unwrap_or_default(),
-                    blocks: r.blocks,
-                    frames: decode_frames(r.frames),
-                    total_pages: r.total_pages,
-                }),
-                Err(_) if props.is_dir => preview::load_with(&path, dark, 600, opts, cancel)
-                    .map(Body::Core)
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
+                _ => nothing.push(p.manifest.id.clone()),
             }
         }
-        _ => preview::load_with(&path, dark, 600, opts, cancel)
-            .map(Body::Core)
-            .map_err(|e| e.to_string()),
+        found.map_or_else(own, Ok)
+    } else if let Some(p) = plugins.first() {
+        match p.render_preview(&path, dark, Duration::from_secs(15)) {
+            Ok(r) => Ok(shown_by(p, r)),
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        own()
     };
     let body = match body {
         // Animated GIF / WebP play like a plugin's frames.
@@ -280,7 +303,13 @@ fn load(
     let media = (!props.is_dir && (ferret_core::media::has_thumbnail(&path) || ferret_core::media::is_audio(&path)))
         .then(|| ferret_core::media::info(&path).ok())
         .flatten();
-    Some(Loaded { props, body, media })
+    Some(Loaded {
+        props,
+        body,
+        media,
+        asked: plugins.first().map(|p| p.manifest.id.clone()).unwrap_or_default(),
+        nothing,
+    })
 }
 
 impl App {
@@ -357,6 +386,7 @@ impl App {
         self.preview.anim_paused = false;
         self.preview.job = None;
         if let Some(path) = target {
+            self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, path.is_dir()));
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             let opts = self.preview.opts;
             if opts == preview::LoadOptions::default()
@@ -366,20 +396,10 @@ impl App {
                 self.preview.loaded = Some(cached);
                 return;
             }
-            let is_dir = path.is_dir();
-            let plugin = if opts.source && preview::has_source_view(&path) {
-                None
+            let plugins = if opts.source && preview::has_source_view(&path) {
+                Vec::new()
             } else {
-                self.enabled_plugins()
-                    .find(|p| {
-                        let handles = if is_dir {
-                            p.previews_directories()
-                        } else {
-                            p.previews_file(&path)
-                        };
-                        handles && self.may_preview(p)
-                    })
-                    .cloned()
+                self.viewers_in_order(&self.preview.viewers.kind)
             };
             self.preview.job = Some(worker::spawn("preview", self.waker.clone(), move |out, cancel| {
                 // The copy lives until the next one of a server takes its place.
@@ -408,7 +428,7 @@ impl App {
                     }
                     None => path,
                 };
-                if let Some(loaded) = load(path, dark, plugin, opts, cancel)
+                if let Some(loaded) = load(path, dark, &plugins, opts, cancel)
                     && !cancel.is_cancelled()
                 {
                     out.send(loaded);
@@ -567,7 +587,10 @@ impl App {
             }),
             _ => None,
         };
-        let source_toggle = self.preview.path.as_deref().is_some_and(preview::has_source_view);
+        // With Ferret's own preview the source is what is shown already.
+        let own = self.settings.preview_with.get(&self.preview.viewers.kind);
+        let own = own.is_some_and(|v| v == crate::viewers::FERRET);
+        let source_toggle = !own && self.preview.path.as_deref().is_some_and(preview::has_source_view);
         let mut reload: Option<preview::LoadOptions> = None;
 
         ui.horizontal(|ui| {
@@ -711,7 +734,13 @@ impl App {
                 .color(t.text_muted)
                 .size(crate::fonts::size(ui.ctx(), 12.0)),
         );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
+        self.ui_viewers(ui);
+        // The choice may ask for another preview.
+        let Some(loaded) = &self.preview.loaded else {
+            return commands;
+        };
+        let p = &loaded.props;
         if self.preview_tools.search.is_some() {
             let found = match &loaded.body {
                 Ok(Body::Core(Preview::Text { lines, .. })) => {
@@ -761,20 +790,11 @@ impl App {
                         Ok(Body::Plugin {
                             plugin,
                             actions,
-                            name,
                             text,
                             blocks,
                             total_pages,
                             ..
                         }) => {
-                            if name != tr("Animation") {
-                                ui.label(
-                                    RichText::new(trf!("via {name}", name = name))
-                                        .size(crate::fonts::size(ui.ctx(), 11.0))
-                                        .color(t.text_muted),
-                                );
-                                ui.add_space(4.0);
-                            }
                             show_plugin_frames(
                                 ui,
                                 &self.preview.plugin_textures,
@@ -1888,6 +1908,8 @@ mod tests {
                 truncated: false,
             })),
             media: None,
+            asked: String::new(),
+            nothing: Vec::new(),
         };
         state.insert_cache(file.clone(), true, props.modified, loaded);
         assert!(state.take_cached(&file, true, props.modified).is_some());

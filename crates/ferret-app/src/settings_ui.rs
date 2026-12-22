@@ -87,6 +87,16 @@ fn summarize_extensions(exts: &[String]) -> String {
     }
 }
 
+/// Something that keeps its place when it is not seen.
+fn with_place<R>(ui: &mut egui::Ui, seen: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
+    ui.scope(|ui| {
+        if !seen {
+            ui.set_invisible();
+        }
+        add(ui)
+    })
+}
+
 fn paint_truncated_title(ui: &mut egui::Ui, text: &str, max_width: f32, color: Color32) {
     let font = crate::fonts::proportional(ui.ctx(), 13.5);
     let galley = crate::fonts::one_line(ui, text, font, color, max_width.max(40.0));
@@ -669,6 +679,7 @@ impl App {
                         .color(t.text_muted),
                     );
                 }
+                self.ui_viewer_settings(ui);
                 let plugins = self.plugins.clone();
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;
@@ -693,7 +704,7 @@ impl App {
                         .inner_margin(10)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let right_reserve = 64.0 + if removable && card_hovered { 30.0 } else { 0.0 };
+                                let right_reserve = 64.0 + if removable { 30.0 } else { 0.0 };
                                 let title = format!("{}  {}", m.name, m.version);
                                 paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -720,13 +731,13 @@ impl App {
                                     {
                                         help_of = Some(m.id.clone());
                                     }
-                                    if removable
-                                        && card_hovered
-                                        && IconButton::new("trash-2", tr("Uninstall"))
-                                            .show(ui, &mut self.icons)
-                                            .clicked()
-                                    {
-                                        uninstall_target = Some((m.id.clone(), m.name.clone()));
+                                    if removable {
+                                        let trash = with_place(ui, card_hovered, |ui| {
+                                            IconButton::new("trash-2", tr("Uninstall")).show(ui, &mut self.icons)
+                                        });
+                                        if trash.inner.clicked() {
+                                            uninstall_target = Some((m.id.clone(), m.name.clone()));
+                                        }
                                     }
                                 });
                             });
@@ -954,37 +965,36 @@ impl App {
                     Card::new().show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let badge_w = if installed_version.is_some() { 112.0 } else { 0.0 };
-                            let icons_w = if is_installing {
-                                28.0
-                            } else if card_hovered {
-                                30.0 + if removable { 30.0 } else { 0.0 }
-                            } else {
-                                0.0
-                            };
+                            // The buttons have their place also when they are not seen: the card
+                            // does not grow and nothing moves under the pointer.
+                            let icons_w = if removable { 60.0 } else { 30.0 };
                             let right_reserve = badge_w + icons_w + 8.0;
                             let title = format!("{}  {}", entry.name, entry.version);
                             paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let up_to_date = installed_version.as_deref() == Some(entry.version.as_str());
+                                let (icon, tip) = if up_to_date {
+                                    ("refresh-cw", tr("Reinstall plugin"))
+                                } else if installed_version.is_some() {
+                                    ("download", tr("Update plugin"))
+                                } else {
+                                    ("download", tr("Install plugin"))
+                                };
+                                // What there is to install is always offered.
+                                let seen = !is_installing && (card_hovered || !up_to_date);
+                                let main =
+                                    with_place(ui, seen, |ui| IconButton::new(icon, tip).show(ui, &mut self.icons));
                                 if is_installing {
-                                    ui.spinner();
-                                } else if card_hovered {
-                                    let (icon, tip) = if installed_version.as_deref() == Some(entry.version.as_str()) {
-                                        ("refresh-cw", tr("Reinstall plugin"))
-                                    } else if installed_version.is_some() {
-                                        ("download", tr("Update plugin"))
-                                    } else {
-                                        ("download", tr("Install plugin"))
-                                    };
-                                    if IconButton::new(icon, tip).show(ui, &mut self.icons).clicked()
-                                        && installing_id.is_none()
-                                    {
-                                        self.install_official_plugin(entry.clone());
-                                    }
-                                    if removable
-                                        && IconButton::new("trash-2", tr("Uninstall plugin"))
-                                            .show(ui, &mut self.icons)
-                                            .clicked()
-                                    {
+                                    ui.put(main.response.rect.shrink(5.0), egui::Spinner::new());
+                                }
+                                if main.inner.clicked() && installing_id.is_none() {
+                                    self.install_official_plugin(entry.clone());
+                                }
+                                if removable {
+                                    let trash = with_place(ui, card_hovered && !is_installing, |ui| {
+                                        IconButton::new("trash-2", tr("Uninstall plugin")).show(ui, &mut self.icons)
+                                    });
+                                    if trash.inner.clicked() {
                                         uninstall_target = Some((entry.id.clone(), entry.name.clone()));
                                     }
                                 }
