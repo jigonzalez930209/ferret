@@ -34,36 +34,32 @@ jobs:
           choco install sshfs -y --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem "$env:ProgramFiles\SSHFS-Win\bin\sshfs-win.exe"
-      - name: An SSH server with one user
+      - name: A Linux SSH server with one user
+        env:
+          ROOTFS: alpine-minirootfs-3.22.8-x86_64.tar.gz
+          ROOTFS_SHA256: 2d7f46af9b7e86ad64ebeba3fe9b75b62dd5b259e708afb2ab21268f627696e5
         run: |
-          Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
-          $password = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          $file = "$env:RUNNER_TEMP\rootfs.tar.gz"
+          Invoke-WebRequest "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/$env:ROOTFS" -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $env:ROOTFS_SHA256) { throw 'not the expected file' }
+          wsl --set-default-version 1
+          wsl --import server C:\server $file --version 1
+          if ($LASTEXITCODE) { throw 'the server was not created' }
+          $password = 'Aa1' + [guid]::NewGuid().ToString('N')
           echo "::add-mask::$password"
-          New-LocalUser ferret -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
-          Add-LocalGroupMember -Group Users -Member ferret -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory C:\served\inside | Out-Null
-          Set-Content C:\served\inside\hello.txt hello
-          icacls C:\served /grant '*S-1-1-0:(OI)(CI)F' /T | Out-Null
-          icacls C:\served\inside /setowner ferret /T | Out-Null
-          Start-Service sshd
-          Stop-Service sshd
-          $config = "$env:ProgramData\ssh\sshd_config"
-          @('Port 2222', 'ChrootDirectory C:\served') + (Get-Content $config) | Set-Content $config
-          Start-Service sshd
-          "FERRET_SFTP_URI=sftp://ferret@127.0.0.1:2222/inside" >> $env:GITHUB_ENV
+          $setup = @(
+            'set -e', 'apk add --no-cache openssh', 'ssh-keygen -A', 'adduser -D ferret',
+            "echo 'ferret:$password' | chpasswd",
+            'mkdir -p /srv/inside', 'echo hello > /srv/inside/hello.txt', 'chown -R ferret /srv/inside'
+          ) -join "`n"
+          $setup | wsl -d server -- sh -c "tr -d '\r' | sh"
+          if ($LASTEXITCODE) { throw 'the server was not prepared' }
+          Start-Process wsl -ArgumentList '-d server -- /usr/sbin/sshd -D -p 2222' -WindowStyle Hidden
+          foreach ($i in 1..30) {
+            if (Test-NetConnection 127.0.0.1 -Port 2222 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }
+            Start-Sleep 1
+          }
+          "FERRET_SFTP_URI=sftp://ferret@127.0.0.1:2222/srv/inside" >> $env:GITHUB_ENV
           "FERRET_SFTP_PASSWORD=$password" >> $env:GITHUB_ENV
-      - name: What the system itself says
-        run: |
-          $ErrorActionPreference = 'Continue'
-          Get-Service sshd, WinFsp.Launcher | Format-Table -AutoSize
-          $name = '\\sshfs.r\ferret@localhost!2222'
-          net use $name $env:FERRET_SFTP_PASSWORD /user:ferret 2>&1
-          net use 2>&1
-          Get-Acl "$name\inside", "$name\inside\hello.txt" | Format-List Path, Owner, AccessToString
-          Set-Content "$name\inside\new.txt" new
-          Get-ChildItem "$name\inside"
-          net use $name /delete /y 2>&1
-          whoami
-          exit 0
       - name: Connect, read, write and disconnect
         run: cargo test -p ferret-core --lib os_servers -- --nocapture --test-threads=1
