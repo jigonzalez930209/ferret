@@ -17,6 +17,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- The cards of the Marketplace no longer grow or move when the pointer is over them, and what can
+  be installed or updated always shows its button.
 - With several plugins for folders, when the first had nothing to show, the others were never
   asked.
 - The state of the files of a repository no longer disappears for some seconds when Git cannot

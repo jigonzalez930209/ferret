@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crisol::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::commands::Command;
 
@@ -361,4 +362,44 @@ fn tab_productivity_command_palette_and_marketplace_open() {
     assert!(h.state().settings_open);
     assert_eq!(h.state().settings_page, SettingsPage::Plugins);
     assert_eq!(h.state().plugin_catalog.tab, PluginTab::Marketplace);
+}
+
+/// The buttons of a card appear with the pointer over it: nothing else may move.
+#[test]
+fn marketplace_cards_keep_their_place() {
+    use ferret_app::plugins::CatalogEntry;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path(), tmp.path().to_path_buf());
+    let entry = |id: &str| CatalogEntry {
+        id: id.into(),
+        name: format!("The {id}"),
+        version: "2.0.0".into(),
+        description: format!("About {id}."),
+        extensions: vec!["abc".into()],
+        assets: Default::default(),
+    };
+    let dir = tmp.path().join("old");
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = "id = \"old\"\nname = \"The old\"\nversion = \"2.0.0\"\napi = 1\ncommand = [\"x\"]\n";
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    h.state_mut().plugins = vec![ferret_plugins::Plugin::load(&dir).unwrap()];
+    h.state_mut().plugin_catalog.fetched_once = true;
+    h.state_mut().plugin_catalog.entries = ["new", "old", "last"].map(entry).into();
+    run(&mut h, Command::OpenMarketplace);
+    let places = |h: &Harness<'_, App>| {
+        ["About new.", "About old.", "About last.", "Installed 2.0.0"]
+            .map(|l| h.get_all_by_label(l).next().unwrap().rect())
+    };
+    settle(&mut h);
+    let before = places(&h);
+    for (n, over) in ["About new.", "About old."].into_iter().enumerate() {
+        h.get_by_label(over).hover();
+        settle(&mut h);
+        assert_eq!(places(&h), before, "with the pointer on {over}");
+        if let Some(out) = std::env::var_os("FERRET_SHOTS") {
+            let file = Path::new(&out).join(format!("marketplace-{n}.png"));
+            h.render().unwrap().save(file).unwrap();
+        }
+    }
 }

@@ -114,6 +114,40 @@ function Shot([string] $Name) {
   $bmp.Save("$Out\$Name.png"); $g.Dispose(); $bmp.Dispose()
 }
 
+# Runs an installer with a time limit: one that waits for an answer nobody can give would
+# take the whole job. Returns its exit code, or nothing when the time is over.
+function RunInstaller([string] $File, [string[]] $Arguments, [int] $Seconds = 300) {
+  $p = Start-Process $File -ArgumentList $Arguments -PassThru
+  # Without this, PowerShell loses the exit code.
+  $null = $p.Handle
+  if ($p.WaitForExit($Seconds * 1000)) { return $p.ExitCode }
+  Shot "stuck-$([System.IO.Path]::GetFileNameWithoutExtension($File))"
+  Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msiexec|setup|ferret|uninstall' } |
+    ForEach-Object { Write-Host "  still running: $($_.ProcessId) $($_.CommandLine)" }
+  & taskkill /T /F /PID $p.Id 2>$null | Out-Null
+  return $null
+}
+
+# Stopping a program returns before it is gone, and Windows keeps its files until then.
+function WaitFerretGone([string] $Kind) {
+  Get-Process ferret-rs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  for ($i = 0; $i -lt 60 -and (Get-Process ferret-rs -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+  $left = @(Get-Process ferret-rs -ErrorAction SilentlyContinue)
+  Record "$Kind`: Ferret closes" ($left.Count -eq 0) "waited $($i * 0.5) s, left=$($left.Count)"
+}
+
+# Why the Windows Installer failed: what its log says around the action that did.
+function ShowMsiFailure([string] $Log) {
+  if (-not (Test-Path $Log)) { Write-Host "  no log at $Log"; return }
+  $lines = @(Get-Content $Log)
+  $at = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'Return value 3|Error \d{4}|-- Error') { $i } })
+  foreach ($i in ($at | Select-Object -First 4)) {
+    Write-Host "  --- line $($i + 1)"
+    $lines[([Math]::Max(0, $i - 12))..([Math]::Min($lines.Count - 1, $i + 3))] | ForEach-Object { Write-Host "  $_" }
+  }
+  if (-not $at) { $lines | Select-Object -Last 40 | ForEach-Object { Write-Host "  $_" } }
+}
+
 function FindInstalledExe() {
   $candidates = @(
     (Join-Path $env:LOCALAPPDATA 'Ferret\ferret-rs.exe'),
@@ -445,8 +479,9 @@ show_preview = true
 }
 
 # --- MSI -------------------------------------------------------------------------------------
-$i = Start-Process msiexec -ArgumentList '/i', "`"$Msi`"", '/qb', '/l*v', "`"$Out\msi-install.log`"" -Wait -PassThru
-Record 'MSI: installs' ($i.ExitCode -eq 0) "exit=$($i.ExitCode)"
+$code = RunInstaller 'msiexec' @('/i', "`"$Msi`"", '/qb', '/l*v', "`"$Out\msi-install.log`"")
+Record 'MSI: installs' ($code -eq 0) "exit=$code"
+if ($code -ne 0) { ShowMsiFailure "$Out\msi-install.log" }
 Inspect 'MSI'
 $exe = FindInstalledExe
 Record 'MSI: ferret-rs.exe installed' ([bool] $exe) "$exe"
@@ -454,13 +489,15 @@ if ($exe) {
   TitleBarDrag 'MSI' $exe
   RunPostInstallE2E 'MSI' $exe
 }
+WaitFerretGone 'MSI'
 if ($GlDir -and $exe) { Get-ChildItem $GlDir -Filter *.dll | ForEach-Object { Remove-Item (Join-Path (Split-Path $exe) $_.Name) -ErrorAction SilentlyContinue } }
-$u = Start-Process msiexec -ArgumentList '/x', "`"$Msi`"", '/qn', '/l*v', "`"$Out\msi-uninstall.log`"" -Wait -PassThru
-Record 'MSI: uninstalls' ($u.ExitCode -eq 0) "exit=$($u.ExitCode)"
+$code = RunInstaller 'msiexec' @('/x', "`"$Msi`"", '/qn', '/l*v', "`"$Out\msi-uninstall.log`"")
+Record 'MSI: uninstalls' ($code -eq 0) "exit=$code"
+if ($code -ne 0) { ShowMsiFailure "$Out\msi-uninstall.log" }
 
 # --- NSIS setup.exe --------------------------------------------------------------------------
-$s = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru
-Record 'setup.exe: installs silently' ($s.ExitCode -eq 0) "exit=$($s.ExitCode)"
+$code = RunInstaller $Setup @('/S')
+Record 'setup.exe: installs silently' ($code -eq 0) "exit=$code"
 Inspect 'setup.exe'
 $exe = FindInstalledExe
 Record 'setup.exe: ferret-rs.exe installed' ([bool] $exe) "$exe"
@@ -472,11 +509,13 @@ $uninstaller = if ($exe) {
   $dir = Split-Path $exe
   Get-ChildItem $dir -Filter '*uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 } else { $null }
+WaitFerretGone 'setup.exe'
 if ($GlDir -and $exe) { Get-ChildItem $GlDir -Filter *.dll | ForEach-Object { Remove-Item (Join-Path (Split-Path $exe) $_.Name) -ErrorAction SilentlyContinue } }
 if ($uninstaller) {
-  $u = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
-  Start-Sleep 3
-  Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$($u.ExitCode)"
+  $code = RunInstaller $uninstaller @('/S')
+  # It goes on in a copy of itself.
+  for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
+  Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$code"
 }
 
 $table = "| Check | Result | Detail |`n|---|---|---|`n" +
