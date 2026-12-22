@@ -45,6 +45,7 @@ pub mod undo;
 pub mod usage;
 pub mod usage_chart;
 pub mod worker;
+pub mod wsd;
 
 pub use entry::{Entry, EntryKind, SortDir, SortKey, filter_entries, list_dir, sort_entries};
 pub use error::{Error, Result};

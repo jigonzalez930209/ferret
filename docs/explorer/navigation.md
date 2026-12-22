@@ -54,6 +54,9 @@ On Linux, **Remember the password** keeps it in the system's keyring, never in F
 settings. If the connection is lost the folder offers **Connect Again** and goes back to
 where you were. Folders you have seen show their last content while the server answers.
 
+Computers with Windows, and NAS that announce themselves like them, appear there when they are on
+the same network; on Linux, also the servers that use mDNS. **Settings** can turn this off.
+
 On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
 lists its shared folders.
 

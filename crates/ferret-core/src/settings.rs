@@ -418,7 +418,7 @@ pub struct Settings {
     pub notify_devices: bool,
     /// Saved server connections (no passwords).
     pub remote_profiles: Vec<crate::remote::Profile>,
-    /// Look for servers on the local network (mDNS) in My PC.
+    /// Look for servers on the local network (WS-Discovery, mDNS) in My PC.
     pub discover_servers: bool,
     /// Seconds to wait for a server before giving up.
     pub remote_timeout_secs: u32,

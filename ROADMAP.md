@@ -336,7 +336,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Tests**: duplicate detection correctness and safety of keep rules.
 
 ### `v0.16.0` — Remote Filesystems & Resumable Transfers
-> Shipped. Servers are connected by the system (GVFS on Linux, its own tools on Windows and macOS), which gives them a path that every part of Ferret understands. SFTP and FTP on Windows and macOS, which those systems do not mount, are opened by Ferret itself since v0.23. Still open: discovery is mDNS only (no WS-Discovery).
+> Shipped. Servers are connected by the system (GVFS on Linux, its own tools on Windows and macOS), which gives them a path that every part of Ferret understands. SFTP and FTP on Windows and macOS, which those systems do not mount, are opened by Ferret itself since v0.23, which also finds Windows computers (WS-Discovery) besides mDNS.
 - [x] **Servers on Windows and macOS**: SMB and WebDAV, through the system instead of a file system inside Ferret.
 - [x] **SFTP and FTP on Windows and macOS**: a client inside Ferret, without mounting (v0.23).
   - SSHFS-Win was tried for SFTP on Windows (#21) and left out: creating a file is denied the first time, disconnecting can fail, and it does not check who the server is.

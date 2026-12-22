@@ -56,6 +56,9 @@ ajustes de Ferret. Si se pierde la conexión, la carpeta ofrece **Conectar otra 
 vuelve a donde estabas. Las carpetas que ya has visto muestran su último contenido mientras
 el servidor responde.
 
+Los equipos con Windows, y los NAS que se anuncian como ellos, aparecen ahí cuando están en la
+misma red; en Linux, también los servidores que usan mDNS. Se puede desactivar en **Ajustes**.
+
 En Windows, las unidades asignadas aparecen entre los dispositivos, y `\\equipo` en la barra
 de ruta muestra sus carpetas compartidas.
 
