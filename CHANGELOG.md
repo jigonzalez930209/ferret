@@ -10,7 +10,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Added
 
-- **Ferret in Spanish**: the interface follows the language of the system, or the one chosen in **Settings › General**. Other languages can be added with one file.
+- **Ferret in Spanish**: the interface and its guide follow the language of the system, or the one chosen in **Settings › General**. Other languages can be added with one file.
 - **Servers on Windows and macOS**: **Connect to Server** opens shared folders (SMB) and WebDAV with the tools of the system. SFTP and FTP are still for Linux only.
 - **Filled icons**, for the plain file icons in one color.
 

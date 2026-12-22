@@ -1,0 +1,64 @@
+# Seleccionar y trabajar con archivos
+
+## Seleccionar
+
+| Acción | Cómo |
+|---|---|
+| Seleccionar uno | Clic |
+| Añadir o quitar uno | <kbd>Ctrl</kbd>+clic |
+| Seleccionar un tramo | <kbd>Shift</kbd>+clic, o <kbd>Shift</kbd>+flechas |
+| Seleccionar todo | <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| Mover el cursor | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Inicio</kbd>, <kbd>Fin</kbd>, <kbd>Re Pág</kbd>, <kbd>Av Pág</kbd> |
+| No seleccionar nada | Clic en el espacio vacío |
+
+## Operaciones
+
+| Operación | Atajo | Notas |
+|---|---|---|
+| Carpeta nueva | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> | Pide un nombre |
+| Archivo nuevo | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd> | Archivo vacío |
+| Renombrar | <kbd>F2</kbd> | Ahí mismo; <kbd>Intro</kbd> guarda y <kbd>Esc</kbd> cancela |
+| Copiar / Cortar | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> | |
+| Pegar | <kbd>Ctrl</kbd>+<kbd>V</kbd> | En la carpeta actual, o **Pegar en la carpeta** en el menú de otra |
+| Copiar en… / Mover a… | <kbd>F5</kbd> / <kbd>F6</kbd> | Elige la carpeta de destino |
+| Mover a la papelera | <kbd>Supr</kbd> | Usa la papelera del sistema |
+| Eliminar para siempre | <kbd>Shift</kbd>+<kbd>Supr</kbd> | Siempre pregunta antes |
+| Copiar la ruta | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Rutas completas, una por línea |
+| Abrir con su programa | <kbd>Ctrl</kbd>+<kbd>Intro</kbd> | Los archivos también se abren con <kbd>Intro</kbd> |
+
+Todo lo que se copia o mueve pasa por [la copiadora](/es/explorer/copier), así que la ventana
+nunca se bloquea. Una copia en la misma carpeta recibe un nombre libre (`informe (2).pdf`).
+
+## El portapapeles y otros programas
+
+Al copiar, Ferret pone también las rutas en el portapapeles del sistema: pégalas en una
+terminal o en un editor. Al revés también funciona: los archivos copiados en otro explorador
+(Archivos de GNOME, Dolphin y otros que ponen direcciones `file://` o rutas) se pegan en
+Ferret.
+
+## Menús contextuales
+
+Haz clic derecho en un archivo o carpeta para ver sus acciones, como **Abrir en una pestaña
+nueva**, **Añadir a Destacados**, las de los complementos y **Detalles**. En el espacio vacío
+de una carpeta están **Carpeta nueva**, **Archivo nuevo**, **Pegar**, **Seleccionar todo**,
+**Mostrar archivos ocultos**, **Actualizar** y **Detalles de la carpeta…**
+
+## Deshacer
+
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace lo último que se movió, copió, creó, envió a la
+papelera, renombró o etiquetó, también después de cerrar Ferret. **Editar › Historial de
+deshacer…** lo muestra. Deshacer nunca sobrescribe nada: si algo estorba, se detiene y lo
+dice. Una copia que reemplazó u omitió archivos no se puede deshacer. Las copias deshechas
+van a la papelera.
+
+## Dos carpetas
+
+<kbd>F3</kbd> divide la ventana. **Ver › Marcar diferencias** señala lo que está solo en un
+lado, es más nuevo o es distinto; **Ver › Actualizar el otro lado…** muestra lo que falta o
+está anticuado en el otro lado y lo copia, y puede mover a la papelera lo que solo está allí.
+
+## Archivos comprimidos
+
+Ábrelos como una carpeta. Arrastra elementos fuera para extraer solo esos, o suelta archivos
+encima para añadirlos. Si un archivo ya existe, la pregunta muestra los dos, con sus
+imágenes.

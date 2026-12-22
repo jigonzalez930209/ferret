@@ -406,8 +406,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Auto-update hardening**: signature verification (once the project makes its key, see `docs/develop/releasing.md`) and rollback.
 - [x] **Settings schema versioning** with migrations and automatic backups.
 - [x] **Diagnostic bundle & crash reporter** (local, opt-in submission).
-- [ ] **i18n**: right-to-left languages, which egui cannot lay out yet; the guide pages in Spanish.
-  - [x] Fluent texts, the interface complete in English and Spanish, language switcher, plurals
+- [ ] **i18n**: right-to-left languages, which egui cannot lay out yet.
+  - [x] Fluent texts, the interface and the guide complete in English and Spanish, language switcher, plurals
 - [x] **Documentation site** covering every feature.
 - [x] **Security audit**: `cargo audit`/`deny`, fuzzing, threat model.
 - [x] **Performance regression gate** in CI.

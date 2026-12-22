@@ -10,6 +10,50 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/ferret/logo.svg' }]],
+  locales: {
+    root: { label: 'English', lang: 'en' },
+    es: {
+      label: 'Español',
+      lang: 'es',
+      link: '/es/guide/first-steps',
+      description: 'Un explorador de archivos rápido y nativo para Linux, Windows y macOS.',
+      themeConfig: {
+        nav: [
+          { text: 'Guía', link: '/es/guide/first-steps' },
+          { text: 'Atajos', link: '/es/customize/shortcuts' },
+          { text: 'Descargar', link: `${repo}/releases` },
+        ],
+        sidebar: [
+          {
+            text: 'Empezar',
+            items: [
+              { text: 'Primeros pasos', link: '/es/guide/first-steps' },
+              { text: 'La ventana de un vistazo', link: '/es/guide/interface' },
+            ],
+          },
+          {
+            text: 'Explorador',
+            items: [
+              { text: 'Navegación y pestañas', link: '/es/explorer/navigation' },
+              { text: 'Vistas', link: '/es/explorer/views' },
+              { text: 'Trabajar con archivos', link: '/es/explorer/files' },
+              { text: 'La copiadora', link: '/es/explorer/copier' },
+              { text: 'Filtrar y buscar', link: '/es/explorer/search' },
+              { text: 'Vista previa', link: '/es/explorer/preview' },
+            ],
+          },
+          {
+            text: 'Personalizar',
+            items: [
+              { text: 'Temas', link: '/es/customize/themes' },
+              { text: 'Teclado y ratón', link: '/es/customize/shortcuts' },
+              { text: 'Ajustes', link: '/es/customize/settings' },
+            ],
+          },
+        ],
+      },
+    },
+  },
   themeConfig: {
     logo: '/logo.svg',
     nav: [

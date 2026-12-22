@@ -44,7 +44,12 @@ language to `Language` in `crates/ferret-core/src/i18n.rs`.
 Languages written from right to left are not offered yet: the toolkit Ferret draws with
 does not lay out the window in that direction.
 
+## The guide
+
+The pages that the app shows are in `docs`, and their translations at the same path in
+`docs/es`. A test compares their sections and tables.
+
 ## What stays in English
 
-The pages of the guide, the changelog, the names and descriptions that plugins give, and
+The changelog, the pages of the documentation that are not in the guide of the app, the names and descriptions that plugins give, and
 the messages that come from the system.

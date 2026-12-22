@@ -35,6 +35,8 @@ history, as in a web browser.
 | Linux, with GVFS | Yes | Yes | Yes | Yes |
 | Windows, macOS | Yes | Yes | No | No |
 
+Windows itself limits the files of a WebDAV server to 50 MB unless its settings are changed.
+
 On Linux, **Remember the password** keeps it in the system's keyring, never in Ferret's
 settings. If the connection is lost the folder offers **Connect Again** and goes back to
 where you were. Folders you have seen show their last content while the server answers.

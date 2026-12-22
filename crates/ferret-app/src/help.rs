@@ -1,5 +1,5 @@
 //! The welcome, the guide, what is new, the shortcut sheet, feedback and one-time hints.
-use ferret_core::i18n::{later, tr};
+use ferret_core::i18n::{self, later, tr};
 use ferret_core::trf;
 use std::fmt::Write as _;
 
@@ -36,6 +36,30 @@ pub const PAGES: [(&str, &str); 12] = [
     (later("Settings"), include_str!("../../../docs/customize/settings.md")),
 ];
 
+/// The same pages in Spanish, after the changelog, which is only in English.
+const SPANISH: [&str; PAGES.len() - 1] = [
+    include_str!("../../../docs/es/guide/first-steps.md"),
+    include_str!("../../../docs/es/guide/interface.md"),
+    include_str!("../../../docs/es/explorer/navigation.md"),
+    include_str!("../../../docs/es/explorer/views.md"),
+    include_str!("../../../docs/es/explorer/files.md"),
+    include_str!("../../../docs/es/explorer/copier.md"),
+    include_str!("../../../docs/es/explorer/search.md"),
+    include_str!("../../../docs/es/explorer/preview.md"),
+    include_str!("../../../docs/es/customize/themes.md"),
+    include_str!("../../../docs/es/customize/shortcuts.md"),
+    include_str!("../../../docs/es/customize/settings.md"),
+];
+
+/// The text of a page in the language of the interface.
+fn page_text(page: usize) -> Option<&'static str> {
+    let english = PAGES.get(page).map(|(_, body)| *body);
+    match i18n::current() {
+        i18n::Language::English => english,
+        i18n::Language::Spanish => page.checked_sub(1).and_then(|n| SPANISH.get(n).copied()).or(english),
+    }
+}
+
 #[derive(Default)]
 pub struct Guide {
     pub query: String,
@@ -48,7 +72,8 @@ pub fn find_pages(query: &str) -> Vec<usize> {
     PAGES
         .iter()
         .enumerate()
-        .filter(|(_, (title, body))| {
+        .filter(|(i, (title, _))| {
+            let body = page_text(*i).unwrap_or_default();
             let text = format!("{title}\n{}\n{body}", tr(title)).to_lowercase();
             words.iter().all(|w| text.contains(w))
         })
@@ -509,7 +534,7 @@ impl App {
                         .max_height(520.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            if let Some((_, body)) = PAGES.get(page) {
+                            if let Some(body) = page_text(page) {
                                 let body = if page == WHATS_NEW { recent_changes(body) } else { body };
                                 ui.vertical(|ui| markdown(ui, body));
                             }
@@ -679,6 +704,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A page that changes in one language has to change in the other.
+    #[test]
+    fn the_spanish_pages_have_the_same_parts() {
+        for ((title, english), spanish) in super::PAGES.iter().skip(1).zip(super::SPANISH) {
+            let parts = |text: &str, mark: &str| text.lines().filter(|l| l.starts_with(mark)).count();
+            assert!(spanish.starts_with("# "), "{title}");
+            assert_eq!(parts(english, "## "), parts(spanish, "## "), "sections of {title}");
+            assert_eq!(parts(english, "| "), parts(spanish, "| "), "table rows of {title}");
+        }
+    }
 
     #[test]
     fn guide_search_and_feedback_address() {

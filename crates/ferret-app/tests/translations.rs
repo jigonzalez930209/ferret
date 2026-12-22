@@ -203,6 +203,14 @@ fn the_window_speaks_spanish() {
         shoot(&mut h, name);
     }
     h.state_mut().settings_open = false;
+    h.state_mut().guide_open = Some(ferret_app::help::Guide {
+        query: "carpeta personal".into(),
+        page: Some(3),
+    });
+    settle(&mut h);
+    assert!(h.query_by_label_contains("Navegación, pestañas e historial").is_some());
+    shoot(&mut h, "guide");
+    h.state_mut().guide_open = None;
     h.state_mut().palette_open = true;
     settle(&mut h);
     shoot(&mut h, "palette");
