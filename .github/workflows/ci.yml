@@ -71,7 +71,7 @@ jobs:
       - name: UI end-to-end tests
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/screenshots
-        run: cargo test -p ferret-app --tests -- --test-threads=1
+        run: cargo test -p ferret-app --tests --no-fail-fast -- --test-threads=1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
