@@ -2,6 +2,7 @@
 //! a kind (code, documents, pictures…), keeps the largest files and the ones not
 //! opened for months, and remembers each subfolder's size so the next report can
 //! say what grew.
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,14 +41,14 @@ impl FileKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Code => "Code",
-            Self::Documents => "Documents",
-            Self::Pictures => "Pictures",
-            Self::Video => "Video",
-            Self::Audio => "Audio",
-            Self::Archives => "Archives",
-            Self::Binaries => "Binaries",
-            Self::Other => "Other",
+            Self::Code => tr("Code"),
+            Self::Documents => tr("Documents"),
+            Self::Pictures => tr("Pictures"),
+            Self::Video => tr("Video"),
+            Self::Audio => tr("Audio"),
+            Self::Archives => tr("Archives"),
+            Self::Binaries => tr("Binaries"),
+            Self::Other => tr("Other"),
         }
     }
 }

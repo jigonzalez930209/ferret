@@ -4,7 +4,9 @@ use crate::cleanup_ui::CleanupTab;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use ferret_core::format;
+use ferret_core::i18n::tr;
 use ferret_core::image_ops::ImageOp;
+use ferret_core::trf;
 
 use crate::app::{App, PromptKind};
 use crate::commands::Command;
@@ -65,7 +67,7 @@ impl App {
         let mut open = true;
         let t = crisol::theme::current(ctx);
         let mut check_updates = false;
-        Dialog::new("ferret-about", "About Ferret", &mut open)
+        Dialog::new("ferret-about", tr("About Ferret"), &mut open)
             .width(400.0)
             .show(ctx, |ui| {
                 ui.label(
@@ -75,20 +77,22 @@ impl App {
                 );
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new(format!("Version v{}", env!("CARGO_PKG_VERSION")))
+                    RichText::new(trf!("Version v{x}", x = env!("CARGO_PKG_VERSION")))
                         .font(crate::fonts::monospace(ui.ctx(), 12.5))
                         .color(t.text_muted),
                 );
                 ui.add_space(8.0);
-                ui.label("A fast, native file explorer for Linux, Windows and macOS, written in Rust.");
+                ui.label(tr(
+                    "A fast, native file explorer for Linux, Windows and macOS, written in Rust.",
+                ));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.hyperlink_to("Documentation", "https://jigonzalez930209.github.io/ferret/");
+                    ui.hyperlink_to(tr("Documentation"), "https://jigonzalez930209.github.io/ferret/");
                     ui.label("·");
-                    ui.hyperlink_to("GitHub Repository", "https://github.com/jigonzalez930209/ferret");
+                    ui.hyperlink_to(tr("GitHub Repository"), "https://github.com/jigonzalez930209/ferret");
                 });
                 ui.add_space(10.0);
-                if Button::new("Check for Updates…")
+                if Button::new(tr("Check for Updates…"))
                     .variant(ButtonVariant::Secondary)
                     .show(ui)
                     .clicked()
@@ -107,63 +111,73 @@ impl App {
     fn ui_prompt(&mut self, ctx: &egui::Context) {
         let Some(prompt) = &mut self.prompt else { return };
         let (title, label, confirm, description) = match prompt.kind {
-            PromptKind::NewFolder => ("New Folder", "Name", "Create", ""),
-            PromptKind::NewFile => ("New File", "Name", "Create", ""),
+            PromptKind::NewFolder => (tr("New Folder"), tr("Name"), tr("Create"), ""),
+            PromptKind::NewFile => (tr("New File"), tr("Name"), tr("Create"), ""),
             PromptKind::CopyTo => (
-                "Copy To",
-                "Destination folder",
-                "Copy",
-                "Copied with the Ferret copier.",
+                tr("Copy To"),
+                tr("Destination folder"),
+                tr("Copy"),
+                tr("Copied with the Ferret copier."),
             ),
-            PromptKind::MoveTo => ("Move To", "Destination folder", "Move", "Moved with the Ferret copier."),
+            PromptKind::MoveTo => (
+                tr("Move To"),
+                tr("Destination folder"),
+                tr("Move"),
+                tr("Moved with the Ferret copier."),
+            ),
             PromptKind::ExtractTo => (
-                "Extract To",
-                "Destination folder",
-                "Extract",
-                "Created if it does not exist.",
+                tr("Extract To"),
+                tr("Destination folder"),
+                tr("Extract"),
+                tr("Created if it does not exist."),
             ),
             PromptKind::ArchivePassword => (
-                "Password Needed",
-                "Password",
-                "Unlock",
-                "This archive is encrypted. The password is kept until Ferret closes.",
+                tr("Password Needed"),
+                tr("Password"),
+                tr("Unlock"),
+                tr("This archive is encrypted. The password is kept until Ferret closes."),
             ),
             PromptKind::ResizeImages => (
-                "Resize Images",
-                "Longest side in pixels",
-                "Resize",
-                "Saved as new files (name-1920px.jpg); smaller images keep their size.",
+                tr("Resize Images"),
+                tr("Longest side in pixels"),
+                tr("Resize"),
+                tr("Saved as new files (name-1920px.jpg); smaller images keep their size."),
             ),
             PromptKind::SaveWorkspace => (
-                "Save Layout",
-                "Name",
-                "Save",
-                "Keeps which panels are open and how wide they are.",
+                tr("Save Layout"),
+                tr("Name"),
+                tr("Save"),
+                tr("Keeps which panels are open and how wide they are."),
             ),
             PromptKind::ExportSettings => (
-                "Export Settings",
-                "File",
-                "Export",
-                "Themes, shortcuts, layout and options. No folders, labels, servers or permissions.",
+                tr("Export Settings"),
+                tr("File"),
+                tr("Export"),
+                tr("Themes, shortcuts, layout and options. No folders, labels, servers or permissions."),
             ),
             PromptKind::ImportSettings => (
-                "Import Settings",
-                "File",
-                "Import",
-                "Replaces your options; your folders, labels, servers and permissions stay.",
+                tr("Import Settings"),
+                tr("File"),
+                tr("Import"),
+                tr("Replaces your options; your folders, labels, servers and permissions stay."),
             ),
-            PromptKind::ExportKeys => ("Export Shortcuts", "File", "Export", "Only the shortcuts you changed."),
+            PromptKind::ExportKeys => (
+                tr("Export Shortcuts"),
+                tr("File"),
+                tr("Export"),
+                tr("Only the shortcuts you changed."),
+            ),
             PromptKind::ImportKeys => (
-                "Import Shortcuts",
-                "File",
-                "Import",
-                "Replaces the shortcuts you changed.",
+                tr("Import Shortcuts"),
+                tr("File"),
+                tr("Import"),
+                tr("Replaces the shortcuts you changed."),
             ),
             PromptKind::ConvertImages => (
-                "Convert Images",
-                "Format: png, jpg, webp, bmp, tiff or gif",
-                "Convert",
-                "Saved next to the originals, which are kept.",
+                tr("Convert Images"),
+                tr("Format: png, jpg, webp, bmp, tiff or gif"),
+                tr("Convert"),
+                tr("Saved next to the originals, which are kept."),
             ),
         };
         let error = prompt.error.clone();
@@ -190,10 +204,13 @@ impl App {
             ),
             many => format::items(many.len() as u64),
         };
-        let message = format!("{what} will be deleted permanently. This cannot be undone.");
-        let action = ConfirmDialog::new("Delete permanently?", &message)
+        let message = trf!(
+            "{what} will be deleted permanently. This cannot be undone.",
+            what = what
+        );
+        let action = ConfirmDialog::new(tr("Delete permanently?"), &message)
             .confirm("Delete")
-            .cancel("Cancel")
+            .cancel(tr("Cancel"))
             .danger(true)
             .show(ctx);
         match action {
@@ -224,7 +241,11 @@ impl App {
                     );
                 });
                 ui.horizontal(|ui| {
-                    if Button::new("Copy").variant(ButtonVariant::Secondary).show(ui).clicked() {
+                    if Button::new(tr("Copy"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked()
+                    {
                         ui.ctx().copy_text(text.clone());
                     }
                 });
@@ -250,112 +271,136 @@ impl App {
             ("Previous Tab", "Ctrl+Shift+Tab", Command::PrevTab),
             ("Close Tab", "Ctrl+W", Command::CloseCurrentTab),
             ("Pin / Unpin Tab", "Ctrl+P", Command::TogglePinTab),
-            ("Close Other Tabs", "", Command::CloseOtherTabs),
-            ("Close Tabs to the Right", "", Command::CloseTabsToRight),
+            (tr("Close Other Tabs"), "", Command::CloseOtherTabs),
+            (tr("Close Tabs to the Right"), "", Command::CloseTabsToRight),
             ("Move Tab Left", "", Command::MoveTabLeft),
             ("Move Tab Right", "", Command::MoveTabRight),
-            ("Compare Folder with Next Tab", "", Command::CompareWithNextTab),
-            ("View as List", "Ctrl+1", Command::SetView(ViewMode::List)),
-            ("View as Grid", "Ctrl+2", Command::SetView(ViewMode::Grid)),
-            ("Toggle Gallery (Large Thumbnails)", "", Command::ToggleGallery),
-            ("Usage Report (Largest, Old Files, Changes)", "", Command::UsageReport),
+            (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
+            (tr("View as List"), "Ctrl+1", Command::SetView(ViewMode::List)),
+            (tr("View as Grid"), "Ctrl+2", Command::SetView(ViewMode::Grid)),
+            (tr("Toggle Gallery (Large Thumbnails)"), "", Command::ToggleGallery),
             (
-                "Connect to Server… (SFTP, SMB, WebDAV, FTP)",
+                tr("Usage Report (Largest, Old Files, Changes)"),
+                "",
+                Command::UsageReport,
+            ),
+            (
+                tr("Connect to Server… (SFTP, SMB, WebDAV, FTP)"),
                 "",
                 Command::ConnectServer(None),
             ),
             (
-                "Automation Rules… (organize Downloads, auto-extract)",
+                tr("Automation Rules… (organize Downloads, auto-extract)"),
                 "",
                 Command::AutomationRules,
             ),
-            ("Find Duplicate Files…", "", Command::Cleanup(CleanupTab::Duplicates)),
-            ("Find Similar Pictures…", "", Command::Cleanup(CleanupTab::Similar)),
             (
-                "Clean Up Build Files & Caches…",
+                tr("Find Duplicate Files…"),
+                "",
+                Command::Cleanup(CleanupTab::Duplicates),
+            ),
+            (tr("Find Similar Pictures…"), "", Command::Cleanup(CleanupTab::Similar)),
+            (
+                tr("Clean Up Build Files & Caches…"),
                 "",
                 Command::Cleanup(CleanupTab::Suggestions),
             ),
             (
-                "Find Empty Folders & Broken Links…",
+                tr("Find Empty Folders & Broken Links…"),
                 "",
                 Command::Cleanup(CleanupTab::Leftovers),
             ),
-            ("Manage Trash…", "", Command::Cleanup(CleanupTab::Trash)),
-            ("Rotate Images Right", "", Command::ImageOp(ImageOp::RotateRight)),
-            ("Rotate Images Left", "", Command::ImageOp(ImageOp::RotateLeft)),
+            (tr("Manage Trash…"), "", Command::Cleanup(CleanupTab::Trash)),
+            (tr("Rotate Images Right"), "", Command::ImageOp(ImageOp::RotateRight)),
+            (tr("Rotate Images Left"), "", Command::ImageOp(ImageOp::RotateLeft)),
             (
-                "Flip Images Horizontally",
+                tr("Flip Images Horizontally"),
                 "",
                 Command::ImageOp(ImageOp::FlipHorizontal),
             ),
-            ("Flip Images Vertically", "", Command::ImageOp(ImageOp::FlipVertical)),
-            ("Strip Image Metadata", "", Command::ImageOp(ImageOp::StripMetadata)),
-            ("Resize Images…", "", Command::ResizeImages),
-            ("Convert Images…", "", Command::ConvertImages),
-            ("View as Columns", "Ctrl+3", Command::SetView(ViewMode::Columns)),
-            ("View Disk Usage Map", "Ctrl+4", Command::SetView(ViewMode::Map)),
             (
-                "Analyze Disk Usage in New Tab",
+                tr("Flip Images Vertically"),
+                "",
+                Command::ImageOp(ImageOp::FlipVertical),
+            ),
+            (tr("Strip Image Metadata"), "", Command::ImageOp(ImageOp::StripMetadata)),
+            (tr("Resize Images…"), "", Command::ResizeImages),
+            (tr("Convert Images…"), "", Command::ConvertImages),
+            (tr("View as Columns"), "Ctrl+3", Command::SetView(ViewMode::Columns)),
+            (tr("View Disk Usage Map"), "Ctrl+4", Command::SetView(ViewMode::Map)),
+            (
+                tr("Analyze Disk Usage in New Tab"),
                 "Ctrl+Shift+U",
                 Command::AnalyzeUsage(None),
             ),
-            ("Toggle Previewer", "Space", Command::TogglePreview),
+            (tr("Toggle Previewer"), "Space", Command::TogglePreview),
             (
-                "Expand Preview in Lightbox",
+                tr("Expand Preview in Lightbox"),
                 "Shift+Space",
                 Command::TogglePreviewLightbox,
             ),
-            ("Toggle Sidebar", "F9", Command::ToggleSidebar),
-            ("Split into Two Folders", "F3", Command::ToggleSplit),
-            ("Use the Other Folder", "F8", Command::FocusOtherPane),
-            ("Toggle Hidden Files", "Ctrl+H", Command::ToggleHidden),
-            ("Search in Folder", "Ctrl+F", Command::Find),
-            ("Edit Path", "Ctrl+L", Command::EditPath),
-            ("Refresh", "Ctrl+R", Command::Refresh),
-            ("Plugin Marketplace…", "", Command::OpenMarketplace),
-            ("Settings…", "Ctrl+,", Command::Settings),
-            ("Check for Updates…", "", Command::CheckUpdates),
-            ("About Ferret…", "", Command::About),
-            ("Zoom In", "Ctrl++", Command::ZoomIn),
-            ("Zoom Out", "Ctrl+-", Command::ZoomOut),
-            ("Save Filter as Smart Collection", "", Command::SaveFilterAsCollection),
-            ("Label: Red", "", Command::SetLabel(Some("red".into()))),
-            ("Label: Orange", "", Command::SetLabel(Some("orange".into()))),
-            ("Label: Yellow", "", Command::SetLabel(Some("yellow".into()))),
-            ("Label: Green", "", Command::SetLabel(Some("green".into()))),
-            ("Label: Blue", "", Command::SetLabel(Some("blue".into()))),
-            ("Label: Purple", "", Command::SetLabel(Some("purple".into()))),
-            ("Label: Gray", "", Command::SetLabel(Some("gray".into()))),
-            ("Clear Label", "", Command::SetLabel(None)),
-            ("Batch Rename Selection…", "F2", Command::BatchRename),
-            ("Undo", "Ctrl+Z", Command::Undo),
-            ("Redo", "Ctrl+Shift+Z", Command::Redo),
-            ("Undo History…", "", Command::UndoHistory),
-            ("Permissions and Dates…", "", Command::Attributes),
-            ("Keyboard Shortcuts…", "?", Command::CheatSheet),
-            ("Guide…", "", Command::Guide),
-            ("What's New…", "", Command::WhatsNew),
-            ("Welcome Tour…", "", Command::Welcome),
-            ("Send Feedback…", "", Command::Feedback),
-            ("Diagnostic Report…", "", Command::Diagnostics),
-            ("Customize Toolbar…", "", Command::CustomizeToolbar),
-            ("Save Layout…", "", Command::SaveWorkspace),
-            ("Export Settings…", "", Command::ExportSettings),
-            ("Import Settings…", "", Command::ImportSettings),
-            ("Swap the Two Folders", "", Command::SwapPanes),
-            ("Synchronize the Two Folders' Navigation", "", Command::ToggleSyncPanes),
-            ("Update Other Side…", "", Command::SyncToOther),
-            ("Keep Own Order for This Folder", "", Command::ToggleFolderSort),
-            ("Forget This Folder's View and Order", "", Command::ForgetFolder),
-            ("Clear Recent Files and Frequent Folders", "", Command::ClearHistory),
-            ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
-            ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
-            ("Extract Here", "", Command::ExtractHere),
-            ("Extract To…", "", Command::ExtractTo),
-            ("Compress…", "", Command::CompressTo),
-            ("Test Archive", "", Command::TestArchive),
-            ("Compare Two Files", "Alt+D", Command::CompareFiles),
+            (tr("Toggle Sidebar"), "F9", Command::ToggleSidebar),
+            (tr("Split into Two Folders"), "F3", Command::ToggleSplit),
+            (tr("Use the Other Folder"), "F8", Command::FocusOtherPane),
+            (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
+            (tr("Search in Folder"), "Ctrl+F", Command::Find),
+            (tr("Edit Path"), "Ctrl+L", Command::EditPath),
+            (tr("Refresh"), "Ctrl+R", Command::Refresh),
+            (tr("Plugin Marketplace…"), "", Command::OpenMarketplace),
+            (tr("Settings…"), "Ctrl+,", Command::Settings),
+            (tr("Check for Updates…"), "", Command::CheckUpdates),
+            (tr("About Ferret…"), "", Command::About),
+            (tr("Zoom In"), "Ctrl++", Command::ZoomIn),
+            (tr("Zoom Out"), "Ctrl+-", Command::ZoomOut),
+            (
+                tr("Save Filter as Smart Collection"),
+                "",
+                Command::SaveFilterAsCollection,
+            ),
+            (tr("Label: Red"), "", Command::SetLabel(Some("red".into()))),
+            (tr("Label: Orange"), "", Command::SetLabel(Some("orange".into()))),
+            (tr("Label: Yellow"), "", Command::SetLabel(Some("yellow".into()))),
+            (tr("Label: Green"), "", Command::SetLabel(Some("green".into()))),
+            (tr("Label: Blue"), "", Command::SetLabel(Some("blue".into()))),
+            (tr("Label: Purple"), "", Command::SetLabel(Some("purple".into()))),
+            (tr("Label: Gray"), "", Command::SetLabel(Some("gray".into()))),
+            (tr("Clear Label"), "", Command::SetLabel(None)),
+            (tr("Batch Rename Selection…"), "F2", Command::BatchRename),
+            (tr("Undo"), "Ctrl+Z", Command::Undo),
+            (tr("Redo"), "Ctrl+Shift+Z", Command::Redo),
+            (tr("Undo History…"), "", Command::UndoHistory),
+            (tr("Permissions and Dates…"), "", Command::Attributes),
+            (tr("Keyboard Shortcuts…"), "?", Command::CheatSheet),
+            (tr("Guide…"), "", Command::Guide),
+            (tr("What's New…"), "", Command::WhatsNew),
+            (tr("Welcome Tour…"), "", Command::Welcome),
+            (tr("Send Feedback…"), "", Command::Feedback),
+            (tr("Diagnostic Report…"), "", Command::Diagnostics),
+            (tr("Customize Toolbar…"), "", Command::CustomizeToolbar),
+            (tr("Save Layout…"), "", Command::SaveWorkspace),
+            (tr("Export Settings…"), "", Command::ExportSettings),
+            (tr("Import Settings…"), "", Command::ImportSettings),
+            (tr("Swap the Two Folders"), "", Command::SwapPanes),
+            (
+                tr("Synchronize the Two Folders' Navigation"),
+                "",
+                Command::ToggleSyncPanes,
+            ),
+            (tr("Update Other Side…"), "", Command::SyncToOther),
+            (tr("Keep Own Order for This Folder"), "", Command::ToggleFolderSort),
+            (tr("Forget This Folder's View and Order"), "", Command::ForgetFolder),
+            (tr("Clear Recent Files and Frequent Folders"), "", Command::ClearHistory),
+            (tr("Reset Zoom"), "Ctrl+0", Command::ZoomReset),
+            (
+                tr("Apply This View to All Subfolders"),
+                "",
+                Command::ApplyViewToSubfolders,
+            ),
+            (tr("Extract Here"), "", Command::ExtractHere),
+            (tr("Extract To…"), "", Command::ExtractTo),
+            (tr("Compress…"), "", Command::CompressTo),
+            (tr("Test Archive"), "", Command::TestArchive),
+            (tr("Compare Two Files"), "Alt+D", Command::CompareFiles),
         ];
         // Show the keys the user actually has, not the defaults.
         let overrides = self.settings.keybindings.clone();
@@ -389,13 +434,13 @@ impl App {
         let mut out = Vec::new();
         let mut open = true;
         let t = theme::current(ctx);
-        Dialog::new("ferret-command-palette", "Command Palette", &mut open)
+        Dialog::new("ferret-command-palette", tr("Command Palette"), &mut open)
             .width(460.0)
             .show(ctx, |ui| {
                 let edit = ui.add(
                     crate::fonts::field(&mut self.palette_query)
                         .desired_width(f32::INFINITY)
-                        .hint_text("Type a command or shortcut…"),
+                        .hint_text(tr("Type a command or shortcut…")),
                 );
                 edit.request_focus();
                 if ui.input(|i| i.key_pressed(Key::ArrowDown)) && !filtered.is_empty() {
@@ -420,7 +465,7 @@ impl App {
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     if filtered.is_empty() {
-                        ui.label(RichText::new("No matching commands.").color(t.text_muted));
+                        ui.label(RichText::new(tr("No matching commands.")).color(t.text_muted));
                         return;
                     }
                     for (idx, (label, shortcut, cmd)) in filtered.iter().enumerate() {

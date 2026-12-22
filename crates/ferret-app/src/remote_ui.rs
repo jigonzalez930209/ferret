@@ -1,4 +1,6 @@
 //! Servers: the "Connect to Server" dialog and the Network Locations of My PC.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -203,7 +205,7 @@ impl App {
                         }
                         Err(e) if Profile::parse(&uri).is_none() => {
                             // A phone or camera: no dialog to show it in.
-                            self.toast_result(Err(format!("Cannot open it: {e}")));
+                            self.toast_result(Err(trf!("Cannot open it: {e}", e = e)));
                         }
                         Err(e) => {
                             // Shown in the dialog, opened on the address if it was closed.
@@ -217,11 +219,11 @@ impl App {
                     }
                 }
                 RemoteMsg::NotKept(e) => {
-                    self.toasts.warning(format!("The password was not saved: {e}"));
+                    self.toasts.warning(trf!("The password was not saved: {e}", e = e));
                 }
                 RemoteMsg::Unmounted(result) => {
                     if let Err(e) = result {
-                        self.toast_result(Err(format!("Could not disconnect: {e}")));
+                        self.toast_result(Err(trf!("Could not disconnect: {e}", e = e)));
                     }
                     self.refresh_network(true);
                 }
@@ -271,21 +273,21 @@ impl App {
         crate::floating::show(
             ctx,
             egui::Id::unique("ferret-connect"),
-            "Connect to Server",
+            tr("Connect to Server"),
             &mut open,
             |w| w.resizable(false).default_width(460.0),
             |ui| {
                 let t = theme::current(ui.ctx());
                 if !available {
                     ui.label(
-                        RichText::new(
+                        RichText::new(tr(
                             "Connecting to servers needs GVFS (the gio tool), which is part of most Linux desktops.",
-                        )
+                        ))
                         .color(t.danger),
                     );
                     return;
                 }
-                ui.label(RichText::new("Address").color(t.text_muted));
+                ui.label(RichText::new(tr("Address")).color(t.text_muted));
                 let r = ui.add(
                     crate::fonts::field(&mut dialog.address)
                         .hint_text("sftp://user@server/folder  ·  smb://nas/share  ·  davs://cloud…")
@@ -304,7 +306,7 @@ impl App {
                     .show(ui, |ui| {
                         let p = &mut dialog.profile;
                         let mut edited = false;
-                        ui.label("Type");
+                        ui.label(tr("Type"));
                         egui::ComboBox::from_id_salt("connect-protocol")
                             .width(300.0)
                             .selected_text(p.protocol.label())
@@ -314,34 +316,34 @@ impl App {
                                 }
                             });
                         ui.end_row();
-                        ui.label("Server");
+                        ui.label(tr("Server"));
                         edited |= ui
-                            .add(crate::fonts::field(&mut p.host).hint_text("name or IP address"))
+                            .add(crate::fonts::field(&mut p.host).hint_text(tr("name or IP address")))
                             .changed();
                         ui.end_row();
-                        ui.label("Port");
+                        ui.label(tr("Port"));
                         let mut port = if p.port == 0 { p.protocol.default_port() } else { p.port };
                         if ui.add(egui::DragValue::new(&mut port).range(1..=65535)).changed() {
                             p.port = port;
                             edited = true;
                         }
                         ui.end_row();
-                        ui.label("User");
+                        ui.label(tr("User"));
                         edited |= ui
-                            .add(crate::fonts::field(&mut p.user).hint_text("empty for guest"))
+                            .add(crate::fonts::field(&mut p.user).hint_text(tr("empty for guest")))
                             .changed();
                         ui.end_row();
                         ui.label(if p.protocol == Protocol::Smb {
-                            "Share / folder"
+                            tr("Share / folder")
                         } else {
-                            "Folder"
+                            tr("Folder")
                         });
                         edited |= ui.add(crate::fonts::field(&mut p.path)).changed();
                         ui.end_row();
-                        ui.label("Password");
+                        ui.label(tr("Password"));
                         let r = ui.add(crate::fonts::field(&mut dialog.password).password(true).hint_text(
                             if p.protocol == Protocol::Sftp {
-                                "empty to use your SSH key"
+                                tr("empty to use your SSH key")
                             } else {
                                 ""
                             },
@@ -350,7 +352,7 @@ impl App {
                             go = true;
                         }
                         ui.end_row();
-                        ui.label("Name");
+                        ui.label(tr("Name"));
                         let hint = p.title();
                         ui.add(crate::fonts::field(&mut p.name).hint_text(hint));
                         ui.end_row();
@@ -360,11 +362,11 @@ impl App {
                     });
                 ui.add_space(4.0);
                 Checkbox::new(&mut dialog.save)
-                    .label("Keep in Network Locations")
+                    .label(tr("Keep in Network Locations"))
                     .show(ui);
                 if secrets::available() && dialog.save {
                     Checkbox::new(&mut dialog.keep_password)
-                        .label("Remember the password in the system's keyring")
+                        .label(tr("Remember the password in the system's keyring"))
                         .show(ui);
                 }
                 if let Some(e) = &dialog.error {
@@ -375,11 +377,11 @@ impl App {
                 ui.horizontal(|ui| {
                     if busy {
                         ui.spinner();
-                        ui.label(RichText::new("Connecting…").color(t.text_muted));
+                        ui.label(RichText::new(tr("Connecting…")).color(t.text_muted));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ready = !dialog.profile.host.trim().is_empty() && !busy;
-                        if Button::new("Connect")
+                        if Button::new(tr("Connect"))
                             .variant(ButtonVariant::Primary)
                             .enabled(ready)
                             .show(ui)
@@ -408,12 +410,12 @@ impl App {
         let t = theme::current(ui.ctx());
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            Label::new("NETWORK LOCATIONS")
+            Label::new(tr("NETWORK LOCATIONS"))
                 .size(Size::Sm)
                 .tone(Tone::Muted)
                 .show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Button::new("Connect to Server…")
+                if Button::new(tr("Connect to Server…"))
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
                     .clicked()
@@ -435,8 +437,8 @@ impl App {
             let icon = m.protocol.map_or("server", Protocol::icon);
             let mut r = None;
             ui.horizontal(|ui| {
-                r = Some(row(ui, icons, &t, icon, &m.title(), "Connected", true));
-                if Button::new("Disconnect")
+                r = Some(row(ui, icons, &t, icon, &m.title(), tr("Connected"), true));
+                if Button::new(tr("Disconnect"))
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
                     .clicked()
@@ -462,13 +464,22 @@ impl App {
                 let r = row(ui, icons, &t, p.protocol.icon(), &p.title(), &uri, false);
                 if busy {
                     ui.spinner();
-                } else if r.clicked() || Button::new("Connect").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                } else if r.clicked()
+                    || Button::new(tr("Connect"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                {
                     commands.push(Command::ConnectProfile(i));
                 }
-                if Button::new("Edit").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                if Button::new(tr("Edit")).variant(ButtonVariant::Ghost).show(ui).clicked() {
                     commands.push(Command::ConnectServer(Some(i)));
                 }
-                if Button::new("Remove").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                if Button::new(tr("Remove"))
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
                     commands.push(Command::RemoveProfile(i));
                 }
             });
@@ -479,9 +490,14 @@ impl App {
                 continue;
             }
             ui.horizontal(|ui| {
-                let detail = format!("{} on this network", d.protocol.label());
+                let detail = trf!("{what} on this network", what = d.protocol.label());
                 let r = row(ui, icons, &t, d.protocol.icon(), &d.name, &detail, false);
-                if r.clicked() || Button::new("Connect…").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                if r.clicked()
+                    || Button::new(tr("Connect…"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                {
                     commands.push(Command::ConnectDiscovered(p.uri()));
                 }
             });
@@ -491,7 +507,7 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
-                Label::new("PHONES, CAMERAS & CLOUD")
+                Label::new(tr("PHONES, CAMERAS & CLOUD"))
                     .size(Size::Sm)
                     .tone(Tone::Muted)
                     .show(ui);
@@ -500,20 +516,20 @@ impl App {
             for d in &gvfs {
                 ui.horizontal(|ui| {
                     let detail = match (d.kind, d.path.is_some()) {
-                        (_, false) => "Not opened yet",
-                        (devices::GvfsKind::Phone | devices::GvfsKind::IPhone, true) => "Phone",
-                        (devices::GvfsKind::Camera, true) => "Camera",
-                        (devices::GvfsKind::Cloud, true) => "Cloud drive",
+                        (_, false) => tr("Not opened yet"),
+                        (devices::GvfsKind::Phone | devices::GvfsKind::IPhone, true) => tr("Phone"),
+                        (devices::GvfsKind::Camera, true) => tr("Camera"),
+                        (devices::GvfsKind::Cloud, true) => tr("Cloud drive"),
                     };
                     let r = row(ui, icons, &t, d.kind.icon(), &d.name, detail, d.path.is_some());
-                    if r.clicked() || Button::new("Open").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    if r.clicked() || Button::new(tr("Open")).variant(ButtonVariant::Ghost).show(ui).clicked() {
                         commands.push(match &d.path {
                             Some(p) => Command::Go(Location::Dir(p.clone())),
                             None => Command::OpenDevice(d.uri.clone(), d.name.clone()),
                         });
                     }
                     if d.path.is_some()
-                        && Button::new("Disconnect")
+                        && Button::new(tr("Disconnect"))
                             .variant(ButtonVariant::Ghost)
                             .show(ui)
                             .clicked()
@@ -526,9 +542,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Phone empty? Unlock it and choose \"File transfer\" in its USB notification.")
-                            .color(t.text_muted)
-                            .size(11.5),
+                        RichText::new(tr(
+                            "Phone empty? Unlock it and choose \"File transfer\" in its USB notification.",
+                        ))
+                        .color(t.text_muted)
+                        .size(11.5),
                     );
                 });
             }
@@ -537,9 +555,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 let text = if remote::available() {
-                    "No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder."
+                    tr("No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.")
                 } else {
-                    "Connecting to servers needs GVFS (the gio tool)."
+                    tr("Connecting to servers needs GVFS (the gio tool).")
                 };
                 ui.label(RichText::new(text).color(t.text_muted));
             });
@@ -550,7 +568,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 ui.spinner();
-                ui.label(RichText::new(format!("Connecting to {name}…")).color(t.text_muted));
+                ui.label(RichText::new(trf!("Connecting to {name}…", name = name)).color(t.text_muted));
             });
         }
         ui.add_space(12.0);

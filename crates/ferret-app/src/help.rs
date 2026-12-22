@@ -1,4 +1,6 @@
 //! The welcome, the guide, what is new, the shortcut sheet, feedback and one-time hints.
+use ferret_core::i18n::{later, tr};
+use ferret_core::trf;
 use std::fmt::Write as _;
 
 use crisol::components::prelude::*;
@@ -14,18 +16,24 @@ pub const WHATS_NEW: usize = 0;
 
 /// The pages of the documentation that matter inside the app.
 pub const PAGES: [(&str, &str); 12] = [
-    ("What's new", include_str!("../../../CHANGELOG.md")),
-    ("First steps", include_str!("../../../docs/guide/first-steps.md")),
-    ("The window", include_str!("../../../docs/guide/interface.md")),
-    ("Moving around", include_str!("../../../docs/explorer/navigation.md")),
-    ("Views", include_str!("../../../docs/explorer/views.md")),
-    ("Working with files", include_str!("../../../docs/explorer/files.md")),
-    ("Copying", include_str!("../../../docs/explorer/copier.md")),
-    ("Search", include_str!("../../../docs/explorer/search.md")),
-    ("Previews", include_str!("../../../docs/explorer/preview.md")),
-    ("Themes", include_str!("../../../docs/customize/themes.md")),
-    ("Shortcuts", include_str!("../../../docs/customize/shortcuts.md")),
-    ("Settings", include_str!("../../../docs/customize/settings.md")),
+    (later("What's new"), include_str!("../../../CHANGELOG.md")),
+    (later("First steps"), include_str!("../../../docs/guide/first-steps.md")),
+    (later("The window"), include_str!("../../../docs/guide/interface.md")),
+    (
+        later("Moving around"),
+        include_str!("../../../docs/explorer/navigation.md"),
+    ),
+    (later("Views"), include_str!("../../../docs/explorer/views.md")),
+    (
+        later("Working with files"),
+        include_str!("../../../docs/explorer/files.md"),
+    ),
+    (later("Copying"), include_str!("../../../docs/explorer/copier.md")),
+    (later("Search"), include_str!("../../../docs/explorer/search.md")),
+    (later("Previews"), include_str!("../../../docs/explorer/preview.md")),
+    (later("Themes"), include_str!("../../../docs/customize/themes.md")),
+    (later("Shortcuts"), include_str!("../../../docs/customize/shortcuts.md")),
+    (later("Settings"), include_str!("../../../docs/customize/settings.md")),
 ];
 
 #[derive(Default)]
@@ -41,7 +49,7 @@ pub fn find_pages(query: &str) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, (title, body))| {
-            let text = format!("{title}\n{body}").to_lowercase();
+            let text = format!("{title}\n{}\n{body}", tr(title)).to_lowercase();
             words.iter().all(|w| text.contains(w))
         })
         .map(|(i, _)| i)
@@ -177,8 +185,8 @@ impl App {
             self.welcome_step = Some(0);
         } else if self.settings.last_version != version {
             let id = self.toasts.add(
-                Toast::new(ToastKind::Info, format!("Ferret is now {version}"))
-                    .action("What's New")
+                Toast::new(ToastKind::Info, trf!("Ferret is now {version}", version = version))
+                    .action(tr("What's New"))
                     .duration(12.0),
             );
             self.toast_actions.push((id, Command::WhatsNew));
@@ -193,9 +201,9 @@ impl App {
             .is_some_and(|d| crate::diagnostics::take_crash(d).is_some())
         {
             let id = self.toasts.add(
-                Toast::new(ToastKind::Warning, "Ferret closed unexpectedly last time")
-                    .description("The report stays on this computer unless you send it.")
-                    .action("See Report")
+                Toast::new(ToastKind::Warning, tr("Ferret closed unexpectedly last time"))
+                    .description(tr("The report stays on this computer unless you send it."))
+                    .action(tr("See Report"))
                     .persistent(),
             );
             self.toast_actions.push((id, Command::Diagnostics));
@@ -206,7 +214,7 @@ impl App {
     pub(crate) fn tip(&mut self, id: &str, text: &str) {
         if self.tips_on && self.settings.show_tips && self.settings.seen_tips.insert(id.to_owned()) {
             self.toasts
-                .add(Toast::new(ToastKind::Info, text).description("Tip").duration(8.0));
+                .add(Toast::new(ToastKind::Info, text).description(tr("Tip")).duration(8.0));
             self.save_settings();
         }
     }
@@ -219,21 +227,24 @@ impl App {
         if self.other.is_some() {
             self.tip(
                 "split",
-                "F8 goes to the other folder, Ctrl+U swaps them and F5 copies across",
+                tr("F8 goes to the other folder, Ctrl+U swaps them and F5 copies across"),
             );
         } else if self.dnd.is_dragging_folder() {
-            self.tip("star", "Drop a folder on Starred or Places to keep it at hand");
+            self.tip("star", tr("Drop a folder on Starred or Places to keep it at hand"));
         } else if !self.journal.undo.is_empty() {
             self.tip(
                 "undo",
-                "Ctrl+Z takes back moves, copies, renames and deletions, even tomorrow",
+                tr("Ctrl+Z takes back moves, copies, renames and deletions, even tomorrow"),
             );
         } else if self.tab().selected.len() == 1 && !self.settings.show_preview {
-            self.tip("preview", "Press Space to see what is inside a file without opening it");
+            self.tip(
+                "preview",
+                tr("Press Space to see what is inside a file without opening it"),
+            );
         } else if self.tabs.len() > 2 {
             self.tip(
                 "tabs",
-                "Right-click a tab to give it a color, pin it or send it to the other side",
+                tr("Right-click a tab to give it a color, pin it or send it to the other side"),
             );
         }
     }
@@ -253,17 +264,17 @@ impl App {
         let mut open = true;
         let mut next = Some(step);
         let titles = [
-            "Welcome to Ferret",
-            "What are you used to?",
-            "Size and places",
-            "Good to know",
+            tr("Welcome to Ferret"),
+            tr("What are you used to?"),
+            tr("Size and places"),
+            tr("Good to know"),
         ];
         let title = titles.get(step).copied().unwrap_or_default();
         Dialog::new("ferret-welcome", title, &mut open)
             .width(520.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new(format!("Step {} of {}", step + 1, titles.len()))
+                    RichText::new(trf!("Step {x} of {n}", x = step + 1, n = titles.len()))
                         .color(t.text_muted)
                         .size(crate::fonts::size(ui.ctx(), 11.5)),
                 );
@@ -274,11 +285,11 @@ impl App {
                     2 => self.welcome_size(ui),
                     _ => {
                         for (keys, what) in [
-                            ("Space", "shows what is inside the selected file"),
-                            ("Ctrl+Z", "takes back a move, copy, rename or deletion"),
-                            ("Ctrl+K", "finds any command by its name"),
-                            ("F3", "splits the window into two folders"),
-                            ("?", "lists every shortcut"),
+                            ("Space", tr("shows what is inside the selected file")),
+                            ("Ctrl+Z", tr("takes back a move, copy, rename or deletion")),
+                            ("Ctrl+K", tr("finds any command by its name")),
+                            ("F3", tr("splits the window into two folders")),
+                            ("?", tr("lists every shortcut")),
                         ] {
                             ui.horizontal(|ui| {
                                 ui.label(
@@ -290,19 +301,27 @@ impl App {
                             });
                         }
                         ui.add_space(4.0);
-                        ui.label("Help › Guide explains the rest. This tour is there too.");
+                        ui.label(tr("Help › Guide explains the rest. This tour is there too."));
                     }
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     let last = step + 1 == titles.len();
-                    if Button::new(if last { "Start" } else { "Next" }).show(ui).clicked() {
+                    if Button::new(if last { tr("Start") } else { tr("Next") })
+                        .show(ui)
+                        .clicked()
+                    {
                         next = (!last).then_some(step + 1);
                     }
-                    if step > 0 && Button::new("Back").variant(ButtonVariant::Secondary).show(ui).clicked() {
+                    if step > 0
+                        && Button::new(tr("Back"))
+                            .variant(ButtonVariant::Secondary)
+                            .show(ui)
+                            .clicked()
+                    {
                         next = Some(step - 1);
                     }
-                    if !last && Button::new("Skip").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    if !last && Button::new(tr("Skip")).variant(ButtonVariant::Ghost).show(ui).clicked() {
                         next = None;
                     }
                 });
@@ -319,17 +338,17 @@ impl App {
 
     fn welcome_look(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        ui.label("Choose how it looks. Everything can be changed later in Settings.");
+        ui.label(tr("Choose how it looks. Everything can be changed later in Settings."));
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             let follow = self.theme.follow_system();
-            if ui.selectable_label(follow, "Like the system").clicked() {
+            if ui.selectable_label(follow, tr("Like the system")).clicked() {
                 self.theme.set_follow_system(&ctx, true);
                 self.save_settings();
             }
             for (id, name) in [
-                (crisol::ThemeId::GithubLight, "Light"),
-                (crisol::ThemeId::GithubDark, "Dark"),
+                (crisol::ThemeId::GithubLight, tr("Light")),
+                (crisol::ThemeId::GithubDark, tr("Dark")),
             ] {
                 let on = !follow && self.theme.requested() == id && !self.settings.theme.starts_with("custom:");
                 if ui.selectable_label(on, name).clicked() {
@@ -345,7 +364,7 @@ impl App {
                 for theme in &themes {
                     let active = self.settings.theme.strip_prefix("custom:") == Some(theme.id.as_str());
                     let tokens = crate::themes::to_crisol(theme);
-                    let mode = if theme.file.dark { "Dark" } else { "Light" };
+                    let mode = if theme.file.dark { tr("Dark") } else { tr("Light") };
                     if crate::settings_ui::theme_card(ui, &tokens, &theme.file.name, mode, active).clicked() {
                         self.theme.set_follow_system(&ctx, false);
                         self.set_custom_theme(&ctx, &theme.id);
@@ -360,16 +379,20 @@ impl App {
         let ctx = ui.ctx().clone();
         let t = theme::current(&ctx);
         ui.horizontal_wrapped(|ui| {
-            ui.label("Text");
-            for (percent, name) in [(100, "Normal"), (125, "Large"), (150, "Very large")] {
+            ui.label(tr("Text"));
+            for (percent, name) in [(100, tr("Normal")), (125, tr("Large")), (150, tr("Very large"))] {
                 if ui.selectable_label(self.settings.text_size == percent, name).clicked() {
                     self.set_text_size(&ctx, percent);
                 }
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Rows");
-            for (id, name) in [("compact", "Compact"), ("default", "Cozy"), ("comfortable", "Spacious")] {
+            ui.label(tr("Rows"));
+            for (id, name) in [
+                ("compact", tr("Compact")),
+                ("default", tr("Cozy")),
+                ("comfortable", tr("Spacious")),
+            ] {
                 if ui.selectable_label(self.settings.density == id, name).clicked() {
                     self.settings.density = id.into();
                     self.apply_appearance(&ctx);
@@ -381,7 +404,7 @@ impl App {
         let row = (crate::chrome::ROW_HEIGHT * crate::chrome::density_factor(&ctx)).round();
         egui::Frame::new().fill(t.surface).corner_radius(6).show(ui, |ui| {
             for (i, (icon, name, size)) in [
-                ("folder", "Holidays", "12 items"),
+                ("folder", tr("Holidays"), tr("12 items")),
                 ("file-image", "beach.jpg", "2.1 MB"),
                 ("file-text", "list.txt", "1 KB"),
             ]
@@ -405,7 +428,7 @@ impl App {
             }
         });
         ui.add_space(8.0);
-        ui.label("Folders to keep starred in the sidebar:");
+        ui.label(tr("Folders to keep starred in the sidebar:"));
         ui.horizontal_wrapped(|ui| {
             for place in ferret_core::places::user_places() {
                 let mut on = self.settings.favorites.contains(&place.path);
@@ -423,7 +446,7 @@ impl App {
 
     fn welcome_habits(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        ui.label("Ferret can start out like the file manager you know:");
+        ui.label(tr("Ferret can start out like the file manager you know:"));
         ui.add_space(6.0);
         for preset in Preset::ALL {
             let on = preset.diff(&self.settings).is_empty();
@@ -438,7 +461,7 @@ impl App {
         ui.add_space(6.0);
         let mut single = self.settings.single_click;
         if ui
-            .checkbox(&mut single, "Open files and folders with one click")
+            .checkbox(&mut single, tr("Open files and folders with one click"))
             .changed()
         {
             self.settings.single_click = single;
@@ -451,7 +474,7 @@ impl App {
             return;
         };
         let mut open = true;
-        Dialog::new("ferret-guide", "Guide", &mut open)
+        Dialog::new("ferret-guide", tr("Guide"), &mut open)
             .width(820.0)
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {
@@ -459,13 +482,13 @@ impl App {
                         ui.set_width(190.0);
                         ui.add(
                             crate::fonts::field(&mut guide.query)
-                                .hint_text("Search the guide")
+                                .hint_text(tr("Search the guide"))
                                 .desired_width(180.0),
                         );
                         ui.add_space(4.0);
                         let found = find_pages(&guide.query);
                         if found.is_empty() {
-                            ui.label("Nothing found");
+                            ui.label(tr("Nothing found"));
                         }
                         let shown = guide.page.unwrap_or(1);
                         if !guide.query.is_empty() && !found.contains(&shown) {
@@ -473,7 +496,7 @@ impl App {
                         }
                         for i in found {
                             if let Some((title, _)) = PAGES.get(i)
-                                && ui.selectable_label(guide.page.unwrap_or(1) == i, *title).clicked()
+                                && ui.selectable_label(guide.page.unwrap_or(1) == i, tr(title)).clicked()
                             {
                                 guide.page = Some(i);
                             }
@@ -508,13 +531,15 @@ impl App {
         let mut customize = false;
         let typing = self.settings.typing;
         let overrides = self.settings.keybindings.clone();
-        Dialog::new("ferret-cheat-sheet", "Keyboard Shortcuts", &mut open)
+        Dialog::new("ferret-cheat-sheet", tr("Keyboard Shortcuts"), &mut open)
             .width(860.0)
             .show(ctx, |ui| {
                 let mono = crate::fonts::monospace(ui.ctx(), 12.0);
                 egui::ScrollArea::vertical().max_height(540.0).show(ui, |ui| {
                     ui.columns(2, |cols| {
-                        for (col, scope, title) in [(0, Scope::Global, "Anywhere"), (1, Scope::List, "On the files")] {
+                        for (col, scope, title) in
+                            [(0, Scope::Global, tr("Anywhere")), (1, Scope::List, tr("On the files"))]
+                        {
                             let Some(ui) = cols.get_mut(col) else { continue };
                             ui.label(RichText::new(title).strong());
                             for b in commands::bindings().iter().filter(|b| b.scope == scope && !b.alias) {
@@ -533,9 +558,9 @@ impl App {
                         ui.add_space(8.0);
                         use ferret_core::settings::Typing;
                         let title = match typing {
-                            Typing::Select => "Typing a name selects it",
-                            Typing::Filter => "Typing filters the folder",
-                            Typing::Shortcuts | Typing::Vim => "One key after the other",
+                            Typing::Select => tr("Typing a name selects it"),
+                            Typing::Filter => tr("Typing filters the folder"),
+                            Typing::Shortcuts | Typing::Vim => tr("One key after the other"),
                         };
                         ui.label(RichText::new(title).strong());
                         if matches!(typing, Typing::Shortcuts | Typing::Vim) {
@@ -549,7 +574,7 @@ impl App {
                     });
                 });
                 ui.add_space(6.0);
-                customize = Button::new("Change Shortcuts…")
+                customize = Button::new(tr("Change Shortcuts…"))
                     .variant(ButtonVariant::Secondary)
                     .show(ui)
                     .clicked();
@@ -565,29 +590,29 @@ impl App {
         let Some(mut text) = self.feedback.take() else { return };
         let mut open = true;
         let mut send = false;
-        Dialog::new("ferret-feedback", "Send Feedback", &mut open)
+        Dialog::new("ferret-feedback", tr("Send Feedback"), &mut open)
             .width(520.0)
             .show(ctx, |ui| {
-                ui.label(
+                ui.label(tr(
                     "Opens a GitHub issue in your browser with this text and your version of Ferret and system. \
                      Nothing is sent until you publish it there, and issues are public.",
-                );
+                ));
                 ui.add_space(6.0);
                 ui.add(
                     egui::TextEdit::multiline(&mut text)
-                        .hint_text("What happened, or what would you like?")
+                        .hint_text(tr("What happened, or what would you like?"))
                         .desired_rows(8)
                         .desired_width(f32::INFINITY),
                 );
                 ui.add_space(6.0);
-                send = Button::new("Open in Browser")
+                send = Button::new(tr("Open in Browser"))
                     .enabled(!text.trim().is_empty())
                     .show(ui)
                     .clicked();
             });
         if send {
             if let Err(e) = open::that_detached(feedback_url(text.trim())) {
-                self.toasts.error(format!("Cannot open the browser: {e}"));
+                self.toasts.error(trf!("Cannot open the browser: {e}", e = e));
             }
         } else if open {
             self.feedback = Some(text);
@@ -600,12 +625,12 @@ impl App {
         };
         let mut open = true;
         let (mut save, mut copy) = (false, false);
-        Dialog::new("ferret-diagnostics", "Diagnostic Report", &mut open)
+        Dialog::new("ferret-diagnostics", tr("Diagnostic Report"), &mut open)
             .width(720.0)
             .show(ctx, |ui| {
-                ui.label(
+                ui.label(tr(
                     "Helps to find a problem. It is not sent anywhere: read it, then save or copy it for an issue.",
-                );
+                ));
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                     ui.add(
@@ -616,13 +641,16 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    save = Button::new("Save to Downloads").show(ui).clicked();
-                    copy = Button::new("Copy").variant(ButtonVariant::Secondary).show(ui).clicked();
+                    save = Button::new(tr("Save to Downloads")).show(ui).clicked();
+                    copy = Button::new(tr("Copy"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked();
                 });
             });
         if copy {
             ctx.copy_text(report.clone());
-            self.toasts.success("Report copied");
+            self.toasts.success(tr("Report copied"));
         }
         if save {
             let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
@@ -630,14 +658,15 @@ impl App {
             match std::fs::write(&path, &report) {
                 Ok(()) => {
                     let id = self.toasts.add(
-                        Toast::new(ToastKind::Success, format!("Saved {}", path.display()))
-                            .action("Show")
+                        Toast::new(ToastKind::Success, trf!("Saved {path}", path = path.display()))
+                            .action(tr("Show"))
                             .duration(8.0),
                     );
                     self.toast_actions.push((id, Command::Reveal(path)));
                 }
                 Err(e) => {
-                    self.toasts.error(format!("Cannot save {}: {e}", path.display()));
+                    self.toasts
+                        .error(trf!("Cannot save {path}: {e}", path = path.display(), e = e));
                 }
             }
         }

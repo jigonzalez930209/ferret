@@ -50,6 +50,10 @@ fn main() -> eframe::Result {
         .map(PathBuf::from)
         .and_then(|p| p.canonicalize().ok());
     let initial_settings = ferret_core::settings::load();
+    {
+        use ferret_core::i18n::{self, Language};
+        i18n::set(Language::of_setting(&initial_settings.language));
+    }
     let icon = window_icon();
     let make_options = || {
         let mut options = crisol::native_options("Ferret");

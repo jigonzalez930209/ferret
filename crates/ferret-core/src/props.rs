@@ -1,4 +1,5 @@
 //! Properties: metadata, recursive size, permissions and hashes.
+use crate::i18n::tr;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -175,7 +176,7 @@ impl Hasher {
 pub fn hash_file(path: &Path, algo: HashAlgo, cancel: &Cancel, mut progress: impl FnMut(u64)) -> Result<String> {
     let file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
     if !file.metadata().map_err(|e| Error::io(path, e))?.is_file() {
-        return Err(Error::Invalid("only regular files can be hashed".into()));
+        return Err(Error::Invalid(tr("only regular files can be hashed").into()));
     }
     let mut file = file;
     let mut hasher = Hasher::new(algo);

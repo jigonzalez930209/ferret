@@ -1,17 +1,18 @@
 //! Color labels for files. Stored by absolute path in the settings (a sidecar store:
 //! works on every file system, unlike extended attributes).
+use crate::i18n::later;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The seven labels; the id is what is stored and what `tag:` matches.
 pub const LABELS: [(&str, &str, [u8; 3]); 7] = [
-    ("red", "Red", [0xe5, 0x53, 0x4b]),
-    ("orange", "Orange", [0xe0, 0x8a, 0x2b]),
-    ("yellow", "Yellow", [0xd4, 0xb1, 0x06]),
-    ("green", "Green", [0x3f, 0xb9, 0x50]),
-    ("blue", "Blue", [0x4c, 0x9a, 0xff]),
-    ("purple", "Purple", [0xa3, 0x71, 0xf7]),
-    ("gray", "Gray", [0x8b, 0x94, 0x9e]),
+    ("red", later("Red"), [0xe5, 0x53, 0x4b]),
+    ("orange", later("Orange"), [0xe0, 0x8a, 0x2b]),
+    ("yellow", later("Yellow"), [0xd4, 0xb1, 0x06]),
+    ("green", later("Green"), [0x3f, 0xb9, 0x50]),
+    ("blue", later("Blue"), [0x4c, 0x9a, 0xff]),
+    ("purple", later("Purple"), [0xa3, 0x71, 0xf7]),
+    ("gray", later("Gray"), [0x8b, 0x94, 0x9e]),
 ];
 
 pub fn color_of(id: &str) -> Option<[u8; 3]> {

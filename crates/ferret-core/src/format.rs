@@ -1,4 +1,6 @@
 //! Human-readable sizes, speeds, durations and dates.
+use crate::i18n::tr;
+use crate::trf;
 use std::time::{Duration, SystemTime};
 
 /// `1536` → `1.5 KB` (decimal units, as GNOME Files and the mockups).
@@ -37,7 +39,11 @@ pub fn duration(d: Duration) -> String {
 }
 
 pub fn items(n: u64) -> String {
-    if n == 1 { "1 item".into() } else { format!("{n} items") }
+    if n == 1 {
+        tr("1 item").into()
+    } else {
+        trf!("{n} items", n = n)
+    }
 }
 
 /// A folder's size column: "12 items / 3.4 MB", the size once it is known.
@@ -78,13 +84,13 @@ pub fn relative(time: SystemTime, now: SystemTime) -> String {
     let days = (n.date() - t.date()).get_days();
     let days = i64::from(days.max(0));
     match days {
-        0 => format!("Today, {}", t.strftime("%H:%M")),
-        1 => format!("Yesterday, {}", t.strftime("%H:%M")),
-        2..=6 => format!("{days} days ago"),
-        7..=13 => "Last week".into(),
-        14..=29 => format!("{} weeks ago", days / 7),
-        30..=59 => "Last month".into(),
-        60..=364 => format!("{} months ago", days / 30),
+        0 => trf!("Today, {strftime}", strftime = t.strftime("%H:%M")),
+        1 => trf!("Yesterday, {strftime}", strftime = t.strftime("%H:%M")),
+        2..=6 => trf!("{days} days ago", days = days),
+        7..=13 => tr("Last week").into(),
+        14..=29 => trf!("{x} weeks ago", x = days / 7),
+        30..=59 => tr("Last month").into(),
+        60..=364 => trf!("{x} months ago", x = days / 30),
         _ => t.strftime("%Y-%m-%d").to_string(),
     }
 }

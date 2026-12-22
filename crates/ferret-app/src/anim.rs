@@ -5,6 +5,7 @@
 //! - Gentle scale-in on map mode transitions
 //!
 //! All animations respect `reduced_motion` and request repaints only while active.
+use ferret_core::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use crisol::egui::{self, Color32, LayerId, Order, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -199,7 +200,7 @@ impl Animations {
                         painter.text(
                             pos2(rect.center().x, rect.center().y + 12.0),
                             egui::Align2::CENTER_CENTER,
-                            "Opening new window…",
+                            tr("Opening new window…"),
                             sub,
                             t.text_muted.gamma_multiply(fade),
                         );

@@ -1,4 +1,6 @@
 //! Application state and the single command handler.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -523,9 +525,11 @@ impl App {
         if self.suppress_window_spawn {
             return;
         }
-        self.toasts.info(format!("Mounting {dev}…"));
+        self.toasts.info(trf!("Mounting {dev}…", dev = dev));
         self.mount_job = Some(worker::spawn("mount", self.waker.clone(), move |out, _| {
-            out.send(ferret_core::platform::mount_device(&dev).map_err(|e| format!("Cannot open {dev}: {e}")));
+            out.send(
+                ferret_core::platform::mount_device(&dev).map_err(|e| trf!("Cannot open {dev}: {e}", dev = dev, e = e)),
+            );
         }));
     }
 
@@ -571,19 +575,19 @@ impl App {
         for v in ferret_core::devices::plugged_in(old, new) {
             let (title, cmd) = if v.unmounted {
                 (
-                    format!("{} plugged in", v.label),
+                    trf!("{what} plugged in", what = v.label),
                     Command::Go(Location::Dir(v.mount.clone())),
                 )
             } else {
                 (
-                    format!("{} is ready", v.label),
+                    trf!("{what} is ready", what = v.label),
                     Command::Go(Location::Dir(v.mount.clone())),
                 )
             };
             let id = self.toasts.add(
                 Toast::new(ToastKind::Info, title)
                     .description(format!("{} · {}", format::size(v.total), v.fs_type))
-                    .action("Open")
+                    .action(tr("Open"))
                     .duration(8.0),
             );
             self.toast_actions.push((id, cmd));
@@ -604,7 +608,7 @@ impl App {
             return;
         };
         if let Err(e) = settings::save_to(&self.settings, &path) {
-            self.toasts.error(format!("Cannot save settings: {e}"));
+            self.toasts.error(trf!("Cannot save settings: {e}", e = e));
         }
     }
 
@@ -619,6 +623,7 @@ impl App {
     /// Installs density, text size, interface scale, accent and the custom theme from
     /// the settings.
     pub fn apply_appearance(&mut self, ctx: &egui::Context) {
+        self.apply_language();
         let mut density = style::Density::from_setting(&self.settings.density);
         if self.settings.touch && density.factor() < style::Density::Comfortable.factor() {
             density = style::Density::Comfortable;
@@ -716,6 +721,15 @@ impl App {
         crate::fonts::snap_text_styles(ctx);
     }
 
+    /// The language of the settings, or of the system when they do not say. Tests, which
+    /// have no tips, stay in English.
+    pub(crate) fn apply_language(&self) {
+        use ferret_core::i18n::{self, Language};
+        if self.tips_on || !self.settings.language.is_empty() {
+            i18n::set(Language::of_setting(&self.settings.language));
+        }
+    }
+
     /// Sets the interface scale (percent), applies and saves it.
     pub fn set_ui_scale(&mut self, ctx: &egui::Context, percent: u16) {
         if self.settings.ui_scale == percent {
@@ -790,7 +804,7 @@ impl App {
             Ok(_) => {}
             Err(error) => {
                 self.toasts.add(
-                    Toast::new(ToastKind::Error, "Operation failed")
+                    Toast::new(ToastKind::Error, tr("Operation failed"))
                         .description(error)
                         .duration(8.0),
                 );
@@ -1087,7 +1101,7 @@ impl App {
                 let plan = crate::dnd::plan_move(&drop.paths, &dest);
                 if plan.accepted.is_empty() {
                     if plan.into_self {
-                        self.toasts.warning("Cannot move a folder into itself");
+                        self.toasts.warning(tr("Cannot move a folder into itself"));
                     }
                     return;
                 }
@@ -1124,19 +1138,19 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_else(|| one.display().to_string());
-                        format!("Added {name} to Starred")
+                        trf!("Added {name} to Starred", name = name)
                     } else {
-                        format!("Added {} to Starred", format::items(added.len() as u64))
+                        trf!("Added {x} to Starred", x = format::items(added.len() as u64))
                     };
                     self.toasts.info(msg);
                 } else {
-                    self.toasts.info("Already in Starred");
+                    self.toasts.info(tr("Already in Starred"));
                 }
             }
             DropAction::PinPlace => {
                 let dirs: Vec<PathBuf> = drop.paths.into_iter().filter(|p| crate::dnd::is_real_dir(p)).collect();
                 if dirs.is_empty() {
-                    self.toasts.warning("Only folders can be pinned to the sidebar");
+                    self.toasts.warning(tr("Only folders can be pinned to the sidebar"));
                     return;
                 }
                 let mut added = Vec::new();
@@ -1159,13 +1173,13 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_else(|| one.display().to_string());
-                        format!("Pinned {name} to Sidebar")
+                        trf!("Pinned {name} to Sidebar", name = name)
                     } else {
-                        format!("Pinned {} to Sidebar", format::items(added.len() as u64))
+                        trf!("Pinned {x} to Sidebar", x = format::items(added.len() as u64))
                     };
                     self.toasts.info(msg);
                 } else {
-                    self.toasts.info("Already pinned in Sidebar");
+                    self.toasts.info(tr("Already pinned in Sidebar"));
                 }
             }
             DropAction::Trash => {
@@ -1179,7 +1193,7 @@ impl App {
                     self.run_op(move || OpDone {
                         undo: Some(trash_step(&valid)),
                         result: ops::trash(&valid)
-                            .map(|()| format!("Moved {} to the trash", format::items(count)))
+                            .map(|()| trf!("Moved {items} to the trash", items = format::items(count)))
                             .map_err(|e| e.to_string()),
                         select: None,
                         rename: false,
@@ -1227,8 +1241,9 @@ impl App {
                     | Command::SetLabel(_)
             )
         {
-            self.toasts
-                .info("Archives are read-only here: use Extract Here or Extract To… to get files out");
+            self.toasts.info(tr(
+                "Archives are read-only here: use Extract Here or Extract To… to get files out",
+            ));
             return;
         }
         match command {
@@ -1399,7 +1414,7 @@ impl App {
                         self.save_settings();
                     }
                 } else {
-                    self.toasts.info("Only a folder tab can move to a new window");
+                    self.toasts.info(tr("Only a folder tab can move to a new window"));
                 }
             }
             Command::MoveTab(from, to) => {
@@ -1442,9 +1457,9 @@ impl App {
                 self.settings.sync_panes = !self.settings.sync_panes;
                 self.save_settings();
                 self.toasts.info(if self.settings.sync_panes {
-                    "Both folders move and scroll together"
+                    tr("Both folders move and scroll together")
                 } else {
-                    "Each folder moves on its own"
+                    tr("Each folder moves on its own")
                 });
             }
             Command::SetTabColor(i, color) => {
@@ -1480,7 +1495,7 @@ impl App {
                     self.restore_view();
                     self.resort_all();
                     self.save_settings();
-                    self.toasts.info("This folder uses the general settings again");
+                    self.toasts.info(tr("This folder uses the general settings again"));
                 }
             }
             Command::Reveal(path) => {
@@ -1543,17 +1558,21 @@ impl App {
                 if self.suppress_window_spawn {
                     return;
                 }
-                self.toasts.info(format!("Ejecting {name}…"));
+                self.toasts.info(trf!("Ejecting {name}…", name = name));
                 self.run_op(move || OpDone {
                     result: ferret_core::platform::eject(&mount)
-                        .map(|()| format!("{name} can be removed safely"))
+                        .map(|()| trf!("{name} can be removed safely", name = name))
                         .map_err(|e| {
                             // Say who keeps it busy, so they can be closed.
                             let who = ferret_core::devices::describe_holders(&ferret_core::devices::holders(&mount));
                             if who.is_empty() {
-                                format!("Cannot eject {name}: {e}")
+                                trf!("Cannot eject {name}: {e}", name = name, e = e)
                             } else {
-                                format!("Cannot eject {name}: {who}. Close them and try again.")
+                                trf!(
+                                    "Cannot eject {name}: {who}. Close them and try again.",
+                                    name = name,
+                                    who = who
+                                )
                             }
                         }),
                     select: None,
@@ -1603,7 +1622,7 @@ impl App {
             }
             Command::CopyText(text) => {
                 ctx.copy_text(text.clone());
-                self.toasts.info(format!("Copied {text}"));
+                self.toasts.info(trf!("Copied {text}", text = text));
             }
             Command::CloseTab(i) => self.close_tab(ctx, i),
             Command::CloseCurrentTab => self.close_tab(ctx, self.active),
@@ -1628,7 +1647,7 @@ impl App {
                             PromptKind::NewFile
                         },
                         text: if folder {
-                            "New Folder".into()
+                            tr("New Folder").into()
                         } else {
                             "New File.txt".into()
                         },
@@ -1657,8 +1676,9 @@ impl App {
             Command::SaveFilterAsCollection => {
                 let query = self.tab().filter.trim().to_owned();
                 if query.is_empty() {
-                    self.toasts
-                        .info("Type a filter first (for example: ext:pdf size:>1MB), then save it.");
+                    self.toasts.info(tr(
+                        "Type a filter first (for example: ext:pdf size:>1MB), then save it.",
+                    ));
                 } else {
                     let root = self.current_dir();
                     let name: String = query.chars().take(28).collect();
@@ -1668,7 +1688,8 @@ impl App {
                         root,
                     });
                     self.save_settings();
-                    self.toasts.success(format!("Saved smart collection \"{name}\""));
+                    self.toasts
+                        .success(trf!("Saved smart collection \"{name}\"", name = name));
                 }
             }
             Command::RunCollection(i) => {
@@ -1700,7 +1721,7 @@ impl App {
                     self.undo_last();
                 } else {
                     self.toasts
-                        .info("Something else was done after it: use Edit › Undo History");
+                        .info(tr("Something else was done after it: use Edit › Undo History"));
                 }
             }
             Command::Redo => self.redo_last(),
@@ -1725,7 +1746,7 @@ impl App {
                     self.clipboard = Some(Clip { paths, cut });
                     self.toasts.info(format!(
                         "{} {}",
-                        if cut { "Cut" } else { "Copied" },
+                        if cut { tr("Cut") } else { tr("Copied") },
                         format::items(n as u64)
                     ));
                 }
@@ -1771,10 +1792,10 @@ impl App {
                             let bytes = ferret_core::cleanup::bytes_of(&paths, &worker::Cancel::new());
                             ops::trash(&paths)
                                 .map(|()| {
-                                    format!(
-                                        "Moved {} ({}) to the trash",
-                                        format::items(paths.len() as u64),
-                                        format::size(bytes)
+                                    trf!(
+                                        "Moved {x} ({size}) to the trash",
+                                        x = format::items(paths.len() as u64),
+                                        size = format::size(bytes)
                                     )
                                 })
                                 .map_err(|e| e.to_string())
@@ -1799,7 +1820,7 @@ impl App {
                     .collect::<Vec<_>>();
                 if !text.is_empty() {
                     ctx.copy_text(text.join("\n"));
-                    self.toasts.add(Toast::new(ToastKind::Success, "Path copied"));
+                    self.toasts.add(Toast::new(ToastKind::Success, tr("Path copied")));
                 }
             }
             Command::ToggleFavorite(path) => {
@@ -1860,8 +1881,10 @@ impl App {
                     if view != ViewMode::Map {
                         self.settings.apply_view_to_subfolders(&dir, view);
                         self.save_settings();
-                        self.toasts
-                            .info(format!("This view applies to all subfolders of {}", dir.display()));
+                        self.toasts.info(trf!(
+                            "This view applies to all subfolders of {path}",
+                            path = dir.display()
+                        ));
                     }
                 }
             }
@@ -2003,7 +2026,7 @@ impl App {
             }
             Command::PlaceIcon(path) => self.icon_picker = Some((path, String::new())),
             Command::ApplyWorkspace(w) => self.apply_workspace(ctx, &w),
-            Command::SaveWorkspace => self.ask(PromptKind::SaveWorkspace, "My layout".into()),
+            Command::SaveWorkspace => self.ask(PromptKind::SaveWorkspace, tr("My layout").into()),
             Command::Welcome => self.welcome_step = Some(0),
             Command::Guide => self.guide_open = Some(crate::help::Guide::default()),
             Command::WhatsNew => {
@@ -2034,7 +2057,7 @@ impl App {
     fn compare_with_next_tab(&mut self) {
         use ferret_core::compare::{Diff, compare};
         if self.tabs.len() < 2 {
-            self.toasts.info("Open a second tab to compare folders.");
+            self.toasts.info(tr("Open a second tab to compare folders."));
             return;
         }
         let other = (self.active + 1) % self.tabs.len();
@@ -2058,10 +2081,7 @@ impl App {
             .map(|e| e.path.clone())
             .collect();
         self.tabs[self.active].selected = selected;
-        self.toasts.info(format!(
-            "Compared with tab {}: {only_here} only here, {only_there} only there, {newer} newer here, {older} newer there, {size} different size",
-            other + 1
-        ));
+        self.toasts.info(trf!("Compared with tab {x}: {only_here} only here, {only_there} only there, {newer} newer here, {older} newer there, {size} different size", x = other + 1, only_here = only_here, only_there = only_there, newer = newer, older = older, size = size));
     }
 
     pub(crate) fn resort_all(&mut self) {
@@ -2092,7 +2112,7 @@ impl App {
             return;
         }
         if self.tabs.get(i).is_some_and(|t| t.pinned) {
-            self.toasts.info("This tab is pinned. Unpin it to close it.");
+            self.toasts.info(tr("This tab is pinned. Unpin it to close it."));
             return;
         }
         if i < self.tabs.len() {
@@ -2155,7 +2175,7 @@ impl App {
             .and_then(|exe| std::process::Command::new(exe).arg(&path).spawn())
             .map(|_| ());
         if let Err(e) = result {
-            self.toasts.error(format!("Cannot open new window: {e}"));
+            self.toasts.error(trf!("Cannot open new window: {e}", e = e));
         }
     }
 
@@ -2170,7 +2190,7 @@ impl App {
         self.run_op(move || OpDone {
             result: ferret_core::platform::open_in_terminal(&dir)
                 .map(|()| String::new())
-                .map_err(|e| format!("Cannot open terminal: {e}")),
+                .map_err(|e| trf!("Cannot open terminal: {e}", e = e)),
             select: None,
             rename: false,
             undo: None,
@@ -2224,7 +2244,7 @@ impl App {
                 let dest = PathBuf::from(&text);
                 if !dest.is_dir() {
                     self.prompt = Some(Prompt {
-                        error: Some("Not a folder".into()),
+                        error: Some(tr("Not a folder").into()),
                         ..prompt
                     });
                     return;
@@ -2274,7 +2294,7 @@ impl App {
     pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
         self.run_op(move || OpDone {
             result: ops::delete_permanently(&paths)
-                .map(|()| format!("Deleted {}", format::items(paths.len() as u64)))
+                .map(|()| trf!("Deleted {x}", x = format::items(paths.len() as u64)))
                 .map_err(|e| e.to_string()),
             select: None,
             rename: false,
@@ -2426,7 +2446,7 @@ impl App {
             let (themes, errors) = themes::load_all(dir.as_deref());
             self.custom_themes = themes;
             for e in &errors {
-                self.toasts.warning(format!("Theme: {e}"));
+                self.toasts.warning(trf!("Theme: {e}", e = e));
             }
             self.theme_errors = errors;
             self.apply_appearance(ctx);

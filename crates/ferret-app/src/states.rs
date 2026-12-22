@@ -1,5 +1,7 @@
 //! What the list shows when it has no files to show (empty, searching, no permission,
 //! loading), the focus ring, and the chip with what is selected.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeMap;
 
 use crisol::components::prelude::*;
@@ -89,23 +91,23 @@ impl App {
         let (icon, title, hint) = if server.is_some() {
             (
                 "wifi-off",
-                "The connection to the server was lost",
-                "Connect again to go on where you were.",
+                tr("The connection to the server was lost"),
+                tr("Connect again to go on where you were."),
             )
         } else if denied {
             (
                 "lock",
-                "You cannot open this folder",
-                "It belongs to another user or to the system. Its owner or an administrator can give you access.",
+                tr("You cannot open this folder"),
+                tr("It belongs to another user or to the system. Its owner or an administrator can give you access."),
             )
         } else if missing {
             (
                 "folder-x",
-                "This folder is not here any more",
-                "It was moved, renamed or deleted, or its drive was removed.",
+                tr("This folder is not here any more"),
+                tr("It was moved, renamed or deleted, or its drive was removed."),
             )
         } else {
-            ("triangle-alert", "This folder cannot be shown", error)
+            ("triangle-alert", tr("This folder cannot be shown"), error)
         };
         let rect = ui.available_rect_before_wrap();
         let top = Rect::from_min_size(rect.min, vec2(rect.width(), (rect.height() * 0.6).max(140.0)));
@@ -116,18 +118,18 @@ impl App {
                 ui.vertical_centered(|ui| {
                     if let (Some(dir), Some(profile)) = (&server, &profile) {
                         let busy = self.remote.job.is_some();
-                        let label = if busy { "Connecting…" } else { "Connect Again" };
+                        let label = if busy { tr("Connecting…") } else { tr("Connect Again") };
                         let button = Button::new(label).variant(ButtonVariant::Primary).enabled(!busy);
                         if button.show(ui).clicked() {
                             self.reconnect(profile.clone(), dir.clone());
                         }
                         ui.add_space(6.0);
                     }
-                    if Button::new("Go to the Folder Above").show(ui).clicked() {
+                    if Button::new(tr("Go to the Folder Above")).show(ui).clicked() {
                         commands.push(Command::Up);
                     }
                     if denied
-                        && Button::new("Open a Terminal Here")
+                        && Button::new(tr("Open a Terminal Here"))
                             .variant(ButtonVariant::Ghost)
                             .show(ui)
                             .clicked()
@@ -161,7 +163,7 @@ impl App {
             let ext = e.extension();
             let kind = kinds
                 .entry(if ext.is_empty() {
-                    "no extension".into()
+                    tr("no extension").into()
                 } else {
                     format!(".{ext}")
                 })
@@ -172,7 +174,7 @@ impl App {
         let mut kinds: Vec<_> = kinds.into_iter().collect();
         kinds.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
         let t = theme::current(ui.ctx());
-        let text = format!("{n} selected · {}", format::size(bytes));
+        let text = trf!("{n} selected · {size}", n = n, size = format::size(bytes));
         let galley = ui
             .painter()
             .layout_no_wrap(text.clone(), crate::fonts::proportional(ui.ctx(), 12.5), t.text);
@@ -209,10 +211,10 @@ impl App {
                         });
                     }
                     if kinds.len() > 10 {
-                        ui.label(RichText::new(format!("… and {} more kinds", kinds.len() - 10)).color(t.text_muted));
+                        ui.label(RichText::new(trf!("… and {x} more kinds", x = kinds.len() - 10)).color(t.text_muted));
                     }
                     ui.separator();
-                    clear = ui.button("Clear Selection").clicked();
+                    clear = ui.button(tr("Clear Selection")).clicked();
                 });
             });
         if clear {
@@ -238,7 +240,7 @@ impl App {
                         .corner_radius(10.0)
                         .fill(t.selection),
                     )
-                    .on_hover_text("Remove this filter");
+                    .on_hover_text(tr("Remove this filter"));
                 if chip.clicked() {
                     remove = Some(filter.clone());
                 }

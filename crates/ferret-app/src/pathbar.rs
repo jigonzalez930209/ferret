@@ -1,5 +1,7 @@
 //! Folder names offered by the path bar: the folders next to a breadcrumb, and the
 //! completions while a path is typed. Read on a worker, one folder at a time.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crisol::egui::{self, RichText};
@@ -193,9 +195,13 @@ impl App {
                     .selectable(false)
                     .sense(egui::Sense::click()),
             )
-            .on_hover_text("Folders here");
+            .on_hover_text(tr("Folders here"));
         slash.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Folders in {}", dir.display()))
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                trf!("Folders in {path}", path = dir.display()),
+            )
         });
         let mut chosen = None;
         if slash.clicked() {
@@ -208,7 +214,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                 let folders = names.of(dir, &waker);
                 if folders.is_empty() {
-                    ui.label(RichText::new("No folders").color(t.text_muted));
+                    ui.label(RichText::new(tr("No folders")).color(t.text_muted));
                 }
                 for name in folders.iter().filter(|n| !n.starts_with('.')) {
                     let path = dir.join(name);

@@ -1,6 +1,8 @@
 //! Duplicate files: grouped by size, then by a hash of their first and last 64 KB,
 //! then by a full BLAKE3 hash. Names of one hard-linked file count as one copy.
 //! Keep rules pick the copy to keep; the others go to the trash or become links to it.
+use crate::i18n::tr;
+use crate::trf;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -270,10 +272,10 @@ pub enum KeepRule {
 impl KeepRule {
     pub fn label(&self) -> String {
         match self {
-            Self::Newest => "Keep the newest".into(),
-            Self::Oldest => "Keep the oldest".into(),
-            Self::ShortestPath => "Keep the shortest path".into(),
-            Self::InFolder(p) => format!("Keep the one in {}", p.display()),
+            Self::Newest => tr("Keep the newest").into(),
+            Self::Oldest => tr("Keep the oldest").into(),
+            Self::ShortestPath => tr("Keep the shortest path").into(),
+            Self::InFolder(p) => trf!("Keep the one in {path}", path = p.display()),
         }
     }
 }
@@ -324,7 +326,7 @@ pub enum Resolve {
 /// next to it and renamed over it, so a failure leaves the duplicate untouched.
 pub fn replace(keep: &Path, dup: &Path, how: Resolve) -> Result<(), String> {
     if keep == dup {
-        return Err("a file cannot replace itself".into());
+        return Err(tr("a file cannot replace itself").into());
     }
     let tmp = dup.with_file_name(format!(
         ".{}.ferret-link",
@@ -356,7 +358,7 @@ fn reflink(src: &Path, dest: &Path) -> Result<(), String> {
             return Ok(());
         }
         let _ = fs::remove_file(dest);
-        Err("this drive does not support copy-on-write clones (Btrfs or XFS needed)".into())
+        Err(tr("this drive does not support copy-on-write clones (Btrfs or XFS needed)").into())
     } else if cfg!(target_os = "macos") {
         let ok = std::process::Command::new("cp")
             .arg("-c")
@@ -367,10 +369,10 @@ fn reflink(src: &Path, dest: &Path) -> Result<(), String> {
         if ok {
             Ok(())
         } else {
-            Err("cloning is not supported here".into())
+            Err(tr("cloning is not supported here").into())
         }
     } else {
-        Err("clones are not supported on this system".into())
+        Err(tr("clones are not supported on this system").into())
     }
 }
 

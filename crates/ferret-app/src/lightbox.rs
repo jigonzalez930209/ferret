@@ -1,6 +1,7 @@
 //! Full-window picture viewer (Shift+Space on an image or video): the full-size
 //! picture, arrow keys through the folder's pictures, wheel zoom and drag to pan,
 //! fit / fill, and a slideshow.
+use ferret_core::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use crate::button::Button;
@@ -224,7 +225,7 @@ impl App {
                         ui.label(RichText::new(&name).color(Color32::WHITE).strong());
                         ui.label(RichText::new(&counter).color(Color32::from_gray(170)));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if Button::new("Close")
+                            if Button::new(tr("Close"))
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
                                 .show(ui)
@@ -232,7 +233,11 @@ impl App {
                             {
                                 close = true;
                             }
-                            let show = if lb.slideshow { "Pause slideshow" } else { "Slideshow" };
+                            let show = if lb.slideshow {
+                                tr("Pause slideshow")
+                            } else {
+                                tr("Slideshow")
+                            };
                             if Button::new(show)
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
@@ -242,7 +247,7 @@ impl App {
                                 lb.slideshow = !lb.slideshow;
                                 lb.next_at = 0.0;
                             }
-                            let mode = if lb.fill { "Fit" } else { "Fill" };
+                            let mode = if lb.fill { tr("Fit") } else { tr("Fill") };
                             if Button::new(mode)
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
@@ -277,13 +282,17 @@ impl App {
                         egui::Stroke::new(2.5, Color32::WHITE),
                     );
                     if hit
-                        .on_hover_text(if dir < 0 { "Previous (Left)" } else { "Next (Right)" })
+                        .on_hover_text(if dir < 0 {
+                            tr("Previous (Left)")
+                        } else {
+                            tr("Next (Right)")
+                        })
                         .clicked()
                     {
                         step = dir;
                     }
                 }
-                let hint = "Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close";
+                let hint = tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close");
                 ui.painter().text(
                     pos2(rect.center().x, rect.bottom() - 18.0),
                     egui::Align2::CENTER_CENTER,

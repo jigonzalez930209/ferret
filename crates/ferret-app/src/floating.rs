@@ -6,6 +6,7 @@
 
 use crisol::egui;
 use crisol::theme;
+use ferret_core::i18n::tr;
 
 /// Shows a window. `open` becomes false when the close mark is clicked.
 /// The window stays movable by dragging its surface.
@@ -60,7 +61,7 @@ fn header(ui: &mut egui::Ui, title: &str) -> bool {
                 galley,
                 t.text,
             );
-            close = crisol::close_glyph(ui, 14.0, "Close");
+            close = crisol::close_glyph(ui, 14.0, tr("Close"));
         })
         .response;
     ui.painter().hline(

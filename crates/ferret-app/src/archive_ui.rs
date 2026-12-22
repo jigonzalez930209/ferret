@@ -1,6 +1,8 @@
 //! Archives in the app: open and preview entries, Extract Here / To, Compress…, Test,
 //! passwords. Long jobs run on workers and show a progress card in the bottom-left
 //! corner (next to hidden copies).
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -242,11 +244,14 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let title = match &action {
-            ArchiveAction::Extract { .. } => format!("Extracting {name}"),
-            ArchiveAction::Take { .. } => format!("Extracting from {name}"),
-            ArchiveAction::Add { .. } => format!("Adding to {name}"),
-            ArchiveAction::Test(_) => format!("Testing {name}"),
-            ArchiveAction::OpenEntry { inner, .. } => format!("Opening {}", inner.rsplit('/').next().unwrap_or(inner)),
+            ArchiveAction::Extract { .. } => trf!("Extracting {name}", name = name),
+            ArchiveAction::Take { .. } => trf!("Extracting from {name}", name = name),
+            ArchiveAction::Add { .. } => trf!("Adding to {name}", name = name),
+            ArchiveAction::Test(_) => trf!("Testing {name}", name = name),
+            ArchiveAction::OpenEntry { inner, .. } => trf!(
+                "Opening {unwrap_or}",
+                unwrap_or = inner.rsplit('/').next().unwrap_or(inner)
+            ),
             ArchiveAction::Compress(_) => return,
         };
         let work = action.clone();
@@ -274,20 +279,26 @@ impl App {
                         let skipped = if rep.skipped.is_empty() {
                             String::new()
                         } else {
-                            format!(" · {} unsafe entries skipped", rep.skipped.len())
+                            trf!(" · {n} unsafe entries skipped", n = rep.skipped.len())
                         };
-                        format!(
-                            "Extracted {} ({}) to {}{skipped}",
-                            format::items(rep.files),
-                            format::size(rep.bytes),
-                            dest.display()
+                        trf!(
+                            "Extracted {items} ({size}) to {path}{skipped}",
+                            items = format::items(rep.files),
+                            size = format::size(rep.bytes),
+                            path = dest.display(),
+                            skipped = skipped
                         )
                     });
                     out.send(ArchiveMsg::Done(r));
                 }
                 ArchiveAction::Take { archive, entries, dest } => {
-                    let r = archive::take(&archive, &entries, &dest, pw, cancel, &mut progress)
-                        .map(|rep| format!("Extracted {} to {}", format::items(rep.files), dest.display()));
+                    let r = archive::take(&archive, &entries, &dest, pw, cancel, &mut progress).map(|rep| {
+                        trf!(
+                            "Extracted {items} to {path}",
+                            items = format::items(rep.files),
+                            path = dest.display()
+                        )
+                    });
                     out.send(ArchiveMsg::Done(r));
                 }
                 ArchiveAction::Add {
@@ -295,21 +306,31 @@ impl App {
                     inner,
                     sources,
                 } => {
-                    let r = archive::add(&archive, &inner, &sources, cancel, &mut progress)
-                        .map(|n| format!("Added {} to {}", format::items(n), archive.display()));
+                    let r = archive::add(&archive, &inner, &sources, cancel, &mut progress).map(|n| {
+                        trf!(
+                            "Added {items} to {path}",
+                            items = format::items(n),
+                            path = archive.display()
+                        )
+                    });
                     out.send(ArchiveMsg::Done(r));
                 }
                 ArchiveAction::Test(archive) => {
                     let r = archive::test(&archive, pw, cancel).map(|rep| {
                         if rep.bad.is_empty() {
-                            format!(
-                                "Archive OK: {} checked ({})",
-                                format::items(rep.ok),
-                                format::size(rep.bytes)
+                            trf!(
+                                "Archive OK: {items} checked ({size})",
+                                items = format::items(rep.ok),
+                                size = format::size(rep.bytes)
                             )
                         } else {
                             let first = rep.bad.first().map(|(n, e)| format!(" — {n}: {e}")).unwrap_or_default();
-                            format!("{} damaged, {} OK{first}", rep.bad.len(), rep.ok)
+                            trf!(
+                                "{n} damaged, {ok} OK{first}",
+                                n = rep.bad.len(),
+                                ok = rep.ok,
+                                first = first
+                            )
                         }
                     });
                     out.send(ArchiveMsg::Done(r));
@@ -353,7 +374,8 @@ impl App {
             let error = match outcome {
                 Outcome::Open(Ok(path)) => {
                     if let Err(e) = open::that_detached(&path) {
-                        self.toasts.error(format!("Cannot open {}: {e}", path.display()));
+                        self.toasts
+                            .error(trf!("Cannot open {path}: {e}", path = path.display(), e = e));
                     }
                     continue;
                 }
@@ -375,11 +397,11 @@ impl App {
                     self.prompt = Some(Prompt {
                         kind: PromptKind::ArchivePassword,
                         text: String::new(),
-                        error: wrong.then(|| "Wrong password, try again".to_owned()),
+                        error: wrong.then(|| tr("Wrong password, try again").to_owned()),
                     });
                 }
                 ArchiveError::Cancelled => {
-                    self.toasts.info(format!("{} cancelled", job.title));
+                    self.toasts.info(trf!("{title} cancelled", title = job.title));
                 }
                 e => {
                     self.toasts.error(format!("{}: {e}", job.title));
@@ -430,7 +452,7 @@ impl App {
         crate::floating::show(
             ctx,
             egui::Id::unique("ferret-compress"),
-            "Compress",
+            tr("Compress"),
             &mut open,
             |w| {
                 w.resizable(false)
@@ -439,15 +461,15 @@ impl App {
             },
             |ui| {
                 ui.label(
-                    RichText::new(format!(
-                        "{} into a new archive in {}",
-                        format::items(dialog.sources.len() as u64),
-                        dialog.dir.display()
+                    RichText::new(trf!(
+                        "{x} into a new archive in {path}",
+                        x = format::items(dialog.sources.len() as u64),
+                        path = dialog.dir.display()
                     ))
                     .color(t.text_muted),
                 );
                 ui.add_space(8.0);
-                ui.label("Name");
+                ui.label(tr("Name"));
                 ui.horizontal(|ui| {
                     let r = ui.add(crate::fonts::field(&mut dialog.name).desired_width(260.0));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -456,23 +478,24 @@ impl App {
                     ui.label(RichText::new(format!(".{}", dialog.format.extension())).color(t.text_muted));
                 });
                 ui.add_space(6.0);
-                ui.label("Format");
+                ui.label(tr("Format"));
                 ui.horizontal(|ui| {
                     for f in Format::WRITABLE {
                         ui.selectable_value(&mut dialog.format, f, f.label());
                     }
                 });
                 ui.add_space(6.0);
-                ui.label("Compression");
+                ui.label(tr("Compression"));
                 ui.add_enabled_ui(dialog.format != Format::Tar, |ui| {
                     ui.horizontal(|ui| {
-                        for (level, label) in [(0, "None"), (1, "Fast"), (6, "Normal"), (9, "Smallest")] {
+                        for (level, label) in [(0, tr("None")), (1, tr("Fast")), (6, tr("Normal")), (9, tr("Smallest"))]
+                        {
                             ui.selectable_value(&mut dialog.level, level, label);
                         }
                     });
                 });
                 ui.add_space(6.0);
-                ui.label("Leave out (comma separated, e.g. *.log, node_modules)");
+                ui.label(tr("Leave out (comma separated, e.g. *.log, node_modules)"));
                 ui.add(crate::fonts::field(&mut dialog.exclude).desired_width(f32::INFINITY));
                 if let Some(e) = &dialog.error {
                     ui.add_space(4.0);
@@ -480,14 +503,18 @@ impl App {
                 }
                 ui.add_space(10.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if Button::new("Compress")
+                    if Button::new(tr("Compress"))
                         .variant(ButtonVariant::Primary)
                         .show(ui)
                         .clicked()
                     {
                         submit = true;
                     }
-                    if Button::new("Cancel").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    if Button::new(tr("Cancel"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
+                    {
                         cancel = true;
                     }
                 });
@@ -508,12 +535,12 @@ impl App {
         };
         let name = dialog.name.trim();
         if name.is_empty() || name.contains(['/', '\\']) {
-            dialog.error = Some("Give the archive a name (no slashes)".into());
+            dialog.error = Some(tr("Give the archive a name (no slashes)").into());
             return;
         }
         let out = dialog.dir.join(format!("{name}.{}", dialog.format.extension()));
         if out.exists() {
-            dialog.error = Some(format!("{} already exists", out.display()));
+            dialog.error = Some(trf!("{path} already exists", path = out.display()));
             return;
         }
         let options = CompressOptions {
@@ -545,13 +572,19 @@ impl App {
                     o.send(ArchiveMsg::Progress(d, t));
                 }
             })
-            .map(|n| format!("Created {} ({})", target.display(), format::items(n)));
+            .map(|n| {
+                trf!(
+                    "Created {path} ({items})",
+                    path = target.display(),
+                    items = format::items(n)
+                )
+            });
             o.send(ArchiveMsg::Done(r));
         });
         self.archives.next_id += 1;
         self.archives.jobs.push(ArchiveJob {
             id: self.archives.next_id,
-            title: format!("Compressing {shown}"),
+            title: trf!("Compressing {shown}", shown = shown),
             action: ArchiveAction::Compress(out),
             job,
             done: 0,
@@ -619,7 +652,7 @@ impl App {
                         13.0,
                         if r.hovered() { t.danger } else { t.text_muted },
                     );
-                    if r.on_hover_text("Cancel").clicked() {
+                    if r.on_hover_text(tr("Cancel")).clicked() {
                         stop = Some(j.id);
                     }
                 });
@@ -627,7 +660,7 @@ impl App {
         if let Some(id) = stop {
             // Dropping the job cancels the worker; partial files are removed by it.
             self.archives.jobs.retain(|j| j.id != id);
-            self.toasts.info("Cancelled");
+            self.toasts.info(tr("Cancelled"));
         }
         if !self.archives.jobs.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));

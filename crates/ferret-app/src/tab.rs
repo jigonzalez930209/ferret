@@ -1,4 +1,5 @@
 //! One explorer tab: location, history, listing, selection, filter and search.
+use ferret_core::i18n::tr;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,9 +43,9 @@ impl Location {
                         .unwrap_or_else(|| "/".into())
                 }
             }
-            Self::Recent => "Recent".into(),
-            Self::Starred => "Starred".into(),
-            Self::MyPc => "My PC".into(),
+            Self::Recent => tr("Recent").into(),
+            Self::Starred => tr("Starred").into(),
+            Self::MyPc => tr("My PC").into(),
             Self::Archive(archive, inner) => {
                 let name = archive
                     .file_name()

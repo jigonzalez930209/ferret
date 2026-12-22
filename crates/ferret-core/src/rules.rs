@@ -5,6 +5,8 @@
 //! before it does anything (dry run). [`apply`] carries a plan out and returns log
 //! entries that can be undone ([`undo`]). Files still being written (recent, or with
 //! a partial-download name) are left until they settle.
+use crate::i18n::tr;
+use crate::trf;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -30,7 +32,7 @@ pub struct Rule {
 impl Default for Rule {
     fn default() -> Self {
         Self {
-            name: "New rule".into(),
+            name: tr("New rule").into(),
             enabled: true,
             folder: dirs::download_dir().unwrap_or_default(),
             watch: true,
@@ -57,11 +59,11 @@ impl Condition {
     pub fn describe(&self) -> String {
         match self {
             Self::Extension(e) => format!("is .{}", e.join(", .")),
-            Self::NameContains(s) => format!("name contains \"{s}\""),
-            Self::Kind(k) => format!("is in {}", k.label()),
-            Self::LargerThanMb(m) => format!("is larger than {m} MB"),
-            Self::SmallerThanMb(m) => format!("is smaller than {m} MB"),
-            Self::OlderThanDays(d) => format!("was changed more than {d} days ago"),
+            Self::NameContains(s) => trf!("name contains \"{s}\"", s = s),
+            Self::Kind(k) => trf!("is in {what}", what = k.label()),
+            Self::LargerThanMb(m) => trf!("is larger than {m} MB", m = m),
+            Self::SmallerThanMb(m) => trf!("is smaller than {m} MB", m = m),
+            Self::OlderThanDays(d) => trf!("was changed more than {d} days ago", d = d),
         }
     }
 
@@ -112,12 +114,12 @@ pub enum RuleAction {
 impl RuleAction {
     pub fn describe(&self) -> String {
         match self {
-            Self::MoveTo(d) => format!("move it to {}", d.display()),
-            Self::CopyTo(d) => format!("copy it to {}", d.display()),
-            Self::OrganizeByType => "sort it into a folder for its type".into(),
-            Self::Extract => "extract it".into(),
-            Self::Trash => "move it to the trash".into(),
-            Self::Plugin { plugin, action } => format!("run {plugin} / {action} on it"),
+            Self::MoveTo(d) => trf!("move it to {path}", path = d.display()),
+            Self::CopyTo(d) => trf!("copy it to {path}", path = d.display()),
+            Self::OrganizeByType => tr("sort it into a folder for its type").into(),
+            Self::Extract => tr("extract it").into(),
+            Self::Trash => tr("move it to the trash").into(),
+            Self::Plugin { plugin, action } => trf!("run {plugin} / {action} on it", plugin = plugin, action = action),
         }
     }
 }
@@ -243,11 +245,18 @@ impl LogEntry {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let what = match (&self.action, &self.dest) {
-            (RuleAction::CopyTo(_), Some(d)) => format!("Copied {name} to {}", parent_of(d)),
-            (RuleAction::Extract, Some(d)) => format!("Extracted {name} into {}", d.display()),
-            (RuleAction::Trash, _) => format!("Moved {name} to the trash"),
-            (RuleAction::Plugin { plugin, action }, _) => format!("Ran {plugin} / {action} on {name}"),
-            (_, Some(d)) => format!("Moved {name} to {}", parent_of(d)),
+            (RuleAction::CopyTo(_), Some(d)) => {
+                trf!("Copied {name} to {parent_of}", name = name, parent_of = parent_of(d))
+            }
+            (RuleAction::Extract, Some(d)) => trf!("Extracted {name} into {path}", name = name, path = d.display()),
+            (RuleAction::Trash, _) => trf!("Moved {name} to the trash", name = name),
+            (RuleAction::Plugin { plugin, action }, _) => trf!(
+                "Ran {plugin} / {action} on {name}",
+                plugin = plugin,
+                action = action,
+                name = name
+            ),
+            (_, Some(d)) => trf!("Moved {name} to {parent_of}", name = name, parent_of = parent_of(d)),
             (_, None) => name,
         };
         match &self.error {
@@ -332,7 +341,7 @@ pub fn apply(rule: &str, steps: &[Step], cancel: &Cancel) -> Vec<LogEntry> {
             (RuleAction::Trash, _) => crate::ops::trash(std::slice::from_ref(&step.src))
                 .map(|()| None)
                 .map_err(|e| e.to_string()),
-            _ => Err("nothing to do".into()),
+            _ => Err(tr("nothing to do").into()),
         };
         let (dest, error) = match result {
             Ok(d) => (d, None),
@@ -355,12 +364,12 @@ pub fn apply(rule: &str, steps: &[Step], cancel: &Cancel) -> Vec<LogEntry> {
 /// trash), trashed files restored.
 pub fn undo(entry: &LogEntry) -> Result<(), String> {
     if !entry.can_undo() {
-        return Err("this step cannot be undone".into());
+        return Err(tr("this step cannot be undone").into());
     }
     match (&entry.action, &entry.dest) {
         (RuleAction::MoveTo(_) | RuleAction::OrganizeByType, Some(d)) => {
             if entry.src.exists() {
-                return Err(format!("{} exists again", entry.src.display()));
+                return Err(trf!("{path} exists again", path = entry.src.display()));
             }
             if let Some(dir) = entry.src.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -381,11 +390,11 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
                 .into_iter()
                 .collect();
             if found.is_empty() {
-                return Err("it is no longer in the trash".into());
+                return Err(tr("it is no longer in the trash").into());
             }
             crate::cleanup::trash_restore(&found)
         }
-        _ => Err("this step cannot be undone".into()),
+        _ => Err(tr("this step cannot be undone").into()),
     }
 }
 

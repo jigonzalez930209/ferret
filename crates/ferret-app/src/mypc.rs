@@ -1,5 +1,7 @@
 //! Windows-style "My PC" workspace: quick-access places, elevated device cards
 //! with shadowed storage bars, and a selected-device folder Treemap in Details.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crate::button::Button;
@@ -133,19 +135,19 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
-                            RichText::new("My PC")
+                            RichText::new(tr("My PC"))
                                 .strong()
                                 .size(crate::fonts::size(ui.ctx(), 16.0))
                                 .color(t.text),
                         );
                         let summary = if volumes.is_empty() {
-                            "Scanning connected devices…".to_owned()
+                            tr("Scanning connected devices…").to_owned()
                         } else {
-                            format!(
-                                "{} devices  ·  {} free of {}",
-                                volumes.len(),
-                                format::size(free_bytes),
-                                format::size(total_bytes)
+                            trf!(
+                                "{n} devices  ·  {size} free of {size2}",
+                                n = volumes.len(),
+                                size = format::size(free_bytes),
+                                size2 = format::size(total_bytes)
                             )
                         };
                         ui.label(
@@ -155,7 +157,7 @@ impl App {
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if IconButton::new("refresh-cw", "Refresh devices (Ctrl+R)")
+                        if IconButton::new("refresh-cw", tr("Refresh devices (Ctrl+R)"))
                             .show(ui, &mut self.icons)
                             .clicked()
                         {
@@ -170,7 +172,7 @@ impl App {
                 if !places.is_empty() {
                     ui.horizontal(|ui| {
                         ui.add_space(4.0);
-                        Label::new("QUICK ACCESS").size(Size::Sm).tone(Tone::Muted).show(ui);
+                        Label::new(tr("QUICK ACCESS")).size(Size::Sm).tone(Tone::Muted).show(ui);
                     });
                     ui.add_space(4.0);
 
@@ -196,7 +198,7 @@ impl App {
                 // Devices and Drives section.
                 ui.horizontal(|ui| {
                     ui.add_space(4.0);
-                    Label::new("DEVICES AND DRIVES")
+                    Label::new(tr("DEVICES AND DRIVES"))
                         .size(Size::Sm)
                         .tone(Tone::Muted)
                         .show(ui);
@@ -208,7 +210,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
                         ui.spinner();
-                        ui.label(RichText::new("Detecting drives…").color(t.text_muted));
+                        ui.label(RichText::new(tr("Detecting drives…")).color(t.text_muted));
                     });
                 } else {
                     let avail = (ui.available_width() - 8.0).max(240.0);
@@ -301,19 +303,19 @@ impl App {
             let menu = Menu::new()
                 .item(
                     "folder-open",
-                    "Open",
+                    tr("Open"),
                     "",
                     Command::Go(Location::Dir(path.to_path_buf())),
                 )
                 .item(
                     "square-plus",
-                    "Open in New Tab",
+                    tr("Open in New Tab"),
                     "",
                     Command::OpenInNewTab(path.to_path_buf()),
                 )
                 .item(
                     "terminal",
-                    "Open in Terminal",
+                    tr("Open in Terminal"),
                     "",
                     Command::OpenInTerminal(Some(path.to_path_buf())),
                 );
@@ -445,9 +447,16 @@ impl App {
 
         // Footer: free of total + used.
         let footer = if v.unmounted {
-            format!("{} · not mounted, double-click to open", format::size(v.total))
+            trf!(
+                "{size} · not mounted, double-click to open",
+                size = format::size(v.total)
+            )
         } else {
-            format!("{} free of {}", format::size(v.free), format::size(v.total))
+            trf!(
+                "{size} free of {size2}",
+                size = format::size(v.free),
+                size2 = format::size(v.total)
+            )
         };
         let footer_galley = crate::fonts::one_line(
             ui,
@@ -495,38 +504,43 @@ impl App {
         let icons = &mut self.icons;
         response.context_menu(|ui| {
             let menu = Menu::new()
-                .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
+                .item(
+                    "folder-open",
+                    tr("Open"),
+                    "",
+                    Command::Go(Location::Dir(v.mount.clone())),
+                )
                 .item_if(
                     !v.unmounted,
                     "square-plus",
-                    "Open in New Tab",
+                    tr("Open in New Tab"),
                     "",
                     Command::OpenInNewTab(v.mount.clone()),
                 )
                 .item_if(
                     !v.unmounted,
                     "terminal",
-                    "Open in Terminal",
+                    tr("Open in Terminal"),
                     "",
                     Command::OpenInTerminal(Some(v.mount.clone())),
                 )
                 .item_if(
                     v.kind == DriveKind::Usb,
                     "eject",
-                    "Eject",
+                    tr("Eject"),
                     "",
                     Command::Eject(v.mount.clone()),
                 )
                 .item(
                     "copy",
-                    "Copy Mount Point",
+                    tr("Copy Mount Point"),
                     "",
                     Command::CopyText(v.mount.to_string_lossy().into_owned()),
                 )
                 .separator()
                 .item(
                     "chart-pie",
-                    "Analyze Disk Usage",
+                    tr("Analyze Disk Usage"),
                     "",
                     Command::AnalyzeUsage(Some(v.mount.clone())),
                 );
@@ -551,21 +565,21 @@ impl App {
         let dark = self.is_dark();
 
         ui.horizontal(|ui| {
-            Label::new("Device Details").strong().show(ui);
+            Label::new(tr("Device Details")).strong().show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if IconButton::new("x", "Close details")
+                if IconButton::new("x", tr("Close details"))
                     .show(ui, &mut self.icons)
                     .clicked()
                 {
                     self.selected_device = None;
                 }
-                if IconButton::new("chart-pie", "Open full Disk Usage Map")
+                if IconButton::new("chart-pie", tr("Open full Disk Usage Map"))
                     .show(ui, &mut self.icons)
                     .clicked()
                 {
                     commands.push(Command::AnalyzeUsage(Some(vol.mount.clone())));
                 }
-                if Button::new("Open")
+                if Button::new(tr("Open"))
                     .size(Size::Sm)
                     .variant(ButtonVariant::Primary)
                     .show(ui)
@@ -633,11 +647,11 @@ impl App {
                 );
                 paint_storage_bar(ui, bar_rect, used_frac, dark);
 
-                let stats = format!(
-                    "Used {}   ·   Free {}   ·   Total {}",
-                    format::size(vol.used()),
-                    format::size(vol.free),
-                    format::size(vol.total)
+                let stats = trf!(
+                    "Used {x}   ·   Free {size}   ·   Total {size2}",
+                    x = format::size(vol.used()),
+                    size = format::size(vol.free),
+                    size2 = format::size(vol.total)
                 );
                 let stats_g = crate::fonts::one_line(
                     ui,
@@ -668,13 +682,16 @@ impl App {
         }
 
         ui.horizontal(|ui| {
-            Label::new("FOLDER BREAKDOWN").size(Size::Sm).tone(Tone::Muted).show(ui);
+            Label::new(tr("FOLDER BREAKDOWN"))
+                .size(Size::Sm)
+                .tone(Tone::Muted)
+                .show(ui);
             if measuring {
                 let (dots_rect, _) = ui.allocate_exact_size(vec2(22.0, 14.0), Sense::hover());
                 crate::views::loading_dots(ui, dots_rect.center(), t.accent);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if IconButton::new("refresh-cw", "Re-measure folders")
+                if IconButton::new("refresh-cw", tr("Re-measure folders"))
                     .show(ui, &mut self.icons)
                     .clicked()
                 {
@@ -694,9 +711,9 @@ impl App {
 
         if items.is_empty() {
             let msg = if measuring {
-                "Measuring folder sizes…"
+                tr("Measuring folder sizes…")
             } else {
-                "No folder sizes measured yet"
+                tr("No folder sizes measured yet")
             };
             ui.label(
                 RichText::new(msg)
@@ -860,7 +877,7 @@ impl App {
         let Some((_, info, health)) = self.device_info.clone().filter(|(m, _, _)| *m == vol.mount) else {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Reading device details…").color(t.text_muted));
+                ui.label(RichText::new(tr("Reading device details…")).color(t.text_muted));
             });
             return;
         };
@@ -874,11 +891,15 @@ impl App {
             };
             badge(
                 ui,
-                if info.read_only { "Read-only" } else { "Read & write" },
+                if info.read_only {
+                    tr("Read-only")
+                } else {
+                    tr("Read & write")
+                },
                 if info.read_only { t.warning } else { t.success },
             );
             if info.encrypted {
-                badge(ui, "Encrypted", t.accent);
+                badge(ui, tr("Encrypted"), t.accent);
             }
             if let Some(h) = &health {
                 badge(ui, &h.summary(), if h.passed { t.success } else { t.danger });
@@ -887,14 +908,14 @@ impl App {
         ui.add_space(4.0);
         let mut copied = None;
         let facts = [
-            ("Device", info.device.clone()),
-            ("Model", info.model.clone()),
-            ("Serial", info.serial.clone()),
-            ("Label", info.label.clone()),
+            (tr("Device"), info.device.clone()),
+            (tr("Model"), info.model.clone()),
+            (tr("Serial"), info.serial.clone()),
+            (tr("Label"), info.label.clone()),
             ("UUID", info.uuid.clone()),
-            ("File system", info.fs_type.clone()),
-            ("Mounted at", vol.mount.display().to_string()),
-            ("Options", info.options.clone()),
+            (tr("File system"), info.fs_type.clone()),
+            (tr("Mounted at"), vol.mount.display().to_string()),
+            (tr("Options"), info.options.clone()),
         ];
         // Measured once: a row must not widen the panel it sits in.
         let room = (ui.available_width() - 74.0 - 64.0).max(40.0);
@@ -913,7 +934,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(&value).size(11.5)).truncate())
                         .on_hover_text(&value);
                 });
-                if IconButton::new("copy", &format!("Copy {}", name.to_lowercase()))
+                if IconButton::new("copy", &trf!("Copy {to_lowercase}", to_lowercase = name.to_lowercase()))
                     .show(ui, &mut self.icons)
                     .clicked()
                 {
@@ -923,7 +944,7 @@ impl App {
             });
         }
         if let Some(name) = copied {
-            self.toasts.success(format!("{name} copied"));
+            self.toasts.success(trf!("{name} copied", name = name));
         }
     }
 }

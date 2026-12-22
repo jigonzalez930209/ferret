@@ -1,4 +1,6 @@
 //! Single-item file operations. Bulk copy/move lives in `ferret-copy`.
+use crate::i18n::tr;
+use crate::trf;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +18,7 @@ fn validate_name(name: &str) -> Result<()> {
         || name.ends_with('.')
         || name.chars().any(char::is_control)
     {
-        return Err(Error::Invalid(format!("\"{name}\" is not a valid file name")));
+        return Err(Error::Invalid(trf!("\"{name}\" is not a valid file name", name = name)));
     }
     let stem = name.split('.').next().unwrap_or(name);
     let upper = stem.to_ascii_uppercase();
@@ -46,7 +48,7 @@ fn validate_name(name: &str) -> Result<()> {
             | "LPT9"
     );
     if reserved {
-        return Err(Error::Invalid(format!("\"{name}\" is a reserved file name")));
+        return Err(Error::Invalid(trf!("\"{name}\" is a reserved file name", name = name)));
     }
     Ok(())
 }
@@ -95,14 +97,17 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
     validate_name(new_name)?;
     let parent = path
         .parent()
-        .ok_or_else(|| Error::Invalid("cannot rename the root".into()))?;
+        .ok_or_else(|| Error::Invalid(tr("cannot rename the root").into()))?;
     let target = parent.join(new_name.trim());
     if target == path {
         return Ok(target);
     }
     // A case-only rename on a case-insensitive FS points at the same file: allow it.
     if fs::symlink_metadata(&target).is_ok() && !same_file(path, &target) {
-        return Err(Error::Invalid(format!("\"{}\" already exists", new_name.trim())));
+        return Err(Error::Invalid(trf!(
+            "\"{trim}\" already exists",
+            trim = new_name.trim()
+        )));
     }
     fs::rename(path, &target).map_err(|e| Error::io(path, e))?;
     Ok(target)
@@ -121,7 +126,7 @@ pub fn trash(paths: &[PathBuf]) -> Result<()> {
 pub fn delete_permanently(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
         if path.parent().is_none() {
-            return Err(Error::Invalid("cannot delete a filesystem root".into()));
+            return Err(Error::Invalid(tr("cannot delete a filesystem root").into()));
         }
         let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
         if meta.is_dir() {

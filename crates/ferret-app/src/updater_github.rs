@@ -1,4 +1,6 @@
 //! The GitHub releases update channel (with Atom feed fallback on API rate-limit).
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::cmp::Ordering;
 use std::time::Duration;
 
@@ -37,14 +39,19 @@ pub fn fetch_manifest_for(url: &str, current_version: &str) -> Result<UpdateMani
         Ok(text) => text,
         Err(error) => {
             log::warn!("update: GitHub API failed ({error}); trying the release feed");
-            return fetch_manifest_from_feed(url, current_version)
-                .map_err(|feed_error| format!("{error}; release feed: {feed_error}"));
+            return fetch_manifest_from_feed(url, current_version).map_err(|feed_error| {
+                trf!(
+                    "{error}; release feed: {feed_error}",
+                    error = error,
+                    feed_error = feed_error
+                )
+            });
         }
     };
-    let releases: Vec<GithubRelease> =
-        serde_json::from_str(&text).map_err(|error| format!("Invalid GitHub releases response: {error}"))?;
+    let releases: Vec<GithubRelease> = serde_json::from_str(&text)
+        .map_err(|error| trf!("Invalid GitHub releases response: {error}", error = error))?;
     let manifest_url = pick_release_manifest(&releases, current_version)
-        .ok_or_else(|| "No published release has an update manifest.".to_owned())?;
+        .ok_or_else(|| tr("No published release has an update manifest.").to_owned())?;
     validate_url(&manifest_url)?;
     fetch_manifest(&manifest_url)
 }
@@ -66,13 +73,13 @@ fn fetch_manifest_from_feed(api_url: &str, current_version: &str) -> Result<Upda
         .next()
         .and_then(|path| path.strip_prefix("https://api.github.com/repos/"))
         .and_then(|path| path.strip_suffix("/releases"))
-        .ok_or_else(|| "Not a GitHub releases URL.".to_owned())?;
+        .ok_or_else(|| tr("Not a GitHub releases URL.").to_owned())?;
     let feed = fetch_text(
         &format!("https://github.com/{repository}/releases.atom"),
         4 * 1024 * 1024,
     )?;
     let tags = feed_tags(&feed, current_version);
-    let mut last_error = "The release feed lists no release.".to_owned();
+    let mut last_error = tr("The release feed lists no release.").to_owned();
     for tag in tags.iter().take(3) {
         let url = format!("https://github.com/{repository}/releases/download/{tag}/latest.json");
         match fetch_manifest(&url) {

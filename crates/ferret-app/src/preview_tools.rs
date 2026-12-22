@@ -1,6 +1,8 @@
 //! Previewer tools: line numbers and in-preview search for text, a hex viewer with
 //! jump-to-offset, checksums with verification, "copy as Markdown", and the diff
 //! window for two selected files (Alt+D).
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -94,7 +96,7 @@ pub fn search_bar(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Prev
     ui.horizontal(|ui| {
         let r = ui.add(
             crate::fonts::field(query)
-                .hint_text("Find in preview")
+                .hint_text(tr("Find in preview"))
                 .desired_width(ui.available_width() - 110.0),
         );
         if !r.has_focus() && query.is_empty() {
@@ -117,7 +119,7 @@ pub fn search_bar(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Prev
         );
         let mut step = 0i64;
         ui.spacing_mut().item_spacing.x = 2.0;
-        if IconButton::new("chevron-left", "Previous match (Shift+Enter)")
+        if IconButton::new("chevron-left", tr("Previous match (Shift+Enter)"))
             .size(IconButtonSize::Small)
             .show(ui, icons)
             .clicked()
@@ -125,7 +127,7 @@ pub fn search_bar(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Prev
         {
             step = -1;
         }
-        if IconButton::new("chevron-right", "Next match (Enter)")
+        if IconButton::new("chevron-right", tr("Next match (Enter)"))
             .size(IconButtonSize::Small)
             .show(ui, icons)
             .clicked()
@@ -218,11 +220,11 @@ pub fn text_body(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Only the start is shown.")
+                RichText::new(tr("Only the start is shown."))
                     .color(t.text_muted)
                     .size(crate::fonts::size(ui.ctx(), 11.0)),
             );
-            more = Button::new("Load more")
+            more = Button::new(tr("Load more"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Secondary)
                 .show(ui)
@@ -237,17 +239,17 @@ pub fn hex_view(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Previe
     let t = theme::current(ui.ctx());
     let last_page = size.saturating_sub(1) / HEX_PAGE * HEX_PAGE;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Binary · {}", ferret_core::format::size(size))).color(t.text_muted));
+        ui.label(RichText::new(trf!("Binary · {size}", size = ferret_core::format::size(size))).color(t.text_muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if IconButton::new("chevron-right", "Next page")
+            if IconButton::new("chevron-right", tr("Next page"))
                 .size(IconButtonSize::Small)
                 .show(ui, icons)
                 .clicked()
             {
                 tools.hex_offset = (tools.hex_offset + HEX_PAGE).min(last_page);
             }
-            if IconButton::new("chevron-left", "Previous page")
+            if IconButton::new("chevron-left", tr("Previous page"))
                 .size(IconButtonSize::Small)
                 .show(ui, icons)
                 .clicked()
@@ -352,7 +354,7 @@ impl App {
         }
         if tools.hash_path.as_deref() != Some(path) {
             ui.horizontal(|ui| {
-                if Button::new("Checksums")
+                if Button::new(tr("Checksums"))
                     .size(Size::Sm)
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
@@ -376,7 +378,7 @@ impl App {
         if tools.hashes.len() < 2 {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Computing checksums…").color(t.text_muted));
+                ui.label(RichText::new(tr("Computing checksums…")).color(t.text_muted));
             });
             return;
         }
@@ -401,7 +403,7 @@ impl App {
                         .color(color),
                 )
                 .on_hover_text(hash);
-                if IconButton::new("copy", "Copy checksum")
+                if IconButton::new("copy", tr("Copy checksum"))
                     .size(IconButtonSize::Small)
                     .show(ui, &mut self.icons)
                     .clicked()
@@ -413,16 +415,18 @@ impl App {
         ui.horizontal(|ui| {
             ui.add(
                 crate::fonts::field(&mut tools.verify)
-                    .hint_text("Paste a checksum to verify")
+                    .hint_text(tr("Paste a checksum to verify"))
                     .desired_width(ui.available_width() - 70.0),
             );
             if !verify.is_empty() {
                 let ok = tools.hashes.iter().any(|(_, h)| *h == verify);
-                ui.label(RichText::new(if ok { "Match" } else { "No match" }).color(if ok {
-                    t.success
-                } else {
-                    t.danger
-                }));
+                ui.label(
+                    RichText::new(if ok { tr("Match") } else { tr("No match") }).color(if ok {
+                        t.success
+                    } else {
+                        t.danger
+                    }),
+                );
             }
         });
     }
@@ -431,7 +435,7 @@ impl App {
     pub fn open_diff(&mut self) {
         let paths = self.tab().selected_paths();
         let [first, second] = paths.as_slice() else {
-            self.toasts.info("Select exactly two files to compare");
+            self.toasts.info(tr("Select exactly two files to compare"));
             return;
         };
         // The older file is the "before" side.
@@ -442,7 +446,7 @@ impl App {
             (first, second)
         };
         if a.is_dir() || b.is_dir() {
-            self.toasts.info("Select two files (not folders) to compare");
+            self.toasts.info(tr("Select two files (not folders) to compare"));
             return;
         }
         self.preview_tools.diff = Some(DiffWindow {
@@ -476,15 +480,15 @@ impl App {
                         ui.label(RichText::new(e).color(t.danger));
                     }
                     Ok(d) if d.identical() => {
-                        ui.label(RichText::new("The files are identical.").color(t.success));
+                        ui.label(RichText::new(tr("The files are identical.")).color(t.success));
                     }
                     Ok(d) => {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(format!("+{}", d.added)).color(t.success).strong());
                             ui.label(RichText::new(format!("-{}", d.removed)).color(t.danger).strong());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.selectable_value(&mut w.side_by_side, true, "Side by side");
-                                ui.selectable_value(&mut w.side_by_side, false, "Unified");
+                                ui.selectable_value(&mut w.side_by_side, true, tr("Side by side"));
+                                ui.selectable_value(&mut w.side_by_side, false, tr("Unified"));
                             });
                         });
                         ui.separator();

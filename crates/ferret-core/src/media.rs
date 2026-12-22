@@ -4,6 +4,8 @@
 //! when none is installed, videos keep their file icon. HEIC / AVIF images go
 //! through `ffmpeg` too when the built-in decoders cannot read them. EXIF is read
 //! directly.
+use crate::i18n::tr;
+use crate::trf;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
@@ -97,7 +99,7 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
         }
     }
     if !has_tool("ffmpeg") {
-        return Err("install ffmpeg to see video thumbnails".into());
+        return Err(tr("install ffmpeg to see video thumbnails").into());
     }
     let scale = format!("scale=w={max}:h={max}:force_original_aspect_ratio=decrease");
     // A second in skips black intros; very short clips fall back to the first frame.
@@ -122,7 +124,7 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
             return decode_png(&out.stdout);
         }
     }
-    Err("no frame could be decoded".into())
+    Err(tr("no frame could be decoded").into())
 }
 
 /// Whether a thumbnail can be made: images, videos, and HEIC / AVIF through ffmpeg.
@@ -211,7 +213,7 @@ pub fn duration(path: &Path) -> Option<f64> {
 /// Streams, container and tags of an audio / video file via ffprobe.
 pub fn probe(path: &Path) -> Result<MediaInfo, String> {
     if !has_tool("ffprobe") {
-        return Err("install ffmpeg (ffprobe) to see media details".into());
+        return Err(tr("install ffmpeg (ffprobe) to see media details").into());
     }
     let mut cmd = Command::new("ffprobe");
     cmd.args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
@@ -219,7 +221,7 @@ pub fn probe(path: &Path) -> Result<MediaInfo, String> {
         .stderr(Stdio::null());
     let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err("ffprobe could not read this file".into());
+        return Err(tr("ffprobe could not read this file").into());
     }
     parse_probe(&out.stdout)
 }
@@ -234,15 +236,15 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
     };
     if let Some(format) = v.get("format") {
         info.duration = format.get("duration").and_then(|d| s(d).parse().ok());
-        let mut push = |k: &str, val: String| info.rows.push(("File".into(), k.into(), val));
+        let mut push = |k: &str, val: String| info.rows.push((tr("File").into(), k.into(), val));
         if let Some(name) = format.get("format_long_name") {
-            push("Container", s(name));
+            push(tr("Container"), s(name));
         }
         if let Some(d) = info.duration {
-            push("Duration", format_duration(d));
+            push(tr("Duration"), format_duration(d));
         }
         if let Some(rate) = format.get("bit_rate").and_then(|b| s(b).parse::<u64>().ok()) {
-            push("Bit rate", format!("{} kb/s", rate / 1000));
+            push(tr("Bit rate"), trf!("{x} kb/s", x = rate / 1000));
         }
         if let Some(tags) = format.get("tags").and_then(Value::as_object) {
             let mut keys: Vec<_> = tags.keys().collect();
@@ -258,7 +260,7 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
                     if let Some(first) = key.get(..1) {
                         key = first.to_uppercase() + key.get(1..).unwrap_or("");
                     }
-                    info.rows.push(("Tags".into(), key, s(val)));
+                    info.rows.push((tr("Tags").into(), key, s(val)));
                 }
             }
         }
@@ -271,13 +273,13 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
         .enumerate()
     {
         let kind = stream.get("codec_type").map(&s).unwrap_or_default();
-        let section = format!("Stream {} ({kind})", i + 1);
+        let section = trf!("Stream {x} ({kind})", x = i + 1, kind = kind);
         let mut push = |k: &str, val: String| info.rows.push((section.clone(), k.into(), val));
         if let Some(c) = stream.get("codec_long_name").or_else(|| stream.get("codec_name")) {
-            push("Codec", s(c));
+            push(tr("Codec"), s(c));
         }
         if let (Some(w), Some(h)) = (stream.get("width"), stream.get("height")) {
-            push("Size", format!("{} × {}", s(w), s(h)));
+            push(tr("Size"), format!("{} × {}", s(w), s(h)));
         }
         if let Some(rate) = stream.get("avg_frame_rate").map(&s)
             && let Some((n, d)) = rate.split_once('/')
@@ -285,16 +287,19 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
             && d > 0.0
             && n > 0.0
         {
-            push("Frame rate", format!("{:.3} fps", n / d).replace(".000", ""));
+            push(
+                tr("Frame rate"),
+                trf!("{d} fps", d = format!("{:.3}", n / d)).replace(".000", ""),
+            );
         }
         if let Some(r) = stream.get("sample_rate") {
-            push("Sample rate", format!("{} Hz", s(r)));
+            push(tr("Sample rate"), trf!("{s} Hz", s = s(r)));
         }
         if let Some(c) = stream.get("channel_layout").or_else(|| stream.get("channels")) {
-            push("Channels", s(c));
+            push(tr("Channels"), s(c));
         }
         if let Some(lang) = stream.get("tags").and_then(|t| t.get("language")) {
-            push("Language", s(lang));
+            push(tr("Language"), s(lang));
         }
     }
     Ok(info)
@@ -305,7 +310,7 @@ pub fn exif(path: &Path) -> Result<MediaInfo, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let data = exif::Reader::new()
         .read_from_container(&mut BufReader::new(file))
-        .map_err(|_| "no EXIF data".to_string())?;
+        .map_err(|_| tr("no EXIF data").to_string())?;
     let mut info = MediaInfo::default();
     let order = [
         exif::Tag::Make,
@@ -328,7 +333,7 @@ pub fn exif(path: &Path) -> Result<MediaInfo, String> {
         if let Some(f) = data.get_field(tag, exif::In::PRIMARY) {
             let value = f.display_value().with_unit(&data).to_string();
             info.rows
-                .push(("Camera".into(), tag.to_string(), value.trim_matches('"').to_owned()));
+                .push((tr("Camera").into(), tag.to_string(), value.trim_matches('"').to_owned()));
         }
     }
     let coord = |tag: exif::Tag, reference: exif::Tag| -> Option<f64> {
@@ -353,10 +358,10 @@ pub fn exif(path: &Path) -> Result<MediaInfo, String> {
     ) {
         info.gps = Some((lat, lon));
         info.rows
-            .push(("Location".into(), "GPS".into(), format!("{lat:.6}, {lon:.6}")));
+            .push((tr("Location").into(), "GPS".into(), format!("{lat:.6}, {lon:.6}")));
     }
     if info.rows.is_empty() {
-        return Err("no EXIF data".into());
+        return Err(tr("no EXIF data").into());
     }
     Ok(info)
 }

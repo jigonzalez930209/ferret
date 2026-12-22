@@ -1,5 +1,7 @@
 //! Quick image edits: rotate, flip and strip metadata in place; resize and convert
 //! into new files next to the original.
+use crate::i18n::tr;
+use crate::trf;
 use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageFormat};
@@ -26,14 +28,14 @@ pub enum ImageOp {
 impl ImageOp {
     pub fn label(&self) -> String {
         match self {
-            Self::RotateLeft => "Rotate left".into(),
-            Self::RotateRight => "Rotate right".into(),
-            Self::Rotate180 => "Rotate 180°".into(),
-            Self::FlipHorizontal => "Flip horizontally".into(),
-            Self::FlipVertical => "Flip vertically".into(),
-            Self::StripMetadata => "Strip metadata".into(),
-            Self::Resize { max } => format!("Resize to {max} px"),
-            Self::Convert { ext } => format!("Convert to {}", ext.to_uppercase()),
+            Self::RotateLeft => tr("Rotate left").into(),
+            Self::RotateRight => tr("Rotate right").into(),
+            Self::Rotate180 => tr("Rotate 180°").into(),
+            Self::FlipHorizontal => tr("Flip horizontally").into(),
+            Self::FlipVertical => tr("Flip vertically").into(),
+            Self::StripMetadata => tr("Strip metadata").into(),
+            Self::Resize { max } => trf!("Resize to {max} px", max = max),
+            Self::Convert { ext } => trf!("Convert to {to_uppercase}", to_uppercase = ext.to_uppercase()),
         }
     }
 
@@ -87,7 +89,7 @@ fn save(img: &DynamicImage, path: &Path) -> Result<(), String> {
         .and_then(|e| e.to_str())
         .unwrap_or("png")
         .to_ascii_lowercase();
-    let format = format_for(&ext).ok_or_else(|| format!("cannot write .{ext} files"))?;
+    let format = format_for(&ext).ok_or_else(|| trf!("cannot write .{ext} files", ext = ext))?;
     // Write next to the target, then replace it, so a failure never leaves half a file.
     let tmp = path.with_extension(format!("{ext}.ferret-tmp"));
     let result = (|| -> Result<(), String> {

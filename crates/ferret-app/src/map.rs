@@ -2,6 +2,8 @@
 //! Icicle / Flame cascade, and Packed Proportional Bubbles, paired with a synced legend.
 //!
 //! The sizes come from [`crate::sizes`]; folders appear as soon as they are measured.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
@@ -143,7 +145,7 @@ impl App {
     pub fn map_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
         let Some(dir) = self.tab().location.dir().map(Path::to_path_buf) else {
-            ui.label("The disk usage map shows folders.");
+            ui.label(tr("The disk usage map shows folders."));
             return;
         };
         let measuring = self.sizes.is_measuring(&dir);
@@ -177,7 +179,7 @@ impl App {
         let rest: Vec<Item> = items.split_off(keep);
         if !rest.is_empty() {
             items.push(Item {
-                label: format!("{} smaller items", rest.len()),
+                label: trf!("{n} smaller items", n = rest.len()),
                 path: None,
                 row: None,
                 bytes: rest.iter().map(|i| i.bytes).sum(),
@@ -209,14 +211,17 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                let rescan = IconButton::new("refresh-cw", "Rescan folder sizes").show(ui, &mut self.icons);
+                let rescan = IconButton::new("refresh-cw", tr("Rescan folder sizes")).show(ui, &mut self.icons);
                 if rescan.clicked() {
                     self.anim.ripple(rescan.rect.center(), t.accent, ui.input(|i| i.time));
                     commands.push(Command::Rescan);
                 }
-                let report = IconButton::new("clipboard-list", "Usage report: kinds, largest and old files, changes")
-                    .active(self.usage.open)
-                    .show(ui, &mut self.icons);
+                let report = IconButton::new(
+                    "clipboard-list",
+                    tr("Usage report: kinds, largest and old files, changes"),
+                )
+                .active(self.usage.open)
+                .show(ui, &mut self.icons);
                 if report.clicked() {
                     self.usage.open = !self.usage.open;
                 }
@@ -226,10 +231,10 @@ impl App {
                     .vline(div.center().x, div.y_range(), egui::Stroke::new(1.0, t.border));
                 ui.add_space(4.0);
                 for (mode, icon, tip) in [
-                    (MapMode::Bubbles, "bubbles", "Packed bubbles"),
-                    (MapMode::Icicle, "bar-chart-horizontal", "Icicle cascade"),
-                    (MapMode::Rings, "disc", "Rings chart (sunburst)"),
-                    (MapMode::Treemap, "layout-dashboard", "Treemap"),
+                    (MapMode::Bubbles, "bubbles", tr("Packed bubbles")),
+                    (MapMode::Icicle, "bar-chart-horizontal", tr("Icicle cascade")),
+                    (MapMode::Rings, "disc", tr("Rings chart (sunburst)")),
+                    (MapMode::Treemap, "layout-dashboard", tr("Treemap")),
                 ] {
                     let mode_btn = IconButton::new(icon, tip)
                         .active(self.map_mode == mode)
@@ -246,16 +251,18 @@ impl App {
                 if !compact && !persistent {
                     ui.add_space(6.0);
                     ui.label(
-                        egui::RichText::new("Not remembered")
+                        egui::RichText::new(tr("Not remembered"))
                             .size(crate::fonts::size(ui.ctx(), 11.5))
                             .color(t.text_muted),
                     )
-                    .on_hover_text("Another Ferret window holds the size index: this one measures without it.");
+                    .on_hover_text(tr(
+                        "Another Ferret window holds the size index: this one measures without it.",
+                    ));
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     if dir.parent().is_some()
-                        && IconButton::new("arrow-up", "Parent folder")
+                        && IconButton::new("arrow-up", tr("Parent folder"))
                             .show(ui, &mut self.icons)
                             .clicked()
                     {
@@ -313,15 +320,15 @@ impl App {
                 }
                 if unreadable > 0 {
                     ui.label(
-                        egui::RichText::new(format!("{unreadable} unreadable"))
+                        egui::RichText::new(trf!("{unreadable} unreadable", unreadable = unreadable))
                             .size(crate::fonts::size(ui.ctx(), 12.0))
                             .color(t.warning),
                     )
-                    .on_hover_text("Entries Ferret could not read are not counted.");
+                    .on_hover_text(tr("Entries Ferret could not read are not counted."));
                 }
                 if measuring {
                     ui.label(
-                        egui::RichText::new("Measuring")
+                        egui::RichText::new(tr("Measuring"))
                             .size(crate::fonts::size(ui.ctx(), 12.0))
                             .color(t.text_muted),
                     );
@@ -330,11 +337,13 @@ impl App {
                 }
                 if !persistent {
                     ui.label(
-                        egui::RichText::new("Sizes not remembered")
+                        egui::RichText::new(tr("Sizes not remembered"))
                             .size(crate::fonts::size(ui.ctx(), 11.5))
                             .color(t.text_muted),
                     )
-                    .on_hover_text("Another Ferret window holds the size index: this one measures without it.");
+                    .on_hover_text(tr(
+                        "Another Ferret window holds the size index: this one measures without it.",
+                    ));
                 }
             });
         }
@@ -355,9 +364,9 @@ impl App {
 
         if items.is_empty() || whole == 0 {
             let msg = if waiting > 0 || measuring {
-                "Measuring the folders…"
+                tr("Measuring the folders…")
             } else {
-                "Nothing here takes up space"
+                tr("Nothing here takes up space")
             };
             ui.painter().text(
                 map_rect.center(),
@@ -490,13 +499,13 @@ impl App {
             if response.hovered() && hovered.is_none() {
                 hovered = item.path.clone();
             }
-            let tip = format!(
-                "{}\n{} · {} of this folder{}",
-                item.label,
-                format::size(item.bytes),
-                share,
-                if item.is_dir {
-                    "\nDouble-click to open the map of this folder"
+            let tip = trf!(
+                "{what}\n{size} · {share} of this folder{x}",
+                what = item.label,
+                size = format::size(item.bytes),
+                share = share,
+                x = if item.is_dir {
+                    tr("\nDouble-click to open the map of this folder")
                 } else {
                     ""
                 }
@@ -574,7 +583,7 @@ impl App {
         if own_files > 0 && !nodes.is_empty() {
             let id = meta.len();
             meta.push(HierNode {
-                label: "Files in folder".into(),
+                label: tr("Files in folder").into(),
                 path: None,
                 row: None,
                 bytes: own_files,
@@ -875,7 +884,7 @@ impl App {
         if dir.parent().is_some()
             && ui
                 .interact(root_rect, egui::Id::unique("ferret-icicle-root"), Sense::click())
-                .on_hover_text("Click to go to parent folder")
+                .on_hover_text(tr("Click to go to parent folder"))
                 .clicked()
         {
             commands.push(Command::Up);
@@ -1037,13 +1046,13 @@ impl App {
                 ));
             }
             let share = format::percent(item.bytes, whole);
-            let tip = format!(
-                "{}\n{} · {} of this folder{}",
-                item.label,
-                format::size(item.bytes),
-                share,
-                if item.is_dir {
-                    "\nDouble-click to open the map of this folder"
+            let tip = trf!(
+                "{what}\n{size} · {share} of this folder{x}",
+                what = item.label,
+                size = format::size(item.bytes),
+                share = share,
+                x = if item.is_dir {
+                    tr("\nDouble-click to open the map of this folder")
                 } else {
                     ""
                 }
@@ -1069,13 +1078,13 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         let share = format::percent(node.bytes, whole);
-        let tip = format!(
-            "{}\n{} · {} of folder{}",
-            node.label,
-            format::size(node.bytes),
-            share,
-            if node.is_dir {
-                "\nDouble-click to open its map"
+        let tip = trf!(
+            "{what}\n{size} · {share} of folder{x}",
+            what = node.label,
+            size = format::size(node.bytes),
+            share = share,
+            x = if node.is_dir {
+                tr("\nDouble-click to open its map")
             } else {
                 ""
             }
@@ -1158,11 +1167,12 @@ impl App {
                 ui.painter()
                     .rect_stroke(rect, 2.0, egui::Stroke::new(1.5, ink(fill)), egui::StrokeKind::Inside);
             }
-            let response = response.on_hover_text(format!(
-                "{name}\n{} · {} of {}\nDouble-click to open its map",
-                format::size(totals.bytes),
-                format::percent(totals.bytes, bytes),
-                path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+            let response = response.on_hover_text(trf!(
+                "{name}\n{size} · {percent} of {x}\nDouble-click to open its map",
+                name = name,
+                size = format::size(totals.bytes),
+                percent = format::percent(totals.bytes, bytes),
+                x = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
             ));
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             if response.double_clicked() {
@@ -1195,7 +1205,10 @@ impl App {
             .show(&mut child, |ui| {
                 if waiting > 0 {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(format!("{waiting} folders being measured")).color(t.text_muted));
+                        ui.label(
+                            egui::RichText::new(trf!("{waiting} folders being measured", waiting = waiting))
+                                .color(t.text_muted),
+                        );
                         let (r, _) =
                             ui.allocate_exact_size(vec2(crate::views::LOADING_DOTS_WIDTH, 12.0), Sense::hover());
                         crate::views::loading_dots(ui, r.center(), t.text_muted);
@@ -1260,7 +1273,11 @@ impl App {
                     {
                         self.row_interaction(ui, row_index, &entry, &response, commands);
                     }
-                    let acc_label = format!("{} {} (legend)", item.label, format::percent(item.bytes, whole));
+                    let acc_label = trf!(
+                        "{what} {percent} (legend)",
+                        what = item.label,
+                        percent = format::percent(item.bytes, whole)
+                    );
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &acc_label));
                 }
             });

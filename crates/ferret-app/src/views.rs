@@ -1,6 +1,8 @@
 //! The central area: toolbar (history, breadcrumbs, filter, view switch) and the
 //! list, grid and column views. Painting reads only the listing already in memory.
+use ferret_core::i18n::tr;
 use ferret_core::image_ops::ImageOp;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -369,7 +371,7 @@ impl App {
             if tab.so_far > 0 {
                 let found = ferret_core::format::items(tab.so_far as u64);
                 let color = theme::current(ui.ctx()).text_muted;
-                ui.label(egui::RichText::new(format!("Reading the folder: {found} so far…")).color(color));
+                ui.label(egui::RichText::new(trf!("Reading the folder: {found} so far…", found = found)).color(color));
             }
             crate::states::skeleton_rows(ui, list_row(ui.ctx()));
             return commands;
@@ -380,27 +382,27 @@ impl App {
             let (icon, msg, hint) = if tab.search.is_some() {
                 (
                     "search-x",
-                    "No matches",
-                    "Nothing below this folder matches. Try fewer words.",
+                    tr("No matches"),
+                    tr("Nothing below this folder matches. Try fewer words."),
                 )
             } else if !tab.filter.is_empty() {
                 (
                     "search-x",
-                    "No matches",
-                    "Press Enter in the filter to search the folders below too.",
+                    tr("No matches"),
+                    tr("Press Enter in the filter to search the folders below too."),
                 )
             } else {
                 match tab.location {
                     Location::Starred => (
                         "star",
-                        "Nothing starred yet",
-                        "Click the star of a file, or drag it to Starred.",
+                        tr("Nothing starred yet"),
+                        tr("Click the star of a file, or drag it to Starred."),
                     ),
-                    Location::Recent => ("clock", "Nothing recent", "Files you open appear here."),
+                    Location::Recent => ("clock", tr("Nothing recent"), tr("Files you open appear here.")),
                     _ => (
                         "folder-open",
-                        "Folder is empty",
-                        "Drop files here, or right-click to create some.",
+                        tr("Folder is empty"),
+                        tr("Drop files here, or right-click to create some."),
                     ),
                 }
             };
@@ -488,7 +490,7 @@ impl App {
             self.save_settings();
         }
         ui.separator();
-        if ui.button("Customize Toolbar…").clicked() {
+        if ui.button(tr("Customize Toolbar…")).clicked() {
             commands.push(Command::CustomizeToolbar);
             ui.close();
         }
@@ -519,9 +521,9 @@ impl App {
         match id {
             "navigation" => {
                 let mut all = [
-                    ("chevron-left", "Back (Alt+Left)", can_back, Command::Back),
-                    ("chevron-right", "Forward (Alt+Right)", can_fwd, Command::Forward),
-                    ("arrow-up", "Parent folder (Alt+Up)", can_up, Command::Up),
+                    ("chevron-left", tr("Back (Alt+Left)"), can_back, Command::Back),
+                    ("chevron-right", tr("Forward (Alt+Right)"), can_fwd, Command::Forward),
+                    ("arrow-up", tr("Parent folder (Alt+Up)"), can_up, Command::Up),
                 ];
                 if rtl {
                     all.reverse();
@@ -536,21 +538,30 @@ impl App {
                 ui.painter().vline(rect.center().x, rect.y_range(), stroke);
             }
             "spacer" => ui.add_space((ui.available_width() * 0.25).clamp(8.0, 240.0)),
-            "home" => button(self, ui, "house", "Home folder (Alt+Home)", true, false, Command::Home),
+            "home" => button(
+                self,
+                ui,
+                "house",
+                tr("Home folder (Alt+Home)"),
+                true,
+                false,
+                Command::Home,
+            ),
             "refresh" => button(
                 self,
                 ui,
                 "refresh-cw",
-                "Refresh (Ctrl+R)",
+                tr("Refresh (Ctrl+R)"),
                 true,
                 false,
                 Command::Refresh,
             ),
             "undo" => {
                 let last = self.journal.undo.last().map(ferret_core::undo::Step::describe);
-                let tip = last
-                    .as_ref()
-                    .map_or_else(|| "Nothing to undo".to_owned(), |l| format!("Undo: {l} (Ctrl+Z)"));
+                let tip = last.as_ref().map_or_else(
+                    || tr("Nothing to undo").to_owned(),
+                    |l| trf!("Undo: {l} (Ctrl+Z)", l = l),
+                );
                 button(self, ui, "undo-2", &tip, last.is_some(), false, Command::Undo);
             }
             "hidden" => {
@@ -559,7 +570,7 @@ impl App {
                     self,
                     ui,
                     "eye",
-                    "Show hidden files (Ctrl+H)",
+                    tr("Show hidden files (Ctrl+H)"),
                     true,
                     on,
                     Command::ToggleHidden,
@@ -571,7 +582,7 @@ impl App {
                     self,
                     ui,
                     "columns-2",
-                    "Split into two folders (F3)",
+                    tr("Split into two folders (F3)"),
                     true,
                     on,
                     Command::ToggleSplit,
@@ -581,7 +592,7 @@ impl App {
                 self,
                 ui,
                 "folder-plus",
-                "New folder (Ctrl+Shift+N)",
+                tr("New folder (Ctrl+Shift+N)"),
                 in_folder,
                 false,
                 Command::NewFolder,
@@ -590,7 +601,7 @@ impl App {
                 self,
                 ui,
                 "terminal",
-                "Open in terminal (F4)",
+                tr("Open in terminal (F4)"),
                 in_folder,
                 false,
                 Command::OpenInTerminal(None),
@@ -602,7 +613,7 @@ impl App {
                     self,
                     ui,
                     "panel-right",
-                    "Previewer (Space)",
+                    tr("Previewer (Space)"),
                     enabled,
                     on,
                     Command::TogglePreview,
@@ -624,10 +635,10 @@ impl App {
             "view_switcher" => {
                 let view = self.tab().view;
                 let mut all = [
-                    (ViewMode::List, "list", "List (Ctrl+1)"),
-                    (ViewMode::Grid, "layout-grid", "Grid (Ctrl+2)"),
-                    (ViewMode::Columns, "columns-3", "Columns (Ctrl+3)"),
-                    (ViewMode::Map, "chart-pie", "Disk usage map (Ctrl+4)"),
+                    (ViewMode::List, "list", tr("List (Ctrl+1)")),
+                    (ViewMode::Grid, "layout-grid", tr("Grid (Ctrl+2)")),
+                    (ViewMode::Columns, "columns-3", tr("Columns (Ctrl+3)")),
+                    (ViewMode::Map, "chart-pie", tr("Disk usage map (Ctrl+4)")),
                 ];
                 if rtl {
                     all.reverse();
@@ -641,16 +652,16 @@ impl App {
                 self.filter_field(ui, in_folder);
             }
             "new" => {
-                let new_button = Button::new("New")
+                let new_button = Button::new(tr("New"))
                     .variant(ButtonVariant::Secondary)
                     .enabled(in_folder)
                     .show(ui);
                 egui::Popup::menu(&new_button).show(|ui| {
                     ui.set_min_width(150.0);
-                    if ui.button("New Folder…").clicked() {
+                    if ui.button(tr("New Folder…")).clicked() {
                         commands.push(Command::NewFolder);
                     }
-                    if ui.button("New File…").clicked() {
+                    if ui.button(tr("New File…")).clicked() {
                         commands.push(Command::NewFile);
                     }
                 });
@@ -676,9 +687,9 @@ impl App {
                 .id(id)
                 .interactive(enabled)
                 .hint_text(if enabled {
-                    "Filter · Enter searches"
+                    tr("Filter · Enter searches")
                 } else {
-                    "Search in a folder"
+                    tr("Search in a folder")
                 })
                 .desired_width(width),
         );
@@ -716,7 +727,7 @@ impl App {
         let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
         let id = ui.scope_id().with(("cloud-hint", &entry.path));
         ui.interact(hover, id, Sense::hover()).on_hover_ui(|ui| {
-            let service = service(&entry.path).unwrap_or("Cloud");
+            let service = service(&entry.path).unwrap_or(tr("Cloud"));
             ui.label(format!("{service}: {}", cloud.label().to_lowercase()));
         });
     }
@@ -851,7 +862,7 @@ impl App {
             commands.push(Command::EditPath);
         }
         if editable {
-            bar.on_hover_text("Click to type a path");
+            bar.on_hover_text(tr("Click to type a path"));
         }
     }
 
@@ -866,9 +877,9 @@ impl App {
         let font = crate::fonts::proportional(ui.ctx(), 12.0);
         let icon = crate::fonts::size(ui.ctx(), 12.0);
         let titles = [
-            (SortKey::Name, "Name", cols.name(rect), false),
-            (SortKey::Size, "Size", cols.size(rect), true),
-            (SortKey::Modified, "Modified", cols.modified(rect), true),
+            (SortKey::Name, tr("Name"), cols.name(rect), false),
+            (SortKey::Size, tr("Size"), cols.size(rect), true),
+            (SortKey::Modified, tr("Modified"), cols.modified(rect), true),
         ];
         for (k, label, r, right) in titles {
             let response = ui.interact(r, ui.scope_id().with(("ferret-sort", label)), Sense::click());
@@ -912,20 +923,20 @@ impl App {
         let menu = Menu::new()
             .toggle(
                 "arrow-up-down",
-                "Keep Own Order and Columns Here",
+                tr("Keep Own Order and Columns Here"),
                 "",
                 self.has_own_order(),
                 Command::ToggleFolderSort,
             )
             .toggle(
                 "folder",
-                "Folders First",
+                tr("Folders First"),
                 "",
                 self.settings.folders_first,
                 Command::ToggleFoldersFirst,
             )
             .separator()
-            .item("rotate-ccw", "Reset Column Widths", "", Command::ResetColumns);
+            .item("rotate-ccw", tr("Reset Column Widths"), "", Command::ResetColumns);
         egui::Popup::new(
             ui.scope_id().with("ferret-header-popup"),
             ui.ctx().clone(),
@@ -1014,7 +1025,7 @@ impl App {
         // Background first, so rows painted later win the hit test; it covers the empty
         // space below the last row. show_rows adds item_spacing to the row height, so it
         // must be zero here or the content gets taller than the rows (blank tail).
-        let bg = self.background_area(ui, "ferret-list-bg", "File list");
+        let bg = self.background_area(ui, "ferret-list-bg", tr("File list"));
         if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
@@ -1203,7 +1214,7 @@ impl App {
                     let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
                     let id = ui.scope_id().with(("link-hint", &entry.path));
                     ui.interact(hover, id, Sense::hover())
-                        .on_hover_text("Shortcut: this item points to another location");
+                        .on_hover_text(tr("Shortcut: this item points to another location"));
                 }
             }
         }
@@ -1262,7 +1273,12 @@ impl App {
             t.text_muted
         };
         star_resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, starred, format!("Star {}", entry.name))
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                starred,
+                trf!("Star {name}", name = entry.name),
+            )
         });
         if star_resp.has_focus() {
             crate::states::paint_focus_ring(ui, star_rect, 5);
@@ -1271,9 +1287,9 @@ impl App {
             self.icons.paint(ui, "star", star_rect.center(), 14.0, star_color);
         }
         let star_resp = star_resp.on_hover_text(if starred {
-            "Remove from Starred"
+            tr("Remove from Starred")
         } else {
-            "Add to Starred"
+            tr("Add to Starred")
         });
         if star_resp.clicked() {
             commands.push(Command::ToggleFavorite(entry.path.clone()));
@@ -1425,19 +1441,19 @@ impl App {
         if self.tab().location.archive().is_some() {
             // Inside an archive: open, and ways to get the files out.
             let open = if entry.is_dir() {
-                Menu::new().item("folder-open", "Open", "Enter", Command::Open(entry.path.clone()))
+                Menu::new().item("folder-open", tr("Open"), "Enter", Command::Open(entry.path.clone()))
             } else {
                 Menu::new().item(
                     "external-link",
-                    "Open with Default App",
+                    tr("Open with Default App"),
                     "Enter",
                     Command::Open(entry.path.clone()),
                 )
             };
             return open
                 .separator()
-                .item("package-open", "Extract Here", "", Command::ExtractHere)
-                .item("folder-output", "Extract To…", "", Command::ExtractTo);
+                .item("package-open", tr("Extract Here"), "", Command::ExtractHere)
+                .item("folder-output", tr("Extract To…"), "", Command::ExtractTo);
         }
         let selection = self.tab().selected_entries().into_iter().cloned().collect::<Vec<_>>();
         let actions = self.plugin_actions_for(&selection);
@@ -1447,56 +1463,58 @@ impl App {
             Menu::new()
                 .item(
                     "folder-open",
-                    "Open",
+                    tr("Open"),
                     "Enter",
                     Command::Go(Location::Dir(entry.path.clone())),
                 )
                 .item(
                     "square-plus",
-                    "Open in New Tab",
-                    "Middle click",
+                    tr("Open in New Tab"),
+                    tr("Middle click"),
                     Command::OpenInNewTab(entry.path.clone()),
                 )
                 .item(
                     "terminal",
-                    "Open in Terminal",
+                    tr("Open in Terminal"),
                     "",
                     Command::OpenInTerminal(Some(entry.path.clone())),
                 )
         } else {
             Menu::new().item(
                 "external-link",
-                "Open with Default App",
+                tr("Open with Default App"),
                 "Enter",
                 Command::OpenWithDefault,
             )
         };
-        m = m
-            .separator()
-            .item("scissors", "Cut", "Ctrl+X", Command::Cut)
-            .item("copy", "Copy", "Ctrl+C", Command::Copy);
+        m = m.separator().item("scissors", tr("Cut"), "Ctrl+X", Command::Cut).item(
+            "copy",
+            tr("Copy"),
+            "Ctrl+C",
+            Command::Copy,
+        );
         if entry.is_dir() && single {
             let into = if self.clipboard.as_ref().is_some_and(|clip| clip.cut) {
-                "Move into folder"
+                tr("Move into folder")
             } else {
-                "Paste Into Folder"
+                tr("Paste Into Folder")
             };
             m = m
                 .item("clipboard-paste", into, "", Command::PasteInto(entry.path.clone()))
                 .enabled(self.clipboard.is_some());
         }
         m = m
-            .item("zap", "Copy to…", "F5", Command::CopyTo)
-            .item("folder-input", "Move to…", "F6", Command::MoveTo)
+            .item("zap", tr("Copy to…"), "F5", Command::CopyTo)
+            .item("folder-input", tr("Move to…"), "F6", Command::MoveTo)
             .separator()
-            .item("pencil", "Rename", "F2", Command::Rename)
+            .item("pencil", tr("Rename"), "F2", Command::Rename)
             .enabled(single)
             .item(
                 if starred { "star-off" } else { "star" },
                 if starred {
-                    "Remove from Starred"
+                    tr("Remove from Starred")
                 } else {
-                    "Add to Starred"
+                    tr("Add to Starred")
                 },
                 "",
                 Command::ToggleFavorite(entry.path.clone()),
@@ -1505,13 +1523,13 @@ impl App {
             m = m
                 .item(
                     "folder-search",
-                    "Show in Its Folder",
+                    tr("Show in Its Folder"),
                     "",
                     Command::Reveal(entry.path.clone()),
                 )
                 .item(
                     "square-plus",
-                    "Show in Its Folder, in a New Tab",
+                    tr("Show in Its Folder, in a New Tab"),
                     "",
                     Command::RevealInNewTab(entry.path.clone()),
                 );
@@ -1519,41 +1537,60 @@ impl App {
         if entry.is_dir() {
             m = m.item(
                 "columns-2",
-                "Open on the Other Side",
+                tr("Open on the Other Side"),
                 "",
                 Command::OpenInOtherPane(entry.path.clone()),
             );
             let pinned = self.settings.is_pinned_place(&entry.path);
             m = m.item(
                 if pinned { "pin-off" } else { "pin" },
-                if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
+                if pinned {
+                    tr("Unpin from Sidebar")
+                } else {
+                    tr("Pin to Sidebar")
+                },
                 "",
                 Command::TogglePinnedPlace(entry.path.clone()),
             );
         }
-        m = m.item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath);
+        m = m.item("link", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
         m = m.separator();
         if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
             m = m
-                .item("package-open", "Extract Here", "", Command::ExtractHere)
-                .item("folder-output", "Extract To…", "", Command::ExtractTo)
-                .item("shield-check", "Test Archive", "", Command::TestArchive);
+                .item("package-open", tr("Extract Here"), "", Command::ExtractHere)
+                .item("folder-output", tr("Extract To…"), "", Command::ExtractTo)
+                .item("shield-check", tr("Test Archive"), "", Command::TestArchive);
         }
-        m = m.item("package", "Compress…", "", Command::CompressTo);
+        m = m.item("package", tr("Compress…"), "", Command::CompressTo);
         if !entry.is_dir() && ferret_core::image_ops::editable(&entry.path) {
             m = m
                 .separator()
-                .item("rotate-cw", "Rotate Right", "", Command::ImageOp(ImageOp::RotateRight))
-                .item("rotate-ccw", "Rotate Left", "", Command::ImageOp(ImageOp::RotateLeft))
+                .item(
+                    "rotate-cw",
+                    tr("Rotate Right"),
+                    "",
+                    Command::ImageOp(ImageOp::RotateRight),
+                )
+                .item(
+                    "rotate-ccw",
+                    tr("Rotate Left"),
+                    "",
+                    Command::ImageOp(ImageOp::RotateLeft),
+                )
                 .item(
                     "arrow-left-right",
-                    "Flip Horizontally",
+                    tr("Flip Horizontally"),
                     "",
                     Command::ImageOp(ImageOp::FlipHorizontal),
                 )
-                .item("scaling", "Resize…", "", Command::ResizeImages)
-                .item("file-image", "Convert…", "", Command::ConvertImages)
-                .item("eraser", "Strip Metadata", "", Command::ImageOp(ImageOp::StripMetadata));
+                .item("scaling", tr("Resize…"), "", Command::ResizeImages)
+                .item("file-image", tr("Convert…"), "", Command::ConvertImages)
+                .item(
+                    "eraser",
+                    tr("Strip Metadata"),
+                    "",
+                    Command::ImageOp(ImageOp::StripMetadata),
+                );
         }
         if !actions.is_empty() {
             m = m.separator();
@@ -1562,15 +1599,15 @@ impl App {
             }
         }
         m.separator()
-            .item("trash-2", "Move to Trash", "Delete", Command::Trash)
+            .item("trash-2", tr("Move to Trash"), "Delete", Command::Trash)
             .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
             .danger()
             .separator()
-            .item("shield", "Permissions and Dates…", "", Command::Attributes)
-            .item("info", "Details…", "Alt+Enter", Command::Details)
+            .item("shield", tr("Permissions and Dates…"), "", Command::Attributes)
+            .item("info", tr("Details…"), "Alt+Enter", Command::Details)
             .item(
                 "chart-pie",
-                "Analyze Disk Usage",
+                tr("Analyze Disk Usage"),
                 "",
                 Command::AnalyzeUsage(Some(if entry.is_dir() {
                     entry.path.clone()
@@ -1611,28 +1648,28 @@ impl App {
         let hidden = self.settings.show_hidden;
         let cut = self.clipboard.as_ref().is_some_and(|clip| clip.cut);
         let mut m = Menu::new()
-            .item("folder-plus", "New Folder…", "Ctrl+Shift+N", Command::NewFolder)
-            .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
-            .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
+            .item("folder-plus", tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder)
+            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile)
+            .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
             .separator()
             .item(
                 "clipboard-paste",
-                if cut { "Move here" } else { "Paste" },
+                if cut { tr("Move here") } else { tr("Paste") },
                 "Ctrl+V",
                 Command::Paste,
             )
             .enabled(self.clipboard.is_some())
-            .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
+            .item("list-checks", tr("Select All"), "Ctrl+A", Command::SelectAll)
             .separator()
             .item(
                 "layout-list",
-                "Apply This View to All Subfolders",
+                tr("Apply This View to All Subfolders"),
                 "",
                 Command::ApplyViewToSubfolders,
             )
             .toggle(
                 "arrow-up-down",
-                "Keep Own Order and Columns Here",
+                tr("Keep Own Order and Columns Here"),
                 "",
                 self.has_own_order(),
                 Command::ToggleFolderSort,
@@ -1640,12 +1677,12 @@ impl App {
             .item_if(
                 self.current_dir().is_some_and(|d| self.settings.has_profile(&d)),
                 "eraser",
-                "Forget This Folder's View and Order",
+                tr("Forget This Folder's View and Order"),
                 "",
                 Command::ForgetFolder,
             )
-            .toggle("eye", "Show Hidden Files", "Ctrl+H", hidden, Command::ToggleHidden)
-            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
+            .toggle("eye", tr("Show Hidden Files"), "Ctrl+H", hidden, Command::ToggleHidden)
+            .item("refresh-cw", tr("Refresh"), "Ctrl+R", Command::Refresh);
         let actions = self.plugin_actions_background();
         if !actions.is_empty() {
             m = m.separator();
@@ -1662,9 +1699,9 @@ impl App {
                 .item(
                     if pinned { "pin-off" } else { "pin" },
                     if pinned {
-                        "Unpin Folder from Sidebar"
+                        tr("Unpin Folder from Sidebar")
                     } else {
-                        "Pin Folder to Sidebar"
+                        tr("Pin Folder to Sidebar")
                     },
                     "",
                     Command::TogglePinnedPlace(dir.clone()),
@@ -1672,19 +1709,19 @@ impl App {
                 .item(
                     if starred { "star-off" } else { "star" },
                     if starred {
-                        "Remove Folder from Starred"
+                        tr("Remove Folder from Starred")
                     } else {
-                        "Add Folder to Starred"
+                        tr("Add Folder to Starred")
                     },
                     "",
                     Command::ToggleFavorite(dir),
                 );
         }
         m.separator()
-            .item("info", "Folder Details…", "Alt+Enter", Command::Details)
+            .item("info", tr("Folder Details…"), "Alt+Enter", Command::Details)
             .item(
                 "chart-pie",
-                "Analyze Disk Usage",
+                tr("Analyze Disk Usage"),
                 "Ctrl+Shift+U",
                 Command::AnalyzeUsage(None),
             )
@@ -1714,7 +1751,7 @@ impl App {
         let count = self.tab().visible.len();
         let rows = count.div_ceil(per_row);
         let light = !self.is_dark();
-        let bg = self.background_area(ui, "ferret-grid-bg", "File grid");
+        let bg = self.background_area(ui, "ferret-grid-bg", tr("File grid"));
         if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
@@ -1937,7 +1974,7 @@ impl App {
                                         }
                                     });
                                 if entries.is_empty() {
-                                    ui.label(RichText::new("Empty").color(t.text_muted));
+                                    ui.label(RichText::new(tr("Empty")).color(t.text_muted));
                                 }
                             },
                         );

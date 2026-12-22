@@ -16,6 +16,7 @@ pub mod entry;
 pub mod error;
 pub mod format;
 pub mod history;
+pub mod i18n;
 pub mod image_ops;
 pub mod index;
 pub mod labels;

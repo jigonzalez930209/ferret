@@ -1,6 +1,8 @@
 //! Drag and drop: internal rows/cells, sidebar reordering, external OS file drops,
 //! native outbound OS drags (Windows/macOS), and moving between Ferret windows
 //! (including across Alt+Tab) through a shared folder in the configuration directory.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1027,37 +1029,40 @@ fn paint_target_highlight(ctx: &Context, target: &DropTarget) {
 fn paint_drag_badge(ctx: &Context, pointer: Pos2, drag: &ActiveDrag, target: Option<&DropTarget>) {
     let t = theme::current(ctx);
     let item_text = match drag.paths.as_slice() {
-        [] => "External items".to_owned(),
+        [] => tr("External items").to_owned(),
         [one] => one
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| one.display().to_string()),
-        many => format!("{} items", many.len()),
+        many => trf!("{n} items", n = many.len()),
     };
     let action_text = target.map(|tgt| match &tgt.action {
         DropAction::MoveInto(_) => {
             if drag.copy {
-                format!("Copy to {}", tgt.label)
+                trf!("Copy to {what}", what = tgt.label)
             } else {
-                format!("Move to {}", tgt.label)
+                trf!("Move to {what}", what = tgt.label)
             }
         }
-        DropAction::Favorite => "Add to Starred".to_owned(),
-        DropAction::AddToArchive(..) => "Add to the archive".to_owned(),
-        DropAction::PinPlace => "Pin to Sidebar".to_owned(),
-        DropAction::Trash => "Move to Trash".to_owned(),
+        DropAction::Favorite => tr("Add to Starred").to_owned(),
+        DropAction::AddToArchive(..) => tr("Add to the archive").to_owned(),
+        DropAction::PinPlace => tr("Pin to Sidebar").to_owned(),
+        DropAction::Trash => tr("Move to Trash").to_owned(),
         DropAction::ReorderPinned { after, .. } | DropAction::ReorderFavorite { after, .. } => {
             if *after {
-                format!("Place after {}", tgt.label)
+                trf!("Place after {what}", what = tgt.label)
             } else {
-                format!("Place before {}", tgt.label)
+                trf!("Place before {what}", what = tgt.label)
             }
         }
     });
     let label = match action_text {
         Some(act) => format!("{item_text}  ·  {act}"),
         None if drag.origin == DragOrigin::Remote => {
-            format!("{item_text}  ·  Click or release to drop (Esc to cancel)")
+            trf!(
+                "{item_text}  ·  Click or release to drop (Esc to cancel)",
+                item_text = item_text
+            )
         }
         None => item_text,
     };
@@ -1088,7 +1093,7 @@ fn render_wayland_drag_badge(ctx: &Context, paths: &[PathBuf]) -> Option<winit::
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| one.display().to_string()),
-        many => format!("{} items", many.len()),
+        many => trf!("{n} items", n = many.len()),
     };
     let label = if raw_label.chars().count() > 40 {
         let mut s: String = raw_label.chars().take(37).collect();

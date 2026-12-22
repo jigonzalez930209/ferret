@@ -1,5 +1,7 @@
 //! Settings about behavior, the search across the settings pages, the toolbar editor,
 //! layouts, icons of sidebar folders, and taking the settings to another computer.
+use ferret_core::i18n::{later, tr, tr_any};
+use ferret_core::trf;
 use std::path::Path;
 
 use crisol::components::prelude::*;
@@ -14,65 +16,66 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 56] = {
+pub const INDEX: [(SettingsPage, &str, bool); 57] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
-        (A, "Follow the system light / dark mode", false),
-        (A, "Reduce motion", false),
-        (A, "Large text and touch", false),
-        (A, "Built-in themes", false),
-        (A, "Custom themes", true),
-        (A, "Corners", true),
-        (A, "Card corners", true),
-        (A, "Flat (no shadows)", true),
-        (A, "Accent and density", false),
-        (A, "Text size", false),
-        (A, "Interface scale", false),
-        (A, "Light by day, dark by night", false),
-        (A, "Accent color of the desktop", false),
-        (A, "Text size by area", true),
-        (A, "Fonts", true),
-        (A, "Interface font", true),
-        (A, "Fixed-width font", true),
-        (A, "File icons", true),
-        (A, "Plain icons in one color", true),
-        (G, "Instant search", true),
-        (B, "Open with one click", false),
-        (B, "Folders before files", false),
-        (B, "Typing on the list", false),
-        (B, "Backspace goes back", true),
-        (B, "Remember recent files and folders", false),
-        (B, "Show tips", false),
-        (B, "Selection summary over the files", true),
-        (B, "Move both folders of a split together", true),
-        (B, "Search skips files ignored by Git", true),
-        (B, "Tell when a drive is connected", true),
-        (S, "Keyboard Shortcuts", false),
-        (S, "Shortcut style", false),
-        (C, "Copy Engine", false),
-        (G, "Behavior preset", false),
-        (G, "Toolbar", true),
-        (G, "Status bar", true),
-        (G, "Item count", true),
-        (G, "Selection size", true),
-        (G, "Free space", true),
-        (G, "Clipboard", true),
-        (G, "Transfer progress", true),
-        (G, "Shortcut hints", true),
-        (G, "Sidebar sections", true),
-        (G, "Starred", true),
-        (G, "Devices", true),
-        (G, "Frequent folders", true),
-        (G, "Layouts", true),
-        (G, "Show hidden files", false),
-        (G, "Alternate row shading in List view", true),
-        (G, "Row dividers in List view", true),
-        (G, "Show the previewer", false),
-        (G, "Default view", false),
-        (G, "Updates", false),
-        (G, "Enable update checks", false),
-        (G, "Export and import", false),
-        (G, "Start over", false),
+        (A, later("Follow the system light / dark mode"), false),
+        (A, later("Reduce motion"), false),
+        (A, later("Large text and touch"), false),
+        (A, later("Built-in themes"), false),
+        (A, later("Custom themes"), true),
+        (A, later("Corners"), true),
+        (A, later("Card corners"), true),
+        (A, later("Flat (no shadows)"), true),
+        (A, later("Accent and density"), false),
+        (A, later("Text size"), false),
+        (A, later("Interface scale"), false),
+        (A, later("Light by day, dark by night"), false),
+        (A, later("Accent color of the desktop"), false),
+        (A, later("Text size by area"), true),
+        (A, later("Fonts"), true),
+        (A, later("Interface font"), true),
+        (A, later("Fixed-width font"), true),
+        (A, later("File icons"), true),
+        (A, later("Plain icons in one color"), true),
+        (G, later("Instant search"), true),
+        (B, later("Open with one click"), false),
+        (B, later("Folders before files"), false),
+        (B, later("Typing on the list"), false),
+        (B, later("Backspace goes back"), true),
+        (B, later("Remember recent files and folders"), false),
+        (B, later("Show tips"), false),
+        (B, later("Selection summary over the files"), true),
+        (B, later("Move both folders of a split together"), true),
+        (B, later("Search skips files ignored by Git"), true),
+        (B, later("Tell when a drive is connected"), true),
+        (S, later("Keyboard Shortcuts"), false),
+        (S, later("Shortcut style"), false),
+        (C, later("Copy Engine"), false),
+        (G, later("Language"), false),
+        (G, later("Behavior preset"), false),
+        (G, later("Toolbar"), true),
+        (G, later("Status bar"), true),
+        (G, later("Item count"), true),
+        (G, later("Selection size"), true),
+        (G, later("Free space"), true),
+        (G, later("Clipboard"), true),
+        (G, later("Transfer progress"), true),
+        (G, later("Shortcut hints"), true),
+        (G, later("Sidebar sections"), true),
+        (G, later("Starred"), true),
+        (G, later("Devices"), true),
+        (G, later("Frequent folders"), true),
+        (G, later("Layouts"), true),
+        (G, later("Show hidden files"), false),
+        (G, later("Alternate row shading in List view"), true),
+        (G, later("Row dividers in List view"), true),
+        (G, later("Show the previewer"), false),
+        (G, later("Default view"), false),
+        (G, later("Updates"), false),
+        (G, later("Enable update checks"), false),
+        (G, later("Export and import"), false),
+        (G, later("Start over"), false),
     ]
 };
 
@@ -86,7 +89,7 @@ pub(crate) fn spotlight(ui: &egui::Ui, response: &egui::Response, label: &str) {
     let Some((wanted, since)) = ctx.data(|d| d.get_temp::<(String, f64)>(find_id())) else {
         return;
     };
-    if wanted != label {
+    if wanted != label && tr_any(&wanted) != label {
         return;
     }
     let now = ctx.input(|i| i.time);
@@ -141,10 +144,10 @@ impl App {
         ui.horizontal(|ui| {
             ui.add(
                 crate::fonts::field(&mut query)
-                    .hint_text("Search settings")
+                    .hint_text(tr("Search settings"))
                     .desired_width(230.0),
             );
-            if switch_grid(ui, &mut [(&mut self.settings.advanced_settings, "All settings")]) {
+            if switch_grid(ui, &mut [(&mut self.settings.advanced_settings, tr("All settings"))]) {
                 self.save_settings();
             }
         });
@@ -154,16 +157,16 @@ impl App {
         if !words.is_empty() {
             let mut any = false;
             for (page, label, advanced) in INDEX {
-                let text = label.to_lowercase();
+                let text = format!("{label} {}", tr(label)).to_lowercase();
                 if words.iter().all(|w| text.contains(w)) {
                     any = true;
-                    if ui.selectable_label(false, label).clicked() {
+                    if ui.selectable_label(false, tr(label)).clicked() {
                         go = Some((page, label, advanced));
                     }
                 }
             }
             if !any {
-                ui.label("No setting with that name.");
+                ui.label(tr("No setting with that name."));
             }
         }
         if let Some((page, label, advanced)) = go {
@@ -189,15 +192,15 @@ impl App {
         }
         ui.add_space(12.0);
         let mut back = Vec::new();
-        egui::CollapsingHeader::new(format!("Changed on this page ({})", changed.len()))
+        egui::CollapsingHeader::new(trf!("Changed on this page ({n})", n = changed.len()))
             .id_salt("ferret-changed")
             .show(ui, |ui| {
                 for key in &changed {
                     ui.horizontal(|ui| {
                         let name = readable(key);
-                        let button = ui.small_button("Reset");
+                        let button = ui.small_button(tr("Reset"));
                         button.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Reset {name}"))
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Reset {name}", name = name))
                         });
                         if button.clicked() {
                             back.push(*key);
@@ -205,7 +208,7 @@ impl App {
                         ui.label(name);
                     });
                 }
-                if ui.button("Reset This Page").clicked() {
+                if ui.button(tr("Reset This Page")).clicked() {
                     back.clone_from(&changed);
                 }
             });
@@ -217,17 +220,17 @@ impl App {
     }
 
     pub(crate) fn page_behavior(&mut self, ui: &mut egui::Ui) {
-        Label::new("Behavior").strong().show(ui);
+        Label::new(tr("Behavior")).strong().show(ui);
         ui.add_space(6.0);
         let all = self.settings.advanced_settings;
         let mut changed = false;
-        heading(ui, "Files");
+        heading(ui, tr("Files"));
         let first = self.settings.folders_first;
         changed |= switch_grid(
             ui,
             &mut [
-                (&mut self.settings.single_click, "Open with one click"),
-                (&mut self.settings.folders_first, "Folders before files"),
+                (&mut self.settings.single_click, tr("Open with one click")),
+                (&mut self.settings.folders_first, tr("Folders before files")),
             ],
         );
         if first != self.settings.folders_first {
@@ -235,37 +238,49 @@ impl App {
         }
         ui.add_space(8.0);
         let typing = [
-            (Typing::Select, "Select the name that starts with it".to_owned()),
-            (Typing::Filter, "Filter the folder".to_owned()),
-            (Typing::Shortcuts, "Two-key shortcuts (g h: home)".to_owned()),
-            (Typing::Vim, "Vim keys".to_owned()),
+            (Typing::Select, tr("Select the name that starts with it").to_owned()),
+            (Typing::Filter, tr("Filter the folder").to_owned()),
+            (Typing::Shortcuts, tr("Two-key shortcuts (g h: home)").to_owned()),
+            (Typing::Vim, tr("Vim keys").to_owned()),
         ];
-        ui.label("Typing on the list");
-        changed |= select(ui, "Typing on the list", &mut self.settings.typing, &typing);
+        ui.label(tr("Typing on the list"));
+        changed |= select(ui, tr("Typing on the list"), &mut self.settings.typing, &typing);
         ui.add_space(8.0);
         if all {
             changed |= switch_grid(
                 ui,
                 &mut [
-                    (&mut self.settings.backspace_back, "Backspace goes back"),
-                    (&mut self.settings.selection_chip, "Selection summary over the files"),
-                    (&mut self.settings.sync_panes, "Move both folders of a split together"),
-                    (&mut self.settings.search_gitignore, "Search skips files ignored by Git"),
-                    (&mut self.settings.notify_devices, "Tell when a drive is connected"),
+                    (&mut self.settings.backspace_back, tr("Backspace goes back")),
+                    (
+                        &mut self.settings.selection_chip,
+                        tr("Selection summary over the files"),
+                    ),
+                    (
+                        &mut self.settings.sync_panes,
+                        tr("Move both folders of a split together"),
+                    ),
+                    (
+                        &mut self.settings.search_gitignore,
+                        tr("Search skips files ignored by Git"),
+                    ),
+                    (&mut self.settings.notify_devices, tr("Tell when a drive is connected")),
                 ],
             );
             ui.add_space(8.0);
         }
-        heading(ui, "Privacy and help");
+        heading(ui, tr("Privacy and help"));
         changed |= switch_grid(
             ui,
             &mut [
-                (&mut self.settings.track_history, "Remember recent files and folders"),
-                (&mut self.settings.show_tips, "Show tips"),
+                (
+                    &mut self.settings.track_history,
+                    tr("Remember recent files and folders"),
+                ),
+                (&mut self.settings.show_tips, tr("Show tips")),
             ],
         );
         ui.horizontal(|ui| {
-            if Button::new("Clear Recent Files and Folders")
+            if Button::new(tr("Clear Recent Files and Folders"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)
                 .show(ui)
@@ -273,7 +288,7 @@ impl App {
             {
                 self.clear_history();
             }
-            if Button::new("Show Tips Again")
+            if Button::new(tr("Show Tips Again"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)
                 .show(ui)
@@ -291,7 +306,7 @@ impl App {
 
     /// The toolbar in order: drag a row or use the arrows, and switch items on and off.
     pub(crate) fn toolbar_editor(&mut self, ui: &mut egui::Ui) -> bool {
-        heading(ui, "Toolbar");
+        heading(ui, tr("Toolbar"));
         let t = theme::current(ui.ctx());
         let items = self.settings.toolbar_items();
         let n = items.len();
@@ -311,8 +326,12 @@ impl App {
                     set = Some((id, value));
                 }
                 for (icon, tip, to) in [
-                    ("arrow-up", format!("Move {name} earlier"), i.checked_sub(1)),
-                    ("arrow-down", format!("Move {name} later"), (i + 1 < n).then_some(i + 1)),
+                    ("arrow-up", trf!("Move {name} earlier", name = name), i.checked_sub(1)),
+                    (
+                        "arrow-down",
+                        trf!("Move {name} later", name = name),
+                        (i + 1 < n).then_some(i + 1),
+                    ),
                 ] {
                     if IconButton::new(icon, &tip)
                         .size(IconButtonSize::Small)
@@ -347,7 +366,7 @@ impl App {
     }
 
     pub(crate) fn layouts_section(&mut self, ui: &mut egui::Ui) {
-        heading(ui, "Layouts");
+        heading(ui, tr("Layouts"));
         let ctx = ui.ctx().clone();
         let mut apply = None;
         let mut remove = None;
@@ -366,7 +385,7 @@ impl App {
                 if Button::new(&w.name).size(Size::Sm).show(ui).clicked() {
                     apply = Some(w.clone());
                 }
-                if IconButton::new("x", &format!("Remove {}", w.name))
+                if IconButton::new("x", &trf!("Remove {name}", name = w.name))
                     .size(IconButtonSize::Small)
                     .show(ui, &mut self.icons)
                     .clicked()
@@ -374,14 +393,14 @@ impl App {
                     remove = Some(i);
                 }
             }
-            if Button::new("Save This One…")
+            if Button::new(tr("Save This One…"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)
                 .show(ui)
                 .clicked()
             {
                 self.settings_open = false;
-                self.ask(PromptKind::SaveWorkspace, "My layout".into());
+                self.ask(PromptKind::SaveWorkspace, tr("My layout").into());
             }
         });
         if let Some(w) = apply {
@@ -409,12 +428,14 @@ impl App {
     pub(crate) fn transfer_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         ui.add_space(10.0);
-        heading(ui, "Export and import");
-        ui.label("Themes, shortcuts, layout and options in one file, for another computer.");
+        heading(ui, tr("Export and import"));
+        ui.label(tr(
+            "Themes, shortcuts, layout and options in one file, for another computer.",
+        ));
         ui.horizontal(|ui| {
             for (label, command) in [
-                ("Export Settings…", Command::ExportSettings),
-                ("Import Settings…", Command::ImportSettings),
+                (tr("Export Settings…"), Command::ExportSettings),
+                (tr("Import Settings…"), Command::ImportSettings),
             ] {
                 if Button::new(label)
                     .size(Size::Sm)
@@ -428,12 +449,12 @@ impl App {
             }
         });
         ui.add_space(10.0);
-        heading(ui, "Start over");
+        heading(ui, tr("Start over"));
         let id = egui::Id::unique("ferret-reset-all");
         let sure = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         ui.horizontal(|ui| {
             if !sure {
-                if Button::new("Reset All Settings…")
+                if Button::new(tr("Reset All Settings…"))
                     .size(Size::Sm)
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
@@ -443,8 +464,8 @@ impl App {
                 }
                 return;
             }
-            ui.label("Your folders, labels and servers stay.");
-            if Button::new("Reset").size(Size::Sm).show(ui).clicked() {
+            ui.label(tr("Your folders, labels and servers stay."));
+            if Button::new(tr("Reset")).size(Size::Sm).show(ui).clicked() {
                 self.adopt_settings(
                     &ctx,
                     Settings {
@@ -452,10 +473,10 @@ impl App {
                         ..Default::default()
                     },
                 );
-                self.toasts.success("Settings are back to the defaults");
+                self.toasts.success(tr("Settings are back to the defaults"));
                 ui.data_mut(|d| d.remove::<bool>(id));
             }
-            if Button::new("Keep Them")
+            if Button::new(tr("Keep Them"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)
                 .show(ui)
@@ -509,31 +530,31 @@ impl App {
         let done = match prompt.kind {
             PromptKind::SaveWorkspace => {
                 if text.is_empty() {
-                    Err("Write a name".to_owned())
+                    Err(tr("Write a name").to_owned())
                 } else {
                     let new = Workspace::of(&self.settings, &text);
                     self.settings.workspaces.retain(|w| w.name != text);
                     self.settings.workspaces.push(new);
                     self.save_settings();
-                    Ok("Layout saved: find it in the View menu".to_owned())
+                    Ok(tr("Layout saved: find it in the View menu").to_owned())
                 }
             }
             PromptKind::ExportSettings => Bundle::collect(&self.settings, self.themes_dir().as_deref())
                 .save(&path)
-                .map(|()| format!("Saved {}", path.display()))
+                .map(|()| trf!("Saved {path}", path = path.display()))
                 .map_err(|e| e.to_string()),
             PromptKind::ImportSettings => self.import_settings(&path),
             PromptKind::ExportKeys => commands::keys_to_file(&self.settings.keybindings, &path)
-                .map(|()| format!("Saved {}", path.display()))
+                .map(|()| trf!("Saved {path}", path = path.display()))
                 .map_err(|e| e.to_string()),
             PromptKind::ImportKeys => commands::keys_from_file(&path).map(|(keys, unknown)| {
                 self.settings.keybindings = keys;
                 self.rebuild_keymaps();
                 self.save_settings();
                 if unknown.is_empty() {
-                    "Shortcuts imported".to_owned()
+                    tr("Shortcuts imported").to_owned()
                 } else {
-                    format!("Shortcuts imported, except: {}", unknown.join(", "))
+                    trf!("Shortcuts imported, except: {join}", join = unknown.join(", "))
                 }
             }),
             _ => return,
@@ -566,7 +587,7 @@ impl App {
         }
         let ctx = self.ctx.clone();
         self.adopt_settings(&ctx, bundle.settings);
-        Ok("Settings imported".into())
+        Ok(tr("Settings imported").into())
     }
 
     /// A grid of icons and a row of colors for a folder of the sidebar.
@@ -580,13 +601,13 @@ impl App {
         let before = (icon.clone(), color.clone());
         let mut open = true;
         let mut reset = false;
-        Dialog::new("ferret-place-icon", "Icon and Color", &mut open)
+        Dialog::new("ferret-place-icon", tr("Icon and Color"), &mut open)
             .width(460.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new(path.display().to_string()).color(t.text_muted));
                 ui.add(
                     crate::fonts::field(&mut query)
-                        .hint_text("Search icons: music, code, camera…")
+                        .hint_text(tr("Search icons: music, code, camera…"))
                         .desired_width(260.0),
                 );
                 ui.add_space(6.0);
@@ -611,6 +632,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     for (_, name, [r, g, b]) in ferret_core::labels::LABELS {
+                        let name = tr(name);
                         let hex = format!("#{r:02x}{g:02x}{b:02x}");
                         let (dot, hit) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
                         ui.painter()
@@ -624,7 +646,7 @@ impl App {
                             color = if color == hex { String::new() } else { hex };
                         }
                     }
-                    reset = Button::new("Default Look")
+                    reset = Button::new(tr("Default Look"))
                         .size(Size::Sm)
                         .variant(ButtonVariant::Ghost)
                         .show(ui)
@@ -743,6 +765,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         SettingsPage::Shortcuts => &["keybindings"],
         SettingsPage::Copy => &["copy"],
         SettingsPage::General => &[
+            "language",
             "toolbar",
             "toolbar_order",
             "toolbar_extra",

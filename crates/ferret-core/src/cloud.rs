@@ -1,4 +1,5 @@
 //! Files kept by a cloud service: whether each is on this computer or only online.
+use crate::i18n::tr;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -18,10 +19,10 @@ pub enum State {
 impl State {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Online => "Only online",
-            Self::Here => "On this computer",
-            Self::Kept => "Always on this computer",
-            Self::Conflict => "Conflicting copy",
+            Self::Online => tr("Only online"),
+            Self::Here => tr("On this computer"),
+            Self::Kept => tr("Always on this computer"),
+            Self::Conflict => tr("Conflicting copy"),
         }
     }
 
@@ -84,7 +85,7 @@ fn find_roots() -> Vec<(PathBuf, &'static str)> {
                 ("google", "Google Drive"),
             ];
             let service = known.iter().find(|(start, _)| name.starts_with(start));
-            add(item.path(), service.map_or("Cloud", |(_, service)| service));
+            add(item.path(), service.map_or(tr("Cloud"), |(_, service)| service));
         }
     }
     all

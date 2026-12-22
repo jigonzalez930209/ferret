@@ -1,5 +1,7 @@
 //! The undo journal: what each file operation did, and how to take it back. Steps are
 //! only recorded when undoing them cannot touch anything that was there before.
+use crate::i18n::tr;
+use crate::trf;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -56,12 +58,12 @@ impl Step {
     /// "Moved 3 items", "Renamed a.txt": for the history and the toasts.
     pub fn describe(&self) -> String {
         let (verb, first, n) = match self {
-            Self::Rename { pairs } => ("Renamed", pairs.first().map(|p| &p.0), pairs.len()),
-            Self::Move { pairs } => ("Moved", pairs.first().map(|p| &p.0), pairs.len()),
-            Self::Copy { pairs } => ("Copied", pairs.first().map(|p| &p.0), pairs.len()),
-            Self::Create { paths } => ("Created", paths.first(), paths.len()),
-            Self::Trash { paths, .. } => ("Moved to trash:", paths.first(), paths.len()),
-            Self::Label { before, .. } => ("Labelled", before.first().map(|p| &p.0), before.len()),
+            Self::Rename { pairs } => (tr("Renamed"), pairs.first().map(|p| &p.0), pairs.len()),
+            Self::Move { pairs } => (tr("Moved"), pairs.first().map(|p| &p.0), pairs.len()),
+            Self::Copy { pairs } => (tr("Copied"), pairs.first().map(|p| &p.0), pairs.len()),
+            Self::Create { paths } => (tr("Created"), paths.first(), paths.len()),
+            Self::Trash { paths, .. } => (tr("Moved to trash:"), paths.first(), paths.len()),
+            Self::Label { before, .. } => (tr("Labelled"), before.first().map(|p| &p.0), before.len()),
         };
         match (first, n) {
             (Some(p), 1) => format!("{verb} {}", name(p)),
@@ -112,7 +114,7 @@ impl Step {
 fn trash_existing(paths: Vec<PathBuf>) -> Result<(), String> {
     let there: Vec<PathBuf> = paths.into_iter().filter(|p| exists(p)).collect();
     if there.is_empty() {
-        return Err("the files are not there any more".into());
+        return Err(tr("the files are not there any more").into());
     }
     crate::ops::trash(&there).map_err(|e| e.to_string())
 }
@@ -123,7 +125,7 @@ fn restore(paths: &[PathBuf], since: i64) -> Result<(), String> {
     let mut items = Vec::new();
     for path in paths {
         if exists(path) {
-            return Err(format!("{} exists again", path.display()));
+            return Err(trf!("{path} exists again", path = path.display()));
         }
         // Newest first in the listing. Trash times have whole seconds.
         match listed
@@ -131,7 +133,7 @@ fn restore(paths: &[PathBuf], since: i64) -> Result<(), String> {
             .find(|e| same_original(&e.original, path) && e.deleted + 2 >= since)
         {
             Some(item) => items.push(item.clone()),
-            None => return Err(format!("{} is not in the trash any more", name(path))),
+            None => return Err(trf!("{name} is not in the trash any more", name = name(path))),
         }
     }
     crate::cleanup::trash_restore(&items)
@@ -154,10 +156,10 @@ fn same_original(stored: &Path, path: &Path) -> bool {
 fn move_all<'a>(pairs: impl Iterator<Item = (&'a Path, &'a Path)> + Clone) -> Result<(), String> {
     for (from, to) in pairs.clone() {
         if !exists(from) {
-            return Err(format!("{} is not there any more", from.display()));
+            return Err(trf!("{path} is not there any more", path = from.display()));
         }
         if exists(to) {
-            return Err(format!("{} exists again", to.display()));
+            return Err(trf!("{path} exists again", path = to.display()));
         }
     }
     for (from, to) in pairs {

@@ -4,6 +4,7 @@
 //! the pointer is. So a tab let go outside its window is offered in a small file: the
 //! window that feels the pointer arrive takes it by removing the file. When nobody does,
 //! the tab opens in a new window.
+use ferret_core::i18n::tr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -62,7 +63,7 @@ impl App {
     pub(crate) fn offer_tab(&mut self, i: usize) {
         let folder = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf);
         let Some(folder) = folder.filter(|_| self.tabs.len() > 1) else {
-            self.toasts.info("Only a folder tab can move to a new window");
+            self.toasts.info(tr("Only a folder tab can move to a new window"));
             return;
         };
         let now = self.ctx.input(|i| i.time);

@@ -3,6 +3,8 @@
 //! Everything here is pure Rust and blocking: call it from a worker. Extraction is
 //! hardened: entry names that leave the target folder (zip-slip), absolute names and
 //! links are refused, and a size budget stops decompression bombs.
+use crate::i18n::tr;
+use crate::trf;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -113,17 +115,17 @@ impl ArchiveEntry {
 pub enum ArchiveError {
     #[error("{0}")]
     Io(#[from] io::Error),
-    #[error("not an archive Ferret can open")]
+    #[error("{}", tr("not an archive Ferret can open"))]
     Unsupported,
-    #[error("this archive needs a password")]
+    #[error("{}", tr("this archive needs a password"))]
     PasswordRequired,
-    #[error("wrong password")]
+    #[error("{}", tr("wrong password"))]
     WrongPassword,
     #[error("{0}")]
     Corrupt(String),
-    #[error("stopped: {0}")]
+    #[error("{}", trf!("stopped: {e}", e = _0))]
     Limit(String),
-    #[error("cancelled")]
+    #[error("{}", tr("cancelled"))]
     Cancelled,
 }
 
@@ -460,18 +462,19 @@ impl Sink<'_> {
         let Some(path) = self.target(name) else { return Ok(()) };
         self.report.files += 1;
         if self.report.files + self.report.dirs > self.limits.max_entries {
-            return Err(ArchiveError::Limit(format!(
-                "more than {} entries",
-                self.limits.max_entries
+            return Err(ArchiveError::Limit(trf!(
+                "more than {max_entries} entries",
+                max_entries = self.limits.max_entries
             )));
         }
         if let Some(c) = compressed
             && declared > 1 << 20
             && declared / c.max(1) > self.limits.max_ratio
         {
-            return Err(ArchiveError::Limit(format!(
-                "{name} expands {}× (looks like a zip bomb)",
-                declared / c.max(1)
+            return Err(ArchiveError::Limit(trf!(
+                "{name} expands {max}× (looks like a zip bomb)",
+                name = name,
+                max = declared / c.max(1)
             )));
         }
         if let Some(parent) = path.parent() {
@@ -503,9 +506,9 @@ impl Sink<'_> {
             if self.report.bytes > self.limits.max_total {
                 drop(out);
                 let _ = fs::remove_file(&path);
-                return Err(ArchiveError::Limit(format!(
-                    "more than {} would be written",
-                    crate::format::size(self.limits.max_total)
+                return Err(ArchiveError::Limit(trf!(
+                    "more than {size} would be written",
+                    size = crate::format::size(self.limits.max_total)
                 )));
             }
             out.write_all(buf.get(..n).unwrap_or_default())?;
@@ -689,7 +692,7 @@ pub fn test(archive: &Path, password: Option<&str>, cancel: &Cancel) -> Result<T
                 let (name, dir, enc) = match header {
                     Ok(h) => h,
                     Err(e) => {
-                        report.bad.push((format!("entry {}", i + 1), e.to_string()));
+                        report.bad.push((trf!("entry {x}", x = i + 1), e.to_string()));
                         continue;
                     }
                 };
@@ -1093,7 +1096,7 @@ pub fn materialize(archive: &Path, inner: &str, password: Option<&str>) -> Resul
         .unwrap_or(0);
     let key = blake3::hash(format!("{}|{stamp}", archive.display()).as_bytes()).to_hex();
     let base = std::env::temp_dir().join("ferret-archive").join(&key.as_str()[..16]);
-    let rel = sanitize(inner).ok_or_else(|| ArchiveError::Corrupt("unsafe entry name".into()))?;
+    let rel = sanitize(inner).ok_or_else(|| ArchiveError::Corrupt(tr("unsafe entry name").into()))?;
     let target = base.join(&rel);
     if target.exists() {
         return Ok(target);
@@ -1111,7 +1114,10 @@ pub fn materialize(archive: &Path, inner: &str, password: Option<&str>) -> Resul
     if target.exists() {
         Ok(target)
     } else {
-        Err(ArchiveError::Corrupt(format!("{inner} not found in the archive")))
+        Err(ArchiveError::Corrupt(trf!(
+            "{inner} not found in the archive",
+            inner = inner
+        )))
     }
 }
 

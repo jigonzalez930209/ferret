@@ -5,6 +5,8 @@
 //! with its resume and speed limit) then works on it as on a local folder, reading
 //! only the bytes it needs. SSH keys and the agent are used by GVFS itself; passwords
 //! are passed once on standard input and never stored by Ferret.
+use crate::i18n::tr;
+use crate::trf;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -47,11 +49,11 @@ impl Protocol {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sftp => "SFTP (SSH)",
-            Self::Smb => "Windows share (SMB)",
+            Self::Smb => tr("Windows share (SMB)"),
             Self::WebDav => "WebDAV",
-            Self::WebDavs => "WebDAV over HTTPS (Nextcloud, ownCloud)",
+            Self::WebDavs => tr("WebDAV over HTTPS (Nextcloud, ownCloud)"),
             Self::Ftp => "FTP",
-            Self::Ftps => "FTP over TLS",
+            Self::Ftps => tr("FTP over TLS"),
         }
     }
 
@@ -192,7 +194,7 @@ pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<Pat
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot run gio: {e}"))?;
+        .map_err(|e| trf!("cannot run gio: {e}", e = e))?;
     if let Some(mut stdin) = child.stdin.take() {
         // GVFS asks for whatever it needs (user, domain, password) in order; the user
         // and domain come from the address, so each prompt is answered with the password.
@@ -206,9 +208,9 @@ pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<Pat
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
-                    "No answer from the server after {} s. Check the address and your network.",
-                    timeout.as_secs()
+                return Err(trf!(
+                    "No answer from the server after {as_secs} s. Check the address and your network.",
+                    as_secs = timeout.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
@@ -223,7 +225,7 @@ pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<Pat
         return Err(friendly_error(&err));
     }
     local_path(uri)
-        .ok_or_else(|| "Mounted, but the system gave it no local folder (is gvfs-fuse installed?)".to_owned())
+        .ok_or_else(|| tr("Mounted, but the system gave it no local folder (is gvfs-fuse installed?)").to_owned())
 }
 
 /// The local folder of a mounted `uri`, if it is mounted.
@@ -266,16 +268,16 @@ pub fn friendly_error(err: &str) -> String {
         .lines()
         .map(|l| l.trim().trim_start_matches("gio:").trim())
         .rfind(|l| !l.is_empty())
-        .unwrap_or("The connection failed")
+        .unwrap_or(tr("The connection failed"))
         .to_owned();
     if lower.contains("permission denied") || lower.contains("login") || lower.contains("password") {
-        "The server refused the user name or password.".to_owned()
+        tr("The server refused the user name or password.").to_owned()
     } else if lower.contains("host key") || lower.contains("identity") {
-        format!("The server's identity could not be verified. {line}")
+        trf!("The server's identity could not be verified. {line}", line = line)
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
-        "That server name was not found. Check the address.".to_owned()
+        tr("That server name was not found. Check the address.").to_owned()
     } else if lower.contains("connection refused") {
-        "The server refused the connection. Is the service running on that port?".to_owned()
+        tr("The server refused the connection. Is the service running on that port?").to_owned()
     } else if lower.contains("not supported") {
         format!("{line}. The GVFS backend for this protocol may not be installed.")
     } else {

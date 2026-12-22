@@ -1,6 +1,8 @@
 //! The live theme editor in Settings → Themes: edit every color token of a draft theme
 //! with instant preview, a WCAG contrast check, undo/redo, and export / import of
 //! single-file `.toml` themes.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeMap;
 
 use crate::button::Button;
@@ -156,7 +158,7 @@ impl Draft {
 fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
     let size = egui::vec2(250.0, 165.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Preview: {name}")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, trf!("Preview: {name}", name = name)));
     let p = ui.painter().with_clip_rect(rect);
     let at = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(rect.min + egui::vec2(x, y), egui::vec2(w, h));
     let text = |x: f32, y: f32, s: &str, color| {
@@ -166,7 +168,7 @@ fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
     p.rect_filled(rect, 6.0, t.background);
     p.rect_filled(at(0.0, 0.0, 66.0, size.y), 0.0, t.surface);
     p.vline(rect.left() + 66.0, rect.y_range(), egui::Stroke::new(1.0, t.border));
-    for (i, place) in ["Home", "Pictures", "Music"].into_iter().enumerate() {
+    for (i, place) in ["Home", tr("Pictures"), tr("Music")].into_iter().enumerate() {
         let y = 14.0 + 17.0 * i as f32;
         if i == 1 {
             p.rect_filled(at(3.0, y - 8.0, 60.0, 16.0), 4.0, t.selection);
@@ -176,7 +178,7 @@ fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
     p.rect_filled(at(72.0, 6.0, 110.0, 16.0), 4.0, t.sunken);
     text(78.0, 14.0, "Home / Pictures", t.text_muted);
     p.rect_filled(at(188.0, 6.0, 56.0, 16.0), 4.0, t.accent);
-    text(204.0, 14.0, "New", t.accent_text);
+    text(204.0, 14.0, tr("New"), t.accent_text);
     for (i, (file, size)) in [
         ("beach.jpg", "2 MB"),
         ("trip.mp4", "80 MB"),
@@ -204,9 +206,9 @@ fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
     );
     text(92.0, 110.0, "Delete 2 files?", t.text);
     text(92.0, 125.0, "Delete", t.danger);
-    text(134.0, 125.0, "Learn more", t.link);
+    text(134.0, 125.0, tr("Learn more"), t.link);
     p.circle_filled(rect.min + egui::vec2(78.0, 152.0), 3.0, t.success);
-    text(86.0, 152.0, "Copied", t.text);
+    text(86.0, 152.0, tr("Copied"), t.text);
     p.circle_filled(rect.min + egui::vec2(134.0, 152.0), 3.0, t.warning);
     text(142.0, 152.0, name, t.text_muted);
     ui.painter().rect_stroke(
@@ -230,12 +232,12 @@ impl App {
     pub fn theme_editor_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let t = theme::current(&ctx);
-        Label::new("Theme editor").size(Size::Sm).tone(Tone::Muted).show(ui);
+        Label::new(tr("Theme editor")).size(Size::Sm).tone(Tone::Muted).show(ui);
         if self.theme_draft.is_none() {
             ui.horizontal(|ui| {
-                if Button::new("New theme from current").show(ui).clicked() {
+                if Button::new(tr("New theme from current")).show(ui).clicked() {
                     let current = theme::current(&ctx);
-                    self.theme_draft = Some(Draft::from_theme("My theme", &current, None));
+                    self.theme_draft = Some(Draft::from_theme(tr("My theme"), &current, None));
                     self.apply_appearance(&ctx);
                 }
                 self.theme_import_ui(ui);
@@ -246,10 +248,10 @@ impl App {
         let mut action = None;
         if let Some(draft) = &mut self.theme_draft {
             ui.horizontal(|ui| {
-                ui.label("Name");
+                ui.label(tr("Name"));
                 ui.add(crate::fonts::field(&mut draft.name).desired_width(180.0));
                 let mut dark = draft.dark;
-                if Switch::new(&mut dark).label("Dark").show(ui) {
+                if Switch::new(&mut dark).label(tr("Dark")).show(ui) {
                     draft.dark = dark;
                     changed = true;
                 }
@@ -285,17 +287,20 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let shown = themes::to_crisol(&draft.as_theme());
-                canvas(ui, &shown, "Draft");
-                canvas(ui, &draft.before, "Before");
+                canvas(ui, &shown, tr("Draft"));
+                canvas(ui, &draft.before, tr("Before"));
                 let (other, name) = if draft.dark {
-                    (Theme::light(), "Light")
+                    (Theme::light(), tr("Light"))
                 } else {
-                    (Theme::dark(), "Dark")
+                    (Theme::dark(), tr("Dark"))
                 };
                 canvas(ui, &other.with_accent(shown.accent), name);
             });
             ui.add_space(6.0);
-            Label::new("Contrast (WCAG)").size(Size::Sm).tone(Tone::Muted).show(ui);
+            Label::new(tr("Contrast (WCAG)"))
+                .size(Size::Sm)
+                .tone(Tone::Muted)
+                .show(ui);
             for (fg, bg) in CONTRAST_PAIRS {
                 let (Some(f), Some(b)) = (draft.colors.get(fg), draft.colors.get(bg)) else {
                     continue;
@@ -304,11 +309,12 @@ impl App {
                 let level = Wcag::of(ratio);
                 let color = if level == Wcag::Fail { t.danger } else { t.success };
                 ui.label(
-                    RichText::new(format!(
-                        "{} on {}: {ratio:.1}:1  {}",
-                        label_of(fg),
-                        label_of(bg),
-                        level.label()
+                    RichText::new(trf!(
+                        "{label_of} on {label_of2}: {ratio}:1  {what}",
+                        label_of = label_of(fg),
+                        label_of2 = label_of(bg),
+                        ratio = format!("{:.1}", ratio),
+                        what = level.label()
                     ))
                     .color(color)
                     .size(crate::fonts::size(ui.ctx(), 12.0)),
@@ -317,54 +323,56 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 let failing = !draft.failures().is_empty();
-                if ui.add_enabled(failing, egui::Button::new("Fix contrast")).clicked() {
+                if ui.add_enabled(failing, egui::Button::new(tr("Fix contrast"))).clicked() {
                     draft.fix_contrast();
                     changed = true;
                 }
                 if ui
-                    .add_enabled(!draft.undo.is_empty(), egui::Button::new("Undo"))
+                    .add_enabled(!draft.undo.is_empty(), egui::Button::new(tr("Undo")))
                     .clicked()
                 {
                     draft.undo();
                     changed = true;
                 }
                 if ui
-                    .add_enabled(!draft.redo.is_empty(), egui::Button::new("Redo"))
+                    .add_enabled(!draft.redo.is_empty(), egui::Button::new(tr("Redo")))
                     .clicked()
                 {
                     draft.redo();
                     changed = true;
                 }
                 if ui
-                    .button("Shades from Accent")
-                    .on_hover_text("Selection, hover, focus and link colors that go with the accent")
+                    .button(tr("Shades from Accent"))
+                    .on_hover_text(tr("Selection, hover, focus and link colors that go with the accent"))
                     .clicked()
                 {
                     draft.shades_from_accent();
                     changed = true;
                 }
-                if ui.button("Copy as TOML").clicked() {
+                if ui.button(tr("Copy as TOML")).clicked() {
                     ui.ctx().copy_text(draft.to_toml());
                     action = Some(Action::Copied);
                 }
-                if ui.button("Save").clicked() {
+                if ui.button(tr("Save")).clicked() {
                     action = Some(Action::Save);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr("Cancel")).clicked() {
                     action = Some(Action::Cancel);
                 }
             });
             if !draft.failures().is_empty() {
                 ui.label(
-                    RichText::new("Some pairs fail AA (4.5:1). You can still save, but text may be hard to read.")
-                        .color(t.warning)
-                        .size(crate::fonts::size(ui.ctx(), 11.5)),
+                    RichText::new(tr(
+                        "Some pairs fail AA (4.5:1). You can still save, but text may be hard to read.",
+                    ))
+                    .color(t.warning)
+                    .size(crate::fonts::size(ui.ctx(), 11.5)),
                 );
             }
         }
         match action {
             Some(Action::Copied) => {
-                self.toasts.info("Theme copied as TOML");
+                self.toasts.info(tr("Theme copied as TOML"));
             }
             Some(Action::Cancel) => {
                 self.theme_draft = None;
@@ -391,10 +399,10 @@ impl App {
                 self.theme_draft = None;
                 self.reload_custom_themes();
                 self.set_custom_theme(ctx, &id);
-                self.toasts.success(format!("Saved theme \"{}\"", draft.name));
+                self.toasts.success(trf!("Saved theme \"{name}\"", name = draft.name));
             }
             Err(e) => {
-                self.toasts.error(format!("Cannot save theme: {e}"));
+                self.toasts.error(trf!("Cannot save theme: {e}", e = e));
             }
         }
     }
@@ -408,14 +416,14 @@ impl App {
             let small = std::fs::metadata(path).is_ok_and(|m| m.len() < 256 * 1024);
             let text = std::fs::read_to_string(path).ok().filter(|_| small);
             let result = text
-                .ok_or_else(|| "it cannot be read".to_owned())
+                .ok_or_else(|| tr("it cannot be read").to_owned())
                 .and_then(|text| theme_file::parse("dropped", &text))
                 .and_then(|t| theme_file::save(&dir, &t.file.name, t.file.dark, &t.colors).map_err(|e| e.to_string()));
             match result {
                 Ok(id) => {
                     self.reload_custom_themes();
                     self.set_custom_theme(ctx, &id);
-                    self.toasts.success(format!("Installed the theme {name}"));
+                    self.toasts.success(trf!("Installed the theme {name}", name = name));
                 }
                 Err(e) => {
                     self.toasts.error(format!("{name}: {e}"));
@@ -429,7 +437,11 @@ impl App {
         let id = egui::Id::unique("theme-import-text");
         let mut text: String = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
         let open: bool = ctx.data(|d| d.get_temp(id.with("open"))).unwrap_or(false);
-        if Button::new("Import…").variant(ButtonVariant::Ghost).show(ui).clicked() {
+        if Button::new(tr("Import…"))
+            .variant(ButtonVariant::Ghost)
+            .show(ui)
+            .clicked()
+        {
             ctx.data_mut(|d| d.insert_temp(id.with("open"), !open));
         }
         if !open {
@@ -437,7 +449,7 @@ impl App {
         }
         ui.end_row();
         ui.vertical(|ui| {
-            ui.label("Paste the contents of a .toml theme to preview it:");
+            ui.label(tr("Paste the contents of a .toml theme to preview it:"));
             ui.add(
                 egui::TextEdit::multiline(&mut text)
                     .desired_rows(5)
@@ -447,10 +459,10 @@ impl App {
             match theme_file::parse("imported", &text) {
                 Ok(parsed) if !text.trim().is_empty() => {
                     // Preview before applying: a card, nothing is changed yet.
-                    ui.label(format!(
-                        "Preview: \"{}\" ({})",
-                        parsed.file.name,
-                        if parsed.file.dark { "dark" } else { "light" }
+                    ui.label(trf!(
+                        "Preview: \"{name}\" ({x})",
+                        name = parsed.file.name,
+                        x = if parsed.file.dark { "dark" } else { "light" }
                     ));
                     let swatch = themes::to_crisol(&parsed);
                     ui.horizontal(|ui| {
@@ -459,19 +471,22 @@ impl App {
                             ui.painter().rect_filled(r, 3.0, c);
                         }
                     });
-                    if ui.button("Install theme").clicked()
+                    if ui.button(tr("Install theme")).clicked()
                         && let Some(dir) = self.themes_dir()
                     {
                         match theme_file::save(&dir, &parsed.file.name, parsed.file.dark, &parsed.colors) {
                             Ok(new_id) => {
                                 self.reload_custom_themes();
-                                self.toasts
-                                    .success(format!("Installed \"{}\" ({new_id})", parsed.file.name));
+                                self.toasts.success(trf!(
+                                    "Installed \"{name}\" ({new_id})",
+                                    name = parsed.file.name,
+                                    new_id = new_id
+                                ));
                                 text.clear();
                                 ctx.data_mut(|d| d.insert_temp(id.with("open"), false));
                             }
                             Err(e) => {
-                                self.toasts.error(format!("Cannot install theme: {e}"));
+                                self.toasts.error(trf!("Cannot install theme: {e}", e = e));
                             }
                         }
                     }

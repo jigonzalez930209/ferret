@@ -1,6 +1,8 @@
 //! The usage report inside the Map view: what kinds of files take the space, the
 //! largest files, files not used for months, and what grew since the last report,
 //! with export to CSV / JSON.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -131,11 +133,12 @@ impl App {
         };
         match std::fs::write(&path, text) {
             Ok(()) => {
-                self.toasts.success(format!("Report saved to {}", path.display()));
+                self.toasts
+                    .success(trf!("Report saved to {path}", path = path.display()));
                 Some(path)
             }
             Err(e) => {
-                self.toasts.error(format!("Cannot save the report: {e}"));
+                self.toasts.error(trf!("Cannot save the report: {e}", e = e));
                 None
             }
         }
@@ -158,7 +161,7 @@ impl App {
         let paths = vec![path];
         self.run_op(move || OpDone {
             result: ferret_core::ops::trash(&paths)
-                .map(|()| "Moved to the trash".to_owned())
+                .map(|()| tr("Moved to the trash").to_owned())
                 .map_err(|e| e.to_string()),
             select: None,
             rename: false,
@@ -180,8 +183,8 @@ impl App {
             if let Some(job) = &self.usage.job {
                 ui.spinner();
                 let (f, b) = self.usage.progress;
-                ui.label(format!("Scanning… {} files · {}", f, format::size(b)));
-                if Button::new("Stop")
+                ui.label(trf!("Scanning… {f} files · {size}", f = f, size = format::size(b)));
+                if Button::new(tr("Stop"))
                     .size(Size::Sm)
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
@@ -191,7 +194,12 @@ impl App {
                 }
                 ui.ctx().request_repaint_after(Duration::from_millis(150));
             } else if let Some(r) = &self.usage.report {
-                let mut summary = format!("{} in {} files and {} folders", format::size(r.bytes), r.files, r.dirs);
+                let mut summary = trf!(
+                    "{size} in {files} files and {dirs} folders",
+                    size = format::size(r.bytes),
+                    files = r.files,
+                    dirs = r.dirs
+                );
                 if r.excluded > 0 {
                     summary.push_str(&format!(" · {} excluded", r.excluded));
                 }
@@ -203,7 +211,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ready = self.usage.report.is_some() && self.usage.job.is_none();
                 if ready
-                    && Button::new("Export JSON")
+                    && Button::new(tr("Export JSON"))
                         .size(Size::Sm)
                         .variant(ButtonVariant::Ghost)
                         .show(ui)
@@ -212,7 +220,7 @@ impl App {
                     self.export_usage(true);
                 }
                 if ready
-                    && Button::new("Export CSV")
+                    && Button::new(tr("Export CSV"))
                         .size(Size::Sm)
                         .variant(ButtonVariant::Ghost)
                         .show(ui)
@@ -221,7 +229,7 @@ impl App {
                     self.export_usage(false);
                 }
                 if self.usage.job.is_none()
-                    && Button::new("Scan again")
+                    && Button::new(tr("Scan again"))
                         .size(Size::Sm)
                         .variant(ButtonVariant::Secondary)
                         .show(ui)
@@ -234,10 +242,10 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             for (tab, label) in [
-                (ReportTab::Types, "Types"),
-                (ReportTab::Largest, "Largest files"),
-                (ReportTab::Old, "Old files"),
-                (ReportTab::Changes, "Changes"),
+                (ReportTab::Types, tr("Types")),
+                (ReportTab::Largest, tr("Largest files")),
+                (ReportTab::Old, tr("Old files")),
+                (ReportTab::Changes, tr("Changes")),
             ] {
                 ui.selectable_value(&mut self.usage.tab, tab, label);
             }
@@ -258,30 +266,27 @@ impl App {
                 }
                 ReportTab::Old => {
                     ui.label(
-                        RichText::new(format!(
-                            "At least {} MB and not used for {} months. Adjust in Settings -> General -> Disk usage.",
-                            self.settings.old_files_min_mb, self.settings.old_files_months
-                        ))
+                        RichText::new(trf!("At least {old_files_min_mb} MB and not used for {old_files_months} months. Adjust in Settings -> General -> Disk usage.", old_files_min_mb = self.settings.old_files_min_mb, old_files_months = self.settings.old_files_months))
                         .color(t.text_muted)
                         .size(crate::fonts::size(ui.ctx(), 11.5)),
                     );
                     let rows: Vec<FileInfo> = report.old.iter().filter(shown).cloned().collect();
                     if rows.is_empty() {
-                        ui.label("No old files here.");
+                        ui.label(tr("No old files here."));
                     }
                     self.files_table(ui, &report.root, &rows, true, commands);
                 }
                 ReportTab::Changes => match &self.usage.changes {
                     None => {
-                        ui.label("This is the first report of this folder. Scan again later to see what grew.");
+                        ui.label(tr("This is the first report of this folder. Scan again later to see what grew."));
                     }
                     Some((at, changes)) => {
                         ui.label(
-                            RichText::new(format!("Compared with the report of {}", format_secs(*at)))
+                            RichText::new(trf!("Compared with the report of {format_secs}", format_secs = format_secs(*at)))
                                 .color(t.text_muted),
                         );
                         if changes.is_empty() {
-                            ui.label("Nothing changed size.");
+                            ui.label(tr("Nothing changed size."));
                         }
                         egui::Grid::new("usage-changes")
                             .num_columns(4)
@@ -364,7 +369,7 @@ impl App {
             });
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Untick a kind to leave it out of the bar and the file lists.")
+            RichText::new(tr("Untick a kind to leave it out of the bar and the file lists."))
                 .color(t.text_muted)
                 .size(crate::fonts::size(ui.ctx(), 11.0)),
         );
@@ -396,21 +401,21 @@ impl App {
                     ui.label(rel).on_hover_text(f.path.display().to_string());
                     ui.label(RichText::new(format::size(f.size)).strong());
                     let when = if old {
-                        format!("used {}", format_secs(f.accessed.max(f.modified)))
+                        trf!("used {x}", x = format_secs(f.accessed.max(f.modified)))
                     } else {
                         format_secs(f.modified)
                     };
                     ui.label(RichText::new(when).color(t.text_muted));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        if IconButton::new("folder-open", "Reveal")
+                        if IconButton::new("folder-open", tr("Reveal"))
                             .size(IconButtonSize::Small)
                             .show(ui, &mut self.icons)
                             .clicked()
                         {
                             reveal = Some(f.path.clone());
                         }
-                        if IconButton::new("trash-2", "Trash")
+                        if IconButton::new("trash-2", tr("Trash"))
                             .size(IconButtonSize::Small)
                             .color(t.danger)
                             .show(ui, &mut self.icons)

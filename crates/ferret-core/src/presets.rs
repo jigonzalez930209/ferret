@@ -1,5 +1,6 @@
 //! Behavior presets: one choice that sets many familiar defaults at once, with a
 //! preview of exactly what will change.
+use crate::i18n::tr;
 use crate::settings::{Settings, ViewMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,19 +20,19 @@ impl Preset {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Explorer => "Like Windows Explorer",
-            Self::Finder => "Like macOS Finder",
-            Self::Gnome => "Like GNOME Files",
-            Self::PowerUser => "Power user",
+            Self::Explorer => tr("Like Windows Explorer"),
+            Self::Finder => tr("Like macOS Finder"),
+            Self::Gnome => tr("Like GNOME Files"),
+            Self::PowerUser => tr("Power user"),
         }
     }
 
     pub fn blurb(self) -> &'static str {
         match self {
-            Self::Explorer => "Details list, compact rows, no previewer.",
-            Self::Finder => "Miller columns with the previewer on.",
-            Self::Gnome => "Large icons, roomy spacing, no previewer.",
-            Self::PowerUser => "Dense list, hidden files, zebra rows and dividers, previewer on.",
+            Self::Explorer => tr("Details list, compact rows, no previewer."),
+            Self::Finder => tr("Miller columns with the previewer on."),
+            Self::Gnome => tr("Large icons, roomy spacing, no previewer."),
+            Self::PowerUser => tr("Dense list, hidden files, zebra rows and dividers, previewer on."),
         }
     }
 
@@ -62,15 +63,15 @@ impl Preset {
             }
         };
         line(
-            "Default view",
+            tr("Default view"),
             format!("{:?}", current.view),
             format!("{:?}", after.view),
         );
-        line("Density", current.density.clone(), after.density.clone());
-        line("Previewer", on(current.show_preview), on(after.show_preview));
-        line("Hidden files", on(current.show_hidden), on(after.show_hidden));
-        line("Zebra rows", on(current.list_zebra), on(after.list_zebra));
-        line("Row dividers", on(current.list_dividers), on(after.list_dividers));
+        line(tr("Density"), current.density.clone(), after.density.clone());
+        line(tr("Previewer"), on(current.show_preview), on(after.show_preview));
+        line(tr("Hidden files"), on(current.show_hidden), on(after.show_hidden));
+        line(tr("Zebra rows"), on(current.list_zebra), on(after.list_zebra));
+        line(tr("Row dividers"), on(current.list_dividers), on(after.list_dividers));
         out
     }
 }

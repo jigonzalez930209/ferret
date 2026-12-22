@@ -2,6 +2,8 @@
 use crate::commands::Command;
 use crate::menu::Menu;
 use crisol::egui::{self, Color32, CornerRadius, FontId, Rect, Sense, Ui, Vec2};
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 
 const TAB_HEIGHT: f32 = 34.0;
 const FONT: f32 = 12.5;
@@ -107,7 +109,7 @@ pub fn show(
             ui.painter().text(
                 bar.center(),
                 egui::Align2::CENTER_CENTER,
-                "Release to open in a new window",
+                tr("Release to open in a new window"),
                 FontId::proportional(12.5),
                 t.accent,
             );
@@ -192,7 +194,9 @@ fn tab_button(
         ),
         Sense::click_and_drag(),
     );
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, format!("Tab: {}", tab.label)));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, active, trf!("Tab: {what}", what = tab.label))
+    });
     let hovered = response.hovered();
     let radius = CornerRadius {
         nw: 6,
@@ -247,8 +251,10 @@ fn tab_button(
     );
     let close_rect = Rect::from_center_size(egui::pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(16.0));
     let close = ui.interact(close_rect, ui.scope_id().with(("tab-close", index)), Sense::click());
-    let close = close.on_hover_text("Close tab");
-    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Close tab: {}", tab.label)));
+    let close = close.on_hover_text(tr("Close tab"));
+    close.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Close tab: {what}", what = tab.label))
+    });
     if !tab.pinned && (active || hovered || close.hovered()) {
         if close.hovered() {
             ui.painter()
@@ -274,10 +280,15 @@ fn tab_button(
                 "Ctrl+P",
                 Command::TogglePinTabAt(index),
             )
-            .item("external-link", "Move to New Window", "", Command::TearOffTab(index))
+            .item(
+                "external-link",
+                tr("Move to New Window"),
+                "",
+                Command::TearOffTab(index),
+            )
             .item(
                 "columns-2",
-                "Move to the Other Side",
+                tr("Move to the Other Side"),
                 "",
                 Command::MoveTabToOtherPane(index),
             )
@@ -285,10 +296,10 @@ fn tab_button(
             .separator()
             .item("x", "Close Tab", "Ctrl+W", Command::CloseTab(index))
             .enabled(!tab.pinned)
-            .item("panel-left-close", "Close Other Tabs", "", Command::CloseOtherTabs)
+            .item("panel-left-close", tr("Close Other Tabs"), "", Command::CloseOtherTabs)
             .item(
                 "panel-right-close",
-                "Close Tabs to the Right",
+                tr("Close Tabs to the Right"),
                 "",
                 Command::CloseTabsToRight,
             );
@@ -300,8 +311,8 @@ fn tab_button(
             ui.add_space(8.0);
             let colors = ferret_core::labels::LABELS
                 .iter()
-                .map(|(id, name, rgb)| (Some(*id), *name, *rgb));
-            for (id, name, [r, g, b]) in std::iter::once((None, "No color", [128; 3])).chain(colors) {
+                .map(|(id, name, rgb)| (Some(*id), tr(name), *rgb));
+            for (id, name, [r, g, b]) in std::iter::once((None, tr("No color"), [128; 3])).chain(colors) {
                 let (dot, hit) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
                 if id.is_some() {
                     ui.painter()
@@ -313,7 +324,9 @@ fn tab_button(
                     ui.painter()
                         .circle_stroke(dot.center(), 7.5, egui::Stroke::new(1.5, t.text));
                 }
-                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Tab color: {name}")));
+                hit.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Tab color: {name}", name = name))
+                });
                 if hit.on_hover_text(name).clicked() {
                     menu_event = Some(TabBarEvent::Command(Command::SetTabColor(index, id.map(str::to_owned))));
                     ui.close();
