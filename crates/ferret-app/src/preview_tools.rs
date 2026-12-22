@@ -258,7 +258,7 @@ pub fn hex_view(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Previe
             }
             let r = ui.add(
                 crate::fonts::field(&mut tools.hex_input)
-                    .hint_text("offset (0x1f00)")
+                    .hint_text(tr("offset (0x1f00)"))
                     .desired_width(110.0),
             );
             if r.lost_focus()

@@ -197,11 +197,11 @@ impl App {
         let compact = bar_width < 600.0;
         let folder_label = self.tab().location.label();
         let stats_text = totals.map(|tot| {
-            format!(
-                "{} · {} files · {} folders",
-                format::size(tot.bytes),
-                tot.files,
-                tot.dirs
+            trf!(
+                "{size} · {files} files · {dirs} folders",
+                size = format::size(tot.bytes),
+                files = tot.files,
+                dirs = tot.dirs
             )
         });
         let unreadable = totals.map_or(0, |tot| tot.errors);

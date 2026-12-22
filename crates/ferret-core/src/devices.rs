@@ -191,7 +191,7 @@ impl Health {
             parts.push(trf!("{x} days in use", x = h / 24));
         }
         if let Some(p) = self.percentage_used {
-            parts.push(format!("{p}% worn"));
+            parts.push(trf!("{p}% worn", p = p));
         }
         parts.join(" · ")
     }

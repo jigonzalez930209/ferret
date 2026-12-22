@@ -240,11 +240,20 @@ impl App {
             let cancelled = b.job.cancel.is_cancelled();
             self.batch = None;
             let result = if errors.is_empty() && !cancelled {
-                Ok(format!("{title}: {} done", ferret_core::format::items(total as u64)))
+                Ok(trf!(
+                    "{title}: {items} done",
+                    title = title,
+                    items = ferret_core::format::items(total as u64)
+                ))
             } else if cancelled {
-                Ok(format!("{title}: stopped"))
+                Ok(trf!("{title}: stopped", title = title))
             } else {
-                Err(format!("{title}: {} failed. {}", errors.len(), errors.join("; ")))
+                Err(trf!(
+                    "{title}: {n} failed. {join}",
+                    title = title,
+                    n = errors.len(),
+                    join = errors.join("; ")
+                ))
             };
             self.toast_result(result);
             self.reload_current();

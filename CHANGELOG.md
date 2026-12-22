@@ -6,6 +6,16 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- **Ferret in Spanish**: the interface follows the language of the system, or the one chosen in **Settings › General**. Other languages can be added with one file.
+
+### Fixed
+
+- The rows of the command palette have a name for screen readers.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

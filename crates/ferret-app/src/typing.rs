@@ -15,7 +15,7 @@ const PAUSE: f64 = 1.0;
 pub fn chords() -> Vec<(&'static str, &'static str, Command)> {
     let go = |dir: Option<std::path::PathBuf>| dir.map(|d| Command::Go(Location::Dir(d)));
     let mut all = vec![
-        ("gh", "Go to Home", Command::Home),
+        ("gh", tr("Go to Home"), Command::Home),
         ("gp", tr("Go to My PC"), Command::Go(Location::MyPc)),
         ("gr", tr("Go to Recent"), Command::Go(Location::Recent)),
         ("gs", tr("Go to Starred"), Command::Go(Location::Starred)),

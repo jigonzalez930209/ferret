@@ -508,10 +508,12 @@ impl Engine {
                 Err(TransferError::Io(e)) if attempt < self.spec.retries => {
                     attempt += 1;
                     let wait = Duration::from_millis(500 << attempt.min(4));
-                    self.emit(Event::Log(format!(
-                        "{}: {e}. Retrying ({attempt} of {})",
-                        src.display(),
-                        self.spec.retries
+                    self.emit(Event::Log(trf!(
+                        "{path}: {e}. Retrying ({attempt} of {retries})",
+                        path = src.display(),
+                        e = e,
+                        attempt = attempt,
+                        retries = self.spec.retries
                     )));
                     self.sleep_polling(wait).map_err(|_| TransferError::Cancelled)?;
                     offset = written;

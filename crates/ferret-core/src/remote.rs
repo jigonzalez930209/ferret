@@ -279,7 +279,10 @@ pub fn friendly_error(err: &str) -> String {
     } else if lower.contains("connection refused") {
         tr("The server refused the connection. Is the service running on that port?").to_owned()
     } else if lower.contains("not supported") {
-        format!("{line}. The GVFS backend for this protocol may not be installed.")
+        trf!(
+            "{line}. The GVFS backend for this protocol may not be installed.",
+            line = line
+        )
     } else {
         line
     }

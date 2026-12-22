@@ -431,7 +431,7 @@ impl App {
             let summary = trf!(
                 "When a file {x} in {path}, {describe}.",
                 x = if rule.conditions.is_empty() {
-                    "arrives".to_owned()
+                    tr("arrives").to_owned()
                 } else {
                     rule.conditions
                         .iter()

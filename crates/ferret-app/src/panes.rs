@@ -313,7 +313,7 @@ fn list(ui: &mut egui::Ui, id: &str, paths: &[PathBuf]) {
                 );
             }
             if paths.len() > 200 {
-                ui.label(RichText::new(format!("… and {} more", paths.len() - 200)).color(t.text_muted));
+                ui.label(RichText::new(trf!("… and {x} more", x = paths.len() - 200)).color(t.text_muted));
             }
         });
 }

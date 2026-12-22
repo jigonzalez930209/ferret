@@ -476,7 +476,11 @@ fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, 
             let detail = match (&copy.summary, p.eta) {
                 (Some(_), _) => format!("{} · {}", format::size(p.done_bytes), format::duration(p.elapsed)),
                 (None, Some(eta)) if p.speed > 0.0 => {
-                    format!("{} · {} left", format::speed(p.speed), format::duration(eta))
+                    trf!(
+                        "{speed} · {duration} left",
+                        speed = format::speed(p.speed),
+                        duration = format::duration(eta)
+                    )
                 }
                 _ => trf!(
                     "{size} of {size2}",
@@ -869,8 +873,8 @@ fn conflict_card(
                     .unwrap_or_else(|| "?".into())
             };
             let (newer_src, newer_dst) = match (conflict.src_modified, conflict.dst_modified) {
-                (Some(s), Some(d)) if s > d => (" · newer", ""),
-                (Some(s), Some(d)) if s < d => ("", " · newer"),
+                (Some(s), Some(d)) if s > d => (tr(" · newer"), ""),
+                (Some(s), Some(d)) if s < d => ("", tr(" · newer")),
                 _ => ("", ""),
             };
             ui.add_space(4.0);

@@ -8,6 +8,8 @@
 //! accent = "#58a6ff"
 //! ```
 //! Tokens that are missing keep the value of the GitHub Light/Dark base.
+use crate::i18n::tr;
+use crate::trf;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,7 +83,7 @@ pub fn parse_hex(value: &str) -> Option<[u8; 3]> {
 pub fn parse(id: &str, text: &str) -> Result<LoadedTheme, String> {
     let file: ThemeFile = toml::from_str(text).map_err(|e| crate::settings::describe_error(text, &e))?;
     if file.schema > SCHEMA {
-        return Err("it was made with a newer version of Ferret".into());
+        return Err(tr("it was made with a newer version of Ferret").into());
     }
     // Where a color is written, to point at it.
     let line = |key: &str| {
@@ -90,14 +92,21 @@ pub fn parse(id: &str, text: &str) -> Result<LoadedTheme, String> {
                 .strip_prefix(key)
                 .is_some_and(|rest| rest.trim_start().starts_with('='))
         });
-        at.map_or(String::new(), |n| format!("line {}: ", n + 1))
+        at.map_or(String::new(), |n| trf!("line {x}: ", x = n + 1))
     };
     let mut colors = BTreeMap::new();
     for (key, value) in &file.colors {
         if !TOKENS.contains(&key.as_str()) {
-            return Err(format!("{}unknown token \"{key}\"", line(key)));
+            return Err(trf!("{line}unknown token \"{key}\"", line = line(key), key = key));
         }
-        let rgb = parse_hex(value).ok_or_else(|| format!("{}{key}: \"{value}\" is not #rrggbb", line(key)))?;
+        let rgb = parse_hex(value).ok_or_else(|| {
+            trf!(
+                "{line}{key}: \"{value}\" is not #rrggbb",
+                line = line(key),
+                key = key,
+                value = value
+            )
+        })?;
         colors.insert(key.clone(), rgb);
     }
     Ok(LoadedTheme {
@@ -153,7 +162,7 @@ impl Wcag {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Fail => "Fail",
+            Self::Fail => tr("Fail"),
             Self::Aa => "AA",
             Self::Aaa => "AAA",
         }
@@ -256,7 +265,7 @@ pub fn load_dir(dir: &Path) -> (Vec<LoadedTheme>, Vec<String>) {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_THEME_BYTES) {
-            errors.push(format!("{}: theme file is too large", path.display()));
+            errors.push(trf!("{path}: theme file is too large", path = path.display()));
             continue;
         }
         match fs::read_to_string(&path)

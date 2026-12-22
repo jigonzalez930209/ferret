@@ -57,7 +57,7 @@ pub(crate) fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: 
     let title_pos = rect.left_bottom() + vec2(8.0, -28.0 * scale - title.size().y / 2.0);
     ui.painter().galley(title_pos, title, tokens.text);
     let sub = if active {
-        format!("{family} · Active")
+        trf!("{family} · Active", family = family)
     } else {
         family.to_owned()
     };
@@ -79,7 +79,11 @@ fn summarize_extensions(exts: &[String]) -> String {
     if exts.len() <= MAX_SHOWN {
         exts.join(", ")
     } else {
-        format!("{}, +{} more", exts[..MAX_SHOWN].join(", "), exts.len() - MAX_SHOWN)
+        trf!(
+            "{join}, +{max_shown} more",
+            join = exts[..MAX_SHOWN].join(", "),
+            max_shown = exts.len() - MAX_SHOWN
+        )
     }
 }
 
@@ -758,7 +762,7 @@ impl App {
                             }
                             let mut points = Vec::new();
                             for a in &m.actions {
-                                let mut s = format!("menu: {}", a.title);
+                                let mut s = trf!("menu: {title}", title = a.title);
                                 if a.toolbar {
                                     s.push_str(tr(" (toolbar)"));
                                 }
@@ -768,7 +772,7 @@ impl App {
                                 points.push(s);
                             }
                             for w in &m.widgets {
-                                points.push(format!("widget: {}", w.title));
+                                points.push(trf!("widget: {title}", title = w.title));
                             }
                             for pv in &m.previewers {
                                 let mut kinds = summarize_extensions(&pv.extensions);
@@ -776,7 +780,7 @@ impl App {
                                     let sep = if kinds.is_empty() { "" } else { ", " };
                                     kinds = format!("folders{sep}{kinds}");
                                 }
-                                points.push(format!("previews: {kinds}"));
+                                points.push(trf!("previews: {kinds}", kinds = kinds));
                             }
                             if !points.is_empty() {
                                 ui.label(
@@ -986,9 +990,12 @@ impl App {
                         }
                         if !entry.extensions.is_empty() {
                             ui.label(
-                                RichText::new(format!("previews: {}", summarize_extensions(&entry.extensions)))
-                                    .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                    .color(t.text_muted),
+                                RichText::new(trf!(
+                                    "previews: {summarize_extensions}",
+                                    summarize_extensions = summarize_extensions(&entry.extensions)
+                                ))
+                                .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                                .color(t.text_muted),
                             );
                         }
                         let rect = ui.min_rect().expand(10.0);
@@ -1241,7 +1248,7 @@ impl App {
             .unwrap_or(0);
         let names: Vec<(usize, String)> = options.iter().map(|(_, n)| n.clone()).enumerate().collect();
         let label = if tr("Language") == "Language" {
-            "Language"
+            tr("Language")
         } else {
             tr("Language (language)")
         };
@@ -1714,7 +1721,7 @@ fn percent_select(ui: &mut egui::Ui, label: &str, offered: &[u16], current: u16)
             (
                 i,
                 if *v == 100 {
-                    "100 % (default)".to_owned()
+                    tr("100 % (default)").to_owned()
                 } else {
                     format!("{v} %")
                 },

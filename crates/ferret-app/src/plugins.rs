@@ -246,7 +246,7 @@ fn download_with_retries(url: &str) -> Result<Vec<u8>, String> {
             Err(e) => last = trf!("Download read failed: {e}", e = e),
         }
     }
-    Err(format!("{last}. Check your connection and try again."))
+    Err(trf!("{last}. Check your connection and try again.", last = last))
 }
 
 fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Result<(), String> {

@@ -53,7 +53,7 @@ pub fn paint_storage_bar(ui: &mut egui::Ui, rect: Rect, used_fraction: f32, _dar
         .scope_id()
         .with(("storage-bar", rect.left().to_bits(), rect.top().to_bits()));
     ui.interact(rect, id, Sense::hover())
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{pct}% used")));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("{pct}% used", pct = pct)));
 
     if used <= 0.0 || rect.width() < 2.0 {
         return;
@@ -78,7 +78,7 @@ fn quick_places(app: &App) -> Vec<(String, PathBuf, &'static str)> {
         }
     };
     if let Some(home) = dirs::home_dir() {
-        push_unique("Home".to_owned(), home, "house");
+        push_unique(tr("Home").to_owned(), home, "house");
     }
     let default_paths: Vec<PathBuf> = app.user_places.iter().map(|p| p.path.clone()).collect();
     for path in app.settings.ordered_place_paths(&default_paths) {
@@ -333,7 +333,7 @@ impl App {
                 egui::Role::Button,
                 true,
                 selected,
-                format!("{}, {used_label} used", v.label),
+                trf!("{what}, {used_label} used", what = v.label, used_label = used_label),
             )
         });
         let radius = crisol::style::get(ui.ctx()).container();
@@ -809,10 +809,12 @@ impl App {
             } else {
                 0.0
             };
-            resp.clone().on_hover_text(format!(
-                "{name}\n{} ({pct:.1}%) · {} items",
-                format::size(tot.bytes),
-                tot.files + tot.dirs
+            resp.clone().on_hover_text(trf!(
+                "{name}\n{size} ({pct}%) · {dirs} items",
+                name = name,
+                size = format::size(tot.bytes),
+                pct = format!("{:.1}", pct),
+                dirs = tot.files + tot.dirs
             ));
             if resp.clicked() {
                 commands.push(Command::Go(Location::Dir(path.clone())));

@@ -66,6 +66,7 @@ export default defineConfig({
           { text: 'Building from source', link: '/develop/building' },
           { text: 'Architecture', link: '/develop/architecture' },
           { text: 'Crates and examples', link: '/develop/crates' },
+          { text: 'Translating', link: '/develop/translating' },
           { text: 'Testing', link: '/develop/testing' },
           { text: 'Releasing', link: '/develop/releasing' },
         ],

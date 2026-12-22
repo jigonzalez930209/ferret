@@ -194,6 +194,23 @@ macro_rules! trf {
     };
 }
 
+/// Whether every message of every language can be read; for the tests.
+pub fn check() -> Result<(), String> {
+    let source = include_str!("../i18n/es.ftl");
+    FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| format!("{errors:?}"))?;
+    let catalog = Catalog::read(Language::Spanish, source);
+    let wrong: Vec<&String> = catalog
+        .names
+        .values()
+        .filter(|n| catalog.bundle.get_message(n).and_then(|m| m.value()).is_none())
+        .collect();
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{wrong:?}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

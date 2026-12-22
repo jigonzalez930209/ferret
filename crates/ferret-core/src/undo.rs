@@ -67,7 +67,7 @@ impl Step {
         };
         match (first, n) {
             (Some(p), 1) => format!("{verb} {}", name(p)),
-            _ => format!("{verb} {n} items"),
+            _ => trf!("{verb} {n} items", verb = verb, n = n),
         }
     }
 

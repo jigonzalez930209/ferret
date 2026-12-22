@@ -557,8 +557,12 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new(format!("{} × {} copies", format::size(g.size), g.files.len()))
-                            .color(t.text_muted),
+                        RichText::new(trf!(
+                            "{size} × {n} copies",
+                            size = format::size(g.size),
+                            n = g.files.len()
+                        ))
+                        .color(t.text_muted),
                     );
                     for (fi, f) in g.files.iter().enumerate() {
                         ui.horizontal(|ui| {

@@ -36,7 +36,7 @@ impl Location {
         match self {
             Self::Dir(p) => {
                 if dirs::home_dir().as_deref() == Some(p.as_path()) {
-                    "Home".into()
+                    tr("Home").into()
                 } else {
                     p.file_name()
                         .map(|n| n.to_string_lossy().into_owned())

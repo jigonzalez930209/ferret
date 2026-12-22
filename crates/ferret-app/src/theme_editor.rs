@@ -176,7 +176,7 @@ fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
         text(9.0, y, place, if i == 1 { t.text } else { t.text_muted });
     }
     p.rect_filled(at(72.0, 6.0, 110.0, 16.0), 4.0, t.sunken);
-    text(78.0, 14.0, "Home / Pictures", t.text_muted);
+    text(78.0, 14.0, tr("Home / Pictures"), t.text_muted);
     p.rect_filled(at(188.0, 6.0, 56.0, 16.0), 4.0, t.accent);
     text(204.0, 14.0, tr("New"), t.accent_text);
     for (i, (file, size)) in [
@@ -204,7 +204,7 @@ fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
         egui::Stroke::new(1.0, t.border),
         egui::StrokeKind::Inside,
     );
-    text(92.0, 110.0, "Delete 2 files?", t.text);
+    text(92.0, 110.0, tr("Delete 2 files?"), t.text);
     text(92.0, 125.0, "Delete", t.danger);
     text(134.0, 125.0, tr("Learn more"), t.link);
     p.circle_filled(rect.min + egui::vec2(78.0, 152.0), 3.0, t.success);

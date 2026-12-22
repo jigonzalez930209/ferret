@@ -698,7 +698,7 @@ impl App {
                             total_pages,
                             ..
                         }) => {
-                            if name != "Animation" {
+                            if name != tr("Animation") {
                                 ui.label(
                                     RichText::new(trf!("via {name}", name = name))
                                         .size(crate::fonts::size(ui.ctx(), 11.0))
@@ -1743,7 +1743,7 @@ fn show_folder_preview(
     if items > entries.len() as u64 {
         ui.add_space(4.0);
         ui.label(
-            RichText::new(format!("… and {} more", items - entries.len() as u64))
+            RichText::new(trf!("… and {u64} more", u64 = items - entries.len() as u64))
                 .color(t.text_muted)
                 .size(crate::fonts::size(ui.ctx(), 11.5)),
         );

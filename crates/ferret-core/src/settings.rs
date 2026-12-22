@@ -1084,7 +1084,12 @@ pub(crate) fn describe_error(text: &str, error: &toml::de::Error) -> String {
             let before = text.get(..span.start).unwrap_or(text);
             let line = before.matches('\n').count();
             let code = text.lines().nth(line).unwrap_or_default().trim();
-            format!("line {}, `{code}`: {message}", line + 1)
+            trf!(
+                "line {x}, `{code}`: {message}",
+                x = line + 1,
+                code = code,
+                message = message
+            )
         }
         None => message.to_owned(),
     }

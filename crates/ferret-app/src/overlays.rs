@@ -209,7 +209,7 @@ impl App {
             what = what
         );
         let action = ConfirmDialog::new(tr("Delete permanently?"), &message)
-            .confirm("Delete")
+            .confirm(tr("Delete"))
             .cancel(tr("Cancel"))
             .danger(true)
             .show(ctx);
@@ -264,17 +264,17 @@ impl App {
             return Vec::new();
         }
         let entries: Vec<(&str, &str, Command)> = vec![
-            ("New Tab", "Ctrl+T", Command::NewTab),
-            ("Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab),
-            ("Reopen Closed Tab", "Ctrl+Shift+T", Command::ReopenClosedTab),
-            ("Next Tab", "Ctrl+Tab", Command::NextTab),
-            ("Previous Tab", "Ctrl+Shift+Tab", Command::PrevTab),
-            ("Close Tab", "Ctrl+W", Command::CloseCurrentTab),
-            ("Pin / Unpin Tab", "Ctrl+P", Command::TogglePinTab),
+            (tr("New Tab"), "Ctrl+T", Command::NewTab),
+            (tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab),
+            (tr("Reopen Closed Tab"), "Ctrl+Shift+T", Command::ReopenClosedTab),
+            (tr("Next Tab"), "Ctrl+Tab", Command::NextTab),
+            (tr("Previous Tab"), "Ctrl+Shift+Tab", Command::PrevTab),
+            (tr("Close Tab"), "Ctrl+W", Command::CloseCurrentTab),
+            (tr("Pin / Unpin Tab"), "Ctrl+P", Command::TogglePinTab),
             (tr("Close Other Tabs"), "", Command::CloseOtherTabs),
             (tr("Close Tabs to the Right"), "", Command::CloseTabsToRight),
-            ("Move Tab Left", "", Command::MoveTabLeft),
-            ("Move Tab Right", "", Command::MoveTabRight),
+            (tr("Move Tab Left"), "", Command::MoveTabLeft),
+            (tr("Move Tab Right"), "", Command::MoveTabRight),
             (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
             (tr("View as List"), "Ctrl+1", Command::SetView(ViewMode::List)),
             (tr("View as Grid"), "Ctrl+2", Command::SetView(ViewMode::Grid)),
@@ -472,6 +472,7 @@ impl App {
                         let selected = idx == self.palette_selected;
                         let row_w = ui.available_width();
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
                         if selected {
                             ui.painter().rect_filled(rect, 4.0, t.selection);
                         } else if resp.hovered() {

@@ -276,7 +276,7 @@ fn tab_button(
         let menu = Menu::new()
             .item(
                 if tab.pinned { "pin-off" } else { "pin" },
-                if tab.pinned { "Unpin Tab" } else { "Pin Tab" },
+                if tab.pinned { tr("Unpin Tab") } else { tr("Pin Tab") },
                 "Ctrl+P",
                 Command::TogglePinTabAt(index),
             )
@@ -292,9 +292,9 @@ fn tab_button(
                 "",
                 Command::MoveTabToOtherPane(index),
             )
-            .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
+            .item("copy", tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab)
             .separator()
-            .item("x", "Close Tab", "Ctrl+W", Command::CloseTab(index))
+            .item("x", tr("Close Tab"), "Ctrl+W", Command::CloseTab(index))
             .enabled(!tab.pinned)
             .item("panel-left-close", tr("Close Other Tabs"), "", Command::CloseOtherTabs)
             .item(

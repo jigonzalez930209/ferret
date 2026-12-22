@@ -205,7 +205,7 @@ impl App {
                                     .size(crate::fonts::size(ui.ctx(), 12.0)),
                             );
                         };
-                        key(ui, "Location");
+                        key(ui, tr("Location"));
                         ui.add(
                             egui::Label::new(mono(
                                 props.path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -213,15 +213,15 @@ impl App {
                             .wrap(),
                         );
                         ui.end_row();
-                        key(ui, "Type");
+                        key(ui, tr("Type"));
                         ui.label(mono(props.mime.clone()));
                         ui.end_row();
                         if let Some(target) = &props.link_target {
-                            key(ui, "Link target");
+                            key(ui, tr("Link target"));
                             ui.label(mono(target.display().to_string()));
                             ui.end_row();
                         }
-                        key(ui, "Size");
+                        key(ui, tr("Size"));
                         if props.is_dir {
                             match details.size {
                                 Some(s) => {
@@ -233,10 +233,10 @@ impl App {
                                     );
                                     ui.label(mono(label));
                                     ui.end_row();
-                                    key(ui, "Contents");
+                                    key(ui, tr("Contents"));
                                     let mut c = trf!("{files} files, {dirs} folders", files = s.files, dirs = s.dirs);
                                     if s.errors > 0 {
-                                        c.push_str(&format!(", {} unreadable", s.errors));
+                                        c.push_str(&trf!(", {errors} unreadable", errors = s.errors));
                                     }
                                     ui.label(mono(c));
                                 }
@@ -263,7 +263,7 @@ impl App {
                         }
                         // Windows has no numeric owner ids.
                         if ferret_core::platform::FULL_PERMISSIONS {
-                            key(ui, "Owner");
+                            key(ui, tr("Owner"));
                             ui.label(mono(trf!("uid {uid} · gid {gid}", uid = props.uid, gid = props.gid)));
                             ui.end_row();
                         }

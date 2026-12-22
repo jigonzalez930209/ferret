@@ -229,7 +229,7 @@ pub fn block_devices() -> Vec<BlockDev> {
             "-P",
             "-b",
             "-o",
-            tr("PATH,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TRAN,ROTA,TYPE"),
+            "PATH,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TRAN,ROTA,TYPE",
         ])
         .output();
     match out {

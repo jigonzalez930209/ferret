@@ -201,10 +201,10 @@ impl App {
                     dirs = r.dirs
                 );
                 if r.excluded > 0 {
-                    summary.push_str(&format!(" · {} excluded", r.excluded));
+                    summary.push_str(&trf!(" · {excluded} excluded", excluded = r.excluded));
                 }
                 if r.errors > 0 {
-                    summary.push_str(&format!(" · {} unreadable", r.errors));
+                    summary.push_str(&trf!(" · {errors} unreadable", errors = r.errors));
                 }
                 ui.label(RichText::new(summary).color(t.text_muted));
             }

@@ -1600,7 +1600,12 @@ impl App {
         }
         m.separator()
             .item("trash-2", tr("Move to Trash"), "Delete", Command::Trash)
-            .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
+            .item(
+                "x",
+                tr("Delete Permanently…"),
+                "Shift+Delete",
+                Command::DeletePermanently,
+            )
             .danger()
             .separator()
             .item("shield", tr("Permissions and Dates…"), "", Command::Attributes)
@@ -2134,7 +2139,7 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
         acc.push(comp);
         if home.as_deref() == Some(acc.as_path()) {
             out.clear();
-            out.push(("Home".to_owned(), acc.clone()));
+            out.push((tr("Home").to_owned(), acc.clone()));
             continue;
         }
         let label = match comp {

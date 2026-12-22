@@ -150,11 +150,11 @@ impl App {
     pub fn file_menu(&self) -> Menu {
         let has_selection = !self.tab().selected.is_empty();
         Menu::new()
-            .item("square-plus", "New Tab", "Ctrl+T", Command::NewTab)
-            .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
+            .item("square-plus", tr("New Tab"), "Ctrl+T", Command::NewTab)
+            .item("copy", tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab)
             .item(
                 "rotate-ccw",
-                "Reopen Closed Tab",
+                tr("Reopen Closed Tab"),
                 "Ctrl+Shift+T",
                 Command::ReopenClosedTab,
             )
@@ -189,7 +189,7 @@ impl App {
             .enabled(has_selection)
             .item("info", tr("Details"), "Alt+Enter", Command::Details)
             .separator()
-            .item("x", "Close Tab", "Ctrl+W", Command::CloseCurrentTab)
+            .item("x", tr("Close Tab"), "Ctrl+W", Command::CloseCurrentTab)
             .item("log-out", tr("Quit"), "Ctrl+Q", Command::Quit)
     }
 
@@ -217,7 +217,12 @@ impl App {
             .enabled(self.tab().selected.len() == 1)
             .item("trash-2", tr("Move to Trash"), "Delete", Command::Trash)
             .enabled(has_selection)
-            .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
+            .item(
+                "x",
+                tr("Delete Permanently…"),
+                "Shift+Delete",
+                Command::DeletePermanently,
+            )
             .enabled(has_selection)
             .danger()
             .separator()
@@ -344,7 +349,7 @@ impl App {
             .enabled(!tab.forward.is_empty())
             .item("arrow-up", tr("Parent Folder"), "Alt+Up", Command::Up)
             .enabled(tab.location.dir().and_then(Path::parent).is_some())
-            .item("house", "Home", "Alt+Home", Command::Home)
+            .item("house", tr("Home"), "Alt+Home", Command::Home)
             .separator()
             .item("text-cursor-input", tr("Location…"), "Ctrl+L", Command::EditPath)
             .item("search", tr("Search…"), "Ctrl+F", Command::Find);
@@ -392,7 +397,7 @@ impl App {
         [
             ("items", tr("Item Count"), sb.item_count),
             ("selection", tr("Selection Size"), sb.selection),
-            ("free", "Free Space", sb.free_space),
+            ("free", tr("Free Space"), sb.free_space),
             ("clipboard", tr("Clipboard"), sb.clipboard),
             ("transfers", tr("Transfers"), sb.transfers),
             ("hints", tr("Shortcut Hints"), sb.hints),
@@ -507,14 +512,14 @@ impl App {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             if let Some(home) = &home {
-                let row = place_row(ui, &mut self.icons, "house", "Home", current.as_ref() == Some(home));
+                let row = place_row(ui, &mut self.icons, "house", tr("Home"), current.as_ref() == Some(home));
                 self.dnd.register_rect(
                     ui,
                     row.rect,
                     DropAction::MoveInto(home.clone()),
                     PRIORITY_ITEM,
                     radius,
-                    "Home",
+                    tr("Home"),
                 );
                 if row.clicked() {
                     commands.push(Command::Go(Location::Dir(home.clone())));
@@ -1380,7 +1385,7 @@ impl App {
                 x2 = if search.done {
                     String::new()
                 } else {
-                    format!(" · searching ({} folders)", search.visited)
+                    trf!(" · searching ({visited} folders)", visited = search.visited)
                 }
             )));
         } else if st.item_count {
@@ -1404,7 +1409,7 @@ impl App {
             left.push(StatusItem::new(trf!(
                 "{x} {x2} on clipboard",
                 x = format::items(clip.paths.len() as u64),
-                x2 = if clip.cut { "cut" } else { "copied" }
+                x2 = if clip.cut { tr("cut") } else { tr("copied") }
             )));
         }
         let running = self.copies.iter().filter(|c| !c.finished()).count();

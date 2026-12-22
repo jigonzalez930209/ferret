@@ -41,7 +41,7 @@ impl Attributes {
             "" => Ok(None),
             t => attributes::find_id(t, group).map(Some).ok_or(trf!(
                 "There is no {x} \"{t}\"",
-                x = if group { "group" } else { "user" },
+                x = if group { tr("group") } else { tr("user") },
                 t = t
             )),
         };
@@ -168,8 +168,8 @@ impl App {
                                     });
                                     if button.on_hover_text(tr("Same, yes or no")).clicked() {
                                         match now {
-                                            "Same" => c.set |= mask,
-                                            "Yes" => {
+                                            n if n == tr("Same") => c.set |= mask,
+                                            n if n == tr("Yes") => {
                                                 c.set &= !mask;
                                                 c.clear |= mask;
                                             }

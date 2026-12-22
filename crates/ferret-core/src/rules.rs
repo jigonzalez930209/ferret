@@ -260,7 +260,7 @@ impl LogEntry {
             (_, None) => name,
         };
         match &self.error {
-            Some(e) => format!("{what}: failed ({e})"),
+            Some(e) => trf!("{what}: failed ({e})", what = what, e = e),
             None => what,
         }
     }
