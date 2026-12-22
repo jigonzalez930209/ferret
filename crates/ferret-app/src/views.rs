@@ -149,6 +149,17 @@ pub fn set_icon_look(ctx: &egui::Context, look: IconLook) {
     ctx.data_mut(|d| d.insert_temp(icon_look_id(), std::sync::Arc::new(look)));
 }
 
+/// Whether files can be added to this archive.
+fn can_add(path: &Path) -> bool {
+    use ferret_core::archive::{Format, browse_as_folder, detect};
+    let known = matches!(
+        detect(path),
+        Some(Format::Zip | Format::Tar | Format::TarGz | Format::TarXz)
+    );
+    // Not into a .docx or a .jar: those are zip files too, but documents to people.
+    known && browse_as_folder(path)
+}
+
 fn plain_icon(entry: &Entry) -> &'static str {
     if entry.is_dir() {
         return "folder";
@@ -387,12 +398,12 @@ impl App {
             };
             let response = ui.allocate_response(ui.available_size(), Sense::click());
             crate::app::suppress_pointing_hand(ui.ctx(), response.id);
-            if let Some(dir) = self.current_dir() {
+            if let Some(action) = self.drop_here() {
                 let label = self.tab().location.label();
                 self.dnd.register_rect(
                     ui,
                     response.rect,
-                    DropAction::MoveInto(dir),
+                    action,
                     PRIORITY_BACKGROUND,
                     egui::CornerRadius::ZERO,
                     label,
@@ -647,6 +658,7 @@ impl App {
         let gitignore = self.settings.search_gitignore;
         let waker = self.waker.clone();
         let focus = std::mem::take(&mut self.focus_filter);
+        let index = self.index_for(self.tab().location.dir());
         let tab = self.tab_mut();
         let searching = tab.search.is_some();
         // A stable box: tall as the icons beside it, never half the window.
@@ -673,7 +685,7 @@ impl App {
         }
         if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             let q = tab.filter.clone();
-            tab.start_search(q, hidden, gitignore, &waker);
+            tab.start_search(q, hidden, gitignore, index, &waker);
         }
         // Esc makes the field lose focus in the same frame, so check both.
         if (response.has_focus() || response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -977,12 +989,12 @@ impl App {
         // space below the last row. show_rows adds item_spacing to the row height, so it
         // must be zero here or the content gets taller than the rows (blank tail).
         let bg = self.background_area(ui, "ferret-list-bg", "File list");
-        if let Some(dir) = self.current_dir() {
+        if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
                 ui,
                 bg.rect,
-                DropAction::MoveInto(dir),
+                action,
                 PRIORITY_BACKGROUND,
                 egui::CornerRadius::ZERO,
                 label,
@@ -1215,7 +1227,13 @@ impl App {
         } else {
             t.text_muted
         };
-        if starred || response.hovered() || star_resp.hovered() {
+        star_resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, starred, format!("Star {}", entry.name))
+        });
+        if star_resp.has_focus() {
+            crate::states::paint_focus_ring(ui, star_rect, 5);
+        }
+        if starred || response.hovered() || star_resp.hovered() || star_resp.has_focus() {
             self.icons.paint(ui, "star", star_rect.center(), 14.0, star_color);
         }
         let star_resp = star_resp.on_hover_text(if starred {
@@ -1227,15 +1245,9 @@ impl App {
             commands.push(Command::ToggleFavorite(entry.path.clone()));
             return;
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if !self.dnd.is_active() {
             response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1244,6 +1256,26 @@ impl App {
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
         self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    /// What dropping files on the background of the list does.
+    fn drop_here(&self) -> Option<DropAction> {
+        if let Some((archive, inner)) = self.tab().location.archive() {
+            return can_add(archive).then(|| DropAction::AddToArchive(archive.to_path_buf(), inner.to_owned()));
+        }
+        self.current_dir().map(DropAction::MoveInto)
+    }
+
+    /// What dropping files on an entry does.
+    fn drop_on(&self, entry: &Entry) -> Option<DropAction> {
+        if let Some((archive, _)) = self.tab().location.archive() {
+            let inner = crate::tab::archive_inner(archive, &entry.path).filter(|_| entry.is_dir())?;
+            return can_add(archive).then(|| DropAction::AddToArchive(archive.to_path_buf(), inner));
+        }
+        if entry.is_dir() {
+            return Some(DropAction::MoveInto(entry.path.clone()));
+        }
+        can_add(&entry.path).then(|| DropAction::AddToArchive(entry.path.clone(), String::new()))
     }
 
     /// Folder of a search result, below the one searched.
@@ -1649,12 +1681,12 @@ impl App {
         let rows = count.div_ceil(per_row);
         let light = !self.is_dark();
         let bg = self.background_area(ui, "ferret-grid-bg", "File grid");
-        if let Some(dir) = self.current_dir() {
+        if let Some(action) = self.drop_here() {
             let label = self.tab().location.label();
             self.dnd.register_rect(
                 ui,
                 bg.rect,
-                DropAction::MoveInto(dir),
+                action,
                 PRIORITY_BACKGROUND,
                 egui::CornerRadius::ZERO,
                 label,
@@ -1794,15 +1826,9 @@ impl App {
             ui.painter()
                 .galley(pos2(name_rect.center().x, name_rect.top()), galley, t.text);
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if self.dnd.is_active() {
             response
@@ -1954,15 +1980,9 @@ impl App {
                 t.text_muted,
             );
         }
-        if entry.is_dir() {
-            self.dnd.register_rect(
-                ui,
-                rect,
-                DropAction::MoveInto(entry.path.clone()),
-                PRIORITY_ITEM,
-                radius,
-                &entry.name,
-            );
+        if let Some(action) = self.drop_on(entry) {
+            self.dnd
+                .register_rect(ui, rect, action, PRIORITY_ITEM, radius, &entry.name);
         }
         let response = if !self.dnd.is_active() {
             response.on_hover_cursor(egui::CursorIcon::PointingHand)

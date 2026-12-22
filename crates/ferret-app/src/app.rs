@@ -244,6 +244,7 @@ pub struct App {
     /// Background before the last theme change and when it happened, to fade it out.
     pub(crate) fade: Option<(Color32, f64)>,
     pub(crate) last_background: Option<Color32>,
+    pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
     /// The pointer is on a sidebar item with its own menu.
     pub(crate) sidebar_hot: bool,
@@ -445,6 +446,7 @@ impl App {
             start_confirmed: false,
             fade: None,
             last_background: None,
+            indexing: Default::default(),
             attributes: None,
             sidebar_hot: false,
             ctx: ctx.clone(),
@@ -1051,6 +1053,15 @@ impl App {
     pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
         use crate::dnd::DropAction;
         match drop.action {
+            DropAction::AddToArchive(archive, inner) => {
+                let sources = drop.paths.into_iter().filter(|p| *p != archive && p.exists()).collect();
+                self.run_archive(crate::archive_ui::ArchiveAction::Add {
+                    archive,
+                    inner,
+                    sources,
+                });
+            }
+            DropAction::MoveInto(dest) if self.take_from_archive(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) => {
                 let plan = crate::dnd::plan_move(&drop.paths, &dest);
                 if plan.accepted.is_empty() {
@@ -1647,9 +1658,10 @@ impl App {
                     let hidden = self.settings.show_hidden;
                     let gitignore = self.settings.search_gitignore;
                     let waker = self.waker.clone();
+                    let index = self.index_for(self.tab().location.dir());
                     let tab = self.tab_mut();
                     tab.filter = c.query.clone();
-                    tab.start_search(c.query, hidden, gitignore, &waker);
+                    tab.start_search(c.query, hidden, gitignore, index, &waker);
                 }
             }
             Command::RemoveCollection(i) => {
@@ -2287,6 +2299,7 @@ impl App {
         self.poll_undo();
         self.poll_sync();
         self.poll_look(ctx);
+        self.poll_index();
         self.poll_attributes();
         self.poll_widgets();
         self.poll_automation();

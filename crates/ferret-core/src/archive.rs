@@ -836,6 +836,78 @@ pub fn compress(
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<u64> {
     let items = collect(sources, &options.exclude)?;
+    pack(items, out, options, None, cancel, progress)
+}
+
+/// Adds `sources` to the folder `inner` ("" = top) of an archive. What has the same name
+/// there is replaced. Zip and tar; the archive changes only when all went well.
+pub fn add(
+    archive: &Path,
+    inner: &str,
+    sources: &[PathBuf],
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64> {
+    let format = detect(archive).ok_or(ArchiveError::Unsupported)?;
+    let mut items = collect(sources, &[])?;
+    let same = fs::canonicalize(archive).ok();
+    // The archive itself, inside one of the folders added.
+    items.retain(|(path, _, _)| fs::canonicalize(path).ok() != same);
+    let inner = inner.trim_matches('/');
+    if !inner.is_empty() {
+        for (_, name, _) in &mut items {
+            *name = format!("{inner}/{name}");
+        }
+    }
+    let options = CompressOptions {
+        format,
+        ..Default::default()
+    };
+    pack(items, archive, &options, Some(archive), cancel, progress)
+}
+
+/// Extracts some entries straight into `dest`, without the folders above them. Existing
+/// names get a number.
+pub fn take(
+    archive: &Path,
+    entries: &[String],
+    dest: &Path,
+    password: Option<&str>,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<ExtractReport> {
+    let stage = tempfile::Builder::new().prefix(".ferret-extract").tempdir_in(dest)?;
+    let report = extract(
+        archive,
+        stage.path(),
+        Some(entries),
+        password,
+        Limits::default(),
+        cancel,
+        progress,
+    )?;
+    for entry in entries {
+        let Some(rel) = sanitize(entry) else { continue };
+        let from = stage.path().join(&rel);
+        if let Some(name) = rel.file_name()
+            && fs::symlink_metadata(&from).is_ok()
+        {
+            fs::rename(&from, crate::ops::unique_path(dest, &name.to_string_lossy()))?;
+        }
+    }
+    Ok(report)
+}
+
+/// Writes `items` to a new archive at `out`, after what `base` has (of the same format).
+fn pack(
+    items: Vec<(PathBuf, String, bool)>,
+    out: &Path,
+    options: &CompressOptions,
+    base: Option<&Path>,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64> {
+    let mut names: std::collections::HashSet<String> = items.iter().map(|(_, n, _)| n.clone()).collect();
     let total: u64 = items
         .iter()
         .filter(|(_, _, dir)| !dir)
@@ -866,6 +938,23 @@ pub fn compress(
     match options.format {
         Format::Zip => {
             let mut zip = zip::ZipWriter::new(BufWriter::new(file));
+            if let Some(base) = base {
+                let mut old = zip::ZipArchive::new(BufReader::new(File::open(base)?))?;
+                for i in 0..old.len() {
+                    if cancel.is_cancelled() {
+                        return Err(ArchiveError::Cancelled);
+                    }
+                    let entry = old.by_index_raw(i)?;
+                    let name = entry.name()?.trim_end_matches('/').to_owned();
+                    if entry.is_dir() {
+                        // Already there: no need to write the folder again.
+                        names.remove(&name);
+                    }
+                    if entry.is_dir() || !names.contains(&name) {
+                        zip.raw_copy_file(entry)?;
+                    }
+                }
+            }
             let method = if options.level == 0 {
                 zip::CompressionMethod::Stored
             } else {
@@ -884,6 +973,9 @@ pub fn compress(
                     opts = opts.unix_permissions(m.permissions().mode() & 0o777);
                 }
                 if *is_dir {
+                    if !names.contains(name) {
+                        continue;
+                    }
                     zip.add_directory(format!("{name}/"), opts)?;
                 } else {
                     zip.start_file(name.as_str(), opts)?;
@@ -911,8 +1003,35 @@ pub fn compress(
             };
             let mut tar = tar::Builder::new(writer);
             tar.follow_symlinks(false);
+            if let Some(base) = base {
+                let mut old = tar::Archive::new(tar_reader(base, options.format)?);
+                for entry in old.entries()? {
+                    if cancel.is_cancelled() {
+                        return Err(ArchiveError::Cancelled);
+                    }
+                    let mut entry = entry?;
+                    let path = entry.path()?.into_owned();
+                    let name = to_slash(&path);
+                    let name = name.trim_start_matches("./").trim_end_matches('/').to_owned();
+                    let is_dir = entry.header().entry_type().is_dir();
+                    if is_dir {
+                        names.remove(&name);
+                    } else if names.contains(&name) {
+                        continue;
+                    }
+                    let mut header = entry.header().clone();
+                    if let Some(link) = entry.link_name()? {
+                        tar.append_link(&mut header, &path, &link)?;
+                    } else {
+                        tar.append_data(&mut header, &path, &mut entry)?;
+                    }
+                }
+            }
             for (path, name, is_dir) in &items {
                 if *is_dir {
+                    if !names.contains(name) {
+                        continue;
+                    }
                     tar.append_dir(name, path)?;
                 } else {
                     let meta = fs::metadata(path)?;
@@ -935,6 +1054,9 @@ pub fn compress(
             drop(inner);
         }
         _ => return Err(ArchiveError::Unsupported),
+    }
+    if let Some(meta) = base.and_then(|b| fs::metadata(b).ok()) {
+        fs::set_permissions(part.path(), meta.permissions())?;
     }
     part.persist(out).map_err(|e| ArchiveError::Io(e.error))?;
     Ok(files)
@@ -996,6 +1118,57 @@ pub fn materialize(archive: &Path, inner: &str, password: Option<&str>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_to_an_archive_and_takes_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |n: &str| tmp.path().join(n);
+        fs::create_dir_all(at("docs/sub")).unwrap();
+        fs::write(at("docs/one.txt"), "one").unwrap();
+        fs::write(at("docs/sub/two.txt"), "two").unwrap();
+        fs::write(at("three.txt"), "three").unwrap();
+        let go = Cancel::new();
+        for format in [Format::Zip, Format::Tar, Format::TarGz, Format::TarXz] {
+            let file = at(&format!("a.{}", format.extension()));
+            let options = CompressOptions {
+                format,
+                ..Default::default()
+            };
+            compress(&[at("docs")], &file, &options, &go, &mut |_, _| {}).unwrap();
+            fs::write(at("docs/one.txt"), "changed").unwrap();
+            assert_eq!(add(&file, "", &[at("docs")], &go, &mut |_, _| {}).unwrap(), 2);
+            add(&file, "docs/sub", &[at("three.txt")], &go, &mut |_, _| {}).unwrap();
+            let mut names: Vec<_> = list(&file, None).unwrap().into_iter().map(|e| e.path).collect();
+            names.sort();
+            let all = [
+                "docs",
+                "docs/one.txt",
+                "docs/sub",
+                "docs/sub/three.txt",
+                "docs/sub/two.txt",
+            ];
+            assert_eq!(names, all, "{format:?}");
+            assert!(test(&file, None, &go).unwrap().bad.is_empty());
+
+            let out = at(&format!("out-{}", format.extension()));
+            fs::create_dir(&out).unwrap();
+            for _ in 0..2 {
+                take(
+                    &file,
+                    &["docs/sub".into(), "docs/one.txt".into()],
+                    &out,
+                    None,
+                    &go,
+                    &mut |_, _| {},
+                )
+                .unwrap();
+            }
+            assert_eq!(fs::read_to_string(out.join("one.txt")).unwrap(), "changed");
+            assert_eq!(fs::read_to_string(out.join("sub/three.txt")).unwrap(), "three");
+            assert_eq!(fs::read_dir(&out).unwrap().count(), 4, "the second time with a number");
+        }
+        assert!(add(&at("three.txt"), "", &[], &go, &mut |_, _| {}).is_err());
+    }
 
     #[test]
     fn sanitize_refuses_escapes() {

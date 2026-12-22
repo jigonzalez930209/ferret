@@ -246,8 +246,9 @@ fn eject_button_and_menu_on_usb_cards_and_copy_mount_point() {
     ];
     settle(&mut h);
     // Only the USB card has an eject button.
-    assert_eq!(h.get_all_by_label("Eject").count(), 1);
-    click(&mut h, "Eject");
+    assert_eq!(h.get_all_by_label_contains("Eject ").count(), 1);
+    h.get_by_label_contains("Eject ").click();
+    settle(&mut h);
     assert_eq!(
         h.state().last_eject.as_deref(),
         Some(usb.as_path()),
@@ -258,13 +259,13 @@ fn eject_button_and_menu_on_usb_cards_and_copy_mount_point() {
     h.state_mut().last_eject = None;
     h.state_mut().navigate(ferret_app::tab::Location::MyPc);
     settle(&mut h);
-    assert_eq!(h.get_all_by_label("Eject").count(), 2, "sidebar + My PC card");
-    h.get_all_by_label("Eject").last().unwrap().click();
+    assert_eq!(h.get_all_by_label_contains("Eject ").count(), 2, "sidebar + My PC card");
+    h.get_all_by_label_contains("Eject ").last().unwrap().click();
     settle(&mut h);
     assert_eq!(h.state().last_eject.as_deref(), Some(usb.as_path()));
     // The card's name is painted text, not a widget: right-click the card body
     // to the left of its eject button.
-    let eject = h.get_all_by_label("Eject").last().unwrap().rect();
+    let eject = h.get_all_by_label_contains("Eject ").last().unwrap().rect();
     let at = egui::pos2(eject.left() - 120.0, eject.center().y);
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -301,8 +302,8 @@ fn clicking_an_unmounted_usb_mounts_it_instead_of_opening_dev() {
     }];
     settle(&mut h);
     // The card shows it is not mounted yet and still offers Eject (power off).
-    assert_eq!(h.get_all_by_label("Eject").count(), 1);
-    let eject = h.get_by_label("Eject").rect();
+    assert_eq!(h.get_all_by_label_contains("Eject ").count(), 1);
+    let eject = h.get_by_label_contains("Eject ").rect();
     let at = egui::pos2(eject.left() - 80.0, eject.center().y);
     h.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {

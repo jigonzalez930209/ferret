@@ -77,6 +77,26 @@ pub fn archive_inner(archive: &Path, virtual_path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// A folder with instant search.
+#[derive(Clone, Debug)]
+pub struct IndexedFolder {
+    pub root: PathBuf,
+    pub file: PathBuf,
+    pub options: ferret_core::index::Options,
+}
+
+/// The archive a virtual path is in, and the path inside it. `None` for real files.
+pub fn split_archive(path: &Path) -> Option<(PathBuf, String)> {
+    if std::fs::symlink_metadata(path).is_ok() {
+        return None;
+    }
+    let archive = path.ancestors().skip(1).find(|p| p.exists())?;
+    if !archive.is_file() || ferret_core::archive::detect(archive).is_none() {
+        return None;
+    }
+    Some((archive.to_path_buf(), archive_inner(archive, path)?))
+}
+
 /// Archive listings, kept while the archive file does not change.
 type Listing = std::sync::Arc<Vec<ferret_core::archive::ArchiveEntry>>;
 static ARCHIVES: std::sync::Mutex<Vec<(PathBuf, Option<std::time::SystemTime>, Listing)>> =
@@ -398,7 +418,15 @@ impl Tab {
         self.columns.clear();
     }
 
-    pub fn start_search(&mut self, query: String, show_hidden: bool, gitignore: bool, waker: &Waker) {
+    /// `index`: the indexed folder this one is in, with its options.
+    pub fn start_search(
+        &mut self,
+        query: String,
+        show_hidden: bool,
+        gitignore: bool,
+        index: Option<IndexedFolder>,
+        waker: &Waker,
+    ) {
         let Some(root) = self.location.dir().map(Path::to_path_buf) else {
             return;
         };
@@ -419,7 +447,10 @@ impl Tab {
                 limit: 5000,
                 label_of,
             };
-            search::search(&request, out, cancel);
+            match index.filter(|_| !gitignore) {
+                Some(i) => ferret_core::index::search(&i.root, &i.file, &i.options, &request, out, cancel),
+                None => search::search(&request, out, cancel),
+            }
         });
         self.search = Some(Search {
             query,

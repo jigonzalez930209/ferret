@@ -226,10 +226,11 @@ impl App {
         if let Some(filter) = remove {
             let (hidden, gitignore) = (self.settings.show_hidden, self.settings.search_gitignore);
             let waker = self.waker.clone();
+            let index = self.index_for(self.tab().location.dir());
             let tab = self.tab_mut();
             tab.filter = ferret_core::query::without(&tab.filter, &filter);
             if tab.search.take().is_some() {
-                tab.start_search(tab.filter.clone(), hidden, gitignore, &waker);
+                tab.start_search(tab.filter.clone(), hidden, gitignore, index, &waker);
             }
             tab.refilter();
         }

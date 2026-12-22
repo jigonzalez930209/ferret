@@ -1282,6 +1282,10 @@ impl App {
         {
             self.check_for_updates();
         }
+        if self.settings.advanced_settings {
+            ui.add_space(10.0);
+            self.index_section(ui);
+        }
         self.transfer_section(ui);
         if changed {
             self.save_settings();

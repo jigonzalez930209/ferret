@@ -203,3 +203,84 @@ fn layouts_and_separators() {
     }
     settle(&mut h);
 }
+
+fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    for _ in 0..400 {
+        h.step();
+        if done(h.state()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out: {what}");
+}
+
+#[test]
+fn instant_search_finds_what_changed_too() {
+    let (_tmp, root, mut h) = setup();
+    fs::write(root.join("sub/plan-1.txt"), "x").unwrap();
+    h.state_mut().set_indexed(&root, true);
+    until(&mut h, "index", |a| !a.indexing_now());
+    fs::write(root.join("sub/plan-2.txt"), "x").unwrap();
+    let find = |h: &mut Harness<'_, App>, at: PathBuf| {
+        let folder = ferret_app::tab::IndexedFolder {
+            file: ferret_core::index::file_for(&root.parent().unwrap().join("cfg/index"), &root),
+            options: ferret_core::index::Options {
+                exclude: Vec::new(),
+                max_names: 1000,
+            },
+            root: root.clone(),
+        };
+        assert!(folder.file.is_file());
+        let waker = ferret_core::worker::noop_waker();
+        h.state_mut().navigate(ferret_app::tab::Location::Dir(at));
+        h.state_mut()
+            .tab_mut()
+            .start_search("plan".into(), false, false, Some(folder), &waker);
+        until(h, "search", |a| a.tab().search.as_ref().is_some_and(|s| s.done));
+        h.state().tab().search.as_ref().unwrap().results.len()
+    };
+    assert_eq!(find(&mut h, root.clone()), 2);
+    assert_eq!(find(&mut h, root.join("sub")), 2);
+    h.state_mut().set_indexed(&root, false);
+    assert!(h.state().settings.indexed_folders.is_empty());
+}
+
+#[test]
+fn files_go_in_and_out_of_an_archive_by_dragging() {
+    use ferret_app::archive_ui::ArchiveAction;
+    use ferret_app::dnd::{CompletedDrop, DropAction, action_accepts};
+    let (_tmp, root, mut h) = setup();
+    let zip = root.join("pack.zip");
+    let cancel = ferret_core::worker::Cancel::new();
+    let options = Default::default();
+    ferret_core::archive::compress(&[root.join("a.pdf")], &zip, &options, &cancel, &mut |_, _| {}).unwrap();
+    let mut drop = |action: DropAction, path: PathBuf| {
+        let paths = vec![path];
+        assert!(action_accepts(&action, &paths));
+        h.state_mut().execute_drop(CompletedDrop {
+            action,
+            paths,
+            copy: false,
+        });
+        h.state().last_archive_action.clone()
+    };
+    let into = DropAction::AddToArchive(zip.clone(), String::new());
+    assert!(matches!(
+        drop(into, root.join("b.txt")),
+        Some(ArchiveAction::Add { .. })
+    ));
+    let out = drop(DropAction::MoveInto(root.join("sub")), zip.join("a.pdf"));
+    assert_eq!(
+        out,
+        Some(ArchiveAction::Take {
+            archive: zip.clone(),
+            entries: vec!["a.pdf".into()],
+            dest: root.join("sub"),
+        })
+    );
+    assert!(!action_accepts(
+        &DropAction::AddToArchive(zip.clone(), String::new()),
+        &[zip]
+    ));
+}

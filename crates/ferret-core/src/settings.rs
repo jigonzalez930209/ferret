@@ -385,6 +385,12 @@ pub struct Settings {
     /// Usage reports stay on the drive they start on.
     pub scan_one_filesystem: bool,
     /// "Old files": not used for this many months…
+    /// Folders whose names are kept for instant search.
+    pub indexed_folders: Vec<PathBuf>,
+    /// Names not kept in that index.
+    pub index_exclude: Vec<String>,
+    /// The most names to keep, in thousands.
+    pub index_limit_k: u32,
     pub old_files_months: u16,
     /// …and at least this many MB.
     pub old_files_min_mb: u32,
@@ -657,6 +663,9 @@ impl Default for Settings {
             slideshow_secs: 4,
             scan_exclude: Vec::new(),
             scan_one_filesystem: true,
+            indexed_folders: Vec::new(),
+            index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
+            index_limit_k: 1000,
             old_files_months: 12,
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
@@ -809,6 +818,7 @@ impl Settings {
             enabled_plugins: mine.enabled_plugins,
             remote_profiles: mine.remote_profiles,
             rules: mine.rules,
+            indexed_folders: mine.indexed_folders,
             last_version: mine.last_version,
             last_cleanup: mine.last_cleanup,
             window_pos: mine.window_pos,

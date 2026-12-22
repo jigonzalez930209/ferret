@@ -18,6 +18,7 @@ pub mod dnd;
 pub mod floating;
 pub mod fonts;
 pub mod help;
+pub mod index_ui;
 pub mod lightbox;
 pub mod look;
 pub mod map;
