@@ -8,7 +8,8 @@
 //! `ext:` (extensions), `kind:` (folder, file, image, video, audio, document, code,
 //! archive), `size:` (`>`, `>=`, `<`, `<=`, `=` with B/KB/MB/GB), `modified:` (`today`,
 //! `yesterday`, `week`, `month`, `year`, or `>YYYY-MM-DD` / `<YYYY-MM-DD`, UTC days),
-//! `tag:` (a color label). Unknown operators are treated as plain words.
+//! `tag:` (a color label), `re:` (a regular expression on the name), `content:` (text inside
+//! the file). Quotes keep spaces together: `content:"two words"`. Unknown operators are treated as plain words.
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -46,7 +47,7 @@ enum Age {
 }
 
 /// A parsed query.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Query {
     words: Vec<String>,
     not_words: Vec<String>,
@@ -55,12 +56,64 @@ pub struct Query {
     sizes: Vec<(Cmp, u64)>,
     modified: Vec<Age>,
     tags: Vec<String>,
+    patterns: Vec<regex::Regex>,
+    /// Lower case text the file must contain.
+    contents: Vec<String>,
+}
+
+/// Files larger than this are not read for `content:`.
+const MAX_CONTENT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Splits a query at spaces, keeping quoted parts whole. The quotes stay.
+pub fn tokens(text: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut quoted = false;
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if c.is_whitespace() && !quoted {
+            out.push(String::new());
+        } else if let Some(last) = out.last_mut() {
+            last.push(c);
+        }
+    }
+    out.retain(|t| !t.is_empty());
+    out
+}
+
+/// The filters of a query (`ext:pdf`, `size:>1MB`), without its plain words.
+pub fn filters(text: &str) -> Vec<String> {
+    tokens(text)
+        .into_iter()
+        .filter(|t| {
+            let q = Query::parse(t);
+            q.words.is_empty() && q.not_words.is_empty() && !q.is_empty()
+        })
+        .collect()
+}
+
+/// `text` without one of its [`filters`].
+pub fn without(text: &str, filter: &str) -> String {
+    let mut all = tokens(text);
+    if let Some(i) = all.iter().position(|t| t == filter) {
+        all.remove(i);
+    }
+    all.join(" ")
 }
 
 impl Query {
     pub fn parse(text: &str) -> Self {
         let mut q = Self::default();
-        for token in text.split_whitespace() {
+        for token in tokens(text) {
+            let token = token.replace('"', "");
+            // Case matters in a pattern (`\\D` is not `\\d`), so it is taken as typed.
+            if let Some(pattern) = token.strip_prefix("re:").filter(|p| !p.is_empty())
+                && let Ok(re) = regex::RegexBuilder::new(pattern).case_insensitive(true).build()
+            {
+                q.patterns.push(re);
+                continue;
+            }
             let lower = token.to_lowercase();
             if let Some((key, value)) = lower.split_once(':')
                 && !value.is_empty()
@@ -78,6 +131,7 @@ impl Query {
 
     fn operator(&mut self, key: &str, value: &str) -> bool {
         match key {
+            "content" => self.contents.push(value.to_owned()),
             "ext" => self
                 .exts
                 .extend(value.split(',').map(|e| e.trim_start_matches('.').to_owned())),
@@ -103,22 +157,49 @@ impl Query {
             && self.sizes.is_empty()
             && self.modified.is_empty()
             && self.tags.is_empty()
+            && self.contents.is_empty()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.names_only() && self.words.is_empty() && self.not_words.is_empty()
+        self.names_only() && self.patterns.is_empty() && self.words.is_empty() && self.not_words.is_empty()
     }
 
     /// The name-only part of the query: a cheap test to run before reading metadata.
     pub fn matches_name(&self, name: &str) -> bool {
+        if !self.patterns.iter().all(|re| re.is_match(name)) {
+            return false;
+        }
         let name = name.to_lowercase();
         self.words.iter().all(|w| name.contains(w)) && !self.not_words.iter().any(|w| name.contains(w))
     }
 
+    /// The query looks inside files, which only a search does (it reads the disk).
+    pub fn reads_content(&self) -> bool {
+        !self.contents.is_empty()
+    }
+
+    /// Whether the file holds every `content:` text, in any case. Binary and very large
+    /// files never match.
+    pub fn matches_content(&self, entry: &Entry) -> bool {
+        if self.contents.is_empty() {
+            return true;
+        }
+        if entry.kind != EntryKind::File || entry.size > MAX_CONTENT_BYTES {
+            return false;
+        }
+        let Ok(bytes) = std::fs::read(&entry.path) else {
+            return false;
+        };
+        if bytes.iter().take(8192).any(|b| *b == 0) {
+            return false;
+        }
+        let text = String::from_utf8_lossy(&bytes).to_lowercase();
+        self.contents.iter().all(|c| text.contains(c))
+    }
+
     /// Does `entry` match? `label_of` gives the color label of a path, for `tag:`.
     pub fn matches(&self, entry: &Entry, now: SystemTime, label_of: &dyn Fn(&Path) -> Option<String>) -> bool {
-        let name = entry.name.to_lowercase();
-        if !self.words.iter().all(|w| name.contains(w)) || self.not_words.iter().any(|w| name.contains(w)) {
+        if !self.matches_name(&entry.name) {
             return false;
         }
         if !self.exts.is_empty() && !self.exts.contains(&entry.extension()) {
@@ -304,6 +385,61 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn quotes_patterns_and_filters() {
+        assert_eq!(
+            tokens(r#"a  content:"two words" b"#),
+            ["a", r#"content:"two words""#, "b"]
+        );
+        let q = Query::parse(r"re:^IMG_\D+$");
+        assert!(q.matches_name("img_abc") && !q.matches_name("IMG_123"));
+        let text = r#"report ext:pdf -draft content:"a b" size:>1MB nope:x"#;
+        assert_eq!(filters(text), ["ext:pdf", r#"content:"a b""#, "size:>1MB"]);
+        assert_eq!(
+            without(text, "ext:pdf"),
+            r#"report -draft content:"a b" size:>1MB nope:x"#
+        );
+        // An unfinished pattern is a plain word while it is being typed.
+        assert!(Query::parse("re:(").matches_name("re:("));
+    }
+
+    /// Any text parses, and matching never panics.
+    #[test]
+    fn random_queries_never_panic() {
+        let parts = [
+            "ext:",
+            "size:",
+            ">",
+            "1e9GB",
+            "modified:",
+            "9999-99-99",
+            "\"",
+            " ",
+            "re:",
+            "[",
+            "é",
+            "-",
+            ":",
+            "tag:x",
+            "content:",
+        ];
+        let mut seed = 88_172_645_463_325_252_u64;
+        for _ in 0..5000 {
+            let mut text = String::new();
+            for _ in 0..6 {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                text.push_str(parts[(seed % parts.len() as u64) as usize]);
+            }
+            let _ = (
+                Query::parse(&text).matches_name("é.txt"),
+                filters(&text),
+                without(&text, "tag:x"),
+            );
+        }
+    }
 
     const NOW: u64 = 1_709_643_849; // 2024-03-05 13:04:09 UTC
 

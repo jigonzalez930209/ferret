@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::entry::{SortDir, SortKey};
+use crate::entry::{Sort, SortDir, SortKey};
 use crate::props::HashAlgo;
 
 pub const APP: &str = "ferret-rs";
@@ -84,6 +84,38 @@ impl Default for CopySettings {
         }
     }
 }
+
+/// What typing letters on the file list does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Typing {
+    /// Jump to the next name that starts with what was typed.
+    #[default]
+    Select,
+    /// Start filtering the folder.
+    Filter,
+    /// Two-key shortcuts such as `g h`.
+    Shortcuts,
+    /// `h j k l`, `gg`, `G` and `/`, besides the two-key shortcuts.
+    Vim,
+}
+
+/// How a folder is sorted when it has its own order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderSort {
+    pub key: SortKey,
+    pub dir: SortDir,
+}
+
+/// A saved stack of batch rename rules.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenamePreset {
+    pub name: String,
+    pub rules: crate::rename::Rules,
+}
+
+/// The settings file format. Files written before it existed count as version 1.
+pub const SCHEMA: u32 = 2;
 
 /// A saved query: a smart collection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +201,41 @@ impl Default for SidebarSections {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Format of this file (see [`SCHEMA`]).
+    pub schema: u32,
+    /// Open files and folders with one click instead of two.
+    pub single_click: bool,
+    pub folders_first: bool,
+    /// What typing on the list does.
+    pub typing: Typing,
+    /// Backspace goes back in the history instead of to the parent folder.
+    pub backspace_back: bool,
+    /// Folders with their own order: absolute path → order.
+    pub folder_sorts: BTreeMap<String, FolderSort>,
+    /// Folders with their own widths of the Size and Modified columns.
+    pub folder_columns: BTreeMap<String, [u16; 2]>,
+    /// Remember files opened and folders visited (Recent, frequent folders).
+    pub track_history: bool,
+    /// Searches skip what `.gitignore` files leave out.
+    pub search_gitignore: bool,
+    /// The two folders of a split move and scroll together.
+    pub sync_panes: bool,
+    pub rename_presets: Vec<RenamePreset>,
+    /// The welcome steps were finished or skipped.
+    pub welcomed: bool,
+    /// Version that ran last, to show what is new after an update.
+    pub last_version: String,
+    /// One-time hints, and the ones already shown.
+    pub show_tips: bool,
+    pub seen_tips: BTreeSet<String>,
+    /// Settings shows every option instead of the most used ones.
+    pub advanced_settings: bool,
+    /// The floating "N selected" chip.
+    pub selection_chip: bool,
+    /// Sidebar sections folded by the user.
+    pub collapsed_sections: BTreeSet<String>,
+    /// Icon and color of pinned folders: path → (icon, `#rrggbb` or empty).
+    pub place_icons: BTreeMap<String, (String, String)>,
     /// Rebound shortcuts: binding id → "Ctrl+Shift+P". Missing ids keep their default.
     pub keybindings: BTreeMap<String, String>,
     /// Color labels: absolute path → label id (see [`crate::labels`]).
@@ -301,6 +368,9 @@ pub struct SavedTab {
     pub view: ViewMode,
     #[serde(default)]
     pub pinned: bool,
+    /// Color label id (see [`crate::labels`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// The text sizes offered, in percent. crisol scales text between 75 % and 150 %.
@@ -324,6 +394,25 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            schema: SCHEMA,
+            single_click: false,
+            folders_first: true,
+            typing: Typing::default(),
+            backspace_back: false,
+            folder_sorts: BTreeMap::new(),
+            folder_columns: BTreeMap::new(),
+            track_history: true,
+            search_gitignore: false,
+            sync_panes: false,
+            rename_presets: Vec::new(),
+            welcomed: false,
+            last_version: String::new(),
+            show_tips: true,
+            seen_tips: BTreeSet::new(),
+            advanced_settings: false,
+            selection_chip: true,
+            collapsed_sections: BTreeSet::new(),
+            place_icons: BTreeMap::new(),
             keybindings: BTreeMap::new(),
             file_labels: BTreeMap::new(),
             collections: Vec::new(),
@@ -393,6 +482,107 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The order of `dir`: its own, or the one used everywhere.
+    pub fn sort_for(&self, dir: Option<&Path>) -> Sort {
+        let own = dir.and_then(|d| self.folder_sorts.get(&*d.to_string_lossy()));
+        Sort {
+            key: own.map_or(self.sort_key, |o| o.key),
+            dir: own.map_or(self.sort_dir, |o| o.dir),
+            folders_first: self.folders_first,
+        }
+    }
+
+    /// The folder remembers something of its own: view, order or column widths.
+    pub fn has_profile(&self, dir: &Path) -> bool {
+        let key = dir.to_string_lossy();
+        self.folder_views.contains_key(&*key)
+            || self.folder_sorts.contains_key(&*key)
+            || self.folder_columns.contains_key(&*key)
+    }
+
+    pub fn forget_folder(&mut self, dir: &Path) {
+        let key = dir.to_string_lossy();
+        self.folder_views.remove(&*key);
+        self.folder_view_inherit.remove(&*key);
+        self.folder_sorts.remove(&*key);
+        self.folder_columns.remove(&*key);
+    }
+
+    /// The parts that make sense on another computer: no paths, window or session.
+    pub fn portable(&self) -> Self {
+        let blank = Self::default();
+        Self {
+            file_labels: blank.file_labels,
+            folder_views: blank.folder_views,
+            folder_view_inherit: blank.folder_view_inherit,
+            folder_sorts: blank.folder_sorts,
+            folder_columns: blank.folder_columns,
+            place_icons: blank.place_icons,
+            favorites: blank.favorites,
+            pinned_places: blank.pinned_places,
+            places_order: blank.places_order,
+            plugin_grants: blank.plugin_grants,
+            enabled_plugins: blank.enabled_plugins,
+            remote_profiles: blank.remote_profiles,
+            rules: blank.rules,
+            last_version: blank.last_version,
+            last_cleanup: blank.last_cleanup,
+            window_pos: blank.window_pos,
+            window_size: blank.window_size,
+            window_maximized: blank.window_maximized,
+            open_tabs: blank.open_tabs,
+            active_tab: blank.active_tab,
+            split_open: blank.split_open,
+            split_ratio: blank.split_ratio,
+            focused_right: blank.focused_right,
+            other_tabs: blank.other_tabs,
+            other_active: blank.other_active,
+            collections: self.collections.iter().filter(|c| c.root.is_none()).cloned().collect(),
+            ..self.clone()
+        }
+    }
+
+    /// Takes everything portable from `from` and keeps this computer's own state.
+    pub fn import(&mut self, from: Self) {
+        let mine = self.clone();
+        let mut collections = mine.collections;
+        for c in &from.collections {
+            if !collections.contains(c) {
+                collections.push(c.clone());
+            }
+        }
+        *self = Self {
+            schema: SCHEMA,
+            file_labels: mine.file_labels,
+            folder_views: mine.folder_views,
+            folder_view_inherit: mine.folder_view_inherit,
+            folder_sorts: mine.folder_sorts,
+            folder_columns: mine.folder_columns,
+            place_icons: mine.place_icons,
+            favorites: mine.favorites,
+            pinned_places: mine.pinned_places,
+            places_order: mine.places_order,
+            plugin_grants: mine.plugin_grants,
+            enabled_plugins: mine.enabled_plugins,
+            remote_profiles: mine.remote_profiles,
+            rules: mine.rules,
+            last_version: mine.last_version,
+            last_cleanup: mine.last_cleanup,
+            window_pos: mine.window_pos,
+            window_size: mine.window_size,
+            window_maximized: mine.window_maximized,
+            open_tabs: mine.open_tabs,
+            active_tab: mine.active_tab,
+            split_open: mine.split_open,
+            split_ratio: mine.split_ratio,
+            focused_right: mine.focused_right,
+            other_tabs: mine.other_tabs,
+            other_active: mine.other_active,
+            collections,
+            ..from
+        };
+    }
+
     pub fn view_for(&self, dir: &Path) -> ViewMode {
         let key = |p: &Path| p.to_string_lossy().into_owned();
         let own = self.folder_views.get(&key(dir)).copied();
@@ -560,6 +750,128 @@ pub fn settings_path() -> Option<PathBuf> {
 
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 
+/// Settings and custom themes in one file, to move them to another computer.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bundle {
+    /// Format of the file; its presence tells it from any other TOML.
+    pub ferret_profile: u32,
+    pub settings: Settings,
+    /// Theme files: name without extension → text.
+    pub themes: BTreeMap<String, String>,
+}
+
+impl Bundle {
+    /// Collects the portable settings and the theme files.
+    pub fn collect(settings: &Settings, themes_dir: Option<&Path>) -> Self {
+        let mut themes = BTreeMap::new();
+        for file in themes_dir
+            .and_then(|d| fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = file.path();
+            if path.extension().is_some_and(|e| e == "toml")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                themes.insert(stem.to_owned(), text);
+            }
+        }
+        Self {
+            ferret_profile: 1,
+            settings: settings.portable(),
+            themes,
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
+        write_atomic(path, text.as_bytes())
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        if fs::metadata(path).is_ok_and(|m| m.len() > MAX_SETTINGS_BYTES) {
+            return Err("the file is too large".into());
+        }
+        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let bundle: Self = toml::from_str(&text).map_err(|e| describe_error(&text, &e))?;
+        if bundle.ferret_profile == 0 {
+            return Err("this is not a Ferret settings export".into());
+        }
+        if bundle.ferret_profile > 1 {
+            return Err("it was exported by a newer version of Ferret".into());
+        }
+        // The names become files in the themes folder.
+        if let Some(bad) = bundle
+            .themes
+            .keys()
+            .find(|k| k.is_empty() || k.starts_with('.') || k.contains(['/', '\\', ':']))
+        {
+            return Err(format!("invalid theme name \"{bad}\""));
+        }
+        Ok(bundle)
+    }
+}
+
+/// "line 12, `text_size = "big"`: …", from a TOML error.
+fn describe_error(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message();
+    match error.span() {
+        Some(span) => {
+            let before = text.get(..span.start).unwrap_or(text);
+            let line = before.matches('\n').count();
+            let code = text.lines().nth(line).unwrap_or_default().trim();
+            format!("line {}, `{code}`: {message}", line + 1)
+        }
+        None => message.to_owned(),
+    }
+}
+
+/// Loads the settings and says what went wrong, if anything. A file that cannot be read
+/// is kept next to it as `settings.toml.broken`, and one written by an older version is
+/// kept as `settings.toml.v1.bak`, so nothing the user configured is lost.
+pub fn load_checked(path: &Path) -> (Settings, Option<String>) {
+    let Ok(text) = fs::read_to_string(path) else {
+        return (Settings::default(), None);
+    };
+    let found = text.parse::<toml::Table>().ok();
+    let schema = found
+        .as_ref()
+        .and_then(|t| t.get("schema"))
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(1);
+    let mut backup = path.as_os_str().to_owned();
+    if let Err(error) = toml::from_str::<Settings>(&text) {
+        backup.push(".broken");
+        let kept = fs::copy(path, &backup).is_ok();
+        let kept = if kept {
+            format!(" It was kept as {}.", Path::new(&backup).display())
+        } else {
+            String::new()
+        };
+        let why = describe_error(&text, &error);
+        return (
+            Settings::default(),
+            Some(format!(
+                "The settings file has an error: {why}. Defaults are in use.{kept}"
+            )),
+        );
+    }
+    let mut settings = load_from(path);
+    if schema < i64::from(SCHEMA) {
+        backup.push(format!(".v{schema}.bak"));
+        if !Path::new(&backup).exists() {
+            let _ = fs::copy(path, &backup);
+        }
+        // Someone who already uses Ferret does not need the welcome.
+        settings.welcomed = true;
+        settings.schema = SCHEMA;
+    }
+    (settings, None)
+}
+
 /// Missing or invalid file → defaults (logged).
 pub fn load_from(path: &Path) -> Settings {
     if fs::metadata(path).is_ok_and(|m| m.len() > MAX_SETTINGS_BYTES) {
@@ -579,16 +891,21 @@ pub fn load() -> Settings {
     settings_path().map(|p| load_from(&p)).unwrap_or_default()
 }
 
-/// Writes through a private temporary file and an atomic rename.
+/// Writes the settings atomically.
 pub fn save_to(settings: &Settings, path: &Path) -> io::Result<()> {
+    let text = toml::to_string_pretty(settings).map_err(io::Error::other)?;
+    write_atomic(path, text.as_bytes())
+}
+
+/// Writes through a private temporary file and an atomic rename.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
-    let text = toml::to_string_pretty(settings).map_err(io::Error::other)?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    io::Write::write_all(&mut tmp, text.as_bytes())?;
+    io::Write::write_all(&mut tmp, bytes)?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -681,11 +998,13 @@ mod tests {
                     location: PathBuf::from("/tmp"),
                     view: ViewMode::Grid,
                     pinned: false,
+                    color: None,
                 },
                 SavedTab {
                     location: PathBuf::from("/var"),
                     view: ViewMode::Map,
                     pinned: false,
+                    color: None,
                 },
             ],
             active_tab: 1,
@@ -769,6 +1088,82 @@ mod tests {
         save_to(&settings, &path).unwrap();
         let loaded = load_from(&path);
         assert_eq!(loaded.ordered_place_paths(&defaults), vec![proj, docs, desk, dl]);
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn old_files_migrate_and_broken_ones_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, "theme = \"dracula\"\n[folder_views]\n\"/pics\" = \"grid\"\n").unwrap();
+        let (s, problem) = load_checked(&path);
+        assert_eq!(problem, None);
+        assert_eq!((s.theme.as_str(), s.schema, s.welcomed), ("dracula", SCHEMA, true));
+        assert_eq!(
+            s.view_for(Path::new("/pics")),
+            ViewMode::Grid,
+            "views migrate losslessly"
+        );
+        assert!(dir.path().join("settings.toml.v1.bak").exists());
+
+        fs::write(&path, "show_hidden = true\ntext_size = \"big\"\n").unwrap();
+        let (s, problem) = load_checked(&path);
+        assert_eq!(s, Settings::default());
+        let problem = problem.unwrap();
+        assert!(problem.contains("line 2") && problem.contains("text_size"), "{problem}");
+        assert!(dir.path().join("settings.toml.broken").exists());
+    }
+
+    #[test]
+    fn a_bundle_moves_preferences_and_not_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let themes = dir.path().join("themes");
+        fs::create_dir(&themes).unwrap();
+        fs::write(themes.join("mine.toml"), "name = \"Mine\"").unwrap();
+        let mut s = Settings {
+            text_size: 125,
+            favorites: vec!["/secret".into()],
+            ..Settings::default()
+        };
+        s.folder_views.insert("/secret".into(), ViewMode::Grid);
+        let file = dir.path().join("ferret-settings.toml");
+        Bundle::collect(&s, Some(&themes)).save(&file).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("secret"));
+        let bundle = Bundle::load(&file).unwrap();
+        assert_eq!(bundle.themes["mine"], "name = \"Mine\"");
+        let mut other = Settings {
+            favorites: vec!["/mine".into()],
+            ..Settings::default()
+        };
+        other.import(bundle.settings);
+        assert_eq!(other.text_size, 125);
+        assert_eq!(other.favorites, [PathBuf::from("/mine")]);
+        fs::write(&file, "name = \"x\"").unwrap();
+        assert!(Bundle::load(&file).is_err());
+        fs::write(&file, "ferret_profile = 1\n[themes]\n\"../x\" = \"\"").unwrap();
+        assert!(Bundle::load(&file).is_err());
+    }
+
+    #[test]
+    fn folder_order_and_forget() {
+        let mut s = Settings::default();
+        let dir = Path::new("/downloads");
+        s.folder_sorts.insert(
+            "/downloads".into(),
+            FolderSort {
+                key: SortKey::Modified,
+                dir: SortDir::Desc,
+            },
+        );
+        assert_eq!(s.sort_for(Some(dir)).key, SortKey::Modified);
+        assert_eq!(s.sort_for(None).key, SortKey::Name);
+        assert!(s.has_profile(dir));
+        s.forget_folder(dir);
+        assert!(!s.has_profile(dir));
     }
 }
 

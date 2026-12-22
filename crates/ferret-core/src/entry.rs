@@ -165,16 +165,52 @@ fn entry_ord(a: &Entry, b: &Entry, key: SortKey, dir: SortDir) -> Ordering {
     if folders != Ordering::Equal {
         return folders;
     }
+    key_ord(a, b, key, dir)
+}
+
+fn key_ord(a: &Entry, b: &Entry, key: SortKey, dir: SortDir) -> Ordering {
     let ord = match key {
         SortKey::Name => Ordering::Equal,
         // Folders by their measured size, then by how many items they hold.
-        SortKey::Size if a.is_dir() => a.total.cmp(&b.total).then(a.items.cmp(&b.items)),
+        SortKey::Size if a.is_dir() && b.is_dir() => a.total.cmp(&b.total).then(a.items.cmp(&b.items)),
         SortKey::Size => a.size.cmp(&b.size),
         SortKey::Modified => a.modified.cmp(&b.modified),
         SortKey::Kind => a.extension().cmp(&b.extension()),
     }
     .then_with(|| natural_cmp(&a.name, &b.name));
     if dir == SortDir::Desc { ord.reverse() } else { ord }
+}
+
+/// How a listing is ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sort {
+    pub key: SortKey,
+    pub dir: SortDir,
+    pub folders_first: bool,
+}
+
+impl Default for Sort {
+    fn default() -> Self {
+        Self {
+            key: SortKey::Name,
+            dir: SortDir::Asc,
+            folders_first: true,
+        }
+    }
+}
+
+/// [`sort_entries`], with folders first only when asked.
+pub fn sort_with(entries: &mut [Entry], sort: Sort) {
+    use rayon::slice::ParallelSliceMut as _;
+    if sort.folders_first {
+        return sort_entries(entries, sort.key, sort.dir);
+    }
+    let cmp = |a: &Entry, b: &Entry| key_ord(a, b, sort.key, sort.dir);
+    if entries.len() >= 4_096 {
+        entries.par_sort_by(cmp);
+    } else {
+        entries.sort_by(cmp);
+    }
 }
 
 /// Folders first, then by key; ties broken by name.
@@ -210,6 +246,33 @@ mod tests {
         let mut v = vec!["file10", "File2", "file1", "a"];
         v.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(v, ["a", "file1", "File2", "file10"]);
+    }
+
+    #[test]
+    fn folders_mix_with_files_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("m")).unwrap();
+        for n in ["a", "z"] {
+            fs::write(dir.path().join(n), "").unwrap();
+        }
+        let mut entries = list_dir(dir.path(), false).unwrap();
+        let mut order = |sort| {
+            sort_with(&mut entries, sort);
+            entries.iter().map(|e| e.name.clone()).collect::<String>()
+        };
+        let mixed = Sort {
+            folders_first: false,
+            ..Sort::default()
+        };
+        assert_eq!(order(Sort::default()), "maz");
+        assert_eq!(order(mixed), "amz");
+        assert_eq!(
+            order(Sort {
+                dir: SortDir::Desc,
+                ..mixed
+            }),
+            "zma"
+        );
     }
 
     #[test]
