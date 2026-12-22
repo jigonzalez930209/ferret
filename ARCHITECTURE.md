@@ -49,7 +49,7 @@ of a previous selection) are dropped.
 | Column (Miller) view | Horizontal scroll of column lists |
 | Context menu (new file / folder, copy F5, details Alt+Enter…) | `response.context_menu` with `MenuButton` rows; plugin actions appended |
 | Status bar `24 elem. · 48.2 KB` + key hints | `StatusBar` |
-| Right previewer (300 pt): code, metadata, Details / Open buttons | `right_panel`: syntax-highlighted code (`syntect` → `LayoutJob`), Markdown, image texture, metadata grid, `Button`s |
+| Right previewer (300 pt): code, metadata, Details / Open buttons | `right_panel`: plugin blocks and frames, plain-text fallback, image texture, metadata grid, `Button`s |
 
 ### 3.2 Folder views + details dialog
 

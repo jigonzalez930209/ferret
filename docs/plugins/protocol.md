@@ -11,10 +11,11 @@ spoken by the running Ferret.
   capabilities it cannot work without in `requires`. An older Ferret that lacks one
   refuses the plugin with "update Ferret" instead of failing later. Capabilities:
   `actions`, `previewers`, `blocks`, `frames`, `pages`, `toolbar`, `widgets`,
-  `batch`, `permissions` and `sandbox`.
+  `batch`, `permissions`, `sandbox` and `directories`.
 - **Permissions** (`permissions = ["write", "network", "exec"]`). Reading files is
   always allowed. Each other permission is asked once, the first time an action
-  runs, and can be revoked in Settings → Plugins.
+  runs, and can be revoked in Settings → Plugins. A previewer that asks for `exec` is
+  not called once that permission is revoked.
 - **Sandbox.** On Linux with bubblewrap, plugins run confined:
   - The whole file system is read-only. `/tmp` is private, except
     `/tmp/ferret-plugin-frames` for preview images. The plugin's own folder stays
@@ -67,7 +68,8 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `extensions` | array of strings | File extensions this plugin previews |
+| `extensions` | array of strings | File extensions this plugin previews. A file without one (`Dockerfile`) is matched by its name, in lower case |
+| `directories` | bool | If true, Ferret calls the plugin for a selected folder. An empty or failed reply falls back to the folder listing. Used by the Git viewer. |
 
 ## Messages
 
@@ -109,6 +111,8 @@ The card shows `message` large and `text` below it.
 | `message` | string, optional | Short text shown as a notification |
 | `text` | string, optional | Monospace text: the preview, or the content of the result window for actions |
 | `refresh` | bool, default `false` | Reload the current folder after the action |
+| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item` and `rule`. An `item` can carry `depth` (0 = top) for nested lists |
+| `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
 
 ### Errors
 

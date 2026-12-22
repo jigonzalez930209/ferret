@@ -28,7 +28,7 @@ features:
     details: A sortable list, a grid with cached thumbnails and Miller columns. Each folder keeps the view you chose.
   - icon: 👁️
     title: Previewer
-    details: Syntax-highlighted code, Markdown, images, hex dumps and folder contents, right next to the list.
+    details: Images, hex dumps, folder contents and plugin previews for Markdown, HTML, code and documents, right next to the list.
   - icon: 🚚
     title: A real copier
     details: Queue, pause and resume, live and average speed, ETA, checksum verification, conflict rules and an error log that never stops the batch.

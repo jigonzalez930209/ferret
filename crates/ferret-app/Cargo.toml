@@ -24,6 +24,7 @@ ferret-copy.workspace = true
 ferret-plugins.workspace = true
 crossbeam-channel.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 log.workspace = true
 env_logger.workspace = true
 dirs.workspace = true
@@ -50,7 +51,6 @@ winit = { version = "0.30", default-features = false, features = ["wayland"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-toml.workspace = true
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 
 [lints]

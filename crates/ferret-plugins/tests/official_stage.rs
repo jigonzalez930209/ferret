@@ -1,0 +1,73 @@
+//! Previews one file per format with the real official plugins, through the plugin host
+//! and in the sandbox where there is one. Run by `scripts/test-official-plugins.sh`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ferret_plugins::{Plugin, Response, sandbox};
+
+fn folder(var: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(var).expect("run scripts/test-official-plugins.sh"))
+}
+
+fn preview(id: &str, path: &Path) -> Response {
+    let mut plugin = Plugin::load(&folder("FERRET_OFFICIAL_STAGE").join(id)).unwrap();
+    plugin.policy.sandbox = sandbox::available();
+    plugin
+        .render_preview(path, true, Duration::from_secs(15))
+        .unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+#[test]
+#[ignore = "needs the official plugins: scripts/test-official-plugins.sh"]
+fn every_official_plugin_answers() {
+    let fixtures = folder("FERRET_OFFICIAL_FIXTURES");
+    for (id, file, text) in [
+        ("official-csv", "t.csv", "kiwi"),
+        ("official-epub", "book.epub", "Dune"),
+        ("official-sqlite", "t.sqlite", "kiwi"),
+        ("official-notebook", "n.ipynb", "Hello"),
+        ("official-package", "app.jar", "Demo"),
+        ("official-torrent", "a.torrent", "file.txt"),
+        ("official-parquet", "t.parquet", "bool_col"),
+        ("official-cert", "cert.pem", "ferret-test"),
+        ("official-markdown", "notes.md", "nested"),
+        ("official-html", "page.html", "Welcome"),
+        ("official-code", "main.rs", "main"),
+    ] {
+        let blocks = format!("{:?}", preview(id, &fixtures.join(file)).blocks);
+        assert!(blocks.contains(text), "{id}: {blocks}");
+    }
+    for (id, file, frames) in [
+        ("official-font", "font.woff2", 1),
+        ("official-comic", "c.cbr", 2),
+        ("official-raw", "shot.dng", 1),
+        ("official-psd", "a.psd", 1),
+    ] {
+        let resp = preview(id, &fixtures.join(file));
+        assert_eq!(resp.frames.len(), frames, "{id}");
+        for frame in resp.frames {
+            std::fs::remove_file(frame.path).unwrap();
+        }
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let blocks = format!("{:?}", preview("official-git", &repo).blocks);
+    assert!(blocks.contains("Branch"), "{blocks}");
+}
+
+/// Every manifest loads here and carries the same version as its release.
+#[test]
+#[ignore = "needs the official plugins: scripts/test-official-plugins.sh"]
+fn manifests_agree() {
+    let mut versions = Vec::new();
+    for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
+        versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
+    }
+    assert_eq!(versions.len(), 20);
+    versions.dedup();
+    assert_eq!(versions.len(), 1, "{versions:?}");
+}

@@ -1,7 +1,7 @@
 //! Recursive name search streamed in batches, as the filter box does on Enter.
 //!
 //! `cargo run -p ferret-examples --example search -- ~/github main.rs`
-use ferret_core::search::{SearchMsg, search};
+use ferret_core::search::{Request, SearchMsg, search};
 use ferret_core::worker::{noop_waker, spawn};
 use ferret_examples::arg_path;
 
@@ -9,7 +9,15 @@ fn main() {
     let root = arg_path(1, ".");
     let query = std::env::args().nth(2).unwrap_or_else(|| "readme".into());
     let job = spawn("search", noop_waker(), move |out, cancel| {
-        search(root, &query, false, 500, out, cancel)
+        let request = Request {
+            root: &root,
+            query: &query,
+            show_hidden: false,
+            gitignore: false,
+            limit: 500,
+            label_of: std::sync::Arc::new(|_| None),
+        };
+        search(&request, out, cancel)
     });
     let mut found = 0;
     for msg in job.rx.iter() {

@@ -44,6 +44,9 @@ pub struct CopyUi {
     /// Zero-speed samples skipped at a file boundary. A real stall still shows
     /// after a few of them.
     quiet_samples: u8,
+    /// What each source becomes, when none of those names was in use: only then can the
+    /// whole transfer be undone without touching anything older.
+    fresh: Option<Vec<(PathBuf, PathBuf)>>,
 }
 
 #[derive(Clone)]
@@ -87,6 +90,11 @@ impl CopyUi {
     pub fn new(spec: JobSpec, waker: Waker, verify: bool) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let (op, dest, sources) = (spec.op, spec.dest_dir.clone(), spec.sources.clone());
+        let fresh = sources
+            .iter()
+            .map(|s| Some((s.clone(), dest.join(s.file_name()?))))
+            .map(|pair| pair.filter(|(_, to)| std::fs::symlink_metadata(to).is_err()))
+            .collect();
         let algo = spec.verify.unwrap_or_default();
         let limit_mb = spec.limit.map_or(0, |l| (l / 1_000_000).max(1) as u32);
         Self {
@@ -112,7 +120,24 @@ impl CopyUi {
             open_folder_requested: false,
             file_row: None,
             quiet_samples: 0,
+            fresh,
         }
+    }
+
+    /// How to take a finished transfer back, when that is possible.
+    pub fn undo_step(&self) -> Option<ferret_core::undo::Step> {
+        if !self
+            .summary
+            .as_ref()
+            .is_some_and(|s| s.failed + s.skipped == 0 && !s.cancelled)
+        {
+            return None;
+        }
+        let pairs = self.fresh.clone().filter(|p| !p.is_empty())?;
+        Some(match self.op {
+            Op::Copy => ferret_core::undo::Step::Copy { pairs },
+            Op::Move => ferret_core::undo::Step::Move { pairs },
+        })
     }
 
     pub fn finished(&self) -> bool {

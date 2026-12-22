@@ -8,10 +8,30 @@ Open Settings with <kbd>Ctrl</kbd>+<kbd>,</kbd>, the gear button in the toolbar 
 | Page | What it controls |
 |---|---|
 | **Themes & Mode** | The theme, following the system light/dark mode, reduced motion, custom themes, accent color, density, **text size** and **interface scale** |
+| **Behavior** | Opening with one click, folders first, what typing does, history and tips |
 | **Plugins** | Installed plugins, switching each on or off, loading errors |
 | **Shortcuts** | Every keyboard shortcut |
 | **Copy Engine** | Verification and its algorithm, the conflict rule, the buffer size, when a finished copier window closes |
 | **General** | Default view, hidden files, previewer, and **Forget** to clear the views remembered per folder |
+
+Settings starts with the most used options; **All settings** shows the rest. The search
+box finds an option on any page and takes you to it.
+
+## Taking your settings elsewhere
+
+**Settings › General › Export Settings…** writes themes, shortcuts, layout and options to
+one file. Folders, labels, servers and plugin permissions stay out of it, and importing
+keeps the ones you have. **Reset All Settings…** goes back to the defaults the same way.
+
+If `settings.toml` has a mistake, Ferret says on which line, uses the defaults and keeps
+your file as `settings.toml.broken`.
+
+## Toolbar, sidebar and layouts
+
+Right-click the toolbar, the sidebar, the list header or the status bar to choose what
+they show. **Settings › General › Toolbar** changes the order by dragging. The titles of
+the sidebar fold their section, and their menu moves it. Right-click a folder there for
+**Icon and Color…**. **View › Save Layout…** keeps the open panels and their widths.
 
 ## Text size and interface scale
 

@@ -8,7 +8,7 @@ A short tour of the things you will do every day.
 2. **Find something.** Start typing in the filter box (<kbd>Ctrl</kbd>+<kbd>F</kbd>):
    the list narrows as you type. Press <kbd>Enter</kbd> to search every subfolder.
 3. **Look inside without opening.** Select a file: the previewer on the right shows
-   code with highlighting, Markdown, images or a hex dump. <kbd>Space</kbd> hides or
+   images, a hex dump, or a plugin preview (Markdown, HTML, code, PDF). <kbd>Space</kbd> hides or
    shows it.
 4. **Copy files.** Select them, press <kbd>Ctrl</kbd>+<kbd>C</kbd>, open the target
    folder and press <kbd>Ctrl</kbd>+<kbd>V</kbd>. The copier window shows progress;

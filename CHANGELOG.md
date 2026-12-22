@@ -6,6 +6,45 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-22
+
+### Changed
+
+- **Previewer**: Markdown, HTML and syntax-highlighted code move out of the core and into the official plugins (`official-markdown`, `official-html`, `official-code`). Without those plugins Ferret shows the plain source and a hint to install them from Settings › Plugins. PDF, Office, SVG and document previews stay on the official plugin catalog.
+- **Folder preview plugins**: a plugin can set `directories = true` and render a selected folder. The official Git viewer uses this to show branch, status and recent commits.
+- **Official catalog**: CSV, EPUB, SQLite, notebooks, packages, fonts, torrents, comics, RAW, Parquet, layered images and certificates.
+
+### Added
+
+- **Undo for everything**: moves, copies, new items, deletions to the trash, renames and labels, with an Undo button in the message, a history window (**Edit › Undo History**) and after restarting Ferret. Nothing is ever overwritten by an undo.
+- **Two folders working together**: mark the differences in both lists, **Update Other Side** with a preview, swap them (`Ctrl+U`), move and scroll both at once, open a folder on the other side and send tabs across.
+- **Typing on the list**: jump to a name, filter, two-key shortcuts (`g h` goes home) or Vim keys.
+- **Shortcut styles** (Ferret, Windows Explorer, macOS Finder, Vim), export and import of shortcuts, and a sheet with all of them (`?`).
+- **Open with one click**, Backspace as Back, folders before files or mixed.
+- **Order and column widths per folder**, with a mark in the status bar and a way to forget them.
+- **Search inside files** (`content:"some text"`), regular expressions (`re:`), skipping what Git ignores, the folder of each result, and filters that can be removed one by one.
+- **Recent files and frequent folders**, which can be turned off and cleared.
+- **Path bar**: completes while you type and lists the folders next to each part.
+- **Welcome tour**, in-app **guide**, **What's New** after an update and one-time tips.
+- **Settings search**, a short and a complete list of settings, a Behavior page, and **export / import** of all settings.
+- **Toolbar editor**, sidebar sections that fold and move, icons and colors for sidebar folders, tab colors and saved window layouts.
+- **Rename**: saved rules, names edited as text, and EXIF dates (`{exif:DateTimeOriginal}`).
+- **Diagnostic report** and crash log, kept on your computer, and a feedback form that opens a GitHub issue.
+- Clear screens for empty, missing and forbidden folders, and a summary of what is selected.
+
+- **Find in preview** works in plugin previews: matches are marked, and next / previous scroll to them.
+- **Files without an extension** (`Dockerfile`, `Makefile`) reach the plugin that previews them.
+- **Nested lists** from plugins are indented (`depth` in `item` blocks).
+- The hint to get an official plugin also shows for binary formats, and says "Enable" when it is installed but off.
+- `scripts/test-official-plugins.sh` runs Ferret against every official plugin.
+
+### Fixed
+
+- **Labels** are no longer lost when the labelled file itself is renamed or moved.
+- **Settings file**: a mistake in `settings.toml` is reported with its line, and the file is kept instead of being overwritten with the defaults.
+- **Temporary files**: pictures written by preview plugins are deleted once shown instead of piling up in the temporary folder.
+- **Permissions**: a previewer whose permission to run other programs was revoked is no longer started.
+
 ## [0.19.5] - 2026-12-21
 
 ### Fixed

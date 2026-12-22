@@ -23,9 +23,10 @@ listing, search, previews, hashing and copies run in the background.
 - **Disk usage map**: interactive 4-mode visualizer (**Treemap**, **Rings chart / Sunburst**,
   **Icicle cascade**, and **Packed bubbles**) with 4-level depth, distinct colors for
   folders and files, synced legend, and drill-down navigation.
-- **Previewer**: syntax-highlighted code, Markdown, images, hex dump for binaries,
-  structured folder contents (icons, folders first, name and size), metadata. Loaded on
-  a worker and cancelled when the selection moves.
+- **Previewer**: images, hex dump for binaries, structured folder contents (icons,
+  folders first, name and size), metadata. Markdown, HTML, highlighted code, PDF, Office
+  and SVG come from official plugins. Loaded on a worker and cancelled when the
+  selection moves.
 - **Details**: MIME type, live recursive size, timestamps, owner, editable permissions
   (chmod), symlink target, SHA-256 / BLAKE3 on demand.
 - **Copier**: own copy/move engine with a queue, per-file state, pause/resume/cancel,

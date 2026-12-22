@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ferret_core::entry::{self, Entry, SortDir, SortKey};
+use ferret_core::entry::{self, Entry, Sort};
 use ferret_core::search::{self, SearchMsg};
 use ferret_core::settings::ViewMode;
 use ferret_core::worker::{self, Job, Waker};
@@ -184,6 +184,8 @@ pub struct Tab {
     pub sized: bool,
     /// A pinned tab cannot be closed by accident (`Ctrl+W`, the close button, bulk closes).
     pub pinned: bool,
+    /// Color label id shown on the tab.
+    pub color: Option<String>,
     /// Color labels by path, for the `tag:` filter and the dots.
     pub labels: std::sync::Arc<std::collections::BTreeMap<String, String>>,
 }
@@ -211,6 +213,7 @@ impl Tab {
             select_after_load: None,
             sized: false,
             pinned: false,
+            color: None,
             labels: Default::default(),
         }
     }
@@ -239,8 +242,9 @@ impl Tab {
     }
 
     /// Starts listing the current location on a worker.
-    /// `favorites` is listed for [`Location::Starred`].
-    pub fn reload(&mut self, show_hidden: bool, favorites: &[PathBuf], sort: (SortKey, SortDir), waker: &Waker) {
+    /// `listed` are the paths of the places that are not a folder: the starred items, or
+    /// the files opened in Ferret for [`Location::Recent`].
+    pub fn reload(&mut self, show_hidden: bool, listed: &[PathBuf], sort: Sort, waker: &Waker) {
         let location = self.location.clone();
         if location == Location::MyPc {
             self.entries.clear();
@@ -250,25 +254,30 @@ impl Tab {
             self.sized = false;
             return;
         }
-        let favorites = favorites.to_vec();
+        let listed = listed.to_vec();
         let password = self.archive_password.clone();
         self.sized = false;
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
             let result = match &location {
                 Location::Dir(dir) => entry::list_dir(dir, show_hidden).map_err(|e| e.to_string()),
-                Location::Recent => Ok(ferret_core::places::recent_files(200)
-                    .iter()
-                    .filter_map(|p| Entry::from_path(p, true).ok())
-                    .collect()),
-                Location::Starred => Ok(favorites
-                    .iter()
-                    .filter_map(|p| Entry::from_path(p, true).ok())
-                    .collect()),
+                Location::Recent => {
+                    let mut paths = listed;
+                    for p in ferret_core::places::recent_files(200) {
+                        if !paths.contains(&p) {
+                            paths.push(p);
+                        }
+                    }
+                    Ok(paths.iter().filter_map(|p| Entry::from_path(p, true).ok()).collect())
+                }
+                Location::Starred => Ok(listed.iter().filter_map(|p| Entry::from_path(p, true).ok()).collect()),
                 Location::MyPc => Ok(Vec::new()),
                 Location::Archive(archive, inner) => archive_entries(archive, inner, password.as_deref()),
             };
             let result = result.map(|mut entries| {
-                entry::sort_entries(&mut entries, sort.0, sort.1);
+                // Recent starts with the last one used.
+                if location != Location::Recent {
+                    entry::sort_with(&mut entries, sort);
+                }
                 entries
             });
             out.send(ListMsg::Loaded(result));
@@ -276,7 +285,7 @@ impl Tab {
     }
 
     /// Applies finished worker results. Returns true when something changed.
-    pub fn poll(&mut self, _sort: (SortKey, SortDir)) -> bool {
+    pub fn poll(&mut self, _sort: Sort) -> bool {
         let mut changed = false;
         if let Some(job) = &self.loading
             && let Some(ListMsg::Loaded(result)) = job.drain().pop()
@@ -354,10 +363,10 @@ impl Tab {
         }
     }
 
-    pub fn resort(&mut self, sort: (SortKey, SortDir)) {
-        entry::sort_entries(&mut self.entries, sort.0, sort.1);
+    pub fn resort(&mut self, sort: Sort) {
+        entry::sort_with(&mut self.entries, sort);
         if let Some(s) = &mut self.search {
-            entry::sort_entries(&mut s.results, sort.0, sort.1);
+            entry::sort_with(&mut s.results, sort);
         }
         self.refilter();
     }
@@ -389,7 +398,7 @@ impl Tab {
         self.columns.clear();
     }
 
-    pub fn start_search(&mut self, query: String, show_hidden: bool, waker: &Waker) {
+    pub fn start_search(&mut self, query: String, show_hidden: bool, gitignore: bool, waker: &Waker) {
         let Some(root) = self.location.dir().map(Path::to_path_buf) else {
             return;
         };
@@ -402,7 +411,15 @@ impl Tab {
         let labels = self.labels.clone();
         let job = worker::spawn("search", waker.clone(), move |out, cancel| {
             let label_of: search::LabelOf = Arc::new(move |p: &Path| labels.get(&*p.to_string_lossy()).cloned());
-            search::search_with(root, &q, show_hidden, 5000, label_of, out, cancel);
+            let request = search::Request {
+                root: &root,
+                query: &q,
+                show_hidden,
+                gitignore,
+                limit: 5000,
+                label_of,
+            };
+            search::search(&request, out, cancel);
         });
         self.search = Some(Search {
             query,
@@ -484,7 +501,7 @@ mod tests {
 
     fn wait(tab: &mut Tab) {
         for _ in 0..200 {
-            if tab.poll((SortKey::Name, SortDir::Asc)) && tab.loading.is_none() {
+            if tab.poll(Sort::default()) && tab.loading.is_none() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -501,7 +518,7 @@ mod tests {
         fs::create_dir(dir.path().join("sub")).unwrap();
         let waker = worker::noop_waker();
         let mut tab = Tab::new(Location::Dir(dir.path().into()), ViewMode::List);
-        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
+        tab.reload(false, &[], Sort::default(), &waker);
         wait(&mut tab);
         assert_eq!(tab.visible.len(), 4);
         assert_eq!(tab.visible_entry(0).unwrap().name, "sub");
@@ -517,13 +534,13 @@ mod tests {
         assert_eq!(tab.selected.len(), 1);
 
         tab.go(Location::Dir(dir.path().join("sub")), true);
-        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
+        tab.reload(false, &[], Sort::default(), &waker);
         wait(&mut tab);
         assert!(tab.visible.is_empty());
         let back = tab.back.pop().unwrap();
         tab.forward.push(tab.location.clone());
         tab.go(back, false);
-        tab.reload(false, &[], (SortKey::Name, SortDir::Asc), &waker);
+        tab.reload(false, &[], Sort::default(), &waker);
         wait(&mut tab);
         // Returning to the parent selects the folder we left.
         assert!(tab.selected.contains(&dir.path().join("sub")));

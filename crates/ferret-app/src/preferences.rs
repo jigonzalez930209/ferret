@@ -1,0 +1,667 @@
+//! Settings about behavior, the search across the settings pages, the toolbar editor,
+//! layouts, icons of sidebar folders, and taking the settings to another computer.
+use std::path::Path;
+
+use crisol::components::prelude::*;
+use crisol::egui::{self, Color32, RichText, Sense, vec2};
+use crisol::theme;
+use ferret_core::settings::{Bundle, Settings, Typing, Workspace};
+
+use crate::app::{App, Prompt, PromptKind, SettingsPage};
+use crate::button::Button;
+use crate::commands::{self, Command};
+use crate::settings_ui::switch_grid;
+
+/// What the settings search knows: page, name as shown, and whether it is only in the
+/// complete settings.
+pub const INDEX: [(SettingsPage, &str, bool); 46] = {
+    use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
+    [
+        (A, "Follow the system light / dark mode", false),
+        (A, "Reduce motion", false),
+        (A, "Large text and touch", false),
+        (A, "Built-in themes", false),
+        (A, "Custom themes", true),
+        (A, "Corners", true),
+        (A, "Flat (no shadows)", true),
+        (A, "Accent and density", false),
+        (A, "Text size", false),
+        (A, "Interface scale", false),
+        (B, "Open with one click", false),
+        (B, "Folders before files", false),
+        (B, "Typing on the list", false),
+        (B, "Backspace goes back", true),
+        (B, "Remember recent files and folders", false),
+        (B, "Show tips", false),
+        (B, "Selection summary over the files", true),
+        (B, "Move both folders of a split together", true),
+        (B, "Search skips files ignored by Git", true),
+        (B, "Tell when a drive is connected", true),
+        (S, "Keyboard Shortcuts", false),
+        (S, "Shortcut style", false),
+        (C, "Copy Engine", false),
+        (G, "Behavior preset", false),
+        (G, "Toolbar", true),
+        (G, "Status bar", true),
+        (G, "Item count", true),
+        (G, "Selection size", true),
+        (G, "Free space", true),
+        (G, "Clipboard", true),
+        (G, "Transfer progress", true),
+        (G, "Shortcut hints", true),
+        (G, "Sidebar sections", true),
+        (G, "Starred", true),
+        (G, "Devices", true),
+        (G, "Frequent folders", true),
+        (G, "Layouts", true),
+        (G, "Show hidden files", false),
+        (G, "Alternate row shading in List view", true),
+        (G, "Row dividers in List view", true),
+        (G, "Show the previewer", false),
+        (G, "Default view", false),
+        (G, "Updates", false),
+        (G, "Enable update checks", false),
+        (G, "Export and import", false),
+        (G, "Start over", false),
+    ]
+};
+
+fn find_id() -> egui::Id {
+    egui::Id::unique("ferret-settings-find")
+}
+
+/// Marks the setting the search went to: scrolls to it and lights it for a moment.
+pub(crate) fn spotlight(ui: &egui::Ui, response: &egui::Response, label: &str) {
+    let ctx = ui.ctx();
+    let Some((wanted, since)) = ctx.data(|d| d.get_temp::<(String, f64)>(find_id())) else {
+        return;
+    };
+    if wanted != label {
+        return;
+    }
+    let now = ctx.input(|i| i.time);
+    let since = if since == 0.0 {
+        response.scroll_to_me(Some(egui::Align::Center));
+        ctx.data_mut(|d| d.insert_temp(find_id(), (wanted, now)));
+        now
+    } else {
+        since
+    };
+    let left = 1.0 - ((now - since) / 2.5) as f32;
+    if left <= 0.0 {
+        ctx.data_mut(|d| d.remove::<(String, f64)>(find_id()));
+        return;
+    }
+    let t = theme::current(ctx);
+    ui.painter().rect_stroke(
+        response.rect.expand(4.0),
+        6.0,
+        egui::Stroke::new(2.0, t.accent.gamma_multiply(left)),
+        egui::StrokeKind::Outside,
+    );
+    ctx.request_repaint();
+}
+
+/// A muted heading the search can go to.
+pub(crate) fn heading(ui: &mut egui::Ui, label: &str) {
+    let r = Label::new(label).size(Size::Sm).tone(Tone::Muted).show(ui);
+    spotlight(ui, &r, label);
+}
+
+/// `Select` with its name kept for the search.
+fn select<T: PartialEq + Clone + Copy>(ui: &mut egui::Ui, label: &str, value: &mut T, options: &[(T, String)]) -> bool {
+    let r = ui.scope(|ui| Select::new(label, value, options).width(260.0).show(ui));
+    spotlight(ui, &r.response, label);
+    r.inner
+}
+
+impl App {
+    /// Opens the page of a setting and marks it.
+    pub(crate) fn find_setting(&mut self, ctx: &egui::Context, page: SettingsPage, label: &str) {
+        self.settings_page = page;
+        self.settings_open = true;
+        ctx.data_mut(|d| d.insert_temp(find_id(), (label.to_owned(), 0.0f64)));
+    }
+
+    /// The search box over the pages and, while it has text, what it finds. True when
+    /// the results take the place of the page.
+    pub(crate) fn settings_search(&mut self, ui: &mut egui::Ui) -> bool {
+        let id = egui::Id::unique("ferret-settings-query");
+        let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(
+                crate::fonts::field(&mut query)
+                    .hint_text("Search settings")
+                    .desired_width(230.0),
+            );
+            if switch_grid(ui, &mut [(&mut self.settings.advanced_settings, "All settings")]) {
+                self.save_settings();
+            }
+        });
+        ui.add_space(6.0);
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut go = None;
+        if !words.is_empty() {
+            let mut any = false;
+            for (page, label, advanced) in INDEX {
+                let text = label.to_lowercase();
+                if words.iter().all(|w| text.contains(w)) {
+                    any = true;
+                    if ui.selectable_label(false, label).clicked() {
+                        go = Some((page, label, advanced));
+                    }
+                }
+            }
+            if !any {
+                ui.label("No setting with that name.");
+            }
+        }
+        if let Some((page, label, advanced)) = go {
+            if advanced {
+                self.settings.advanced_settings = true;
+                self.save_settings();
+            }
+            query.clear();
+            let ctx = ui.ctx().clone();
+            self.find_setting(&ctx, page, label);
+        }
+        let busy = !query.trim().is_empty();
+        ui.data_mut(|d| d.insert_temp(id, query));
+        busy
+    }
+
+    pub(crate) fn page_behavior(&mut self, ui: &mut egui::Ui) {
+        Label::new("Behavior").strong().show(ui);
+        ui.add_space(6.0);
+        let all = self.settings.advanced_settings;
+        let mut changed = false;
+        heading(ui, "Files");
+        let first = self.settings.folders_first;
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut self.settings.single_click, "Open with one click"),
+                (&mut self.settings.folders_first, "Folders before files"),
+            ],
+        );
+        if first != self.settings.folders_first {
+            self.resort_all();
+        }
+        ui.add_space(8.0);
+        let typing = [
+            (Typing::Select, "Select the name that starts with it".to_owned()),
+            (Typing::Filter, "Filter the folder".to_owned()),
+            (Typing::Shortcuts, "Two-key shortcuts (g h: home)".to_owned()),
+            (Typing::Vim, "Vim keys".to_owned()),
+        ];
+        ui.label("Typing on the list");
+        changed |= select(ui, "Typing on the list", &mut self.settings.typing, &typing);
+        ui.add_space(8.0);
+        if all {
+            changed |= switch_grid(
+                ui,
+                &mut [
+                    (&mut self.settings.backspace_back, "Backspace goes back"),
+                    (&mut self.settings.selection_chip, "Selection summary over the files"),
+                    (&mut self.settings.sync_panes, "Move both folders of a split together"),
+                    (&mut self.settings.search_gitignore, "Search skips files ignored by Git"),
+                    (&mut self.settings.notify_devices, "Tell when a drive is connected"),
+                ],
+            );
+            ui.add_space(8.0);
+        }
+        heading(ui, "Privacy and help");
+        changed |= switch_grid(
+            ui,
+            &mut [
+                (&mut self.settings.track_history, "Remember recent files and folders"),
+                (&mut self.settings.show_tips, "Show tips"),
+            ],
+        );
+        ui.horizontal(|ui| {
+            if Button::new("Clear Recent Files and Folders")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.clear_history();
+            }
+            if Button::new("Show Tips Again")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings.seen_tips.clear();
+                self.settings.show_tips = true;
+                changed = true;
+            }
+        });
+        if changed {
+            self.save_settings();
+        }
+    }
+
+    /// The toolbar in order: drag a row or use the arrows, and switch items on and off.
+    pub(crate) fn toolbar_editor(&mut self, ui: &mut egui::Ui) -> bool {
+        heading(ui, "Toolbar");
+        let t = theme::current(ui.ctx());
+        let items = self.settings.toolbar_items();
+        let n = items.len();
+        let mut moved = None;
+        let mut set = None;
+        for (i, (id, name, shown)) in items.into_iter().enumerate() {
+            let row = ui.horizontal(|ui| {
+                let grip = ui.dnd_drag_source(egui::Id::unique(("ferret-toolbar-row", id)), i, |ui| {
+                    ui.label(RichText::new("⠿").color(t.text_muted));
+                });
+                grip.response.on_hover_cursor(egui::CursorIcon::Grab);
+                let mut value = shown;
+                if ui
+                    .add_enabled(id != "path", egui::Checkbox::new(&mut value, name))
+                    .changed()
+                {
+                    set = Some((id, value));
+                }
+                for (icon, tip, to) in [
+                    ("arrow-up", format!("Move {name} earlier"), i.checked_sub(1)),
+                    ("arrow-down", format!("Move {name} later"), (i + 1 < n).then_some(i + 1)),
+                ] {
+                    if IconButton::new(icon, &tip)
+                        .size(IconButtonSize::Small)
+                        .enabled(to.is_some())
+                        .show(ui, &mut self.icons)
+                        .clicked()
+                        && let Some(to) = to
+                    {
+                        moved = Some((i, to));
+                    }
+                }
+            });
+            if row.response.dnd_hover_payload::<usize>().is_some() {
+                ui.painter().hline(
+                    row.response.rect.x_range(),
+                    row.response.rect.top(),
+                    egui::Stroke::new(2.0, t.accent),
+                );
+            }
+            if let Some(from) = row.response.dnd_release_payload::<usize>() {
+                moved = Some((*from, i));
+            }
+        }
+        if let Some((from, to)) = moved {
+            self.settings.move_toolbar_item(from, to);
+        }
+        if let Some((id, value)) = set {
+            self.settings.set_toolbar_item(id, value);
+        }
+        ui.add_space(6.0);
+        moved.is_some() || set.is_some()
+    }
+
+    pub(crate) fn layouts_section(&mut self, ui: &mut egui::Ui) {
+        heading(ui, "Layouts");
+        let ctx = ui.ctx().clone();
+        let mut apply = None;
+        let mut remove = None;
+        ui.horizontal_wrapped(|ui| {
+            for w in Workspace::builtin() {
+                if Button::new(&w.name)
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    apply = Some(w);
+                }
+            }
+            for (i, w) in self.settings.workspaces.iter().enumerate() {
+                if Button::new(&w.name).size(Size::Sm).show(ui).clicked() {
+                    apply = Some(w.clone());
+                }
+                if IconButton::new("x", &format!("Remove {}", w.name))
+                    .size(IconButtonSize::Small)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    remove = Some(i);
+                }
+            }
+            if Button::new("Save This One…")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings_open = false;
+                self.ask(PromptKind::SaveWorkspace, "My layout".into());
+            }
+        });
+        if let Some(w) = apply {
+            self.apply_workspace(&ctx, &w);
+        }
+        if let Some(i) = remove {
+            self.settings.workspaces.remove(i);
+            self.save_settings();
+        }
+        ui.add_space(8.0);
+    }
+
+    pub(crate) fn apply_workspace(&mut self, ctx: &egui::Context, w: &Workspace) {
+        self.settings.sidebar_open = w.sidebar;
+        self.settings.show_preview = w.preview;
+        self.settings.sidebar_width = w.sidebar_width.clamp(160, 560);
+        self.settings.preview_width = w.preview_width.clamp(160, 560);
+        if self.other.is_some() != w.split {
+            self.handle(ctx, Command::ToggleSplit);
+        }
+        self.save_settings();
+    }
+
+    /// Settings to and from a file, and back to the defaults.
+    pub(crate) fn transfer_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        ui.add_space(10.0);
+        heading(ui, "Export and import");
+        ui.label("Themes, shortcuts, layout and options in one file, for another computer.");
+        ui.horizontal(|ui| {
+            for (label, command) in [
+                ("Export Settings…", Command::ExportSettings),
+                ("Import Settings…", Command::ImportSettings),
+            ] {
+                if Button::new(label)
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.settings_open = false;
+                    self.handle(&ctx, command);
+                }
+            }
+        });
+        ui.add_space(10.0);
+        heading(ui, "Start over");
+        let id = egui::Id::unique("ferret-reset-all");
+        let sure = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        ui.horizontal(|ui| {
+            if !sure {
+                if Button::new("Reset All Settings…")
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    ui.data_mut(|d| d.insert_temp(id, true));
+                }
+                return;
+            }
+            ui.label("Your folders, labels and servers stay.");
+            if Button::new("Reset").size(Size::Sm).show(ui).clicked() {
+                self.adopt_settings(
+                    &ctx,
+                    Settings {
+                        welcomed: true,
+                        ..Default::default()
+                    },
+                );
+                self.toasts.success("Settings are back to the defaults");
+                ui.data_mut(|d| d.remove::<bool>(id));
+            }
+            if Button::new("Keep Them")
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                ui.data_mut(|d| d.remove::<bool>(id));
+            }
+        });
+    }
+
+    /// Uses other settings from now on; what belongs to this computer stays.
+    pub(crate) fn adopt_settings(&mut self, ctx: &egui::Context, from: Settings) {
+        self.settings.import(from);
+        let s = &self.settings;
+        self.theme = crisol::app::ThemeState::from_settings(ctx, &s.theme, s.follow_system, s.reduced_motion);
+        self.reload_custom_themes();
+        self.apply_appearance(ctx);
+        self.rebuild_keymaps();
+        self.save_settings();
+        self.reload_all();
+    }
+
+    pub(crate) fn ask(&mut self, kind: PromptKind, text: String) {
+        self.prompt = Some(Prompt {
+            kind,
+            text,
+            error: None,
+        });
+    }
+
+    /// Asks for a file: the selected one if it is a .toml, or `name` in this folder.
+    pub(crate) fn ask_file(&mut self, kind: PromptKind, name: &str) {
+        let import = matches!(kind, PromptKind::ImportSettings | PromptKind::ImportKeys);
+        let chosen = self
+            .tab()
+            .selected_paths()
+            .into_iter()
+            .find(|p| import && p.extension().is_some_and(|e| e == "toml"));
+        let path = chosen.unwrap_or_else(|| {
+            self.current_dir()
+                .or_else(dirs::home_dir)
+                .unwrap_or_default()
+                .join(name)
+        });
+        self.ask(kind, path.to_string_lossy().into_owned());
+    }
+
+    pub(crate) fn submit_preferences(&mut self, prompt: Prompt) {
+        let text = prompt.text.trim().to_owned();
+        let path = crate::pathbar::expand_home(&text);
+        let done = match prompt.kind {
+            PromptKind::SaveWorkspace => {
+                if text.is_empty() {
+                    Err("Write a name".to_owned())
+                } else {
+                    let new = Workspace::of(&self.settings, &text);
+                    self.settings.workspaces.retain(|w| w.name != text);
+                    self.settings.workspaces.push(new);
+                    self.save_settings();
+                    Ok("Layout saved: find it in the View menu".to_owned())
+                }
+            }
+            PromptKind::ExportSettings => Bundle::collect(&self.settings, self.themes_dir().as_deref())
+                .save(&path)
+                .map(|()| format!("Saved {}", path.display()))
+                .map_err(|e| e.to_string()),
+            PromptKind::ImportSettings => self.import_settings(&path),
+            PromptKind::ExportKeys => commands::keys_to_file(&self.settings.keybindings, &path)
+                .map(|()| format!("Saved {}", path.display()))
+                .map_err(|e| e.to_string()),
+            PromptKind::ImportKeys => commands::keys_from_file(&path).map(|(keys, unknown)| {
+                self.settings.keybindings = keys;
+                self.rebuild_keymaps();
+                self.save_settings();
+                if unknown.is_empty() {
+                    "Shortcuts imported".to_owned()
+                } else {
+                    format!("Shortcuts imported, except: {}", unknown.join(", "))
+                }
+            }),
+            _ => return,
+        };
+        match done {
+            Ok(message) => {
+                self.toasts.success(message);
+                self.reload_current();
+            }
+            Err(e) => {
+                self.prompt = Some(Prompt {
+                    error: Some(e),
+                    ..prompt
+                });
+            }
+        }
+    }
+
+    fn import_settings(&mut self, path: &Path) -> Result<String, String> {
+        let bundle = Bundle::load(path)?;
+        if let Some(dir) = self.themes_dir() {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            for (name, text) in &bundle.themes {
+                let file = dir.join(format!("{name}.toml"));
+                // A theme of the same name that says something else is kept.
+                if !file.exists() {
+                    std::fs::write(file, text).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        let ctx = self.ctx.clone();
+        self.adopt_settings(&ctx, bundle.settings);
+        Ok("Settings imported".into())
+    }
+
+    /// A grid of icons and a row of colors for a folder of the sidebar.
+    pub(crate) fn ui_icon_picker(&mut self, ctx: &egui::Context) {
+        let Some((path, mut query)) = self.icon_picker.take() else {
+            return;
+        };
+        let t = theme::current(ctx);
+        let key = path.to_string_lossy().into_owned();
+        let (mut icon, mut color) = self.settings.place_icons.get(&key).cloned().unwrap_or_default();
+        let before = (icon.clone(), color.clone());
+        let mut open = true;
+        let mut reset = false;
+        Dialog::new("ferret-place-icon", "Icon and Color", &mut open)
+            .width(460.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new(path.display().to_string()).color(t.text_muted));
+                ui.add(
+                    crate::fonts::field(&mut query)
+                        .hint_text("Search icons: music, code, camera…")
+                        .desired_width(260.0),
+                );
+                ui.add_space(6.0);
+                let names = if query.trim().is_empty() {
+                    COMMON.iter().map(|s| (*s).to_owned()).collect()
+                } else {
+                    crisol::Icons::lucide_search(query.trim())
+                };
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for name in names.iter().take(140) {
+                            if IconButton::new(name, name)
+                                .active(*name == icon)
+                                .show(ui, &mut self.icons)
+                                .clicked()
+                            {
+                                icon.clone_from(name);
+                            }
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    for (_, name, [r, g, b]) in ferret_core::labels::LABELS {
+                        let hex = format!("#{r:02x}{g:02x}{b:02x}");
+                        let (dot, hit) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                        ui.painter()
+                            .circle_filled(dot.center(), 8.0, Color32::from_rgb(r, g, b));
+                        if color == hex {
+                            ui.painter()
+                                .circle_stroke(dot.center(), 10.0, egui::Stroke::new(2.0, t.text));
+                        }
+                        hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                        if hit.on_hover_text(name).clicked() {
+                            color = if color == hex { String::new() } else { hex };
+                        }
+                    }
+                    reset = Button::new("Default Look")
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked();
+                });
+            });
+        if reset {
+            self.settings.place_icons.remove(&key);
+            self.save_settings();
+        } else if (&icon, &color) != (&before.0, &before.1) {
+            self.settings.place_icons.insert(key, (icon, color));
+            self.save_settings();
+        }
+        if open {
+            self.icon_picker = Some((path, query));
+        }
+    }
+
+    /// Icon and color of a sidebar folder: the user's, or `icon`.
+    pub(crate) fn place_look(&self, path: &Path, icon: &str) -> (String, Option<Color32>) {
+        match self.settings.place_icons.get(&*path.to_string_lossy()) {
+            Some((mine, color)) => (
+                if mine.is_empty() { icon.to_owned() } else { mine.clone() },
+                ferret_core::theme_file::parse_hex(color).map(|[r, g, b]| Color32::from_rgb(r, g, b)),
+            ),
+            None => (icon.to_owned(), None),
+        }
+    }
+}
+
+/// Offered before anything is searched.
+const COMMON: [&str; 40] = [
+    "folder",
+    "star",
+    "heart",
+    "house",
+    "briefcase",
+    "code",
+    "terminal",
+    "music",
+    "film",
+    "camera",
+    "image",
+    "book",
+    "book-open",
+    "file-text",
+    "archive",
+    "download",
+    "upload",
+    "cloud",
+    "server",
+    "database",
+    "gamepad-2",
+    "palette",
+    "wrench",
+    "settings",
+    "key",
+    "lock",
+    "shopping-cart",
+    "plane",
+    "car",
+    "map",
+    "calendar",
+    "mail",
+    "users",
+    "user",
+    "graduation-cap",
+    "flask-conical",
+    "rocket",
+    "bug",
+    "leaf",
+    "coffee",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offered_icons_exist() {
+        let known = crisol::Icons::lucide_names();
+        for name in COMMON {
+            assert!(known.iter().any(|k| k == name), "{name}");
+        }
+    }
+}

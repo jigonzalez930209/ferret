@@ -48,6 +48,11 @@ pub fn place_row(
     place_row_with_sense(ui, icons, icon, label, selected, Sense::click())
 }
 
+/// Where the color of the row about to be drawn is left.
+fn place_tint() -> egui::Id {
+    egui::Id::unique("ferret-place-tint")
+}
+
 fn place_row_with_sense(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
@@ -66,8 +71,12 @@ fn place_row_with_sense(
     } else if response.hovered() {
         ui.painter().rect_filled(rect, radius, t.hover);
     }
-    let color = if selected { t.text } else { t.text_muted };
+    let tint = ui.data(|d| d.get_temp::<Option<egui::Color32>>(place_tint())).flatten();
+    let color = tint.unwrap_or(if selected { t.text } else { t.text_muted });
     icons.paint(ui, icon, egui::pos2(rect.left() + 18.0, rect.center().y), 16.0, color);
+    if response.has_focus() {
+        crate::states::paint_focus_ring(ui, rect, radius);
+    }
     let galley = crate::fonts::one_line(
         ui,
         label,
@@ -82,6 +91,13 @@ fn place_row_with_sense(
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     response
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
@@ -185,6 +201,12 @@ impl App {
             .item("folder-input", "Move to…", "F6", Command::MoveTo)
             .enabled(has_selection)
             .separator()
+            .item("undo-2", "Undo", "Ctrl+Z", Command::Undo)
+            .enabled(!self.journal.undo.is_empty())
+            .item("redo-2", "Redo", "Ctrl+Shift+Z", Command::Redo)
+            .enabled(!self.journal.redo.is_empty())
+            .item("history", "Undo History…", "", Command::UndoHistory)
+            .separator()
             .item("pencil", "Rename", "F2", Command::Rename)
             .enabled(self.tab().selected.len() == 1)
             .item("trash-2", "Move to Trash", "Delete", Command::Trash)
@@ -254,7 +276,40 @@ impl App {
                 self.other.is_some(),
                 Command::ToggleSplit,
             )
+            .item_if(
+                self.other.is_some(),
+                "arrow-left-right",
+                "Swap Folders",
+                "Ctrl+U",
+                Command::SwapPanes,
+            )
+            .item_if(
+                self.other.is_some(),
+                "git-compare",
+                "Mark Differences",
+                "",
+                Command::CompareWithNextTab,
+            )
+            .item_if(
+                self.other.is_some(),
+                "folder-sync",
+                "Update Other Side…",
+                "",
+                Command::SyncToOther,
+            )
+            .item_if(
+                self.other.is_some(),
+                "link-2",
+                if self.settings.sync_panes {
+                    "Move Each Folder on Its Own"
+                } else {
+                    "Move Both Folders Together"
+                },
+                "",
+                Command::ToggleSyncPanes,
+            )
             .separator()
+            .item("layout-panel-left", "Save Layout…", "", Command::SaveWorkspace)
             .item("zoom-in", "Zoom In", "Ctrl++", Command::ZoomIn)
             .item("zoom-out", "Zoom Out", "Ctrl+-", Command::ZoomOut)
             .item("scan", "Actual Size", "Ctrl+0", Command::ZoomReset)
@@ -266,7 +321,7 @@ impl App {
 
     pub fn go_menu(&self) -> Menu {
         let tab = self.tab();
-        Menu::new()
+        let mut menu = Menu::new()
             .item("arrow-left", "Back", "Alt+Left", Command::Back)
             .enabled(!tab.back.is_empty())
             .item("arrow-right", "Forward", "Alt+Right", Command::Forward)
@@ -276,13 +331,73 @@ impl App {
             .item("house", "Home", "Alt+Home", Command::Home)
             .separator()
             .item("text-cursor-input", "Location…", "Ctrl+L", Command::EditPath)
-            .item("search", "Search…", "Ctrl+F", Command::Find)
+            .item("search", "Search…", "Ctrl+F", Command::Find);
+        let frequent = self.frequent_folders(6);
+        if !frequent.is_empty() {
+            menu = menu.separator();
+        }
+        for path in frequent {
+            menu = menu.item("history", folder_name(&path), "", Command::Go(Location::Dir(path)));
+        }
+        menu
+    }
+
+    /// Menu of the empty parts of the sidebar.
+    fn sidebar_menu(&self) -> Menu {
+        let sec = self.settings.sidebar_sections;
+        Menu::new()
+            .toggle(
+                "star",
+                "Starred",
+                "",
+                sec.starred,
+                Command::ToggleSidebarSection("starred"),
+            )
+            .toggle(
+                "history",
+                "Frequent Folders",
+                "",
+                sec.frequent,
+                Command::ToggleSidebarSection("frequent"),
+            )
+            .toggle(
+                "hard-drive",
+                "Devices",
+                "",
+                sec.devices,
+                Command::ToggleSidebarSection("devices"),
+            )
+            .separator()
+            .item("panel-left-close", "Hide Sidebar", "F9", Command::ToggleSidebar)
+    }
+
+    fn status_menu(&self) -> Menu {
+        let sb = self.settings.status_bar;
+        [
+            ("items", "Item Count", sb.item_count),
+            ("selection", "Selection Size", sb.selection),
+            ("free", "Free Space", sb.free_space),
+            ("clipboard", "Clipboard", sb.clipboard),
+            ("transfers", "Transfers", sb.transfers),
+            ("hints", "Shortcut Hints", sb.hints),
+        ]
+        .into_iter()
+        .fold(Menu::new(), |menu, (id, name, on)| {
+            menu.toggle("check", name, "", on, Command::ToggleStatusItem(id))
+        })
     }
 
     pub fn help_menu(&self) -> Menu {
         Menu::new()
-            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
+            .item("book-open", "Guide…", "", Command::Guide)
+            .item("keyboard", "Keyboard Shortcuts…", "?", Command::CheatSheet)
+            .item("sparkles", "What's New…", "", Command::WhatsNew)
+            .item("compass", "Welcome Tour…", "", Command::Welcome)
             .separator()
+            .item("message-square", "Send Feedback…", "", Command::Feedback)
+            .item("stethoscope", "Diagnostic Report…", "", Command::Diagnostics)
+            .separator()
+            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
             .item("info", "About Ferret…", "", Command::About)
     }
 
@@ -367,11 +482,11 @@ impl App {
             self.save_settings();
         }
 
+        self.sidebar_hot = false;
         let location = self.tab().location.clone();
         let current = location.dir().map(Path::to_path_buf);
         let home = dirs::home_dir();
         let radius = crisol::style::get(ui.ctx()).control();
-        let dragging_folder = self.dnd.is_dragging_folder();
         crate::views::touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false])).show(ui, |ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
@@ -432,37 +547,280 @@ impl App {
             ui.add_space(6.0);
             ui.separator();
             ui.add_space(4.0);
-            let favorites: Vec<PathBuf> = self.settings.favorites.clone();
-            let places = self.user_places.clone();
-            let default_paths: Vec<PathBuf> = places.iter().map(|p| p.path.clone()).collect();
-            let ordered_places = self.settings.ordered_place_paths(&default_paths);
-            let places_count = ordered_places.len();
-            for (idx, path) in ordered_places.iter().enumerate() {
-                let builtin = places.iter().find(|pl| &pl.path == path);
-                let (icon, name, is_pinned) = match builtin {
-                    Some(pl) => (pl.icon, pl.label.clone(), false),
-                    None => {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .filter(|n| !n.is_empty())
-                            .unwrap_or_else(|| path.display().to_string());
-                        ("pin", name, true)
-                    }
-                };
-                let mut row = place_row_with_sense(
+            for id in self.settings.sections() {
+                match id {
+                    "pinned" => self.section_pinned(ui, current.as_ref(), radius, &mut commands),
+                    "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
+                    "frequent" => self.section_frequent(ui, &mut commands),
+                    "collections" => self.section_collections(ui, &mut commands),
+                    _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
+                }
+            }
+        });
+        if ui.rect_contains_pointer(panel_rect) && ui.input(|i| i.pointer.secondary_clicked()) && !self.sidebar_hot {
+            egui::Popup::open_id(ui.ctx(), ui.scope_id().with("sidebar-popup"));
+        }
+        let menu = self.sidebar_menu();
+        egui::Popup::new(
+            ui.scope_id().with("sidebar-popup"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .open_memory(None)
+        .show(|ui| commands.extend(menu.show(ui, &mut self.icons)));
+        commands
+    }
+
+    /// The title of a section: a click folds it, its menu moves it.
+    fn section_title(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &'static str,
+        title: &str,
+        commands: &mut Vec<Command>,
+    ) -> (egui::Response, bool) {
+        let t = theme::current(ui.ctx());
+        let open = !self.settings.collapsed_sections.contains(id);
+        ui.add_space(6.0);
+        let height = (crate::fonts::size(ui.ctx(), 11.5) * 1.8).round();
+        let (rect, row) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+        let color = if row.hovered() { t.text } else { t.text_muted };
+        let galley = crate::fonts::one_line(
+            ui,
+            title,
+            crate::fonts::proportional(ui.ctx(), 11.5),
+            color,
+            rect.width() - 36.0,
+        );
+        ui.painter().galley(
+            egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            color,
+        );
+        let chevron = if open { "chevron-down" } else { "chevron-right" };
+        if !open || row.hovered() {
+            self.icons.paint(
+                ui,
+                chevron,
+                egui::pos2(rect.right() - 14.0, rect.center().y),
+                13.0,
+                color,
+            );
+        }
+        row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+        if row.clicked() {
+            commands.push(Command::ToggleSection(id));
+        }
+        self.sidebar_hot |= row.hovered();
+        let order = self.settings.sections();
+        let menu = Menu::new()
+            .item(
+                chevron,
+                if open { "Fold" } else { "Unfold" },
+                "",
+                Command::ToggleSection(id),
+            )
+            .item("arrow-up", "Move Up", "", Command::MoveSection { id, delta: -1 })
+            .enabled(order.first() != Some(&id))
+            .item("arrow-down", "Move Down", "", Command::MoveSection { id, delta: 1 })
+            .enabled(order.last() != Some(&id));
+        let icons = &mut self.icons;
+        row.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+        (row, open)
+    }
+
+    fn section_pinned(
+        &mut self,
+        ui: &mut egui::Ui,
+        current: Option<&PathBuf>,
+        radius: egui::CornerRadius,
+        commands: &mut Vec<Command>,
+    ) {
+        let dragging_folder = self.dnd.is_dragging_folder();
+        let (_, open) = self.section_title(ui, "pinned", "PLACES", commands);
+        if !open {
+            return;
+        }
+        let places = self.user_places.clone();
+        let default_paths: Vec<PathBuf> = places.iter().map(|p| p.path.clone()).collect();
+        let ordered_places = self.settings.ordered_place_paths(&default_paths);
+        let places_count = ordered_places.len();
+        for (idx, path) in ordered_places.iter().enumerate() {
+            let builtin = places.iter().find(|pl| &pl.path == path);
+            let (icon, name, is_pinned) = match builtin {
+                Some(pl) => (pl.icon, pl.label.clone(), false),
+                None => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| path.display().to_string());
+                    ("pin", name, true)
+                }
+            };
+            let (icon, tint) = self.place_look(path, icon);
+            ui.data_mut(|d| d.insert_temp(place_tint(), tint));
+            let mut row = place_row_with_sense(
+                ui,
+                &mut self.icons,
+                &icon,
+                &name,
+                current == Some(path),
+                Sense::click_and_drag(),
+            );
+            ui.data_mut(|d| d.remove::<Option<egui::Color32>>(place_tint()));
+            self.sidebar_hot |= row.hovered();
+            if is_pinned {
+                row = row.on_hover_text(path.to_string_lossy());
+            }
+            if row.drag_started_by(egui::PointerButton::Primary) {
+                self.dnd.start_reorder_pinned(ui.ctx(), path.clone());
+            }
+            self.dnd.register_rect(
+                ui,
+                row.rect,
+                DropAction::MoveInto(path.clone()),
+                PRIORITY_ITEM,
+                radius,
+                &name,
+            );
+            let mid_y = row.rect.center().y;
+            let top_half = egui::Rect::from_min_max(row.rect.min, egui::pos2(row.rect.max.x, mid_y));
+            let bot_half = egui::Rect::from_min_max(egui::pos2(row.rect.min.x, mid_y), row.rect.max);
+            self.dnd.register_target(DropTarget::insertion_line(
+                top_half,
+                row.rect.top(),
+                DropAction::ReorderPinned {
+                    target: path.clone(),
+                    after: false,
+                },
+                PRIORITY_ITEM,
+                &name,
+            ));
+            self.dnd.register_target(DropTarget::insertion_line(
+                bot_half,
+                row.rect.bottom(),
+                DropAction::ReorderPinned {
+                    target: path.clone(),
+                    after: true,
+                },
+                PRIORITY_ITEM,
+                &name,
+            ));
+            if row.clicked() {
+                commands.push(Command::Go(Location::Dir(path.clone())));
+            }
+            let icons = &mut self.icons;
+            row.context_menu(|ui| {
+                let mut menu = Menu::new()
+                    .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
+                    .item(
+                        "square-plus",
+                        "Open in New Tab",
+                        "",
+                        Command::OpenInNewTab(path.clone()),
+                    )
+                    .item(
+                        "terminal",
+                        "Open in Terminal",
+                        "",
+                        Command::OpenInTerminal(Some(path.clone())),
+                    )
+                    .separator()
+                    .item(
+                        "arrow-up",
+                        "Move Up",
+                        "",
+                        Command::MovePinnedPlace {
+                            path: path.clone(),
+                            delta: -1,
+                        },
+                    )
+                    .enabled(idx > 0)
+                    .item(
+                        "arrow-down",
+                        "Move Down",
+                        "",
+                        Command::MovePinnedPlace {
+                            path: path.clone(),
+                            delta: 1,
+                        },
+                    )
+                    .enabled(idx + 1 < places_count);
+                menu = menu
+                    .separator()
+                    .item("palette", "Icon and Color…", "", Command::PlaceIcon(path.clone()));
+                if is_pinned {
+                    menu = menu.item(
+                        "pin-off",
+                        "Unpin from Sidebar",
+                        "",
+                        Command::TogglePinnedPlace(path.clone()),
+                    );
+                }
+                commands.extend(menu.show(ui, icons));
+            });
+        }
+        if dragging_folder {
+            let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", "Drop folder to pin");
+            self.dnd.register_rect(
+                ui,
+                slot_rect,
+                DropAction::PinPlace,
+                PRIORITY_HEADER,
+                radius,
+                "Pin to Sidebar",
+            );
+        }
+    }
+
+    fn section_starred(
+        &mut self,
+        ui: &mut egui::Ui,
+        current: Option<&PathBuf>,
+        radius: egui::CornerRadius,
+        commands: &mut Vec<Command>,
+    ) {
+        let dragging_folder = self.dnd.is_dragging_folder();
+        let favorites: Vec<PathBuf> = self.settings.favorites.clone();
+        let places = self.user_places.clone();
+        let folders: Vec<&PathBuf> = favorites
+            .iter()
+            .filter(|p| !places.iter().any(|pl| &pl.path == *p))
+            .collect();
+        if !folders.is_empty() && self.settings.sidebar_sections.starred {
+            let (header_resp, open) = self.section_title(ui, "starred", "STARRED", commands);
+            self.dnd.register_rect(
+                ui,
+                header_resp.rect,
+                DropAction::Favorite,
+                PRIORITY_HEADER,
+                radius,
+                "Starred",
+            );
+            let fav_count = folders.len();
+            for (idx, path) in folders.into_iter().enumerate().filter(|_| open) {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let (icon, tint) = self.place_look(path, "folder");
+                ui.data_mut(|d| d.insert_temp(place_tint(), tint));
+                let row = place_row_with_sense(
                     ui,
                     &mut self.icons,
-                    icon,
+                    &icon,
                     &name,
-                    current.as_ref() == Some(path),
+                    current == Some(path),
                     Sense::click_and_drag(),
                 );
-                if is_pinned {
-                    row = row.on_hover_text(path.to_string_lossy());
-                }
+                ui.data_mut(|d| d.remove::<Option<egui::Color32>>(place_tint()));
+                self.sidebar_hot |= row.hovered();
+                let row = row.on_hover_text(path.to_string_lossy());
                 if row.drag_started_by(egui::PointerButton::Primary) {
-                    self.dnd.start_reorder_pinned(ui.ctx(), path.clone());
+                    self.dnd.start_reorder_favorite(ui.ctx(), path.clone());
                 }
                 self.dnd.register_rect(
                     ui,
@@ -478,7 +836,7 @@ impl App {
                 self.dnd.register_target(DropTarget::insertion_line(
                     top_half,
                     row.rect.top(),
-                    DropAction::ReorderPinned {
+                    DropAction::ReorderFavorite {
                         target: path.clone(),
                         after: false,
                     },
@@ -488,7 +846,7 @@ impl App {
                 self.dnd.register_target(DropTarget::insertion_line(
                     bot_half,
                     row.rect.bottom(),
-                    DropAction::ReorderPinned {
+                    DropAction::ReorderFavorite {
                         target: path.clone(),
                         after: true,
                     },
@@ -498,9 +856,10 @@ impl App {
                 if row.clicked() {
                     commands.push(Command::Go(Location::Dir(path.clone())));
                 }
+                let pinned = self.settings.is_pinned_place(path);
                 let icons = &mut self.icons;
                 row.context_menu(|ui| {
-                    let mut menu = Menu::new()
+                    let menu = Menu::new()
                         .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
                         .item(
                             "square-plus",
@@ -519,7 +878,7 @@ impl App {
                             "arrow-up",
                             "Move Up",
                             "",
-                            Command::MovePinnedPlace {
+                            Command::MoveFavorite {
                                 path: path.clone(),
                                 delta: -1,
                             },
@@ -529,257 +888,165 @@ impl App {
                             "arrow-down",
                             "Move Down",
                             "",
-                            Command::MovePinnedPlace {
+                            Command::MoveFavorite {
                                 path: path.clone(),
                                 delta: 1,
                             },
                         )
-                        .enabled(idx + 1 < places_count);
-                    if is_pinned {
-                        menu = menu.separator().item(
-                            "pin-off",
-                            "Unpin from Sidebar",
+                        .enabled(idx + 1 < fav_count)
+                        .separator()
+                        .item("palette", "Icon and Color…", "", Command::PlaceIcon(path.clone()))
+                        .item(
+                            if pinned { "pin-off" } else { "pin" },
+                            if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
                             "",
                             Command::TogglePinnedPlace(path.clone()),
+                        )
+                        .item(
+                            "star-off",
+                            "Remove from Starred",
+                            "",
+                            Command::ToggleFavorite(path.clone()),
                         );
-                    }
                     commands.extend(menu.show(ui, icons));
                 });
             }
             if dragging_folder {
-                let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", "Drop folder to pin");
-                self.dnd.register_rect(
-                    ui,
-                    slot_rect,
-                    DropAction::PinPlace,
-                    PRIORITY_HEADER,
-                    radius,
-                    "Pin to Sidebar",
-                );
+                let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "star", "Drop folder to star");
+                self.dnd
+                    .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
             }
-            let folders: Vec<&PathBuf> = favorites
-                .iter()
-                .filter(|p| !places.iter().any(|pl| &pl.path == *p))
-                .collect();
-            if !folders.is_empty() && self.settings.sidebar_sections.starred {
-                ui.add_space(6.0);
-                let header_resp = ui
-                    .horizontal(|ui| {
-                        ui.add_space(10.0);
-                        Label::new("STARRED").size(Size::Sm).tone(Tone::Muted).show(ui);
-                    })
-                    .response;
-                self.dnd.register_rect(
-                    ui,
-                    header_resp.rect,
-                    DropAction::Favorite,
-                    PRIORITY_HEADER,
-                    radius,
-                    "Starred",
-                );
-                let fav_count = folders.len();
-                for (idx, path) in folders.into_iter().enumerate() {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let row = place_row_with_sense(
-                        ui,
-                        &mut self.icons,
-                        "folder",
-                        &name,
-                        current.as_ref() == Some(path),
-                        Sense::click_and_drag(),
+        }
+    }
+
+    fn section_frequent(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        if !self.settings.sidebar_sections.frequent {
+            return;
+        }
+        let folders = self.frequent_folders(5);
+        if folders.is_empty() {
+            return;
+        }
+        let (_, open) = self.section_title(ui, "frequent", "FREQUENT", commands);
+        for path in folders.into_iter().filter(|_| open) {
+            let row = place_row(ui, &mut self.icons, "history", &folder_name(&path), false)
+                .on_hover_text(path.to_string_lossy());
+            self.sidebar_hot |= row.hovered();
+            if row.clicked() {
+                commands.push(Command::Go(Location::Dir(path.clone())));
+            }
+            let icons = &mut self.icons;
+            row.context_menu(|ui| {
+                let menu = Menu::new()
+                    .item(
+                        "square-plus",
+                        "Open in New Tab",
+                        "",
+                        Command::OpenInNewTab(path.clone()),
+                    )
+                    .item("pin", "Pin to Sidebar", "", Command::TogglePinnedPlace(path.clone()))
+                    .separator()
+                    .item(
+                        "eraser",
+                        "Clear Recent Files and Frequent Folders",
+                        "",
+                        Command::ClearHistory,
                     );
-                    let row = row.on_hover_text(path.to_string_lossy());
-                    if row.drag_started_by(egui::PointerButton::Primary) {
-                        self.dnd.start_reorder_favorite(ui.ctx(), path.clone());
-                    }
+                commands.extend(menu.show(ui, icons));
+            });
+        }
+    }
+
+    fn section_collections(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        if !self.settings.collections.is_empty() {
+            let (_, open) = self.section_title(ui, "collections", "SMART COLLECTIONS", commands);
+            ui.add_space(2.0);
+            let collections = self.settings.collections.clone();
+            for (i, c) in collections.iter().enumerate().filter(|_| open) {
+                let row = place_row(ui, &mut self.icons, "search", &c.name, false).on_hover_text(&c.query);
+                self.sidebar_hot |= row.hovered();
+                if row.clicked() {
+                    commands.push(Command::RunCollection(i));
+                }
+                let icons = &mut self.icons;
+                row.context_menu(|ui| {
+                    let menu = Menu::new().item("search", "Run", "", Command::RunCollection(i)).item(
+                        "trash-2",
+                        "Remove Collection",
+                        "",
+                        Command::RemoveCollection(i),
+                    );
+                    commands.extend(menu.show(ui, icons));
+                });
+            }
+        }
+    }
+
+    fn section_devices(
+        &mut self,
+        ui: &mut egui::Ui,
+        current: Option<&PathBuf>,
+        radius: egui::CornerRadius,
+        commands: &mut Vec<Command>,
+    ) {
+        if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
+            let (_, open) = self.section_title(ui, "devices", "DEVICES", commands);
+            ui.add_space(2.0);
+            let volumes = self.volumes.clone();
+            for v in volumes.iter().filter(|_| open) {
+                let resp = self.volume_card(ui, v, current.map(PathBuf::as_path), commands);
+                self.sidebar_hot |= resp.hovered();
+                // Nothing can be dropped on a device that is not mounted yet.
+                if !v.unmounted {
                     self.dnd.register_rect(
                         ui,
-                        row.rect,
-                        DropAction::MoveInto(path.clone()),
+                        resp.rect,
+                        DropAction::MoveInto(v.mount.clone()),
                         PRIORITY_ITEM,
                         radius,
-                        &name,
+                        &v.label,
                     );
-                    let mid_y = row.rect.center().y;
-                    let top_half = egui::Rect::from_min_max(row.rect.min, egui::pos2(row.rect.max.x, mid_y));
-                    let bot_half = egui::Rect::from_min_max(egui::pos2(row.rect.min.x, mid_y), row.rect.max);
-                    self.dnd.register_target(DropTarget::insertion_line(
-                        top_half,
-                        row.rect.top(),
-                        DropAction::ReorderFavorite {
-                            target: path.clone(),
-                            after: false,
-                        },
-                        PRIORITY_ITEM,
-                        &name,
-                    ));
-                    self.dnd.register_target(DropTarget::insertion_line(
-                        bot_half,
-                        row.rect.bottom(),
-                        DropAction::ReorderFavorite {
-                            target: path.clone(),
-                            after: true,
-                        },
-                        PRIORITY_ITEM,
-                        &name,
-                    ));
-                    if row.clicked() {
-                        commands.push(Command::Go(Location::Dir(path.clone())));
-                    }
-                    let pinned = self.settings.is_pinned_place(path);
-                    let icons = &mut self.icons;
-                    row.context_menu(|ui| {
-                        let menu = Menu::new()
-                            .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
-                            .item(
-                                "square-plus",
-                                "Open in New Tab",
-                                "",
-                                Command::OpenInNewTab(path.clone()),
-                            )
-                            .item(
-                                "terminal",
-                                "Open in Terminal",
-                                "",
-                                Command::OpenInTerminal(Some(path.clone())),
-                            )
-                            .separator()
-                            .item(
-                                "arrow-up",
-                                "Move Up",
-                                "",
-                                Command::MoveFavorite {
-                                    path: path.clone(),
-                                    delta: -1,
-                                },
-                            )
-                            .enabled(idx > 0)
-                            .item(
-                                "arrow-down",
-                                "Move Down",
-                                "",
-                                Command::MoveFavorite {
-                                    path: path.clone(),
-                                    delta: 1,
-                                },
-                            )
-                            .enabled(idx + 1 < fav_count)
-                            .separator()
-                            .item(
-                                if pinned { "pin-off" } else { "pin" },
-                                if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
-                                "",
-                                Command::TogglePinnedPlace(path.clone()),
-                            )
-                            .item(
-                                "star-off",
-                                "Remove from Starred",
-                                "",
-                                Command::ToggleFavorite(path.clone()),
-                            );
-                        commands.extend(menu.show(ui, icons));
-                    });
                 }
-                if dragging_folder {
-                    let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "star", "Drop folder to star");
-                    self.dnd
-                        .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
+                if resp.clicked() {
+                    commands.push(Command::Go(Location::Dir(v.mount.clone())));
                 }
-            }
-            if !self.settings.collections.is_empty() {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    Label::new("SMART COLLECTIONS")
-                        .size(Size::Sm)
-                        .tone(Tone::Muted)
-                        .show(ui);
-                });
-                ui.add_space(2.0);
-                let collections = self.settings.collections.clone();
-                for (i, c) in collections.iter().enumerate() {
-                    let row = place_row(ui, &mut self.icons, "search", &c.name, false).on_hover_text(&c.query);
-                    if row.clicked() {
-                        commands.push(Command::RunCollection(i));
-                    }
-                    let icons = &mut self.icons;
-                    row.context_menu(|ui| {
-                        let menu = Menu::new().item("search", "Run", "", Command::RunCollection(i)).item(
-                            "trash-2",
-                            "Remove Collection",
+                let icons = &mut self.icons;
+                resp.context_menu(|ui| {
+                    let menu = Menu::new()
+                        .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
+                        .item_if(
+                            !v.unmounted,
+                            "square-plus",
+                            "Open in New Tab",
                             "",
-                            Command::RemoveCollection(i),
+                            Command::OpenInNewTab(v.mount.clone()),
+                        )
+                        .item_if(
+                            !v.unmounted,
+                            "terminal",
+                            "Open in Terminal",
+                            "",
+                            Command::OpenInTerminal(Some(v.mount.clone())),
+                        )
+                        .item_if(
+                            v.kind == ferret_core::places::DriveKind::Usb,
+                            "eject",
+                            "Eject",
+                            "",
+                            Command::Eject(v.mount.clone()),
+                        )
+                        .separator()
+                        .item(
+                            "chart-pie",
+                            "Analyze Disk Usage",
+                            "",
+                            Command::AnalyzeUsage(Some(v.mount.clone())),
                         );
-                        commands.extend(menu.show(ui, icons));
-                    });
-                }
-            }
-            if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    Label::new("DEVICES").size(Size::Sm).tone(Tone::Muted).show(ui);
+                    commands.extend(menu.show(ui, icons));
                 });
-                ui.add_space(2.0);
-                let volumes = self.volumes.clone();
-                for v in &volumes {
-                    let resp = self.volume_card(ui, v, current.as_deref(), &mut commands);
-                    // Nothing can be dropped on a device that is not mounted yet.
-                    if !v.unmounted {
-                        self.dnd.register_rect(
-                            ui,
-                            resp.rect,
-                            DropAction::MoveInto(v.mount.clone()),
-                            PRIORITY_ITEM,
-                            radius,
-                            &v.label,
-                        );
-                    }
-                    if resp.clicked() {
-                        commands.push(Command::Go(Location::Dir(v.mount.clone())));
-                    }
-                    let icons = &mut self.icons;
-                    resp.context_menu(|ui| {
-                        let menu = Menu::new()
-                            .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
-                            .item_if(
-                                !v.unmounted,
-                                "square-plus",
-                                "Open in New Tab",
-                                "",
-                                Command::OpenInNewTab(v.mount.clone()),
-                            )
-                            .item_if(
-                                !v.unmounted,
-                                "terminal",
-                                "Open in Terminal",
-                                "",
-                                Command::OpenInTerminal(Some(v.mount.clone())),
-                            )
-                            .item_if(
-                                v.kind == ferret_core::places::DriveKind::Usb,
-                                "eject",
-                                "Eject",
-                                "",
-                                Command::Eject(v.mount.clone()),
-                            )
-                            .separator()
-                            .item(
-                                "chart-pie",
-                                "Analyze Disk Usage",
-                                "",
-                                Command::AnalyzeUsage(Some(v.mount.clone())),
-                            );
-                        commands.extend(menu.show(ui, icons));
-                    });
-                    ui.add_space(4.0);
-                }
+                ui.add_space(4.0);
             }
-        });
-        commands
+        }
     }
 
     fn volume_card(
@@ -901,6 +1168,7 @@ impl App {
             .iter()
             .map(|t| t.location.dir().map(Path::to_path_buf))
             .collect();
+        let colors: Vec<Option<String>> = self.tabs.iter().map(|t| t.color.clone()).collect();
         let shown = crate::tabbar::disambiguate(&raw, &dirs);
         let labels: Vec<(String, bool, bool)> = self
             .tabs
@@ -917,7 +1185,8 @@ impl App {
         let items: Vec<crate::tabbar::TabBarItem<'_>> = labels
             .iter()
             .zip(&pinned)
-            .map(|((l, map, mypc), pinned)| {
+            .zip(&colors)
+            .map(|(((l, map, mypc), pinned), color)| {
                 let icon = if *pinned {
                     "pin"
                 } else if *map {
@@ -931,6 +1200,7 @@ impl App {
                     label: l,
                     icon,
                     pinned: *pinned,
+                    color: color.as_deref(),
                 }
             })
             .collect();
@@ -1016,6 +1286,9 @@ impl App {
         } else if st.item_count {
             left.push(StatusItem::new(format::items(tab.visible.len() as u64)));
         }
+        if tab.location.dir().is_some_and(|d| self.settings.has_profile(d)) {
+            left.push(StatusItem::new("Own view"));
+        }
         let selected = tab.selected_entries();
         if st.selection && !selected.is_empty() {
             let bytes: u64 = selected.iter().map(|e| e.size).sum();
@@ -1051,6 +1324,10 @@ impl App {
                 / running as f32;
             right.insert(0, StatusItem::new(format!("{running} transfer(s) · {:.0}%", p * 100.0)));
         }
+        let area = ui.max_rect();
+        let menu = self.status_menu();
+        ui.interact(area, ui.scope_id().with("ferret-status-menu"), Sense::click())
+            .context_menu(|ui| commands.extend(menu.show(ui, &mut self.icons)));
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             StatusBar::new().left_items(left).right_items(right).show(ui);
         });
@@ -1060,7 +1337,6 @@ impl App {
                 c.hidden = false;
             }
         }
-        let _ = &mut commands;
         commands
     }
 }

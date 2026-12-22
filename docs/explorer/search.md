@@ -21,3 +21,14 @@ The search:
 - is cancelled as soon as you navigate away or start another search.
 
 <kbd>Ctrl</kbd>+<kbd>F</kbd> puts the cursor in the box from anywhere.
+
+## Inside files and other filters
+
+| Write | Finds |
+|---|---|
+| `content:"two words"` | Files with that text inside |
+| `re:^IMG_\d+` | Names that match a regular expression |
+
+Each filter in use shows under the toolbar; click it to remove it. Results tell which
+folder they are in, and their menu has **Show in Its Folder**. **Settings › Behavior ›
+Search skips files ignored by Git** leaves out what `.gitignore` lists.

@@ -1,8 +1,10 @@
-//! Recursive name search, streamed in batches.
-use std::fs;
-use std::path::{Path, PathBuf};
+//! Recursive search by name, properties and content, streamed in batches.
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+use ignore::WalkState;
 
 use crate::entry::Entry;
 use crate::query::Query;
@@ -18,86 +20,110 @@ pub enum SearchMsg {
 /// Gives the color label of a path (for `tag:` in queries).
 pub type LabelOf = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
 
-/// Breadth-first search below `root` for names containing `query` (case-insensitive).
-/// Does not follow symlinked folders. Stops after `limit` matches.
-pub fn search(root: PathBuf, query: &str, show_hidden: bool, limit: usize, out: &Emitter<SearchMsg>, cancel: &Cancel) {
-    search_with(root, query, show_hidden, limit, Arc::new(|_| None), out, cancel);
+/// What to look for and where.
+pub struct Request<'a> {
+    pub root: &'a Path,
+    pub query: &'a str,
+    pub show_hidden: bool,
+    /// Skip what `.gitignore` files leave out.
+    pub gitignore: bool,
+    /// Stop after this many matches.
+    pub limit: usize,
+    pub label_of: LabelOf,
 }
 
-/// [`search`] with the full query language (`ext:`, `size:`, `modified:`, `tag:` …).
-pub fn search_with(
-    root: PathBuf,
-    query: &str,
-    show_hidden: bool,
-    limit: usize,
-    label_of: LabelOf,
-    out: &Emitter<SearchMsg>,
-    cancel: &Cancel,
-) {
-    let query = Query::parse(query);
+/// Searches below `root` on several threads, with the query language of
+/// [`crate::query`]. Does not follow symlinked folders.
+pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) {
+    let query = Query::parse(request.query);
     let now = std::time::SystemTime::now();
-    let mut queue = std::collections::VecDeque::from([root]);
-    let mut batch = Vec::new();
-    let mut found = 0usize;
-    let mut visited = 0u64;
-    let mut last = Instant::now();
-    while let Some(dir) = queue.pop_front() {
-        if cancel.is_cancelled() {
-            return;
-        }
-        visited += 1;
-        let Ok(read) = fs::read_dir(&dir) else { continue };
-        for item in read.flatten() {
-            let name = item.file_name().to_string_lossy().into_owned();
-            if !show_hidden && name.starts_with('.') {
-                continue;
-            }
-            let path = item.path();
-            if item.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                queue.push_back(path.clone());
-            }
-            if query.matches_name(&name)
-                && let Ok(entry) = Entry::from_path(&path, false)
-                && query.matches(&entry, now, &*label_of)
-            {
-                batch.push(entry);
-                found += 1;
-                if found >= limit {
-                    out.send(SearchMsg::Found(std::mem::take(&mut batch)));
-                    out.send(SearchMsg::Done);
-                    return;
+    let visited = AtomicU64::new(0);
+    let full = AtomicBool::new(false);
+    let (tx, rx) = crossbeam_channel::unbounded::<Entry>();
+    let walker = ignore::WalkBuilder::new(request.root)
+        .standard_filters(false)
+        .hidden(!request.show_hidden)
+        .git_ignore(request.gitignore)
+        .git_exclude(request.gitignore)
+        .parents(request.gitignore)
+        .require_git(false)
+        .follow_links(false)
+        .threads(std::thread::available_parallelism().map_or(2, |n| n.get().min(8)))
+        .build_parallel();
+    std::thread::scope(|scope| {
+        let (query, visited, full) = (&query, &visited, &full);
+        scope.spawn(move || {
+            walker.run(|| {
+                let tx = tx.clone();
+                Box::new(move |item| {
+                    if cancel.is_cancelled() || full.load(Ordering::Relaxed) {
+                        return WalkState::Quit;
+                    }
+                    let Ok(item) = item else { return WalkState::Continue };
+                    if item.file_type().is_some_and(|t| t.is_dir()) {
+                        visited.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if item.depth() > 0
+                        && query.matches_name(&item.file_name().to_string_lossy())
+                        && let Ok(entry) = Entry::from_path(item.path(), false)
+                        && query.matches(&entry, now, &*request.label_of)
+                        && query.matches_content(&entry)
+                        && tx.send(entry).is_err()
+                    {
+                        return WalkState::Quit;
+                    }
+                    WalkState::Continue
+                })
+            });
+        });
+        let mut batch = Vec::new();
+        let mut found = 0;
+        let mut last = Instant::now();
+        loop {
+            let ended = match rx.recv_timeout(Duration::from_millis(80)) {
+                Ok(entry) => {
+                    batch.push(entry);
+                    found += 1;
+                    found >= request.limit
+                }
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => cancel.is_cancelled(),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => true,
+            };
+            if ended || last.elapsed() >= Duration::from_millis(80) {
+                last = Instant::now();
+                let gone = !batch.is_empty() && !out.send(SearchMsg::Found(std::mem::take(&mut batch)));
+                out.send(SearchMsg::Progress(visited.load(Ordering::Relaxed)));
+                if ended || gone {
+                    full.store(true, Ordering::Relaxed);
+                    break;
                 }
             }
         }
-        if last.elapsed() >= Duration::from_millis(80) {
-            last = Instant::now();
-            if !batch.is_empty() && !out.send(SearchMsg::Found(std::mem::take(&mut batch))) {
-                return;
-            }
-            out.send(SearchMsg::Progress(visited));
-        }
+    });
+    if !cancel.is_cancelled() {
+        out.send(SearchMsg::Done);
     }
-    if !batch.is_empty() {
-        out.send(SearchMsg::Found(batch));
-    }
-    out.send(SearchMsg::Done);
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::worker;
 
-    #[test]
-    fn finds_nested() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("a/b/c")).unwrap();
-        fs::write(dir.path().join("a/b/c/Needle.txt"), "").unwrap();
-        fs::write(dir.path().join("a/needle2"), "").unwrap();
-        fs::write(dir.path().join("a/other"), "").unwrap();
-        let root = dir.path().to_path_buf();
+    fn names(root: &Path, query: &str, gitignore: bool, limit: usize) -> Vec<String> {
+        let (root, query) = (root.to_path_buf(), query.to_owned());
         let job = worker::spawn("search", worker::noop_waker(), move |o, c| {
-            search(root, "needle", false, 100, o, c)
+            let request = Request {
+                root: &root,
+                query: &query,
+                show_hidden: false,
+                gitignore,
+                limit,
+                label_of: Arc::new(|_| None),
+            };
+            search(&request, o, c);
         });
         let mut names = Vec::new();
         for msg in job.rx.iter() {
@@ -108,6 +134,23 @@ mod tests {
             }
         }
         names.sort();
-        assert_eq!(names, ["Needle.txt", "needle2"]);
+        names
+    }
+
+    #[test]
+    fn finds_nested_by_name_and_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        fs::write(root.join("a/b/c/Needle.txt"), "The QUICK fox").unwrap();
+        fs::write(root.join("a/needle2"), "quick\0fox").unwrap();
+        fs::write(root.join("a/other"), "quick").unwrap();
+        fs::write(root.join("a/.needle"), "").unwrap();
+        fs::write(root.join(".gitignore"), "other\n").unwrap();
+        assert_eq!(names(root, "needle", false, 100), ["Needle.txt", "needle2"]);
+        assert_eq!(names(root, "content:quick", false, 100), ["Needle.txt", "other"]);
+        assert_eq!(names(root, "content:\"quick fox\"", false, 100), ["Needle.txt"]);
+        assert_eq!(names(root, "content:quick", true, 100), ["Needle.txt"]);
+        assert_eq!(names(root, "e", false, 1).len(), 1);
     }
 }

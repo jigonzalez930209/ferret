@@ -34,6 +34,7 @@ fn click(h: &mut Harness<'_, App>, label: &str) {
 fn open(h: &mut Harness<'_, App>, page: SettingsPage) {
     h.state_mut().settings_open = true;
     h.state_mut().settings_page = page;
+    h.state_mut().settings.advanced_settings = true;
     settle(h);
 }
 

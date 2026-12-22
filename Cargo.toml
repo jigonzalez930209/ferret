@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples"]
 
 [workspace.package]
-version = "0.19.5"
+version = "0.20.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -46,8 +46,6 @@ sha2 = "0.11"
 trash = "5"
 open = "5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
-pulldown-cmark = { version = "0.13", default-features = false }
 mime_guess = "2"
 sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 jiff = { version = "1", features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
@@ -62,6 +60,7 @@ ruzstd = "0.9"
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["aes256", "bzip2", "util"] }
 kamadak-exif = "0.6"
 rayon = "1"
+ignore = "0.4"
 similar = { version = "3", features = ["inline"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 

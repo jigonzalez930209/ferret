@@ -42,6 +42,14 @@ command = ["python3", "main.py"]
 extensions = ["csv", "tsv"]
 ```
 
+## Official catalog
+
+Rendered Markdown, HTML, highlighted code, PDF, Office/OpenDocument and SVG come from
+the official plugins in
+[`ferret-official-plugin`](https://github.com/jigonzalez930209/ferret-official-plugin).
+Install them from **Settings › Plugins › Marketplace**. Without those plugins Ferret
+shows the plain source of text formats.
+
 ## From the command line
 
 The `plugins` example runs every bundled plugin against a file, without the window:

@@ -2,7 +2,9 @@
 //! collision and invalid-name detection, before anything touches the disk.
 //!
 //! Tokens in a *template*: `{name}` (stem), `{ext}` (without the dot), `{n}` / `{n:03}`
-//! (counter), `{mtime:YYYY-MM-DD}` (any mix of `YYYY MM DD hh mm ss`), `{parent}`.
+//! (counter), `{mtime:YYYY-MM-DD}` (any mix of `YYYY MM DD hh mm ss`), `{parent}`,
+//! `{exif:DateTimeOriginal}` (any EXIF field of a photo; dates also take a pattern:
+//! `{exif:DateTimeOriginal:YYYY-MM-DD}`).
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -10,7 +12,8 @@ use std::time::SystemTime;
 use regex::Regex;
 
 /// Letter case transforms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum CaseMode {
     Keep,
     Lower,
@@ -29,7 +32,8 @@ pub struct Item {
 }
 
 /// The rules, applied in this order: template, find/replace, case, cleanup.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Rules {
     /// Output template; `{name}.{ext}` keeps names as they are.
     pub template: String,
@@ -107,10 +111,6 @@ pub fn plan(items: &[Item], rules: &Rules, existing: &BTreeSet<String>) -> Vec<P
     } else {
         None
     };
-    let batch: BTreeSet<String> = items
-        .iter()
-        .filter_map(|i| i.path.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .collect();
     let mut plans: Vec<Plan> = items
         .iter()
         .enumerate()
@@ -140,11 +140,21 @@ pub fn plan(items: &[Item], rules: &Rules, existing: &BTreeSet<String>) -> Vec<P
         })
         .collect();
 
+    check(&mut plans, items, existing);
+    plans
+}
+
+/// Marks names that are invalid, repeated or taken by a file outside the batch.
+fn check(plans: &mut [Plan], items: &[Item], existing: &BTreeSet<String>) {
+    let batch: BTreeSet<String> = items
+        .iter()
+        .filter_map(|i| i.path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    for p in &plans {
+    for p in plans.iter() {
         *seen.entry(p.new_name.to_lowercase()).or_default() += 1;
     }
-    for p in &mut plans {
+    for p in plans {
         if p.problem.is_some() {
             continue;
         }
@@ -163,7 +173,6 @@ pub fn plan(items: &[Item], rules: &Rules, existing: &BTreeSet<String>) -> Vec<P
             }
         });
     }
-    plans
 }
 
 fn validate(name: &str) -> Option<Problem> {
@@ -297,6 +306,7 @@ fn expand(template: &str, item: &Item, n: u64) -> String {
             "name" => out.push_str(&stem),
             "ext" => out.push_str(&ext),
             "parent" => out.push_str(&parent),
+            "exif" => out.push_str(&exif_text(&item.path, arg)),
             "n" => {
                 let width = arg
                     .trim_start_matches('0')
@@ -323,6 +333,98 @@ fn expand(template: &str, item: &Item, n: u64) -> String {
         out.pop();
     }
     out
+}
+
+/// An EXIF field as text that can be part of a file name; empty when there is none.
+fn exif_text(path: &Path, arg: &str) -> String {
+    let (field, pattern) = arg.split_once(':').unwrap_or((arg, ""));
+    let Some(value) = read_exif(path)
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(field))
+        .map(|(_, value)| value)
+    else {
+        return String::new();
+    };
+    // Dates are "2024-05-01 10:20:30".
+    let digits: Vec<&str> = value.split(['-', ' ', ':']).collect();
+    if let [y, mo, d, h, mi, s] = digits.as_slice()
+        && y.len() == 4
+    {
+        let pattern = if pattern.is_empty() { "YYYY-MM-DD" } else { pattern };
+        return pattern
+            .replace("YYYY", y)
+            .replace("MM", mo)
+            .replace("DD", d)
+            .replace("hh", h)
+            .replace("mm", mi)
+            .replace("ss", s);
+    }
+    value
+        .trim_matches('"')
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+type ExifFields = std::sync::Arc<Vec<(String, String)>>;
+
+/// Field names and values, remembered: the dialog plans again on every frame.
+fn read_exif(path: &Path) -> Vec<(String, String)> {
+    static CACHE: std::sync::Mutex<BTreeMap<PathBuf, (Option<SystemTime>, ExifFields)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if let Ok(cache) = CACHE.lock()
+        && let Some((at, fields)) = cache.get(path)
+        && *at == stamp
+    {
+        return fields.to_vec();
+    }
+    let fields: Vec<(String, String)> = std::fs::File::open(path)
+        .ok()
+        .and_then(|f| {
+            exif::Reader::new()
+                .read_from_container(&mut std::io::BufReader::new(f))
+                .ok()
+        })
+        .map(|data| {
+            data.fields()
+                .map(|f| (f.tag.to_string(), f.display_value().to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Ok(mut cache) = CACHE.lock() {
+        if cache.len() > 5000 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (stamp, ExifFields::new(fields.clone())));
+    }
+    fields
+}
+
+/// One new name per line, in the order of `items`: names edited as text.
+pub fn plan_lines(items: &[Item], text: &str, existing: &BTreeSet<String>) -> Result<Vec<Plan>, String> {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let used = lines.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
+    if used != items.len() {
+        return Err(format!("{used} names for {} files: keep one per line", items.len()));
+    }
+    let mut plans: Vec<Plan> = items
+        .iter()
+        .zip(lines)
+        .map(|(item, line)| Plan {
+            from: item.path.clone(),
+            new_name: line.to_owned(),
+            problem: None,
+        })
+        .collect();
+    check(&mut plans, items, existing);
+    Ok(plans)
 }
 
 fn format_date(time: Option<SystemTime>, pattern: &str) -> String {
@@ -421,6 +523,123 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn names_edited_as_text() {
+        let item = |n: &str| Item {
+            path: Path::new("/d").join(n),
+            modified: None,
+        };
+        let items = [item("a"), item("b")];
+        let taken: BTreeSet<String> = ["a", "b", "c"].map(String::from).into();
+        let plans = plan_lines(&items, "b\na\n", &taken).unwrap();
+        assert!(all_ok(&plans), "swapping two names is fine");
+        assert!(plan_lines(&items, "x\n", &taken).is_err());
+        let plans = plan_lines(&items, "c\nx/y\n", &taken).unwrap();
+        assert_eq!(plans[0].problem, Some(Problem::Exists));
+        assert_eq!(plans[1].problem, Some(Problem::InvalidChars));
+    }
+
+    #[test]
+    fn exif_token_of_a_file_without_exif_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.jpg");
+        std::fs::write(&path, "no").unwrap();
+        let rules = Rules {
+            template: "{name}{exif:DateTimeOriginal}.{ext}".into(),
+            ..Rules::default()
+        };
+        let plans = plan(&[Item { path, modified: None }], &rules, &BTreeSet::new());
+        assert_eq!(plans[0].new_name, "x.jpg");
+    }
+
+    /// Whatever names and rules come in, planning never panics, and a plan it accepts can
+    /// be applied and reversed without losing a file.
+    #[test]
+    fn random_batches_never_lose_files() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let names = [
+            "a",
+            "A.txt",
+            "b.txt",
+            "é ñ.JPG",
+            ".hidden",
+            "x.tar.gz",
+            "10",
+            "{n}",
+            "a b  c",
+            "日本",
+        ];
+        let templates = [
+            "{name}.{ext}",
+            "{n:03}",
+            "{name}",
+            "{",
+            "}{",
+            "{ext}{n}",
+            "{mtime}",
+            "x{nope}",
+            "{n:99}",
+        ];
+        let finds = ["", "a", ".", "(", "[a-z]+", "t"];
+        let cases = [
+            CaseMode::Keep,
+            CaseMode::Lower,
+            CaseMode::Upper,
+            CaseMode::Title,
+            CaseMode::Snake,
+            CaseMode::Kebab,
+            CaseMode::Camel,
+        ];
+        for round in 0..300 {
+            let dir = tempfile::tempdir().unwrap();
+            let mut items = Vec::new();
+            for n in names {
+                if next(2) == 0 {
+                    let path = dir.path().join(n);
+                    std::fs::write(&path, n).unwrap();
+                    items.push(Item { path, modified: None });
+                }
+            }
+            let list = || -> BTreeSet<String> {
+                std::fs::read_dir(dir.path())
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            };
+            let before = list();
+            let rules = Rules {
+                template: templates[next(templates.len())].into(),
+                find: finds[next(finds.len())].into(),
+                replace: ["", "$0", "z"][next(3)].into(),
+                regex: next(2) == 0,
+                case: cases[next(cases.len())],
+                tidy_spaces: next(2) == 0,
+                strip_accents: next(2) == 0,
+                counter_start: next(5) as u64,
+                counter_step: 1 + next(3) as u64,
+            };
+            let plans = plan(&items, &rules, &before);
+            if !all_ok(&plans) || apply(&steps(&plans)).is_err() {
+                assert_eq!(list(), before, "round {round}: a refused batch changes nothing");
+                continue;
+            }
+            assert_eq!(list().len(), before.len(), "round {round}: {rules:?}");
+            let applied: Vec<_> = plans
+                .iter()
+                .map(|p| (p.from.clone(), dir.path().join(&p.new_name)))
+                .filter(|(a, b)| a != b)
+                .collect();
+            apply(&steps(&reverse(&applied))).unwrap();
+            assert_eq!(list(), before, "round {round}: undone");
+        }
+    }
 
     fn item(path: &str) -> Item {
         // 2024-03-05 13:04:09 UTC

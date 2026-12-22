@@ -85,6 +85,18 @@ impl App {
         !plugin.manifest.consent_needed().is_empty() && !self.settings.plugin_grants.contains_key(&plugin.manifest.id)
     }
 
+    /// Whether it may run for a preview. Enabling a plugin is enough, until the user
+    /// takes away its permission to run other programs: the sandbox cannot forbid that,
+    /// so a previewer that works by running one (the Git viewer) is not called.
+    pub fn may_preview(&self, plugin: &Plugin) -> bool {
+        !plugin.manifest.permissions.contains(&Permission::Exec)
+            || self
+                .settings
+                .plugin_grants
+                .get(&plugin.manifest.id)
+                .is_none_or(|granted| granted.iter().any(|g| g == permission_name(Permission::Exec)))
+    }
+
     pub fn set_plugin_grants(&mut self, id: &str, granted: &[Permission]) {
         self.settings.plugin_grants.insert(
             id.to_owned(),
