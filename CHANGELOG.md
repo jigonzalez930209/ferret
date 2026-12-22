@@ -6,6 +6,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+### Added
+
+- **SFTP on Windows**: **Connect to Server** opens SSH servers when WinFsp and SSHFS-Win are installed.
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

@@ -371,6 +371,15 @@ impl App {
                             dialog.address = p.uri();
                         }
                     });
+                if cfg!(windows) && dialog.profile.protocol == Protocol::Sftp {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(tr(
+                            "SSHFS-Win does not check who the server is: use it on networks you trust.",
+                        ))
+                        .color(t.warning),
+                    );
+                }
                 ui.add_space(4.0);
                 Checkbox::new(&mut dialog.save)
                     .label(tr("Keep in Network Locations"))

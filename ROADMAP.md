@@ -338,7 +338,8 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 ### `v0.16.0` — Remote Filesystems & Resumable Transfers
 > Shipped. Servers are connected by the system (GVFS on Linux, its own tools on Windows and macOS), which gives them a path that every part of Ferret understands. Still open: SFTP and FTP on Windows and macOS, which those systems do not mount; discovery is mDNS only (no WS-Discovery).
 - [x] **Servers on Windows and macOS**: SMB and WebDAV, through the system instead of a file system inside Ferret.
-- [ ] **SFTP and FTP on Windows and macOS**: they need a client inside Ferret.
+- [x] **SFTP on Windows**, with SSHFS-Win.
+- [ ] **FTP on Windows and macOS, SFTP on macOS**: they need a client inside Ferret.
 - [x] **SFTP/SSH**: key, agent and password auth; known-hosts verification.
 - [x] **SMB**: browse shares with credentials.
 - [x] **WebDAV**: Nextcloud/ownCloud compatible.

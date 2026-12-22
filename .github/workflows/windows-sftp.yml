@@ -1,0 +1,55 @@
+# Connects to a real SSH server on Windows through SSHFS-Win, as Connect to Server does.
+name: Windows SFTP
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-sftp.yml
+      - crates/ferret-core/src/os_servers.rs
+      - crates/ferret-core/src/remote.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sftp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sftp:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: WinFsp and SSHFS-Win
+        run: |
+          choco install sshfs -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:ProgramFiles\SSHFS-Win\bin\sshfs-win.exe"
+      - name: An SSH server with one user
+        run: |
+          Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          $password = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          echo "::add-mask::$password"
+          New-LocalUser ferret -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group Users -Member ferret -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory C:\served\inside | Out-Null
+          Set-Content C:\served\inside\hello.txt hello
+          icacls C:\served /grant 'ferret:(OI)(CI)M' | Out-Null
+          Start-Service sshd
+          Stop-Service sshd
+          $config = "$env:ProgramData\ssh\sshd_config"
+          @('Port 2222', 'ChrootDirectory C:\served') + (Get-Content $config) | Set-Content $config
+          Start-Service sshd
+          "FERRET_SFTP_URI=sftp://ferret@127.0.0.1:2222/inside" >> $env:GITHUB_ENV
+          "FERRET_SFTP_PASSWORD=$password" >> $env:GITHUB_ENV
+      - name: Connect, read, write and disconnect
+        run: cargo test -p ferret-core --lib os_servers -- --nocapture --test-threads=1

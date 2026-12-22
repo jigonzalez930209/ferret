@@ -191,7 +191,7 @@ pub fn protocols() -> &'static [Protocol] {
     if GVFS {
         &Protocol::ALL
     } else {
-        &crate::os_servers::PROTOCOLS
+        crate::os_servers::protocols()
     }
 }
 

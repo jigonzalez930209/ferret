@@ -33,7 +33,12 @@ history, as in a web browser.
 | | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
 |---|---|---|---|---|
 | Linux, with GVFS | Yes | Yes | Yes | Yes |
-| Windows, macOS | Yes | Yes | No | No |
+| Windows | Yes | Yes | With SSHFS-Win | No |
+| macOS | Yes | Yes | No | No |
+
+SFTP on Windows needs the free programs [WinFsp](https://winfsp.dev) and
+[SSHFS-Win](https://github.com/winfsp/sshfs-win) (`winget install SSHFS-Win.SSHFS-Win`).
+SSHFS-Win does not check who the server is, so use it on networks you trust.
 
 Windows itself limits the files of a WebDAV server to 50 MB unless its settings are changed.
 

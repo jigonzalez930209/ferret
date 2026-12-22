@@ -6,7 +6,7 @@
 //! can be read by the others.
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::i18n::tr;
@@ -14,10 +14,35 @@ use crate::remote::{Mounted, Profile, Protocol};
 use crate::trf;
 
 /// What the system can connect to without installing anything.
-pub const PROTOCOLS: [Protocol; 3] = [Protocol::Smb, Protocol::WebDav, Protocol::WebDavs];
+const BUILT_IN: [Protocol; 3] = [Protocol::Smb, Protocol::WebDav, Protocol::WebDavs];
+const WITH_SSHFS: [Protocol; 4] = [Protocol::Smb, Protocol::Sftp, Protocol::WebDav, Protocol::WebDavs];
+
+/// What can be connected to here: also SFTP on a Windows with SSHFS-Win, a free program
+/// that makes network folders of SSH servers.
+pub fn protocols() -> &'static [Protocol] {
+    static HAS_SSHFS: OnceLock<bool> = OnceLock::new();
+    let installed = || {
+        let folders = std::env::var_os("ProgramFiles").into_iter().map(PathBuf::from);
+        cfg!(windows)
+            && folders
+                .into_iter()
+                .any(|p| p.join("SSHFS-Win/bin/sshfs-win.exe").is_file())
+    };
+    if *HAS_SSHFS.get_or_init(installed) {
+        &WITH_SSHFS
+    } else {
+        &BUILT_IN
+    }
+}
 
 pub fn mount(profile: &Profile, password: Option<&str>, timeout: Duration) -> Result<PathBuf, String> {
-    if !PROTOCOLS.contains(&profile.protocol) {
+    if !protocols().contains(&profile.protocol) {
+        if cfg!(windows) && profile.protocol == Protocol::Sftp {
+            return Err(tr(
+                "SFTP on Windows needs the free programs WinFsp and SSHFS-Win. Install them and open Ferret again.",
+            )
+            .to_owned());
+        }
         return Err(trf!(
             "{protocol} servers can only be opened on Linux for now.",
             protocol = profile.protocol.label()
@@ -25,7 +50,7 @@ pub fn mount(profile: &Profile, password: Option<&str>, timeout: Duration) -> Re
     }
     let password = password.unwrap_or_default();
     if cfg!(windows) {
-        let network = unc(profile)?;
+        let network = unc(profile, password.is_empty())?;
         // A computer without a share is entered through the one that all of them have.
         let whole = profile.protocol == Protocol::Smb && share_of(profile).is_empty();
         let target = if whole {
@@ -140,12 +165,15 @@ pub fn server_of(path: &Path) -> Option<Mounted> {
 /// Whether `profile` is the saved server of `mounted`.
 pub fn is_of(mounted: &Mounted, profile: &Profile) -> bool {
     let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
-    let web = |p: Protocol| p != Protocol::Smb;
+    let kind = |p: Protocol| match p {
+        Protocol::WebDavs => Protocol::WebDav,
+        other => other,
+    };
     let share = share_of(profile);
     same(&mounted.host, &profile.host)
-        && mounted.protocol.map(web) == Some(web(profile.protocol))
+        && mounted.protocol.map(kind) == Some(kind(profile.protocol))
         && (mounted.user.is_empty() || profile.user.trim().is_empty() || same(&mounted.user, &profile.user))
-        && (web(profile.protocol) || share.is_empty() || same(&mounted.share, share))
+        && (profile.protocol != Protocol::Smb || share.is_empty() || same(&mounted.share, share))
 }
 
 fn parts(profile: &Profile) -> impl Iterator<Item = &str> {
@@ -159,10 +187,12 @@ fn share_of(profile: &Profile) -> &str {
 /// The folder inside the share that the address asks for.
 fn with_folder(root: PathBuf, profile: &Profile, separator: char) -> PathBuf {
     // WebDAV is mounted at the folder itself.
-    if profile.protocol != Protocol::Smb {
-        return root;
-    }
-    let inside: Vec<&str> = parts(profile).skip(1).collect();
+    let above = match profile.protocol {
+        Protocol::Smb => 1,
+        Protocol::Sftp => 0,
+        _ => return root,
+    };
+    let inside: Vec<&str> = parts(profile).skip(above).collect();
     if inside.is_empty() {
         return root;
     }
@@ -174,8 +204,9 @@ fn with_folder(root: PathBuf, profile: &Profile, separator: char) -> PathBuf {
     ))
 }
 
-/// `\\nas\music`, or `\\cloud@SSL@8443\DavWWWRoot\files` for WebDAV.
-fn unc(profile: &Profile) -> Result<String, String> {
+/// `\\nas\music`, `\\cloud@SSL@8443\DavWWWRoot\files` for WebDAV, or
+/// `\\sshfs.r\ana@nas!2222` for SFTP (`sshfs.kr` with the key of the user).
+fn unc(profile: &Profile, with_key: bool) -> Result<String, String> {
     let host = profile.host.trim();
     let port = Some(profile.port).filter(|p| *p != 0 && *p != profile.protocol.default_port());
     if profile.protocol == Protocol::Smb {
@@ -188,6 +219,15 @@ fn unc(profile: &Profile) -> Result<String, String> {
         } else {
             format!("\\\\{host}\\{share}")
         });
+    }
+    if profile.protocol == Protocol::Sftp {
+        let user = profile.user.trim();
+        if user.is_empty() {
+            return Err(tr("Write the user name too.").to_owned());
+        }
+        let kind = if with_key { "sshfs.kr" } else { "sshfs.r" };
+        let port = port.map(|p| format!("!{p}")).unwrap_or_default();
+        return Ok(format!("\\\\{kind}\\{user}@{host}{port}"));
     }
     let mut out = format!("\\\\{host}");
     if profile.protocol == Protocol::WebDavs {
@@ -305,6 +345,21 @@ fn parse_unc(path: &str) -> Option<Mounted> {
     let mut names = rest.split('\\').filter(|p| !p.is_empty());
     let server = names.next()?;
     let share = names.next().unwrap_or_default();
+    if server
+        .split('.')
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case("sshfs"))
+        && share.contains('@')
+    {
+        let (user, host) = share.rsplit_once('@')?;
+        return Some(Mounted {
+            path: PathBuf::from(format!("\\\\{server}\\{share}")),
+            protocol: Some(Protocol::Sftp),
+            host: host.split('!').next()?.to_owned(),
+            user: user.to_owned(),
+            share: String::new(),
+        });
+    }
     let mut marks = server.split('@');
     let host = marks.next()?.to_owned();
     let marks: Vec<&str> = marks.collect();
@@ -383,11 +438,24 @@ mod tests {
         Profile::parse(uri).unwrap()
     }
 
+    fn unc(profile: &Profile) -> Result<String, String> {
+        super::unc(profile, false)
+    }
+
     #[test]
     fn addresses_become_windows_paths() {
         assert_eq!(unc(&profile("smb://nas/music/rock")).unwrap(), "\\\\nas\\music");
         assert_eq!(unc(&profile("smb://nas")).unwrap(), "\\\\nas");
         assert!(unc(&profile("smb://nas:1445/music")).is_err());
+        let ssh = profile("sftp://ana@nas:2222/srv/a");
+        let root = super::unc(&ssh, false).unwrap();
+        assert_eq!(root, "\\\\sshfs.r\\ana@nas!2222");
+        assert_eq!(super::unc(&ssh, true).unwrap(), "\\\\sshfs.kr\\ana@nas!2222");
+        assert!(super::unc(&profile("sftp://nas"), true).is_err());
+        let folder = with_folder(PathBuf::from(&root), &ssh, '\\');
+        assert_eq!(folder, PathBuf::from("\\\\sshfs.r\\ana@nas!2222\\srv\\a"));
+        let server = parse_unc(folder.to_str().unwrap()).unwrap();
+        assert_eq!((server.title().as_str(), server.path), ("ana@nas", PathBuf::from(root)));
         assert_eq!(
             unc(&profile("davs://cloud:8443/files/ana")).unwrap(),
             "\\\\cloud@SSL@8443\\DavWWWRoot\\files\\ana"
@@ -481,6 +549,33 @@ mod tests {
         assert!(!mounted().iter().any(|m| is_of(m, &disk)));
         let wrong = mount(&profile("smb://nobody@127.0.0.1/C$"), Some("wrong ' ñ"), wait);
         assert_eq!(wrong.unwrap_err(), tr("The server refused the user name or password."));
+    }
+
+    /// A real SSH server: see `.github/workflows/windows-sftp.yml`, which sets the address,
+    /// the password and the name of a file that is there.
+    #[test]
+    fn windows_opens_a_real_sftp_server() {
+        let get = |name: &str| std::env::var(name).ok();
+        let (Some(uri), Some(password)) = (get("FERRET_SFTP_URI"), get("FERRET_SFTP_PASSWORD")) else {
+            return;
+        };
+        let wait = Duration::from_secs(60);
+        let server = profile(&uri);
+        assert!(mount(&server, Some("wrong"), wait).is_err());
+        let folder = mount(&server, Some(&password), wait).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(folder.join("hello.txt")).unwrap().trim(),
+            "hello"
+        );
+        std::fs::write(folder.join("ñ.txt"), "back").unwrap();
+        assert_eq!(std::fs::read_to_string(folder.join("ñ.txt")).unwrap(), "back");
+        let now = mounted();
+        let ours = now
+            .iter()
+            .find(|m| is_of(m, &server))
+            .unwrap_or_else(|| panic!("{now:?}"));
+        unmount(&ours.uri()).unwrap();
+        assert!(!mounted().iter().any(|m| is_of(m, &server)));
     }
 
     /// The script has to be right for the system that reads it.
