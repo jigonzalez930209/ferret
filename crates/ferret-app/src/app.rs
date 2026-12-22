@@ -865,6 +865,17 @@ impl App {
             .and_then(|(_, t)| t.location.dir().map(Path::to_path_buf))
     }
 
+    /// Where "Copy to…" starts: the other folder, which can be one of a server.
+    fn copy_target(&self) -> Option<PathBuf> {
+        let other = self.other.as_ref().and_then(|side| side.tabs.get(side.active));
+        if let Some((base, inner)) = other.and_then(|t| t.location.server())
+            && self.tab().location.server().is_none()
+        {
+            return Some(ferret_core::net_client::address(base, inner));
+        }
+        self.other_dir().or_else(|| self.current_dir()).or_else(dirs::home_dir)
+    }
+
     /// Opens the second pane on the folder in front, or closes it.
     fn toggle_split(&mut self) {
         if self.other.is_some() {
@@ -946,6 +957,7 @@ impl App {
     }
 
     pub fn navigate(&mut self, location: Location) {
+        let location = location.resolved(&self.tab().location);
         if location != Location::MyPc {
             self.selected_device = None;
         }
@@ -1060,6 +1072,9 @@ impl App {
         dest: PathBuf,
         conflict: settings::ConflictPolicy,
     ) {
+        if self.server_transfer(&sources, &dest) {
+            return;
+        }
         let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
         let c = &self.settings.copy;
         spec.verify = c.verify.then_some(c.hash);
@@ -1098,6 +1113,7 @@ impl App {
                     sources,
                 });
             }
+            DropAction::MoveInto(dest) if self.server_transfer(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) if self.take_from_archive(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) => {
                 let plan = crate::dnd::plan_move(&drop.paths, &dest);
@@ -1224,6 +1240,9 @@ impl App {
     }
 
     pub fn handle(&mut self, ctx: &egui::Context, command: Command) {
+        if self.server_command(&command) {
+            return;
+        }
         // Inside an archive everything is read-only: say how to get the files out.
         if self.tab().location.archive().is_some()
             && matches!(
@@ -1301,6 +1320,19 @@ impl App {
                             Location::Dir(parent)
                         }
                     };
+                    self.navigate(up);
+                }
+            }
+            Command::Up if self.tab().location.server().is_some() => {
+                if let Some((base, inner)) = self.tab().location.server()
+                    && !inner.is_empty()
+                {
+                    let up = inner.rsplit_once('/').map_or("", |(parent, _)| parent);
+                    let (from, up) = (
+                        ferret_core::net_client::address(base, inner),
+                        Location::Server(base.to_owned(), up.to_owned()),
+                    );
+                    self.tab_mut().select_after_load = Some(from);
                     self.navigate(up);
                 }
             }
@@ -1640,7 +1672,7 @@ impl App {
             }
             Command::SelectAll => self.tab_mut().select_all(),
             Command::NewFolder | Command::NewFile => {
-                if self.current_dir().is_some() {
+                if self.current_dir().or_else(|| self.server_folder()).is_some() {
                     let folder = command == Command::NewFolder;
                     self.prompt = Some(Prompt {
                         kind: if folder {
@@ -1756,7 +1788,7 @@ impl App {
             Command::Paste | Command::PasteInto(_) => {
                 let target = match command {
                     Command::PasteInto(dir) => Some(dir),
-                    _ => self.current_dir(),
+                    _ => self.current_dir().or_else(|| self.server_folder()),
                 };
                 if let (Some(clip), Some(dest)) = (self.clipboard.clone(), target) {
                     let op = if clip.cut {
@@ -1772,7 +1804,7 @@ impl App {
             }
             Command::CopyTo | Command::MoveTo => {
                 if !self.tab().selected.is_empty() {
-                    let target = self.other_dir().or_else(|| self.current_dir()).unwrap_or_default();
+                    let target = self.copy_target().unwrap_or_default();
                     self.prompt = Some(Prompt {
                         kind: if command == Command::CopyTo {
                             PromptKind::CopyTo
@@ -2095,6 +2127,7 @@ impl App {
     }
 
     pub(crate) fn open_tab(&mut self, location: Location) {
+        let location = location.resolved(&self.tab().location);
         let view = location
             .dir()
             .map(|d| self.settings.view_for(d))
@@ -2145,7 +2178,9 @@ impl App {
             }
             return;
         }
-        if is_dir == Some(true) {
+        if self.tab().location.server().is_some() && is_dir != Some(true) {
+            self.open_from_server(&path);
+        } else if is_dir == Some(true) {
             self.navigate(Location::Dir(path));
         } else if self.settings.browse_archives && ferret_core::archive::browse_as_folder(&path) {
             // Archives open like folders (read-only); "Open with Default App" still works.
@@ -2156,6 +2191,9 @@ impl App {
     }
 
     pub fn open_default(&mut self, path: &Path) {
+        if self.open_from_server(path) {
+            return;
+        }
         self.remember_file(path);
         let path = path.to_path_buf();
         self.run_op(move || OpDone {
@@ -2213,9 +2251,14 @@ impl App {
             | PromptKind::ImportKeys => return self.submit_preferences(prompt),
             _ => {}
         }
-        let Some(dir) = self.current_dir() else { return };
         let text = prompt.text.trim().to_owned();
+        let Some(dir) = self.current_dir().or_else(|| self.server_folder()) else {
+            return;
+        };
         match prompt.kind {
+            PromptKind::NewFolder | PromptKind::NewFile if self.tab().location.server().is_some() => {
+                self.make_on_server(text, prompt.kind == PromptKind::NewFolder);
+            }
             PromptKind::NewFolder | PromptKind::NewFile => {
                 let folder = prompt.kind == PromptKind::NewFolder;
                 self.run_op(move || {
@@ -2244,7 +2287,9 @@ impl App {
             }
             _ => {
                 let dest = PathBuf::from(&text);
-                if !dest.is_dir() {
+                let server = ferret_core::net_client::split(&dest)
+                    .is_some_and(|(base, _)| ferret_core::net_client::connected().contains(&base));
+                if !dest.is_dir() && !server {
                     self.prompt = Some(Prompt {
                         error: Some(tr("Not a folder").into()),
                         ..prompt
@@ -2274,6 +2319,9 @@ impl App {
         if rename.text.trim() == current || rename.text.trim().is_empty() {
             return;
         }
+        if self.rename_on_server(&rename.path, &rename.text) {
+            return;
+        }
         // A rename is one metadata call: done here so it can be recorded for undo.
         match ops::rename(&rename.path, &rename.text) {
             Ok(path) => {
@@ -2294,6 +2342,9 @@ impl App {
     }
 
     pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
+        if self.delete_on_server(&paths) {
+            return;
+        }
         self.run_op(move || OpDone {
             result: ops::delete_permanently(&paths)
                 .map(|()| trf!("Deleted {x}", x = format::items(paths.len() as u64)))
@@ -2671,6 +2722,10 @@ fn pointing_hand_on_clickables(ctx: &egui::Context) {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        crate::preview::forget_server_copy();
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.theme.sync_system(ctx) {
             crate::fonts::snap_text_styles(ctx);

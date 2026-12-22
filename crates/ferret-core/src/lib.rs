@@ -21,6 +21,7 @@ pub mod image_ops;
 pub mod index;
 pub mod labels;
 pub mod media;
+pub mod net_client;
 pub mod network_drives;
 pub mod ops;
 pub mod os_servers;

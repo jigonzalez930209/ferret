@@ -6,6 +6,18 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
+### Added
+
+- **SFTP, FTP and FTPS on Windows and macOS**, and on a Linux without GVFS. Ferret opens these servers itself, without mounting anything or installing another program: see folders, preview, copy in both directions, make folders, rename and delete.
+- Ferret checks who an SFTP server is: it shows the fingerprint the first time, and does not connect if the server changes.
+
+### Fixed
+
+- Double-clicking a folder inside an archive opens it.
+- Inside an archive, the filter works on the files listed and a long path shows the folder you are in.
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

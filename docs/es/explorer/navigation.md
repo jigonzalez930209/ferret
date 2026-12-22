@@ -32,10 +32,24 @@ historial hacia adelante, como en un navegador web.
 | | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
 |---|---|---|---|---|
 | Linux, con GVFS | Sí | Sí | Sí | Sí |
-| Windows, macOS | Sí | Sí | No | No |
+| Windows, macOS | Sí | Sí | Sí | Sí |
 
 El propio Windows limita los archivos de un servidor WebDAV a 50 MB, salvo que se cambie su
 configuración.
+
+En Windows y macOS, y en un Linux sin GVFS, Ferret abre él mismo los servidores SFTP, FTP y
+FTPS:
+
+- La primera vez muestra la **huella** de un servidor SFTP para que la aceptes. Se guarda en el
+  archivo `known_hosts` de SSH y, si más adelante el servidor es otro, Ferret no se conecta.
+- SFTP usa tu contraseña, las claves de tu carpeta `.ssh` o el agente de SSH. La contraseña
+  también abre una clave que tenga frase.
+- Puedes ver las carpetas, previsualizar, copiar en los dos sentidos, crear carpetas, renombrar y
+  eliminar. No se reemplaza nada: un nombre ocupado recibe un número. En un servidor no hay
+  papelera.
+- Al abrir un archivo se abre **una copia**: lo que cambies en ella no va al servidor.
+- FTPS necesita un certificado firmado por una autoridad pública. FTP no protege nada: úsalo solo
+  en una red de confianza.
 
 En Linux, **Recordar la contraseña en el llavero del sistema** la guarda ahí, nunca en los
 ajustes de Ferret. Si se pierde la conexión, la carpeta ofrece **Conectar otra vez** y

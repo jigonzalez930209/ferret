@@ -181,17 +181,23 @@ pub(crate) fn encode(s: &str) -> String {
 /// Whether servers are connected by GVFS, and not by the system itself.
 const GVFS: bool = cfg!(not(any(windows, target_os = "macos")));
 
-/// Whether servers can be connected here (on Linux, GVFS's `gio` is installed).
+/// Whether the system can open servers as folders (on Linux, GVFS's `gio` is installed).
 pub fn available() -> bool {
     !GVFS || crate::media::has_tool("gio")
 }
 
+/// Whether Ferret opens these servers itself ([`crate::net_client`]), because the system
+/// does not make folders of them.
+pub fn own_client(protocol: Protocol) -> bool {
+    crate::net_client::PROTOCOLS.contains(&protocol) && !(GVFS && available())
+}
+
 /// The kinds of server that can be connected here.
 pub fn protocols() -> &'static [Protocol] {
-    if GVFS {
+    if !GVFS || available() {
         &Protocol::ALL
     } else {
-        &crate::os_servers::PROTOCOLS
+        &crate::net_client::PROTOCOLS
     }
 }
 

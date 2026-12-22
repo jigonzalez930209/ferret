@@ -34,6 +34,7 @@ jiff.workspace = true
 open.workspace = true
 image.workspace = true
 ureq.workspace = true
+tempfile.workspace = true
 sha2.workspace = true
 # Signature of the updates; already here for HTTPS.
 ring = "0.17"
@@ -53,7 +54,6 @@ winit = { version = "0.30", default-features = false, features = ["wayland"] }
 
 [dev-dependencies]
 regex.workspace = true
-tempfile.workspace = true
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 
 [lints]

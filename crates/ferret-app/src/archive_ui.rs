@@ -46,6 +46,8 @@ pub enum ArchiveAction {
     },
     /// Pack files into this new archive.
     Compress(PathBuf),
+    /// Not an archive: work on a server, which has the same card.
+    Server(crate::server_ui::ServerWork),
 }
 
 impl ArchiveAction {
@@ -57,6 +59,7 @@ impl ArchiveAction {
             | Self::Test(archive)
             | Self::OpenEntry { archive, .. }
             | Self::Compress(archive) => archive,
+            Self::Server(_) => Path::new(""),
         }
     }
 }
@@ -234,7 +237,9 @@ impl App {
 
     pub fn run_archive(&mut self, action: ArchiveAction) {
         self.last_archive_action = Some(action.clone());
-        if self.suppress_window_spawn {
+        let opens =
+            !matches!(&action, ArchiveAction::Server(w) if !matches!(w, crate::server_ui::ServerWork::Open { .. }));
+        if self.suppress_window_spawn && opens {
             return;
         }
         let password = self.archives.passwords.get(action.archive()).cloned();
@@ -253,6 +258,7 @@ impl App {
                 unwrap_or = inner.rsplit('/').next().unwrap_or(inner)
             ),
             ArchiveAction::Compress(_) => return,
+            ArchiveAction::Server(work) => work.title(),
         };
         let work = action.clone();
         let job = worker::spawn("archive", self.waker.clone(), move |out, cancel| {
@@ -339,6 +345,10 @@ impl App {
                     out.send(ArchiveMsg::Opened(archive::materialize(&archive, &inner, pw)));
                 }
                 ArchiveAction::Compress(_) => {}
+                ArchiveAction::Server(work) => {
+                    let done = work.run(cancel, &mut progress);
+                    out.send(done);
+                }
             }
         });
         self.archives.next_id += 1;
@@ -373,6 +383,10 @@ impl App {
             let job = self.archives.jobs.remove(i);
             let error = match outcome {
                 Outcome::Open(Ok(path)) => {
+                    if matches!(job.action, ArchiveAction::Server(_)) {
+                        self.toasts
+                            .info(tr("This is a copy: what you change in it does not go to the server."));
+                    }
                     if let Err(e) = open::that_detached(&path) {
                         self.toasts
                             .error(trf!("Cannot open {path}: {e}", path = path.display(), e = e));
