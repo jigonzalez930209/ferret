@@ -55,6 +55,16 @@ pub struct WidgetState {
     pub loaded: Option<Instant>,
 }
 
+/// What a permission lets a plugin do.
+pub(crate) fn permission_text(permission: Permission) -> &'static str {
+    match permission {
+        Permission::Read => tr("Read your files"),
+        Permission::Write => tr("Change files in the folder you run it on"),
+        Permission::Network => tr("Use the internet"),
+        Permission::Exec => tr("Run other programs"),
+    }
+}
+
 impl App {
     /// Puts the user's choices (sandbox, grants, memory cap) on every plugin, so each
     /// call made from a clone of it is confined as chosen.
@@ -134,7 +144,7 @@ impl App {
                 ui.label(trf!("Before it runs, {name} asks to:", name = plugin.manifest.name));
                 ui.add_space(4.0);
                 for p in &asked {
-                    ui.label(RichText::new(format!("• {}", tr(p.describe()))).strong());
+                    ui.label(RichText::new(format!("• {}", permission_text(*p))).strong());
                 }
                 ui.add_space(6.0);
                 let note = if self.settings.plugin_sandbox && sandbox::available() {

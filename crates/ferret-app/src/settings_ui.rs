@@ -673,6 +673,7 @@ impl App {
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;
                 let mut grant_change: Option<(String, Vec<ferret_plugins::Permission>)> = None;
+                let mut help_of: Option<String> = None;
                 for p in &plugins {
                     let m = &p.manifest;
                     let removable = is_user_installed(p);
@@ -692,7 +693,7 @@ impl App {
                         .inner_margin(10)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let right_reserve = 34.0 + if removable && card_hovered { 30.0 } else { 0.0 };
+                                let right_reserve = 64.0 + if removable && card_hovered { 30.0 } else { 0.0 };
                                 let title = format!("{}  {}", m.name, m.version);
                                 paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -712,6 +713,12 @@ impl App {
                                             self.settings.enabled_plugins.push(m.id.clone());
                                         }
                                         changed = true;
+                                    }
+                                    if IconButton::new("circle-question-mark", tr("Help of this plugin"))
+                                        .show(ui, &mut self.icons)
+                                        .clicked()
+                                    {
+                                        help_of = Some(m.id.clone());
                                     }
                                     if removable
                                         && card_hovered
@@ -746,7 +753,7 @@ impl App {
                                     for perm in &asked {
                                         let name = crate::plugin_v2::permission_name(*perm);
                                         let mut on = decided.as_ref().is_some_and(|d| d.iter().any(|g| g == name));
-                                        if ui.checkbox(&mut on, perm.describe()).changed() {
+                                        if ui.checkbox(&mut on, crate::plugin_v2::permission_text(*perm)).changed() {
                                             let mut now: Vec<ferret_plugins::Permission> = asked
                                                 .iter()
                                                 .copied()
@@ -814,6 +821,10 @@ impl App {
                 }
                 if let Some((id, granted)) = grant_change {
                     self.set_plugin_grants(&id, &granted);
+                }
+                if let Some(id) = help_of {
+                    self.settings_open = false;
+                    self.guide_open = Some(crate::help::Guide::of_plugin(self, &id));
                 }
                 if changed {
                     self.save_settings();

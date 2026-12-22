@@ -1,5 +1,4 @@
 //! Modal prompts, copy windows, dialogs and toasts.
-use crate::button::Button;
 use crate::cleanup_ui::CleanupTab;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
@@ -59,54 +58,6 @@ impl App {
             commands.push(Command::OpenInNewWindow(path));
         }
         commands
-    }
-
-    fn ui_about(&mut self, ctx: &egui::Context) {
-        if !self.about_open {
-            return;
-        }
-        let mut open = true;
-        let t = crisol::theme::current(ctx);
-        let mut check_updates = false;
-        Dialog::new("ferret-about", tr("About Ferret"), &mut open)
-            .width(400.0)
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("Ferret")
-                        .size(crate::fonts::size(ui.ctx(), 18.0))
-                        .strong(),
-                );
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new(trf!("Version v{x}", x = env!("CARGO_PKG_VERSION")))
-                        .font(crate::fonts::monospace(ui.ctx(), 12.5))
-                        .color(t.text_muted),
-                );
-                ui.add_space(8.0);
-                ui.label(tr(
-                    "A fast, native file explorer for Linux, Windows and macOS, written in Rust.",
-                ));
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.hyperlink_to(tr("Documentation"), "https://jigonzalez930209.github.io/ferret/");
-                    ui.label("·");
-                    ui.hyperlink_to(tr("GitHub Repository"), "https://github.com/jigonzalez930209/ferret");
-                });
-                ui.add_space(10.0);
-                if Button::new(tr("Check for Updates…"))
-                    .variant(ButtonVariant::Secondary)
-                    .show(ui)
-                    .clicked()
-                {
-                    check_updates = true;
-                }
-            });
-        if check_updates {
-            self.about_open = false;
-            self.check_for_updates();
-        } else if !open {
-            self.about_open = false;
-        }
     }
 
     fn ui_prompt(&mut self, ctx: &egui::Context) {

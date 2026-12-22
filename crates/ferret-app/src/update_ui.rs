@@ -11,6 +11,7 @@ use crisol::{WindowAction, apply_window_action, theme};
 use ferret_core::format;
 
 use crate::app::App;
+use crate::sheet::Sheet;
 use crate::updater::{
     AutoUpdate, DEFAULT_MANIFEST_URL, UpdateEvent, UpdateState, cached_asset_path, can_auto_install,
     install_elevation_warning, select_asset, spawn_restart, start_check, start_download, start_download_with_progress,
@@ -225,185 +226,187 @@ impl App {
         let mut retry_check = false;
         let t = theme::current(ctx);
 
-        Dialog::new("ferret-update", tr("Software Update"), &mut open)
-            .width(480.0)
-            .show(ctx, |ui| match &mut state {
-                UpdateState::Checking(_) => {
-                    ui.label(
-                        RichText::new(trf!(
-                            "Current version: {current_version_label}",
-                            current_version_label = current_version_label()
-                        ))
-                        .size(crate::fonts::size(ui.ctx(), 12.0))
-                        .color(t.text_muted),
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(tr("Checking for updates…"));
-                    });
-                }
-                UpdateState::Available {
-                    manifest,
-                    manifest_url,
-                    downloading,
-                } => {
-                    ui.label(
-                        RichText::new(trf!(
-                            "Current: {current_version_label}  ->  New version: {format_version}",
-                            current_version_label = current_version_label(),
-                            format_version = format_version(&manifest.version)
-                        ))
-                        .strong(),
-                    );
-                    if !manifest.notes.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(&manifest.notes)
-                                .size(crate::fonts::size(ui.ctx(), 12.0))
-                                .color(t.text_muted),
-                        );
-                    }
-                    ui.add_space(8.0);
-                    if let Some(dl) = downloading {
-                        let (downloaded, total, verifying) = dl.progress.snapshot();
-                        if verifying {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(tr("Verifying SHA-256 checksum…"));
-                            });
-                        } else if total > 0 {
-                            let fraction = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
-                            let pct = (fraction * 100.0).round() as u32;
-                            ui.label(trf!(
-                                "Downloading update… {size} / {size2} ({pct}%)",
-                                size = format::size(downloaded),
-                                size2 = format::size(total),
-                                pct = pct
-                            ));
-                            ui.add_space(4.0);
-                            let (bar_rect, _) =
-                                ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
-                            ui.painter().rect_filled(bar_rect, 4.0, t.border);
-                            if fraction > 0.0 {
-                                let fill_w = (bar_rect.width() * fraction).max(8.0).min(bar_rect.width());
-                                let fill_rect =
-                                    egui::Rect::from_min_size(bar_rect.min, egui::vec2(fill_w, bar_rect.height()));
-                                ui.painter().rect_filled(fill_rect, 4.0, t.accent);
-                            }
-                        } else {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                ui.label(trf!("Downloading update… {size}", size = format::size(downloaded)));
-                            });
-                        }
-                        ui.ctx().request_repaint_after(Duration::from_millis(100));
-                    } else if let Some(asset) = select_asset(manifest) {
-                        if let Some(warning) = install_elevation_warning() {
-                            Banner::new(&warning).tone(Tone::Warning).show(ui, |_| {});
-                            ui.add_space(6.0);
-                        }
-                        let size_note = if asset.size > 0 {
-                            format!("{} ({})", asset.name, format::size(asset.size))
-                        } else {
-                            asset.name.clone()
-                        };
-                        ui.label(RichText::new(size_note).font(crate::fonts::monospace(ui.ctx(), 11.5)));
-                        ui.add_space(6.0);
-                        if Button::new(tr("Download"))
-                            .variant(ButtonVariant::Primary)
-                            .show(ui)
-                            .clicked()
-                        {
-                            download = Some((manifest_url.clone(), asset.clone()));
-                        }
-                    } else {
-                        ui.label(tr("No package in this release matches this platform."));
-                    }
-                }
-                UpdateState::Downloaded {
-                    path,
-                    target_version,
-                    installing,
-                } => {
-                    let version_line = match target_version {
-                        Some(next) => trf!(
-                            "Current: {current_version_label}  ->  Updating to: {format_version}",
-                            current_version_label = current_version_label(),
-                            format_version = format_version(next)
-                        ),
-                        None => trf!(
-                            "Current version: {current_version_label}",
-                            current_version_label = current_version_label()
-                        ),
-                    };
-                    ui.label(RichText::new(version_line).strong());
+        let current = current_version_label();
+        let frame = Sheet::new("ferret-update", "refresh-cw", tr("Software Update"))
+            .subtitle(&current)
+            .width(520.0);
+        self.sheet(ctx, frame, &mut open, |_, ui| match &mut state {
+            UpdateState::Checking(_) => {
+                ui.label(
+                    RichText::new(trf!(
+                        "Current version: {current_version_label}",
+                        current_version_label = current_version_label()
+                    ))
+                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                    .color(t.text_muted),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr("Checking for updates…"));
+                });
+            }
+            UpdateState::Available {
+                manifest,
+                manifest_url,
+                downloading,
+            } => {
+                ui.label(
+                    RichText::new(trf!(
+                        "Current: {current_version_label}  ->  New version: {format_version}",
+                        current_version_label = current_version_label(),
+                        format_version = format_version(&manifest.version)
+                    ))
+                    .strong(),
+                );
+                if !manifest.notes.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(tr("Update downloaded and SHA-256 checksum verified."));
                     ui.label(
-                        RichText::new(path.display().to_string())
-                            .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                        RichText::new(&manifest.notes)
+                            .size(crate::fonts::size(ui.ctx(), 12.0))
                             .color(t.text_muted),
                     );
-                    ui.add_space(8.0);
-                    if installing.is_some() {
+                }
+                ui.add_space(8.0);
+                if let Some(dl) = downloading {
+                    let (downloaded, total, verifying) = dl.progress.snapshot();
+                    if verifying {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(tr("Installing update…"));
+                            ui.label(tr("Verifying SHA-256 checksum…"));
                         });
+                    } else if total > 0 {
+                        let fraction = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
+                        let pct = (fraction * 100.0).round() as u32;
+                        ui.label(trf!(
+                            "Downloading update… {size} / {size2} ({pct}%)",
+                            size = format::size(downloaded),
+                            size2 = format::size(total),
+                            pct = pct
+                        ));
+                        ui.add_space(4.0);
+                        let (bar_rect, _) =
+                            ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
+                        ui.painter().rect_filled(bar_rect, 4.0, t.border);
+                        if fraction > 0.0 {
+                            let fill_w = (bar_rect.width() * fraction).max(8.0).min(bar_rect.width());
+                            let fill_rect =
+                                egui::Rect::from_min_size(bar_rect.min, egui::vec2(fill_w, bar_rect.height()));
+                            ui.painter().rect_filled(fill_rect, 4.0, t.accent);
+                        }
                     } else {
                         ui.horizontal(|ui| {
-                            if can_auto_install(path)
-                                && Button::new(tr("Install Update"))
-                                    .variant(ButtonVariant::Primary)
-                                    .show(ui)
-                                    .clicked()
-                            {
-                                install_path = Some(path.clone());
-                            }
-                            if Button::new(tr("Open Downloads Folder"))
-                                .variant(ButtonVariant::Secondary)
-                                .show(ui)
-                                .clicked()
-                            {
-                                open_folder = Some(path.clone());
-                            }
+                            ui.spinner();
+                            ui.label(trf!("Downloading update… {size}", size = format::size(downloaded)));
                         });
                     }
-                }
-                UpdateState::Installed {
-                    restart: needs_restart,
-                    restart_exe,
-                    message,
-                } => {
-                    ui.label(message.as_str());
-                    if *needs_restart {
-                        ui.add_space(8.0);
-                        if Button::new(tr("Restart Now"))
-                            .variant(ButtonVariant::Primary)
-                            .show(ui)
-                            .clicked()
-                        {
-                            restart = true;
-                            restart_target = restart_exe.clone();
-                        }
+                    ui.ctx().request_repaint_after(Duration::from_millis(100));
+                } else if let Some(asset) = select_asset(manifest) {
+                    if let Some(warning) = install_elevation_warning() {
+                        Banner::new(&warning).tone(Tone::Warning).show(ui, |_| {});
+                        ui.add_space(6.0);
                     }
-                }
-                UpdateState::Info(message) => {
-                    ui.label(message.as_str());
-                }
-                UpdateState::Failed(error) => {
-                    Banner::new(error).tone(Tone::Danger).show(ui, |_| {});
-                    ui.add_space(8.0);
-                    if Button::new(tr("Retry"))
-                        .variant(ButtonVariant::Secondary)
+                    let size_note = if asset.size > 0 {
+                        format!("{} ({})", asset.name, format::size(asset.size))
+                    } else {
+                        asset.name.clone()
+                    };
+                    ui.label(RichText::new(size_note).font(crate::fonts::monospace(ui.ctx(), 11.5)));
+                    ui.add_space(6.0);
+                    if Button::new(tr("Download"))
+                        .variant(ButtonVariant::Primary)
                         .show(ui)
                         .clicked()
                     {
-                        retry_check = true;
+                        download = Some((manifest_url.clone(), asset.clone()));
+                    }
+                } else {
+                    ui.label(tr("No package in this release matches this platform."));
+                }
+            }
+            UpdateState::Downloaded {
+                path,
+                target_version,
+                installing,
+            } => {
+                let version_line = match target_version {
+                    Some(next) => trf!(
+                        "Current: {current_version_label}  ->  Updating to: {format_version}",
+                        current_version_label = current_version_label(),
+                        format_version = format_version(next)
+                    ),
+                    None => trf!(
+                        "Current version: {current_version_label}",
+                        current_version_label = current_version_label()
+                    ),
+                };
+                ui.label(RichText::new(version_line).strong());
+                ui.add_space(4.0);
+                ui.label(tr("Update downloaded and SHA-256 checksum verified."));
+                ui.label(
+                    RichText::new(path.display().to_string())
+                        .font(crate::fonts::monospace(ui.ctx(), 11.0))
+                        .color(t.text_muted),
+                );
+                ui.add_space(8.0);
+                if installing.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(tr("Installing update…"));
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        if can_auto_install(path)
+                            && Button::new(tr("Install Update"))
+                                .variant(ButtonVariant::Primary)
+                                .show(ui)
+                                .clicked()
+                        {
+                            install_path = Some(path.clone());
+                        }
+                        if Button::new(tr("Open Downloads Folder"))
+                            .variant(ButtonVariant::Secondary)
+                            .show(ui)
+                            .clicked()
+                        {
+                            open_folder = Some(path.clone());
+                        }
+                    });
+                }
+            }
+            UpdateState::Installed {
+                restart: needs_restart,
+                restart_exe,
+                message,
+            } => {
+                ui.label(message.as_str());
+                if *needs_restart {
+                    ui.add_space(8.0);
+                    if Button::new(tr("Restart Now"))
+                        .variant(ButtonVariant::Primary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        restart = true;
+                        restart_target = restart_exe.clone();
                     }
                 }
-            });
+            }
+            UpdateState::Info(message) => {
+                ui.label(message.as_str());
+            }
+            UpdateState::Failed(error) => {
+                Banner::new(error).tone(Tone::Danger).show(ui, |_| {});
+                ui.add_space(8.0);
+                if Button::new(tr("Retry"))
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui)
+                    .clicked()
+                {
+                    retry_check = true;
+                }
+            }
+        });
 
         if let Some((manifest_url, asset)) = download
             && let UpdateState::Available { downloading, .. } = &mut state
