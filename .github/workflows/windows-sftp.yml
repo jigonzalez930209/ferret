@@ -61,5 +61,21 @@ jobs:
           }
           "FERRET_SFTP_URI=sftp://ferret@127.0.0.1:2222/srv/inside" >> $env:GITHUB_ENV
           "FERRET_SFTP_PASSWORD=$password" >> $env:GITHUB_ENV
+      - name: What Windows sees
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $name = '\\sshfs.r\ferret@127.0.0.1!2222'
+          foreach ($i in 1..4) { net use $name $env:FERRET_SFTP_PASSWORD /user:ferret 2>&1; if (Test-Path "$name\srv") { break }; Start-Sleep 2 }
+          whoami /user
+          icacls "$name\srv\inside"
+          icacls "$name\srv\inside\hello.txt"
+          foreach ($file in 'plain.txt', "$([char]0xF1).txt") {
+            foreach ($try in 1..2) {
+              try { [IO.File]::WriteAllText("$name\srv\inside\$file", 'x'); "wrote $try" } catch { "failed ${try}: $($_.Exception.InnerException.Message)" }
+            }
+          }
+          wsl -d server -- ls -lan /srv/inside
+          net use $name /delete /y 2>&1
+          exit 0
       - name: Connect, read, write and disconnect
         run: cargo test -p ferret-core --lib os_servers -- --nocapture --test-threads=1
