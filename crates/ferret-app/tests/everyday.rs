@@ -96,7 +96,7 @@ fn a_move_is_undone_redone_and_survives_a_restart() {
     until(&mut h, "move", |a| a.journal.undo.len() == 2);
     assert!(root.join("backup/alpha.txt").exists() && !root.join("alpha.txt").exists());
     let label = |h: &Harness<'_, App>, p: PathBuf| h.state().settings.file_labels.get(&*p.to_string_lossy()).cloned();
-    assert_eq!(label(&h, root.join("backup/alpha.txt")).as_deref(), Some("red"));
+    assert_eq!(label(&h, root.join("backup").join("alpha.txt")).as_deref(), Some("red"));
 
     // Another run of Ferret can still take it back, with Ctrl+Z.
     drop(h);
