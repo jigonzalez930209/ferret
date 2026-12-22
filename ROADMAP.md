@@ -396,13 +396,14 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Multi-window**: new window, move tabs between windows.
 - [x] **Tab tear-off & merge**.
 - [ ] **DnD parity** across Wayland, X11, Windows and macOS: to be tried by hand on each system.
+  - macOS is paused for now, here and in everything below: its CI, packages, signing and tests.
 
 ### `v0.20.0` — `1.0` Release Candidate
 - [x] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
 - [x] **Opt-in, privacy-first feedback**: in-app "Send feedback" that opens a prefilled GitHub issue; no telemetry by default.
 - [x] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
   - [x] `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS and MSI
-  - [x] `.dmg` and `.pkg`, in a workflow of their own while the macOS release job is paused
+  - [x] `.dmg` and `.pkg`, in a workflow of their own that is started by hand while macOS is paused
 - [ ] **Code signing & notarization**: Authenticode, macOS notarization (need paid certificates in the name of the project).
 - [x] **Auto-update hardening**: signature verification (once the project makes its key, see `docs/develop/releasing.md`) and rollback.
 - [x] **Settings schema versioning** with migrations and automatic backups.

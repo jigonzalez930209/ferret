@@ -24,7 +24,7 @@ It can also be run by hand from the Actions tab to rebuild an existing tag.
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux, Windows and macOS; screenshots as artifacts |
+| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux and Windows (macOS is paused); screenshots as artifacts |
 | `release.yml` | Tags `v*` | Release and packages |
 | `docs.yml` | Changes in `docs/` on `main` | Builds this site and publishes it to GitHub Pages |
 
