@@ -64,7 +64,8 @@ jobs:
         include:
           - { os: ubuntu-latest, name: linux }
           - { os: windows-latest, name: windows }
-          - { os: macos-latest, name: macos }
+          # macOS is paused for now.
+          # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

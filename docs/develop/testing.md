@@ -24,7 +24,7 @@ The UI tests can render each screen to PNG:
 FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --tests
 ```
 
-CI does this on Linux, Windows and macOS and uploads the images as artifacts. The
+CI does this on Linux and Windows (macOS is paused) and uploads the images as artifacts. The
 pictures in this documentation come from it.
 
 ## Also in CI

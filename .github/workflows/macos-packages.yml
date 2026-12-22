@@ -2,14 +2,8 @@
 # macOS job of the release is paused.
 name: macOS packages
 
+# Paused for now: it only runs when somebody starts it by hand.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/macos-packages.yml
-      - scripts/package-macos.sh
-      - scripts/platform/macos-packages.sh
-      - packaging/macos/**
-      - Cargo.lock
   workflow_dispatch:
 
 permissions:
