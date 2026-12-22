@@ -38,7 +38,8 @@
             ".github",
             "target",
             "dist",
-            "docs"
+            "docs/node_modules",
+            "docs/.vitepress"
           ]
         }
       ],
