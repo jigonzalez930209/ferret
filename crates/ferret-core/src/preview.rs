@@ -2,6 +2,7 @@
 //! Format-specific rendering (Markdown, HTML, highlighted code, PDF, Office, SVG)
 //! belongs to plugins. This module keeps the generic fallbacks: folders, images,
 //! audio/video frames, plain text and a hex dump.
+use crate::i18n::tr;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -115,30 +116,30 @@ pub fn official_preview_plugin(path: &Path) -> Option<&'static str> {
         .unwrap_or("")
         .to_ascii_lowercase();
     Some(match ext.as_str() {
-        "md" | "markdown" | "mdx" => "Markdown Preview",
-        "html" | "htm" | "xhtml" => "HTML Preview",
-        "pdf" => "PDF Preview",
-        "svg" | "svgz" => "SVG & Animated SVG",
-        "docx" | "doc" | "odt" | "fodt" | "rtf" => "Document Preview",
-        "xlsx" | "xlsm" | "xls" | "ods" | "pptx" | "ppt" | "odp" => "Office & Spreadsheets",
-        "csv" | "tsv" | "jsonl" => "CSV & Tables",
-        "epub" => "EPUB Books",
-        "sqlite" | "sqlite3" | "db" => "SQLite Databases",
-        "ipynb" => "Jupyter Notebooks",
-        "apk" | "jar" | "deb" | "rpm" | "whl" | "vsix" => "Package Metadata",
-        "ttf" | "otf" | "woff" | "woff2" => "Font Preview",
-        "torrent" => "Torrent Info",
-        "cbz" | "cbr" => "Comic Books",
-        "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "raf" => "Camera RAW",
-        "parquet" => "Parquet Data",
-        "psd" | "psb" | "xcf" | "kra" | "ora" => "Layered Images",
-        "pem" | "crt" | "cer" | "der" => "Certificates",
+        "md" | "markdown" | "mdx" => tr("Markdown Preview"),
+        "html" | "htm" | "xhtml" => tr("HTML Preview"),
+        "pdf" => tr("PDF Preview"),
+        "svg" | "svgz" => tr("SVG & Animated SVG"),
+        "docx" | "doc" | "odt" | "fodt" | "rtf" => tr("Document Preview"),
+        "xlsx" | "xlsm" | "xls" | "ods" | "pptx" | "ppt" | "odp" => tr("Office & Spreadsheets"),
+        "csv" | "tsv" | "jsonl" => tr("CSV & Tables"),
+        "epub" => tr("EPUB Books"),
+        "sqlite" | "sqlite3" | "db" => tr("SQLite Databases"),
+        "ipynb" => tr("Jupyter Notebooks"),
+        "apk" | "jar" | "deb" | "rpm" | "whl" | "vsix" => tr("Package Metadata"),
+        "ttf" | "otf" | "woff" | "woff2" => tr("Font Preview"),
+        "torrent" => tr("Torrent Info"),
+        "cbz" | "cbr" => tr("Comic Books"),
+        "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "raf" => tr("Camera RAW"),
+        "parquet" => tr("Parquet Data"),
+        "psd" | "psb" | "xcf" | "kra" | "ora" => tr("Layered Images"),
+        "pem" | "crt" | "cer" | "der" => tr("Certificates"),
         "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "go" | "c" | "h" | "cpp" | "cxx" | "cc" | "hpp"
         | "hh" | "java" | "kt" | "kts" | "cs" | "rb" | "php" | "sh" | "bash" | "zsh" | "fish" | "toml" | "yaml"
         | "yml" | "json" | "jsonc" | "xml" | "css" | "scss" | "sass" | "less" | "sql" | "lua" | "zig" | "swift"
         | "dart" | "ex" | "exs" | "hs" | "ml" | "mli" | "r" | "scala" | "vue" | "svelte" | "dockerfile"
         | "makefile" | "cmake" | "ini" | "cfg" | "conf" | "diff" | "patch" | "proto" | "graphql" | "tf" | "nix" => {
-            "Code Syntax Highlighting"
+            tr("Code Syntax Highlighting")
         }
         _ => return None,
     })
@@ -190,7 +191,7 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
         return Ok(Preview::Folder { items, entries });
     }
     if !meta.is_file() {
-        return Err(Error::Invalid("special file cannot be previewed".into()));
+        return Err(Error::Invalid(tr("special file cannot be previewed").into()));
     }
     // An archive previews as the list of what is inside (top level).
     if crate::archive::detect(path).is_some()
@@ -219,7 +220,7 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
     }
     if is_image(path) {
         if meta.len() > IMAGE_FILE_LIMIT {
-            return Err(Error::Invalid("image too large to preview".into()));
+            return Err(Error::Invalid(tr("image too large to preview").into()));
         }
         return thumbnail(path, max_image).map(Preview::Image);
     }
@@ -305,7 +306,7 @@ fn plain_text(text: &str, dark: bool, truncated: bool, line_limit: usize, cancel
         }]);
     }
     Ok(Preview::Text {
-        language: "Plain Text".into(),
+        language: tr("Plain Text").into(),
         lines,
         truncated: more,
     })
@@ -315,10 +316,10 @@ fn plain_text(text: &str, dark: bool, truncated: bool, line_limit: usize, cancel
 pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
     let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
     if !meta.is_file() {
-        return Err(Error::Invalid("special file cannot be decoded".into()));
+        return Err(Error::Invalid(tr("special file cannot be decoded").into()));
     }
     if meta.len() > IMAGE_FILE_LIMIT {
-        return Err(Error::Invalid("image too large to preview".into()));
+        return Err(Error::Invalid(tr("image too large to preview").into()));
     }
     let reader = image::ImageReader::open(path).map_err(|e| Error::io(path, e))?;
     let mut reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;

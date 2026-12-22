@@ -1,5 +1,7 @@
 //! Image quick actions on the selection (rotate, flip, strip metadata, resize,
 //! convert), run as one batch on a worker with a progress card in the bottom-left.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::PathBuf;
 
 use crisol::egui::{self, RichText, Sense, Stroke, pos2, vec2};
@@ -40,11 +42,15 @@ impl App {
         let sources = self.selected_images();
         if sources.is_empty() {
             self.toasts
-                .info("Select one or more images (PNG, JPEG, WebP, BMP, TIFF, GIF)");
+                .info(tr("Select one or more images (PNG, JPEG, WebP, BMP, TIFF, GIF)"));
             return;
         }
         let total = sources.len();
-        let title = format!("{} · {total} image{}", op.label(), if total == 1 { "" } else { "s" });
+        let title = if total == 1 {
+            trf!("{what} · 1 image", what = op.label())
+        } else {
+            trf!("{what} · {total} images", what = op.label(), total = total)
+        };
         let work = sources.clone();
         let job = worker::spawn("images", self.waker.clone(), move |out, cancel| {
             let (mut ok, mut failed, mut written) = (0, Vec::new(), Vec::new());
@@ -78,7 +84,7 @@ impl App {
     /// Asks for the size for Resize… (longest side in pixels).
     pub fn resize_images_prompt(&mut self) {
         if self.selected_images().is_empty() {
-            self.toasts.info("Select one or more images to resize");
+            self.toasts.info(tr("Select one or more images to resize"));
             return;
         }
         self.prompt = Some(Prompt {
@@ -90,7 +96,7 @@ impl App {
 
     pub fn convert_images_prompt(&mut self) {
         if self.selected_images().is_empty() {
-            self.toasts.info("Select one or more images to convert");
+            self.toasts.info(tr("Select one or more images to convert"));
             return;
         }
         self.prompt = Some(Prompt {
@@ -107,7 +113,7 @@ impl App {
                 self.prompt = Some(Prompt {
                     kind: PromptKind::ResizeImages,
                     text: text.to_owned(),
-                    error: Some("Type a size between 16 and 20000 pixels".into()),
+                    error: Some(tr("Type a size between 16 and 20000 pixels").into()),
                 });
             }
         }
@@ -122,7 +128,7 @@ impl App {
             self.prompt = Some(Prompt {
                 kind: PromptKind::ConvertImages,
                 text: text.to_owned(),
-                error: Some(format!("Choose one of: {}", image_ops::WRITABLE.join(", "))),
+                error: Some(trf!("Choose one of: {join}", join = image_ops::WRITABLE.join(", "))),
             });
         }
     }
@@ -146,10 +152,14 @@ impl App {
                 self.thumbs.invalidate(p);
             }
             if failed.is_empty() {
-                self.toasts.success(format!("{} done", job.title));
+                self.toasts.success(trf!("{title} done", title = job.title));
             } else {
-                self.toasts
-                    .warning(format!("{ok} done, {} failed: {}", failed.len(), failed.join("; ")));
+                self.toasts.warning(trf!(
+                    "{ok} done, {n} failed: {join}",
+                    ok = ok,
+                    n = failed.len(),
+                    join = failed.join("; ")
+                ));
             }
         }
         self.preview.clear_cache();
@@ -192,7 +202,7 @@ impl App {
                     ui.painter().text(
                         pos2(rect.left() + 36.0, rect.top() + 31.0),
                         egui::Align2::LEFT_CENTER,
-                        format!("{} of {}", j.done, j.total),
+                        trf!("{done} of {total}", done = j.done, total = j.total),
                         crate::fonts::proportional(ui.ctx(), 11.0),
                         t.text_muted,
                     );
@@ -211,7 +221,7 @@ impl App {
                         egui::Rect::from_center_size(pos2(rect.right() - 16.0, rect.top() + 16.0), vec2(18.0, 18.0));
                     if ui
                         .put(x, egui::Button::new(RichText::new("x").size(11.0)).frame(false))
-                        .on_hover_text("Stop")
+                        .on_hover_text(tr("Stop"))
                         .clicked()
                     {
                         stop = Some(slot);

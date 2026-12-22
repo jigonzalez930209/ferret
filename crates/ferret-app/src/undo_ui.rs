@@ -1,5 +1,7 @@
 //! Undo and redo of file operations (`Ctrl+Z` / `Ctrl+Shift+Z`), the Undo button of the
 //! toasts, the history window, and the files and folders remembered for Recent.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
@@ -31,7 +33,7 @@ impl App {
         if let Some(message) = message {
             let id = self
                 .toasts
-                .add(Toast::new(ToastKind::Success, message).action("Undo").duration(8.0));
+                .add(Toast::new(ToastKind::Success, message).action(tr("Undo")).duration(8.0));
             self.toast_actions.push((id, Command::UndoStep(Box::new(step.clone()))));
         }
         self.journal.record(step);
@@ -64,8 +66,11 @@ impl App {
             &mut self.journal.undo
         };
         let Some(step) = from.pop() else {
-            self.toasts
-                .info(if redo { "Nothing to redo." } else { "Nothing to undo." });
+            self.toasts.info(if redo {
+                tr("Nothing to redo.")
+            } else {
+                tr("Nothing to undo.")
+            });
             return;
         };
         // Renames and labels are instant; the rest can take a while.
@@ -95,8 +100,10 @@ impl App {
         match result {
             Ok(()) => {
                 self.move_labels(&step, redo);
-                self.toasts
-                    .info(format!("{}: {what}", if redo { "Done again" } else { "Undone" }));
+                self.toasts.info(format!(
+                    "{}: {what}",
+                    if redo { tr("Done again") } else { tr("Undone") }
+                ));
                 if redo {
                     if let Step::Trash { at, .. } = &mut step {
                         *at = unix_now() as i64;
@@ -112,7 +119,7 @@ impl App {
                 self.toasts.add(
                     Toast::new(
                         ToastKind::Error,
-                        format!("Cannot {}", if redo { "redo" } else { "undo" }),
+                        if redo { tr("Cannot redo") } else { tr("Cannot undo") },
                     )
                     .description(format!("{what}: {e}"))
                     .duration(8.0),
@@ -152,12 +159,14 @@ impl App {
         let t = theme::current(ctx);
         let mut open = true;
         let (mut undo, mut redo, mut clear) = (false, false, false);
-        Dialog::new("ferret-undo-history", "Undo History", &mut open)
+        Dialog::new("ferret-undo-history", tr("Undo History"), &mut open)
             .width(460.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Operations are undone from the last one back. Nothing is ever overwritten.")
-                        .color(t.text_muted),
+                    RichText::new(tr(
+                        "Operations are undone from the last one back. Nothing is ever overwritten.",
+                    ))
+                    .color(t.text_muted),
                 );
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical()
@@ -165,10 +174,13 @@ impl App {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         for step in &self.journal.redo {
-                            ui.label(RichText::new(format!("{} (undone)", step.describe())).color(t.text_muted));
+                            ui.label(
+                                RichText::new(trf!("{describe} (undone)", describe = step.describe()))
+                                    .color(t.text_muted),
+                            );
                         }
                         if self.journal.undo.is_empty() {
-                            ui.label(RichText::new("Nothing to undo.").color(t.text_muted));
+                            ui.label(RichText::new(tr("Nothing to undo.")).color(t.text_muted));
                         }
                         for step in self.journal.undo.iter().rev() {
                             ui.label(step.describe());
@@ -176,16 +188,16 @@ impl App {
                     });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    undo = Button::new("Undo Last")
+                    undo = Button::new(tr("Undo Last"))
                         .enabled(!self.journal.undo.is_empty())
                         .show(ui)
                         .clicked();
-                    redo = Button::new("Redo")
+                    redo = Button::new(tr("Redo"))
                         .variant(ButtonVariant::Secondary)
                         .enabled(!self.journal.redo.is_empty())
                         .show(ui)
                         .clicked();
-                    clear = Button::new("Clear History")
+                    clear = Button::new(tr("Clear History"))
                         .variant(ButtonVariant::Ghost)
                         .show(ui)
                         .clicked();
@@ -230,7 +242,7 @@ impl App {
         self.history = Default::default();
         self.save_history();
         self.reload_all();
-        self.toasts.info("Forgot the files opened and folders visited");
+        self.toasts.info(tr("Forgot the files opened and folders visited"));
     }
 
     /// Folders visited most, without the one in front and those that are gone.

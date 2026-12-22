@@ -1,4 +1,5 @@
 //! Playing sound and video inside the previewer.
+use ferret_core::i18n::tr;
 use std::path::Path;
 
 use crisol::components::prelude::*;
@@ -86,7 +87,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             let playing = current.as_ref().is_some_and(|p| p.is_playing());
-            toggle = Button::new(if playing { "Pause" } else { "Play" })
+            toggle = Button::new(if playing { tr("Pause") } else { tr("Play") })
                 .size(Size::Sm)
                 .show(ui)
                 .clicked();
@@ -95,7 +96,7 @@ impl App {
             if let Some(length) = p.duration.filter(|d| *d > 0.0) {
                 ui.spacing_mut().slider_width = (ui.available_width() - 200.0).max(60.0);
                 let slider = ui.add(egui::Slider::new(&mut at, 0.0..=length).show_value(false));
-                slider.widget_info(|| egui::WidgetInfo::slider(true, at, "Position"));
+                slider.widget_info(|| egui::WidgetInfo::slider(true, at, tr("Position")));
                 // While dragging only the last place counts: each change restarts the sound.
                 if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
                     problem = p.seek(at).err();
@@ -110,7 +111,7 @@ impl App {
             }
             let level = ui
                 .add(egui::DragValue::new(&mut volume).range(0..=100).suffix(" %"))
-                .on_hover_text("Volume");
+                .on_hover_text(tr("Volume"));
             if !level.dragged() && volume != p.volume() {
                 problem = p.set_volume(volume).err();
             }

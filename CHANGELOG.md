@@ -6,6 +6,19 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- **Ferret in Spanish**: the interface and its guide follow the language of the system, or the one chosen in **Settings › General**. Other languages can be added with one file.
+- **Servers on Windows and macOS**: **Connect to Server** opens shared folders (SMB) and WebDAV with the tools of the system. SFTP and FTP are still for Linux only.
+- **Filled icons**, for the plain file icons in one color.
+
+### Fixed
+
+- The rows of the command palette have a name for screen readers.
+- Changing the zoom many times no longer keeps the file icons of every size in memory.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

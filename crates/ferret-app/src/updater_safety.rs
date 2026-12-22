@@ -1,6 +1,8 @@
 //! What keeps an update from leaving anyone without Ferret: the signature of the
 //! manifest, a trial run of the new program before it replaces the old one, and the way
 //! back when the new one does not start.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -40,7 +42,7 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
 
 /// Checks the signature (hexadecimal) of a manifest.
 pub fn verify_signature(manifest: &str, signature: &str, key: &[u8]) -> Result<(), String> {
-    let bad = || "The update is not signed by the Ferret project, so it was not used.".to_owned();
+    let bad = || tr("The update is not signed by the Ferret project, so it was not used.").to_owned();
     let signature = from_hex(signature).ok_or_else(bad)?;
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
         .verify(manifest.as_bytes(), &signature)
@@ -61,22 +63,28 @@ pub fn probe(program: &Path) -> Result<(), String> {
         Ok(child) => child,
         // Temporary folders where nothing may run: it cannot be tried there.
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(()),
-        Err(e) => return Err(format!("The new version does not run here ({e}). Nothing was changed.")),
+        Err(e) => {
+            return Err(trf!(
+                "The new version does not run here ({e}). Nothing was changed.",
+                e = e
+            ));
+        }
     };
     let start = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
-                return Err(format!(
-                    "The new version does not run here ({status}). Nothing was changed."
+                return Err(trf!(
+                    "The new version does not run here ({status}). Nothing was changed.",
+                    status = status
                 ));
             }
             Ok(None) if start.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(30)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("The new version did not answer. Nothing was changed.".to_owned());
+                return Err(tr("The new version did not answer. Nothing was changed.").to_owned());
             }
         }
     }
@@ -91,10 +99,10 @@ pub fn backup_of(exe: &Path) -> PathBuf {
 pub fn rollback(exe: &Path) -> Result<(), String> {
     let backup = backup_of(exe);
     if !backup.is_file() {
-        return Err("The previous version is no longer here.".to_owned());
+        return Err(tr("The previous version is no longer here.").to_owned());
     }
     let aside = exe.with_extension("new");
-    let explain = |e: std::io::Error| format!("Cannot put the previous version back: {e}");
+    let explain = |e: std::io::Error| trf!("Cannot put the previous version back: {e}", e = e);
     let _ = fs::remove_file(&aside);
     fs::rename(exe, &aside).map_err(explain)?;
     if let Err(e) = fs::rename(&backup, exe) {

@@ -1,10 +1,13 @@
 //! Remote file systems: SFTP, SMB, WebDAV and FTP servers.
 //!
-//! A server is mounted through GVFS (`gio mount`), which gives it a local path under
+//! On Linux a server is mounted through GVFS (`gio mount`), which gives it a local path under
 //! `/run/user/<uid>/gvfs`. Everything else (listing, previews, thumbnails, the copier
 //! with its resume and speed limit) then works on it as on a local folder, reading
 //! only the bytes it needs. SSH keys and the agent are used by GVFS itself; passwords
-//! are passed once on standard input and never stored by Ferret.
+//! are passed once on standard input and never stored by Ferret. Windows and macOS do the
+//! same with their own tools: see `os_servers`.
+use crate::i18n::tr;
+use crate::trf;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -47,11 +50,11 @@ impl Protocol {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sftp => "SFTP (SSH)",
-            Self::Smb => "Windows share (SMB)",
+            Self::Smb => tr("Windows share (SMB)"),
             Self::WebDav => "WebDAV",
-            Self::WebDavs => "WebDAV over HTTPS (Nextcloud, ownCloud)",
+            Self::WebDavs => tr("WebDAV over HTTPS (Nextcloud, ownCloud)"),
             Self::Ftp => "FTP",
-            Self::Ftps => "FTP over TLS",
+            Self::Ftps => tr("FTP over TLS"),
         }
     }
 
@@ -163,7 +166,7 @@ impl Profile {
     }
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
@@ -175,30 +178,78 @@ fn encode(s: &str) -> String {
     out
 }
 
-/// Whether remote mounting works here (GVFS's `gio` is installed).
+/// Whether servers are connected by GVFS, and not by the system itself.
+const GVFS: bool = cfg!(not(any(windows, target_os = "macos")));
+
+/// Whether servers can be connected here (on Linux, GVFS's `gio` is installed).
 pub fn available() -> bool {
-    crate::media::has_tool("gio")
+    !GVFS || crate::media::has_tool("gio")
+}
+
+/// The kinds of server that can be connected here.
+pub fn protocols() -> &'static [Protocol] {
+    if GVFS {
+        &Protocol::ALL
+    } else {
+        &crate::os_servers::PROTOCOLS
+    }
 }
 
 /// Mounts `uri` and returns its local folder. `password` is answered to GVFS's
 /// prompt (empty = keys, agent or anonymous). Gives up after `timeout`.
 pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<PathBuf, String> {
+    if !GVFS {
+        let profile = Profile::parse(uri).ok_or_else(|| tr("That address is not complete.").to_owned())?;
+        return crate::os_servers::mount(&profile, password, timeout);
+    }
     if let Some(path) = local_path(uri) {
         return Ok(path);
     }
-    let mut child = Command::new("gio")
-        .args(["mount", uri])
+    // GVFS asks for whatever it needs (user, domain, password) in order; the user and
+    // domain come from the address, so each prompt is answered with the password.
+    let answer = password.unwrap_or_default();
+    let mut cmd = Command::new("gio");
+    cmd.args(["mount", uri]);
+    let out = run_tool(cmd, &format!("{answer}\n{answer}\n{answer}\n"), timeout)?;
+    if !out.ok && !out.err.contains("already mounted") {
+        return Err(friendly_error(&out.err));
+    }
+    local_path(uri)
+        .ok_or_else(|| tr("Mounted, but the system gave it no local folder (is gvfs-fuse installed?)").to_owned())
+}
+
+/// What a tool of the system answered.
+pub(crate) struct Answer {
+    pub ok: bool,
+    pub text: String,
+    pub err: String,
+}
+
+/// Runs a tool that answers little, with `input` on its standard input.
+pub(crate) fn run_tool(mut cmd: Command, input: &str, timeout: Duration) -> Result<Answer, String> {
+    crate::platform::hide_console(&mut cmd);
+    let name = cmd.get_program().to_string_lossy().into_owned();
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot run gio: {e}"))?;
+        .map_err(|e| trf!("cannot run {name}: {e}", name = name, e = e))?;
     if let Some(mut stdin) = child.stdin.take() {
-        // GVFS asks for whatever it needs (user, domain, password) in order; the user
-        // and domain come from the address, so each prompt is answered with the password.
-        let answer = password.unwrap_or_default();
-        let _ = stdin.write_all(format!("{answer}\n{answer}\n{answer}\n").as_bytes());
+        let _ = stdin.write_all(input.as_bytes());
     }
+    // Read while it runs: one that fills its pipe would wait for ever.
+    let reader = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    };
+    let text = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -206,24 +257,20 @@ pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<Pat
             Ok(None) if started.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
-                    "No answer from the server after {} s. Check the address and your network.",
-                    timeout.as_secs()
+                return Err(trf!(
+                    "No answer from the server after {as_secs} s. Check the address and your network.",
+                    as_secs = timeout.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
         }
     };
-    let mut err = String::new();
-    if let Some(mut stderr) = child.stderr.take() {
-        let _ = stderr.read_to_string(&mut err);
-    }
-    if !status.success() && !err.contains("already mounted") {
-        return Err(friendly_error(&err));
-    }
-    local_path(uri)
-        .ok_or_else(|| "Mounted, but the system gave it no local folder (is gvfs-fuse installed?)".to_owned())
+    Ok(Answer {
+        ok: status.success(),
+        text: text.join().unwrap_or_default(),
+        err: err.join().unwrap_or_default(),
+    })
 }
 
 /// The local folder of a mounted `uri`, if it is mounted.
@@ -248,6 +295,9 @@ pub fn parse_local_path(info: &str) -> Option<PathBuf> {
 }
 
 pub fn unmount(uri: &str) -> Result<(), String> {
+    if !GVFS {
+        return crate::os_servers::unmount(uri);
+    }
     let out = Command::new("gio")
         .args(["mount", "-u", uri])
         .output()
@@ -266,18 +316,21 @@ pub fn friendly_error(err: &str) -> String {
         .lines()
         .map(|l| l.trim().trim_start_matches("gio:").trim())
         .rfind(|l| !l.is_empty())
-        .unwrap_or("The connection failed")
+        .unwrap_or(tr("The connection failed"))
         .to_owned();
     if lower.contains("permission denied") || lower.contains("login") || lower.contains("password") {
-        "The server refused the user name or password.".to_owned()
+        tr("The server refused the user name or password.").to_owned()
     } else if lower.contains("host key") || lower.contains("identity") {
-        format!("The server's identity could not be verified. {line}")
+        trf!("The server's identity could not be verified. {line}", line = line)
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
-        "That server name was not found. Check the address.".to_owned()
+        tr("That server name was not found. Check the address.").to_owned()
     } else if lower.contains("connection refused") {
-        "The server refused the connection. Is the service running on that port?".to_owned()
+        tr("The server refused the connection. Is the service running on that port?").to_owned()
     } else if lower.contains("not supported") {
-        format!("{line}. The GVFS backend for this protocol may not be installed.")
+        trf!(
+            "{line}. The GVFS backend for this protocol may not be installed.",
+            line = line
+        )
     } else {
         line
     }
@@ -343,6 +396,9 @@ pub fn gvfs_root() -> Option<PathBuf> {
 
 /// Servers mounted now (also those mounted by other apps).
 pub fn mounted() -> Vec<Mounted> {
+    if !GVFS {
+        return crate::os_servers::mounted();
+    }
     let Some(root) = gvfs_root() else { return Vec::new() };
     let Ok(read) = std::fs::read_dir(&root) else {
         return Vec::new();
@@ -503,6 +559,10 @@ fn unescape_avahi(s: &str) -> String {
 /// The saved server a folder belongs to, by the name GVFS gives its mount
 /// (`sftp:host=nas,user=ana`, `smb-share:server=nas,share=music`).
 pub fn profile_of<'a>(path: &Path, profiles: &'a [Profile]) -> Option<&'a Profile> {
+    if !GVFS {
+        let server = crate::os_servers::server_of(path)?;
+        return profiles.iter().find(|p| crate::os_servers::is_of(&server, p));
+    }
     let mount = path
         .strip_prefix(gvfs_root()?)
         .ok()?
@@ -541,6 +601,9 @@ fn is_mount_of(mount: &str, p: &Profile) -> bool {
 /// Whether `path` is on a remote mount (slow: listings run with a spinner and a
 /// timeout, and nothing walks it in the background).
 pub fn is_remote(path: &Path) -> bool {
+    if !GVFS {
+        return crate::os_servers::server_of(path).is_some();
+    }
     gvfs_root().is_some_and(|root| path.starts_with(root))
 }
 

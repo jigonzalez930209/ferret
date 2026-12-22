@@ -1,4 +1,5 @@
 //! Expands sources into a flat list of work items.
+use ferret_core::trf;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -66,6 +67,6 @@ pub fn walk(src: &Path, dst: &Path, items: &mut Vec<Item>, errors: &mut Vec<Stri
             size: meta.len(),
         });
     } else {
-        errors.push(format!("{}: special file skipped", src.display()));
+        errors.push(trf!("{path}: special file skipped", path = src.display()));
     }
 }

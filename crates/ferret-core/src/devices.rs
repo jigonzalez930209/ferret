@@ -1,5 +1,7 @@
 //! What a drive is, who is using it and how healthy it is; phones, cameras and cloud
 //! drives that GVFS mounts; and which drives were just plugged in.
+use crate::i18n::tr;
+use crate::trf;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -143,7 +145,7 @@ pub fn holders(mount: &Path) -> Vec<Holder> {
             pid,
             name: std::fs::read_to_string(format!("/proc/{pid}/comm"))
                 .map(|s| s.trim().to_owned())
-                .unwrap_or_else(|_| format!("process {pid}")),
+                .unwrap_or_else(|_| trf!("process {pid}", pid = pid)),
         })
         .collect()
 }
@@ -154,10 +156,10 @@ pub fn describe_holders(holders: &[Holder]) -> String {
     names.dedup();
     match names.as_slice() {
         [] => String::new(),
-        [a] => format!("Used by {a}"),
-        [a, b] => format!("Used by {a} and {b}"),
-        [a, b, c] => format!("Used by {a}, {b} and {c}"),
-        [a, b, rest @ ..] => format!("Used by {a}, {b} and {} more", rest.len()),
+        [a] => trf!("Used by {a}", a = a),
+        [a, b] => trf!("Used by {a} and {b}", a = a, b = b),
+        [a, b, c] => trf!("Used by {a}, {b} and {c}", a = a, b = b, c = c),
+        [a, b, rest @ ..] => trf!("Used by {a}, {b} and {n} more", a = a, b = b, n = rest.len()),
     }
 }
 
@@ -176,9 +178,9 @@ impl Health {
     pub fn summary(&self) -> String {
         let mut parts = vec![
             if self.passed {
-                "Healthy"
+                tr("Healthy")
             } else {
-                "Failing: back it up now"
+                tr("Failing: back it up now")
             }
             .to_owned(),
         ];
@@ -186,10 +188,10 @@ impl Health {
             parts.push(format!("{t} °C"));
         }
         if let Some(h) = self.power_on_hours {
-            parts.push(format!("{} days in use", h / 24));
+            parts.push(trf!("{x} days in use", x = h / 24));
         }
         if let Some(p) = self.percentage_used {
-            parts.push(format!("{p}% worn"));
+            parts.push(trf!("{p}% worn", p = p));
         }
         parts.join(" · ")
     }
@@ -332,7 +334,7 @@ pub fn gvfs_devices() -> Vec<GvfsDevice> {
         .and_then(|root| std::fs::read_dir(root).ok())
         .map(|read| read.flatten().filter_map(|e| parse_gvfs_dir(&e.path())).collect())
         .unwrap_or_default();
-    if crate::remote::available()
+    if crate::media::has_tool("gio")
         && let Some(text) = run_with_timeout(Command::new("gio").args(["mount", "-li"]), Duration::from_secs(3))
     {
         for v in parse_gio_volumes(&text) {

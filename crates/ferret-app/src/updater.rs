@@ -1,4 +1,6 @@
 //! Update checking, download, SHA-256 verification, and cross-platform installation.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::cmp::Ordering;
 use std::fs;
 use std::io::{Read, Write};
@@ -177,22 +179,26 @@ pub fn start_download_with_progress(manifest_url: String, asset: UpdateAsset, wa
 pub(crate) fn friendly_http_error(error: &ureq::Error) -> String {
     match error {
         ureq::Error::Timeout(_) => {
-            "The request timed out. Please check your internet connection and try again.".to_owned()
+            tr("The request timed out. Please check your internet connection and try again.").to_owned()
         }
         ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
-            "Could not connect to the update server. Please check your internet connection and try again.".to_owned()
+            tr("Could not connect to the update server. Please check your internet connection and try again.")
+                .to_owned()
         }
-        ureq::Error::Tls(_) => "Secure connection failed while contacting the update server.".to_owned(),
-        other => format!("Network error: {other}"),
+        ureq::Error::Tls(_) => tr("Secure connection failed while contacting the update server.").to_owned(),
+        other => trf!("Network error: {other}", other = other),
     }
 }
 
 pub(crate) fn friendly_http_status(code: u16) -> String {
     match code {
-        429 => "Too many requests to the update server (HTTP 429). Please try again in a few minutes.".to_owned(),
-        404 => "The update package could not be found on the server (HTTP 404).".to_owned(),
-        500..=599 => format!("The update server is temporarily unavailable (HTTP {code}). Please try again later."),
-        _ => format!("Update server returned HTTP {code}."),
+        429 => tr("Too many requests to the update server (HTTP 429). Please try again in a few minutes.").to_owned(),
+        404 => tr("The update package could not be found on the server (HTTP 404).").to_owned(),
+        500..=599 => trf!(
+            "The update server is temporarily unavailable (HTTP {code}). Please try again later.",
+            code = code
+        ),
+        _ => trf!("Update server returned HTTP {code}.", code = code),
     }
 }
 
@@ -238,9 +244,9 @@ pub fn install_elevation_warning_for(exe: &Path) -> Option<String> {
             let _ = fs::remove_file(&probe);
             None
         }
-        Err(_) => Some(format!(
-            "Administrator privileges are required to update {}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
-            exe.display()
+        Err(_) => Some(trf!(
+            "Administrator privileges are required to update {path}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
+            path = exe.display()
         )),
     }
 }
@@ -282,7 +288,7 @@ pub fn download_asset_with_progress(
     waker: Option<&Waker>,
 ) -> Result<PathBuf, String> {
     if !is_valid_sha256_hex(&asset.sha256) {
-        return Err("The release asset has an invalid SHA-256 digest.".to_owned());
+        return Err(tr("The release asset has an invalid SHA-256 digest.").to_owned());
     }
     if let Some(existing) = cached_asset_path(asset) {
         if let Some(p) = progress {
@@ -312,7 +318,7 @@ pub fn download_asset_with_progress(
     let path = update_cache_path(asset);
     let directory = path
         .parent()
-        .ok_or_else(|| "Could not determine update download folder.".to_owned())?;
+        .ok_or_else(|| tr("Could not determine update download folder.").to_owned())?;
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     static NEXT_PART: AtomicU64 = AtomicU64::new(0);
     let name = sanitized_asset_name(asset);
@@ -341,9 +347,9 @@ pub fn download_asset_with_progress(
                     error.kind(),
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                 ) {
-                    "The download timed out. Please check your internet connection and try again.".to_owned()
+                    tr("The download timed out. Please check your internet connection and try again.").to_owned()
                 } else {
-                    "Could not finish downloading the update. Please check your internet connection and try again."
+                    tr("Could not finish downloading the update. Please check your internet connection and try again.")
                         .to_owned()
                 };
                 return Err(msg);
@@ -352,7 +358,7 @@ pub fn download_asset_with_progress(
         downloaded = downloaded.saturating_add(n as u64);
         if downloaded > MAX_UPDATE_BYTES {
             let _ = fs::remove_file(&tmp);
-            return Err("The update package exceeds the maximum allowed size.".to_owned());
+            return Err(tr("The update package exceeds the maximum allowed size.").to_owned());
         }
         let chunk = &buf[..n];
         if let Err(error) = file.write_all(chunk) {
@@ -384,7 +390,7 @@ pub fn download_asset_with_progress(
     let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if !actual.eq_ignore_ascii_case(asset.sha256.trim()) {
         let _ = fs::remove_file(&tmp);
-        return Err("The downloaded file does not match its SHA-256 checksum.".to_owned());
+        return Err(tr("The downloaded file does not match its SHA-256 checksum.").to_owned());
     }
     fs::rename(&tmp, &path).map_err(|error| {
         let _ = fs::remove_file(&tmp);
@@ -395,9 +401,9 @@ pub fn download_asset_with_progress(
 
 pub fn parse_manifest(text: &str) -> Result<UpdateManifest, String> {
     let manifest: UpdateManifest =
-        serde_json::from_str(text).map_err(|error| format!("Invalid update manifest: {error}"))?;
+        serde_json::from_str(text).map_err(|error| trf!("Invalid update manifest: {error}", error = error))?;
     if manifest.version.trim().is_empty() {
-        return Err("The update manifest has no version.".to_owned());
+        return Err(tr("The update manifest has no version.").to_owned());
     }
     Ok(manifest)
 }
@@ -476,7 +482,7 @@ pub fn validate_url(url: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("Update URLs must use HTTPS.".to_owned())
+        Err(tr("Update URLs must use HTTPS.").to_owned())
     }
 }
 
@@ -545,18 +551,18 @@ pub fn install_update(path: &Path) -> Result<InstallOutcome, String> {
         let status = Command::new("open")
             .arg(path)
             .status()
-            .map_err(|e| format!("Could not open update archive: {e}"))?;
+            .map_err(|e| trf!("Could not open update archive: {e}", e = e))?;
         if !status.success() {
-            return Err(format!("open exited with {status}"));
+            return Err(trf!("open exited with {status}", status = status));
         }
         return Ok(InstallOutcome {
             restart: false,
             restart_exe: None,
-            message: "The update archive was extracted. Move Ferret.app to Applications and reopen it.".to_owned(),
+            message: tr("The update archive was extracted. Move Ferret.app to Applications and reopen it.").to_owned(),
         });
     }
 
-    let exe = current_exe_path().map_err(|e| format!("Cannot locate running executable: {e}"))?;
+    let exe = current_exe_path().map_err(|e| trf!("Cannot locate running executable: {e}", e = e))?;
     let outcome = install_checked(path, &exe, &safety::probe)?;
     if let Some(dir) = ferret_core::settings::config_dir().filter(|_| outcome.restart) {
         safety::note_installed(&dir);
@@ -572,10 +578,12 @@ pub fn install_update_to(path: &Path, exe: &Path) -> Result<InstallOutcome, Stri
 type Check<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
 
 fn install_checked(path: &Path, exe: &Path, check: Check<'_>) -> Result<InstallOutcome, String> {
-    let parent = path.parent().ok_or_else(|| "Invalid update file path.".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| tr("Invalid update file path.").to_owned())?;
     let stage = parent.join(format!("stage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage);
-    fs::create_dir_all(&stage).map_err(|e| format!("Cannot create staging folder: {e}"))?;
+    fs::create_dir_all(&stage).map_err(|e| trf!("Cannot create staging folder: {e}", e = e))?;
 
     let result = if cfg!(target_os = "linux") {
         install_linux_tarball(path, &stage, exe, check)
@@ -584,7 +592,7 @@ fn install_checked(path: &Path, exe: &Path, check: Check<'_>) -> Result<InstallO
     } else if cfg!(target_os = "macos") {
         install_macos_zip_to(path, &stage, exe, check)
     } else {
-        Err("Automatic installation is not supported on this platform.".to_owned())
+        Err(tr("Automatic installation is not supported on this platform.").to_owned())
     };
     let _ = fs::remove_dir_all(&stage);
     result
@@ -597,12 +605,12 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path, check: Check<
         .arg("-C")
         .arg(stage)
         .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf!("Could not run tar: {e}", e = e))?;
     if !status.success() {
-        return Err(format!("tar exited with {status}"));
+        return Err(trf!("tar exited with {status}", status = status));
     }
     let new_bin = find_file_named(stage, "ferret-rs")
-        .ok_or_else(|| "The update archive does not contain bin/ferret-rs.".to_owned())?;
+        .ok_or_else(|| tr("The update archive does not contain bin/ferret-rs.").to_owned())?;
     check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
@@ -614,7 +622,7 @@ fn install_linux_tarball(archive: &Path, stage: &Path, exe: &Path, check: Check<
             Ok(InstallOutcome {
                 restart: true,
                 restart_exe: Some(exe.to_path_buf()),
-                message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+                message: tr("Update installed. Restart Ferret to use the new version.").to_owned(),
             })
         }
         Err(ReplaceError::PermissionDenied) => install_linux_elevated(exe, &new_bin),
@@ -632,12 +640,12 @@ fn install_linux_elevated(exe: &Path, new_bin: &Path) -> Result<InstallOutcome, 
         Ok(status) if status.success() => Ok(InstallOutcome {
             restart: true,
             restart_exe: Some(exe.to_path_buf()),
-            message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+            message: tr("Update installed. Restart Ferret to use the new version.").to_owned(),
         }),
-        Ok(status) if status.code() == Some(126) => Err("Administrator authentication was cancelled.".to_owned()),
-        _ => Err(format!(
-            "Administrator privileges are required to update {}. Install the .deb/.rpm package or run `sudo install -m 0755` from the extracted archive.",
-            exe.display()
+        Ok(status) if status.code() == Some(126) => Err(tr("Administrator authentication was cancelled.").to_owned()),
+        _ => Err(trf!(
+            "Administrator privileges are required to update {path}. Install the .deb/.rpm package or run `sudo install -m 0755` from the extracted archive.",
+            path = exe.display()
         )),
     }
 }
@@ -657,22 +665,22 @@ fn install_windows_zip(archive: &Path, stage: &Path, exe: &Path, check: Check<'_
     cmd.arg("-xf").arg(archive).arg("-C").arg(stage);
     let status = no_window(&mut cmd)
         .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf!("Could not run tar: {e}", e = e))?;
     if !status.success() {
-        return Err(format!("tar exited with {status}"));
+        return Err(trf!("tar exited with {status}", status = status));
     }
     let new_bin = find_file_named(stage, "ferret-rs.exe")
-        .ok_or_else(|| "The update archive does not contain ferret-rs.exe.".to_owned())?;
+        .ok_or_else(|| tr("The update archive does not contain ferret-rs.exe.").to_owned())?;
     check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => Ok(InstallOutcome {
             restart: true,
             restart_exe: Some(exe.to_path_buf()),
-            message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+            message: tr("Update installed. Restart Ferret to use the new version.").to_owned(),
         }),
-        Err(ReplaceError::PermissionDenied) => Err(format!(
-            "Administrator privileges are required to update {}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
-            exe.display()
+        Err(ReplaceError::PermissionDenied) => Err(trf!(
+            "Administrator privileges are required to update {path}. Run Ferret as Administrator or use the .msi / setup.exe installer.",
+            path = exe.display()
         )),
         Err(ReplaceError::Other(msg)) => Err(msg),
     }
@@ -685,12 +693,12 @@ fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path, check: Check<'
         .arg("-d")
         .arg(stage)
         .status()
-        .map_err(|e| format!("Could not run unzip: {e}"))?;
+        .map_err(|e| trf!("Could not run unzip: {e}", e = e))?;
     if !status.success() {
-        return Err(format!("unzip exited with {status}"));
+        return Err(trf!("unzip exited with {status}", status = status));
     }
     let new_bin = find_file_named(stage, "ferret-rs")
-        .ok_or_else(|| "The update archive does not contain ferret-rs.".to_owned())?;
+        .ok_or_else(|| tr("The update archive does not contain ferret-rs.").to_owned())?;
     check(&new_bin)?;
     match replace_running_exe(exe, &new_bin) {
         Ok(()) => {
@@ -702,10 +710,10 @@ fn install_macos_zip_to(archive: &Path, stage: &Path, exe: &Path, check: Check<'
             Ok(InstallOutcome {
                 restart: true,
                 restart_exe: Some(exe.to_path_buf()),
-                message: "Update installed. Restart Ferret to use the new version.".to_owned(),
+                message: tr("Update installed. Restart Ferret to use the new version.").to_owned(),
             })
         }
-        Err(ReplaceError::PermissionDenied) => Err(format!("Permission denied updating {}", exe.display())),
+        Err(ReplaceError::PermissionDenied) => Err(trf!("Permission denied updating {path}", path = exe.display())),
         Err(ReplaceError::Other(msg)) => Err(msg),
     }
 }
@@ -722,7 +730,11 @@ fn replace_running_exe(exe: &Path, new_bin: &Path) -> Result<(), ReplaceError> {
         return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
             ReplaceError::PermissionDenied
         } else {
-            ReplaceError::Other(format!("Cannot move current executable ({}): {e}", exe.display()))
+            ReplaceError::Other(trf!(
+                "Cannot move current executable ({path}): {e}",
+                path = exe.display(),
+                e = e
+            ))
         });
     }
     if let Err(e) = fs::copy(new_bin, exe) {
@@ -730,7 +742,7 @@ fn replace_running_exe(exe: &Path, new_bin: &Path) -> Result<(), ReplaceError> {
         return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
             ReplaceError::PermissionDenied
         } else {
-            ReplaceError::Other(format!("Cannot write updated executable: {e}"))
+            ReplaceError::Other(trf!("Cannot write updated executable: {e}", e = e))
         });
     }
     Ok(())
@@ -768,14 +780,14 @@ pub fn spawn_restart(target: Option<&Path>) -> Result<(), String> {
     let exe = match target {
         Some(path) => path,
         None => {
-            fallback = current_exe_path().map_err(|e| format!("Cannot locate executable: {e}"))?;
+            fallback = current_exe_path().map_err(|e| trf!("Cannot locate executable: {e}", e = e))?;
             &fallback
         }
     };
     Command::new(exe)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Cannot restart Ferret: {e}"))
+        .map_err(|e| trf!("Cannot restart Ferret: {e}", e = e))
 }
 
 #[cfg(test)]

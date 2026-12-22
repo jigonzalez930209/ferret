@@ -1,4 +1,6 @@
 //! Properties and details dialog: metadata, live recursive size, chmod, hashes.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::PathBuf;
 
 use crate::button::Button;
@@ -143,7 +145,7 @@ impl App {
     pub fn ui_details(&mut self, ctx: &egui::Context) {
         let Some(details) = &mut self.details else { return };
         let mut open = true;
-        let title = "Properties and Details";
+        let title = tr("Properties and Details");
         let light = !self.theme.is_dark();
         let icons = &mut self.icons;
         Dialog::new("ferret-details", title, &mut open)
@@ -177,7 +179,7 @@ impl App {
                                 .size(crate::fonts::size(ui.ctx(), 15.0)),
                         );
                         let summary = if props.is_dir {
-                            "Folder".to_owned()
+                            tr("Folder").to_owned()
                         } else {
                             format!("{} · {}", props.mime, format::size(props.size))
                         };
@@ -203,7 +205,7 @@ impl App {
                                     .size(crate::fonts::size(ui.ctx(), 12.0)),
                             );
                         };
-                        key(ui, "Location");
+                        key(ui, tr("Location"));
                         ui.add(
                             egui::Label::new(mono(
                                 props.path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -211,30 +213,30 @@ impl App {
                             .wrap(),
                         );
                         ui.end_row();
-                        key(ui, "Type");
+                        key(ui, tr("Type"));
                         ui.label(mono(props.mime.clone()));
                         ui.end_row();
                         if let Some(target) = &props.link_target {
-                            key(ui, "Link target");
+                            key(ui, tr("Link target"));
                             ui.label(mono(target.display().to_string()));
                             ui.end_row();
                         }
-                        key(ui, "Size");
+                        key(ui, tr("Size"));
                         if props.is_dir {
                             match details.size {
                                 Some(s) => {
-                                    let label = format!(
-                                        "{} ({} bytes){}",
-                                        format::size(s.bytes),
-                                        s.bytes,
-                                        if s.done { "" } else { " …" }
+                                    let label = trf!(
+                                        "{size} ({bytes} bytes){x}",
+                                        size = format::size(s.bytes),
+                                        bytes = s.bytes,
+                                        x = if s.done { "" } else { " …" }
                                     );
                                     ui.label(mono(label));
                                     ui.end_row();
-                                    key(ui, "Contents");
-                                    let mut c = format!("{} files, {} folders", s.files, s.dirs);
+                                    key(ui, tr("Contents"));
+                                    let mut c = trf!("{files} files, {dirs} folders", files = s.files, dirs = s.dirs);
                                     if s.errors > 0 {
-                                        c.push_str(&format!(", {} unreadable", s.errors));
+                                        c.push_str(&trf!(", {errors} unreadable", errors = s.errors));
                                     }
                                     ui.label(mono(c));
                                 }
@@ -243,13 +245,17 @@ impl App {
                                 }
                             }
                         } else {
-                            ui.label(mono(format!("{} ({} bytes)", format::size(props.size), props.size)));
+                            ui.label(mono(trf!(
+                                "{size} ({size2} bytes)",
+                                size = format::size(props.size),
+                                size2 = props.size
+                            )));
                         }
                         ui.end_row();
                         for (k, v) in [
-                            ("Created", props.created),
-                            ("Modified", props.modified),
-                            ("Accessed", props.accessed),
+                            (tr("Created"), props.created),
+                            (tr("Modified"), props.modified),
+                            (tr("Accessed"), props.accessed),
                         ] {
                             key(ui, k);
                             ui.label(mono(v.map(format::absolute).unwrap_or_else(|| "—".into())));
@@ -257,20 +263,20 @@ impl App {
                         }
                         // Windows has no numeric owner ids.
                         if ferret_core::platform::FULL_PERMISSIONS {
-                            key(ui, "Owner");
-                            ui.label(mono(format!("uid {} · gid {}", props.uid, props.gid)));
+                            key(ui, tr("Owner"));
+                            ui.label(mono(trf!("uid {uid} · gid {gid}", uid = props.uid, gid = props.gid)));
                             ui.end_row();
                         }
                     });
                 ui.add_space(8.0);
-                Label::new("Permissions").strong().show(ui);
+                Label::new(tr("Permissions")).strong().show(ui);
                 let before = details.mode;
                 egui::Grid::new("perm-grid")
                     .num_columns(4)
                     .spacing([18.0, 4.0])
                     .show(ui, |ui| {
                         ui.label("");
-                        for h in ["Read", "Write", "Execute"] {
+                        for h in [tr("Read"), tr("Write"), tr("Execute")] {
                             ui.label(
                                 RichText::new(h)
                                     .color(t.text_muted)
@@ -278,7 +284,7 @@ impl App {
                             );
                         }
                         ui.end_row();
-                        for (who, shift) in [("Owner", 6u32), ("Group", 3), ("Others", 0)] {
+                        for (who, shift) in [(tr("Owner"), 6u32), (tr("Group"), 3), (tr("Others"), 0)] {
                             ui.label(who);
                             for bit in [4u32, 2, 1] {
                                 let mask = bit << shift;
@@ -297,7 +303,7 @@ impl App {
                         details.mode
                     )));
                     let dirty = details.mode != props.mode;
-                    if Button::new("Apply")
+                    if Button::new(tr("Apply"))
                         .variant(ButtonVariant::Primary)
                         .enabled(dirty && details.chmod_job.is_none())
                         .show(ui)
@@ -305,7 +311,12 @@ impl App {
                     {
                         details.apply_mode();
                     }
-                    if dirty && Button::new("Reset").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                    if dirty
+                        && Button::new(tr("Reset"))
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                    {
                         details.mode = props.mode;
                     }
                 });
@@ -315,7 +326,7 @@ impl App {
                 }
                 if !props.is_dir {
                     ui.add_space(8.0);
-                    Label::new("Checksums").strong().show(ui);
+                    Label::new(tr("Checksums")).strong().show(ui);
                     for run in &details.hashes {
                         ui.horizontal(|ui| {
                             ui.label(
@@ -330,7 +341,7 @@ impl App {
                                             .wrap()
                                             .sense(egui::Sense::click()),
                                     );
-                                    if r.on_hover_text("Click to copy").clicked() {
+                                    if r.on_hover_text(tr("Click to copy")).clicked() {
                                         ui.ctx().copy_text(hex.clone());
                                     }
                                 }
@@ -351,7 +362,7 @@ impl App {
                     ui.horizontal(|ui| {
                         for algo in [HashAlgo::Sha256, HashAlgo::Blake3] {
                             let busy = details.hashes.iter().any(|h| h.algo == algo && h.job.is_some());
-                            if Button::new(&format!("Compute {}", algo.label()))
+                            if Button::new(&trf!("Compute {what}", what = algo.label()))
                                 .enabled(!busy)
                                 .show(ui)
                                 .clicked()

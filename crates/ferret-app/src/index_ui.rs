@@ -1,4 +1,6 @@
 //! Folders with instant search: which they are and keeping them up to date.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -101,15 +103,15 @@ impl App {
     /// In Settings: the folders, what is left out and the limit.
     pub(crate) fn index_section(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
-        crate::preferences::heading(ui, "Instant search");
-        ui.label("Ferret remembers the names in these folders and answers at once.");
+        crate::preferences::heading(ui, tr("Instant search"));
+        ui.label(tr("Ferret remembers the names in these folders and answers at once."));
         let mut remove = None;
         for folder in &self.settings.indexed_folders {
             ui.horizontal(|ui| {
                 ui.label(folder.display().to_string());
-                let button = ui.small_button("Remove");
+                let button = ui.small_button(tr("Remove"));
                 button.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove {}", folder.display()))
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Remove {path}", path = folder.display()))
                 });
                 if button.clicked() {
                     remove = Some(folder.clone());
@@ -123,13 +125,13 @@ impl App {
             .current_dir()
             .filter(|d| !self.settings.indexed_folders.contains(d))
         {
-            let name = format!("Add {}", dir.display());
+            let name = trf!("Add {path}", path = dir.display());
             if ui.button(name).clicked() {
                 self.set_indexed(&dir, true);
             }
         }
         if self.indexing_now() {
-            ui.label(RichText::new("Reading names…").color(t.text_muted));
+            ui.label(RichText::new(tr("Reading names…")).color(t.text_muted));
         }
         if self.settings.indexed_folders.is_empty() {
             return;
@@ -139,10 +141,12 @@ impl App {
             .data(|d| d.get_temp::<String>(id))
             .unwrap_or_else(|| self.settings.index_exclude.join(", "));
         ui.horizontal(|ui| {
-            ui.label("Do not remember");
+            ui.label(tr("Do not remember"));
             let field = ui
                 .add(crate::fonts::field(&mut text).desired_width(260.0))
-                .on_hover_text("Folder names, separated by commas. They are still searched, only slower.");
+                .on_hover_text(tr(
+                    "Folder names, separated by commas. They are still searched, only slower.",
+                ));
             if field.changed() {
                 self.settings.index_exclude = text
                     .split(',')
@@ -154,10 +158,10 @@ impl App {
         });
         ui.data_mut(|d| d.insert_temp(id, text));
         ui.horizontal(|ui| {
-            ui.label("At most");
+            ui.label(tr("At most"));
             let limit = egui::DragValue::new(&mut self.settings.index_limit_k)
                 .range(10..=10_000)
-                .suffix(" thousand names");
+                .suffix(tr(" thousand names"));
             if ui.add(limit).changed() {
                 self.save_settings();
             }

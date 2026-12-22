@@ -1,5 +1,7 @@
 //! Automation rules: the editor, dry-run preview, log with undo, and the watcher
 //! that runs watching rules when files settle in their folders.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -52,7 +54,7 @@ pub struct AutomationState {
 /// A ready-made rule for the most common wish: a tidy Downloads folder.
 pub fn tidy_downloads() -> Rule {
     Rule {
-        name: "Tidy Downloads by type".into(),
+        name: tr("Tidy Downloads by type").into(),
         enabled: false,
         watch: true,
         ..Rule::default()
@@ -69,7 +71,7 @@ fn run_steps(rule: &str, steps: &[Step], plugins: &[Plugin], cancel: &worker::Ca
                     .run_action(action, std::slice::from_ref(&step.src), Duration::from_secs(60))
                     .err()
                     .map(|e| e.to_string()),
-                None => Some(format!("the plugin {plugin} is not enabled")),
+                None => Some(trf!("the plugin {plugin} is not enabled", plugin = plugin)),
             };
             log.push(LogEntry {
                 time: std::time::SystemTime::now()
@@ -187,9 +189,16 @@ impl App {
                             self.automation.log.drain(..extra);
                             self.save_rules_log();
                             self.toast_result(if failed == 0 {
-                                Ok(format!("Rules handled {}", ferret_core::format::items(n as u64)))
+                                Ok(trf!(
+                                    "Rules handled {items}",
+                                    items = ferret_core::format::items(n as u64)
+                                ))
                             } else {
-                                Err(format!("Rules: {failed} of {n} steps failed (see the log)"))
+                                Err(trf!(
+                                    "Rules: {failed} of {n} steps failed (see the log)",
+                                    failed = failed,
+                                    n = n
+                                ))
                             });
                             self.reload_current();
                         }
@@ -203,7 +212,7 @@ impl App {
                             self.save_rules_log();
                             self.reload_current();
                         }
-                        Err(e) => self.toast_result(Err(format!("Cannot undo: {e}"))),
+                        Err(e) => self.toast_result(Err(trf!("Cannot undo: {e}", e = e))),
                     },
                 }
             }
@@ -228,14 +237,14 @@ impl App {
         crate::floating::show(
             ctx,
             egui::Id::unique("ferret-automation"),
-            "Automation Rules",
+            tr("Automation Rules"),
             &mut open,
             |w| w.default_size([860.0, 560.0]).resizable(true),
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.automation.tab, AutoTab::Rules, "Rules");
+                    ui.selectable_value(&mut self.automation.tab, AutoTab::Rules, tr("Rules"));
                     let n = self.automation.log.iter().filter(|e| !e.undone).count();
-                    ui.selectable_value(&mut self.automation.tab, AutoTab::Log, format!("Log ({n})"));
+                    ui.selectable_value(&mut self.automation.tab, AutoTab::Log, trf!("Log ({n})", n = n));
                 });
                 ui.separator();
                 match self.automation.tab {
@@ -276,7 +285,7 @@ impl App {
                     self.automation.preview = None;
                 }
                 ui.add_space(6.0);
-                if Button::new("New rule")
+                if Button::new(tr("New rule"))
                     .variant(ButtonVariant::Secondary)
                     .show(ui)
                     .clicked()
@@ -293,7 +302,7 @@ impl App {
                     save = true;
                 }
                 if !self.settings.rules.iter().any(|r| r.name == tidy_downloads().name)
-                    && Button::new("Add \"Tidy Downloads\"")
+                    && Button::new(tr("Add \"Tidy Downloads\""))
                         .variant(ButtonVariant::Ghost)
                         .show(ui)
                         .clicked()
@@ -308,10 +317,10 @@ impl App {
             ui.vertical(|ui| {
                 let Some(i) = self.automation.selected.filter(|i| *i < self.settings.rules.len()) else {
                     ui.label(
-                        RichText::new(
+                        RichText::new(tr(
                             "Rules act on files that appear in a folder: for example, sort Downloads into \
                              Pictures, Documents and Videos, or extract archives as they arrive.",
-                        )
+                        ))
                         .color(t.text_muted),
                     );
                     return;
@@ -352,10 +361,10 @@ impl App {
                 .num_columns(2)
                 .spacing([10.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label("Name");
+                    ui.label(tr("Name"));
                     changed |= ui.text_edit_singleline(&mut rule.name).changed();
                     ui.end_row();
-                    ui.label("Folder");
+                    ui.label(tr("Folder"));
                     ui.horizontal(|ui| {
                         let mut text = rule.folder.display().to_string();
                         if ui.add(crate::fonts::field(&mut text).desired_width(300.0)).changed() {
@@ -363,7 +372,7 @@ impl App {
                             changed = true;
                         }
                         if let Some(dir) = &current_dir
-                            && Button::new("Use current folder")
+                            && Button::new(tr("Use current folder"))
                                 .variant(ButtonVariant::Ghost)
                                 .show(ui)
                                 .clicked()
@@ -373,25 +382,29 @@ impl App {
                         }
                     });
                     ui.end_row();
-                    ui.label("When");
+                    ui.label(tr("When"));
                     ui.vertical(|ui| {
-                        changed |= ui.checkbox(&mut rule.enabled, "Rule is on").changed();
+                        changed |= ui.checkbox(&mut rule.enabled, tr("Rule is on")).changed();
                         changed |= ui
-                            .checkbox(&mut rule.watch, "Run by itself when new files arrive")
-                            .on_hover_text("Files are handled once they have not changed for a few seconds")
+                            .checkbox(&mut rule.watch, tr("Run by itself when new files arrive"))
+                            .on_hover_text(tr("Files are handled once they have not changed for a few seconds"))
                             .changed();
                     });
                     ui.end_row();
-                    ui.label("If");
+                    ui.label(tr("If"));
                     ui.vertical(|ui| {
                         if rule.conditions.is_empty() {
-                            ui.label(RichText::new("Every file").color(t.text_muted));
+                            ui.label(RichText::new(tr("Every file")).color(t.text_muted));
                         }
                         let mut remove = None;
                         for (ci, c) in rule.conditions.iter_mut().enumerate() {
                             ui.horizontal(|ui| {
                                 changed |= condition_editor(ui, ci, c);
-                                if Button::new("Remove").variant(ButtonVariant::Ghost).show(ui).clicked() {
+                                if Button::new(tr("Remove"))
+                                    .variant(ButtonVariant::Ghost)
+                                    .show(ui)
+                                    .clicked()
+                                {
                                     remove = Some(ci);
                                 }
                             });
@@ -400,7 +413,7 @@ impl App {
                             rule.conditions.remove(ci);
                             changed = true;
                         }
-                        if Button::new("Add condition")
+                        if Button::new(tr("Add condition"))
                             .variant(ButtonVariant::Ghost)
                             .show(ui)
                             .clicked()
@@ -410,15 +423,15 @@ impl App {
                         }
                     });
                     ui.end_row();
-                    ui.label("Then");
+                    ui.label(tr("Then"));
                     ui.vertical(|ui| changed |= action_editor(ui, &mut rule.action, &rule.folder, &plugins));
                     ui.end_row();
                 });
             ui.add_space(4.0);
-            let summary = format!(
-                "When a file {} in {}, {}.",
-                if rule.conditions.is_empty() {
-                    "arrives".to_owned()
+            let summary = trf!(
+                "When a file {x} in {path}, {describe}.",
+                x = if rule.conditions.is_empty() {
+                    tr("arrives").to_owned()
                 } else {
                     rule.conditions
                         .iter()
@@ -426,13 +439,13 @@ impl App {
                         .collect::<Vec<_>>()
                         .join(" and ")
                 },
-                rule.folder.display(),
-                rule.action.describe()
+                path = rule.folder.display(),
+                describe = rule.action.describe()
             );
             ui.label(RichText::new(summary).color(t.text_muted).italics());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if Button::new("Preview")
+                if Button::new(tr("Preview"))
                     .variant(ButtonVariant::Secondary)
                     .enabled(!busy)
                     .show(ui)
@@ -440,7 +453,7 @@ impl App {
                 {
                     preview = true;
                 }
-                if Button::new("Run now")
+                if Button::new(tr("Run now"))
                     .variant(ButtonVariant::Primary)
                     .enabled(!busy)
                     .show(ui)
@@ -448,7 +461,7 @@ impl App {
                 {
                     run = true;
                 }
-                if Button::new("Delete rule")
+                if Button::new(tr("Delete rule"))
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
                     .clicked()
@@ -474,12 +487,12 @@ impl App {
         {
             ui.add_space(6.0);
             if steps.is_empty() {
-                ui.label(RichText::new("Nothing to do right now: no file matches.").color(t.text_muted));
+                ui.label(RichText::new(tr("Nothing to do right now: no file matches.")).color(t.text_muted));
             } else {
                 ui.label(
-                    RichText::new(format!(
-                        "Would handle {}:",
-                        ferret_core::format::items(steps.len() as u64)
+                    RichText::new(trf!(
+                        "Would handle {x}:",
+                        x = ferret_core::format::items(steps.len() as u64)
                     ))
                     .strong(),
                 );
@@ -511,7 +524,7 @@ impl App {
     fn ui_rules_log(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
         if self.automation.log.is_empty() {
-            ui.label(RichText::new("Nothing has run yet.").color(t.text_muted));
+            ui.label(RichText::new(tr("Nothing has run yet.")).color(t.text_muted));
             return;
         }
         let busy = self.automation.job.is_some();
@@ -540,9 +553,9 @@ impl App {
                     if e.undone {
                         text = text.strikethrough();
                     }
-                    ui.label(text).on_hover_text(format!("Rule: {}", e.rule));
+                    ui.label(text).on_hover_text(trf!("Rule: {rule}", rule = e.rule));
                     if e.can_undo()
-                        && Button::new("Undo")
+                        && Button::new(tr("Undo"))
                             .variant(ButtonVariant::Ghost)
                             .enabled(!busy)
                             .show(ui)
@@ -553,7 +566,7 @@ impl App {
                     if !e.undone
                         && let Some(d) = &e.dest
                         && d.exists()
-                        && Button::new("Show").variant(ButtonVariant::Ghost).show(ui).clicked()
+                        && Button::new(tr("Show")).variant(ButtonVariant::Ghost).show(ui).clicked()
                     {
                         reveal = Some(d.clone());
                     }
@@ -574,12 +587,12 @@ impl App {
 fn condition_editor(ui: &mut egui::Ui, index: usize, c: &mut Condition) -> bool {
     let mut changed = false;
     let kinds = [
-        "File type is",
-        "Name contains",
-        "Kind is",
-        "Larger than (MB)",
-        "Smaller than (MB)",
-        "Older than (days)",
+        tr("File type is"),
+        tr("Name contains"),
+        tr("Kind is"),
+        tr("Larger than (MB)"),
+        tr("Smaller than (MB)"),
+        tr("Older than (days)"),
     ];
     let current = match c {
         Condition::Extension(_) => 0,
@@ -659,14 +672,14 @@ fn action_editor(
 ) -> bool {
     let mut changed = false;
     let mut kinds = vec![
-        "Sort into folders by type",
-        "Move to",
-        "Copy to",
-        "Extract archives",
-        "Move to the trash",
+        tr("Sort into folders by type"),
+        tr("Move to"),
+        tr("Copy to"),
+        tr("Extract archives"),
+        tr("Move to the trash"),
     ];
     if !plugins.is_empty() {
-        kinds.push("Run a plugin action");
+        kinds.push(tr("Run a plugin action"));
     }
     let current = match action {
         RuleAction::OrganizeByType => 0,
@@ -679,7 +692,7 @@ fn action_editor(
     let mut pick = current;
     egui::ComboBox::from_id_salt("rule-action")
         .width(220.0)
-        .selected_text(kinds.get(current).copied().unwrap_or("Run a plugin action"))
+        .selected_text(kinds.get(current).copied().unwrap_or(tr("Run a plugin action")))
         .show_ui(ui, |ui| {
             for (k, label) in kinds.iter().enumerate() {
                 ui.selectable_value(&mut pick, k, *label);
@@ -729,7 +742,7 @@ fn action_editor(
                 });
         }
         RuleAction::Trash => {
-            ui.label(RichText::new("Files go to the trash, so they can be restored.").size(11.5));
+            ui.label(RichText::new(tr("Files go to the trash, so they can be restored.")).size(11.5));
         }
         _ => {}
     }

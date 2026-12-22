@@ -1,6 +1,7 @@
 //! Letters typed on the file list: jump to a name, start a filter, two-key shortcuts
 //! (`g h`) or the movements of Vim, as the user prefers.
 use crisol::egui;
+use ferret_core::i18n::tr;
 use ferret_core::settings::{Typing, ViewMode};
 
 use crate::app::App;
@@ -14,21 +15,21 @@ const PAUSE: f64 = 1.0;
 pub fn chords() -> Vec<(&'static str, &'static str, Command)> {
     let go = |dir: Option<std::path::PathBuf>| dir.map(|d| Command::Go(Location::Dir(d)));
     let mut all = vec![
-        ("gh", "Go to Home", Command::Home),
-        ("gp", "Go to My PC", Command::Go(Location::MyPc)),
-        ("gr", "Go to Recent", Command::Go(Location::Recent)),
-        ("gs", "Go to Starred", Command::Go(Location::Starred)),
-        ("gu", "Go to the parent folder", Command::Up),
-        ("vl", "View as list", Command::SetView(ViewMode::List)),
-        ("vg", "View as grid", Command::SetView(ViewMode::Grid)),
-        ("vc", "View as columns", Command::SetView(ViewMode::Columns)),
-        ("nf", "New folder", Command::NewFolder),
-        ("nt", "New tab", Command::NewTab),
+        ("gh", tr("Go to Home"), Command::Home),
+        ("gp", tr("Go to My PC"), Command::Go(Location::MyPc)),
+        ("gr", tr("Go to Recent"), Command::Go(Location::Recent)),
+        ("gs", tr("Go to Starred"), Command::Go(Location::Starred)),
+        ("gu", tr("Go to the parent folder"), Command::Up),
+        ("vl", tr("View as list"), Command::SetView(ViewMode::List)),
+        ("vg", tr("View as grid"), Command::SetView(ViewMode::Grid)),
+        ("vc", tr("View as columns"), Command::SetView(ViewMode::Columns)),
+        ("nf", tr("New folder"), Command::NewFolder),
+        ("nt", tr("New tab"), Command::NewTab),
     ];
     for (keys, name, dir) in [
-        ("gd", "Go to Downloads", dirs::download_dir()),
-        ("go", "Go to Documents", dirs::document_dir()),
-        ("gt", "Go to the trash", ferret_core::places::trash_dir()),
+        ("gd", tr("Go to Downloads"), dirs::download_dir()),
+        ("go", tr("Go to Documents"), dirs::document_dir()),
+        ("gt", tr("Go to the trash"), ferret_core::places::trash_dir()),
     ] {
         all.extend(go(dir).map(|c| (keys, name, c)));
     }
@@ -38,9 +39,9 @@ pub fn chords() -> Vec<(&'static str, &'static str, Command)> {
 /// Added to [`chords`] with the Vim keys.
 fn vim_chords() -> Vec<(&'static str, &'static str, Command)> {
     vec![
-        ("yy", "Copy", Command::Copy),
-        ("dd", "Cut", Command::Cut),
-        ("pp", "Paste", Command::Paste),
+        ("yy", tr("Copy"), Command::Copy),
+        ("dd", tr("Cut"), Command::Cut),
+        ("pp", tr("Paste"), Command::Paste),
     ]
 }
 
@@ -49,11 +50,11 @@ pub fn sheet(vim: bool) -> Vec<(String, &'static str)> {
     let mut all: Vec<(String, &'static str)> = Vec::new();
     if vim {
         for (keys, name) in [
-            ("h / l", "Parent folder / open"),
-            ("j / k", "Down / up"),
-            ("gg / G", "First / last"),
-            ("/", "Search"),
-            ("u", "Undo"),
+            ("h / l", tr("Parent folder / open")),
+            ("j / k", tr("Down / up")),
+            ("gg / G", tr("First / last")),
+            ("/", tr("Search")),
+            ("u", tr("Undo")),
         ] {
             all.push((keys.to_owned(), name));
         }

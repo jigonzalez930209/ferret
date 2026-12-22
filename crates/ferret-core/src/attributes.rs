@@ -1,4 +1,5 @@
 //! Permissions, owner and dates of many files at once.
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -59,7 +60,7 @@ pub fn apply(paths: &[PathBuf], change: &Change, out: &Emitter<Msg>, cancel: &Ca
             break;
         }
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            errors.push((path, "it is not there any more".into()));
+            errors.push((path, tr("it is not there any more").into()));
             continue;
         };
         if meta.is_symlink() {

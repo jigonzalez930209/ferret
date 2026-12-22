@@ -2,6 +2,8 @@
 //!
 //! `ffplay` plays the sound without a window and `ffmpeg` sends the pictures, both from
 //! the same second. Pausing stops both; going on starts them again where they were.
+use crate::i18n::tr;
+use crate::trf;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,10 +20,10 @@ const MAX_SIDE: u32 = 960;
 /// Whether this file can be played here, and what is missing if not.
 pub fn can_play(path: &Path) -> Result<(), &'static str> {
     if !(media::is_audio(path) || media::is_video(path)) {
-        return Err("not a sound or a video");
+        return Err(tr("not a sound or a video"));
     }
     if !has_tool("ffplay") || !has_tool("ffmpeg") {
-        return Err("Install FFmpeg to play sound and video here");
+        return Err(tr("Install FFmpeg to play sound and video here"));
     }
     Ok(())
 }
@@ -128,7 +130,7 @@ impl Player {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         crate::platform::hide_console(&mut cmd);
-        let sound = cmd.spawn().map_err(|e| format!("Cannot play: {e}"))?;
+        let sound = cmd.spawn().map_err(|e| trf!("Cannot play: {e}", e = e))?;
         // From here on, `Running` stops what was started if something fails.
         let mut running = Running {
             since: Instant::now(),
@@ -152,8 +154,8 @@ impl Player {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         crate::platform::hide_console(&mut cmd);
-        let mut child = cmd.spawn().map_err(|e| format!("Cannot play: {e}"))?;
-        let mut out = child.stdout.take().ok_or("Cannot play")?;
+        let mut child = cmd.spawn().map_err(|e| trf!("Cannot play: {e}", e = e))?;
+        let mut out = child.stdout.take().ok_or(tr("Cannot play"))?;
         let (tx, rx) = bounded(2);
         let waker = self.waker.clone();
         std::thread::spawn(move || {

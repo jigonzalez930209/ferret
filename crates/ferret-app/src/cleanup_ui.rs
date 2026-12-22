@@ -1,6 +1,8 @@
 //! The Clean Up window: duplicate files, similar pictures, build outputs and caches,
 //! empty folders and broken links, and the trash. Everything removed goes to the
 //! trash first, with a summary of the space won back.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -236,10 +238,10 @@ impl App {
             let bytes = cleanup::bytes_of(&paths, cancel);
             let r = ferret_core::ops::trash(&paths)
                 .map(|()| {
-                    format!(
-                        "Moved {} ({}) to the trash",
-                        format::items(paths.len() as u64),
-                        format::size(bytes)
+                    trf!(
+                        "Moved {x} ({size}) to the trash",
+                        x = format::items(paths.len() as u64),
+                        size = format::size(bytes)
                     )
                 })
                 .map_err(|e| e.to_string());
@@ -279,9 +281,18 @@ impl App {
                     }
                 }
                 let r = if failed.is_empty() {
-                    Ok(format!("Linked {ok} duplicates, {} won back", format::size(freed)))
+                    Ok(trf!(
+                        "Linked {ok} duplicates, {size} won back",
+                        ok = ok,
+                        size = format::size(freed)
+                    ))
                 } else {
-                    Err(format!("{ok} linked, {} failed: {}", failed.len(), failed.join("; ")))
+                    Err(trf!(
+                        "{ok} linked, {n} failed: {join}",
+                        ok = ok,
+                        n = failed.len(),
+                        join = failed.join("; ")
+                    ))
                 };
                 out.send(CleanMsg::Done(r));
             });
@@ -353,8 +364,9 @@ impl App {
             self.settings.last_cleanup = now;
             self.save_settings();
         } else if now.saturating_sub(self.settings.last_cleanup) > days * 86_400 {
-            self.toasts.info(format!(
-                "It has been over {days} days since the last cleanup. Open \"Clean Up\" from the File menu."
+            self.toasts.info(trf!(
+                "It has been over {days} days since the last cleanup. Open \"Clean Up\" from the File menu.",
+                days = days
             ));
             self.settings.last_cleanup = now;
             self.save_settings();
@@ -370,22 +382,22 @@ impl App {
         crate::floating::show(
             ctx,
             egui::Id::unique("ferret-cleanup"),
-            "Clean Up",
+            tr("Clean Up"),
             &mut open,
             |w| w.default_size([820.0, 560.0]).resizable(true),
             |ui| {
                 let t = theme::current(ui.ctx());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("In").color(t.text_muted));
+                    ui.label(RichText::new(tr("In")).color(t.text_muted));
                     ui.label(RichText::new(self.cleanup.root.display().to_string()).strong());
                 });
                 ui.horizontal(|ui| {
                     let tabs = [
-                        (CleanupTab::Duplicates, "Duplicates"),
-                        (CleanupTab::Similar, "Similar pictures"),
-                        (CleanupTab::Suggestions, "Build files & caches"),
-                        (CleanupTab::Leftovers, "Empty & broken"),
-                        (CleanupTab::Trash, "Trash"),
+                        (CleanupTab::Duplicates, tr("Duplicates")),
+                        (CleanupTab::Similar, tr("Similar pictures")),
+                        (CleanupTab::Suggestions, tr("Build files & caches")),
+                        (CleanupTab::Leftovers, tr("Empty & broken")),
+                        (CleanupTab::Trash, tr("Trash")),
                     ];
                     for (tab, label) in tabs {
                         if ui.selectable_value(&mut self.cleanup.tab, tab, label).clicked() && tab == CleanupTab::Trash
@@ -400,12 +412,16 @@ impl App {
                         ui.spinner();
                         let text = match self.cleanup.stage {
                             Some(Stage::Hashing(done, total)) => {
-                                format!("Comparing contents… {} of {}", format::size(done), format::size(total))
+                                trf!(
+                                    "Comparing contents… {size} of {size2}",
+                                    size = format::size(done),
+                                    size2 = format::size(total)
+                                )
                             }
-                            _ => "Working…".to_owned(),
+                            _ => tr("Working…").to_owned(),
                         };
                         ui.label(text);
-                        if Button::new("Stop")
+                        if Button::new(tr("Stop"))
                             .size(Size::Sm)
                             .variant(ButtonVariant::Ghost)
                             .show(ui)
@@ -450,16 +466,16 @@ impl App {
     fn dupes_tab(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
         ui.horizontal(|ui| {
-            ui.label("Files of at least");
+            ui.label(tr("Files of at least"));
             ui.add(
                 egui::DragValue::new(&mut self.cleanup.min_kb)
                     .range(1..=10_000_000)
                     .suffix(" KB"),
             );
             if Button::new(if self.cleanup.groups.is_some() {
-                "Search again"
+                tr("Search again")
             } else {
-                "Find duplicates"
+                tr("Find duplicates")
             })
             .size(Size::Sm)
             .variant(ButtonVariant::Primary)
@@ -471,31 +487,33 @@ impl App {
         });
         let Some(groups) = self.cleanup.groups.clone() else {
             ui.label(
-                RichText::new("Compares sizes, then the start and end of files, then their whole content (BLAKE3).")
-                    .color(t.text_muted),
+                RichText::new(tr(
+                    "Compares sizes, then the start and end of files, then their whole content (BLAKE3).",
+                ))
+                .color(t.text_muted),
             );
             return;
         };
         if groups.is_empty() {
-            ui.label("No duplicate files found.");
+            ui.label(tr("No duplicate files found."));
             return;
         }
         let waste: u64 = groups.iter().map(Group::reclaimable).sum();
         ui.label(
-            RichText::new(format!(
-                "{} groups · {} can be won back",
-                groups.len(),
-                format::size(waste)
+            RichText::new(trf!(
+                "{n} groups · {size} can be won back",
+                n = groups.len(),
+                size = format::size(waste)
             ))
             .strong(),
         );
         ui.horizontal(|ui| {
             let before = (self.cleanup.rule, self.cleanup.keep_folder.clone());
-            ui.label("Keep:");
-            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Newest, "Newest");
-            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Oldest, "Oldest");
-            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::ShortestPath, "Shortest path");
-            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::InFolder, "In folder:");
+            ui.label(tr("Keep:"));
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Newest, tr("Newest"));
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Oldest, tr("Oldest"));
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::ShortestPath, tr("Shortest path"));
+            ui.selectable_value(&mut self.cleanup.rule, RuleChoice::InFolder, tr("In folder:"));
             if self.cleanup.rule == RuleChoice::InFolder {
                 ui.add(
                     crate::fonts::field(&mut self.cleanup.keep_folder)
@@ -508,13 +526,17 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("The other copies:");
-            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Trash, "Move to trash");
-            ui.selectable_value(&mut self.cleanup.resolve, Resolve::HardLink, "Replace with hard links");
-            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Reflink, "Replace with clones");
+            ui.label(tr("The other copies:"));
+            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Trash, tr("Move to trash"));
+            ui.selectable_value(
+                &mut self.cleanup.resolve,
+                Resolve::HardLink,
+                tr("Replace with hard links"),
+            );
+            ui.selectable_value(&mut self.cleanup.resolve, Resolve::Reflink, tr("Replace with clones"));
             let label = match self.cleanup.resolve {
-                Resolve::Trash => "Clean up duplicates",
-                _ => "Replace duplicates",
+                Resolve::Trash => tr("Clean up duplicates"),
+                _ => tr("Replace duplicates"),
             };
             if Button::new(label)
                 .size(Size::Sm)
@@ -535,13 +557,17 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
-                        RichText::new(format!("{} × {} copies", format::size(g.size), g.files.len()))
-                            .color(t.text_muted),
+                        RichText::new(trf!(
+                            "{size} × {n} copies",
+                            size = format::size(g.size),
+                            n = g.files.len()
+                        ))
+                        .color(t.text_muted),
                     );
                     for (fi, f) in g.files.iter().enumerate() {
                         ui.horizontal(|ui| {
                             let kept = self.cleanup.keep.get(gi) == Some(&fi);
-                            if ui.radio(kept, "").on_hover_text("Keep this copy").clicked()
+                            if ui.radio(kept, "").on_hover_text(tr("Keep this copy")).clicked()
                                 && let Some(k) = self.cleanup.keep.get_mut(gi)
                             {
                                 *k = fi;
@@ -549,11 +575,11 @@ impl App {
                             let color = if kept { t.success } else { t.text };
                             let mut name = f.path.display().to_string();
                             if !f.links.is_empty() {
-                                name.push_str(&format!("  (+{} hard links)", f.links.len()));
+                                name.push_str(&trf!("  (+{n} hard links)", n = f.links.len()));
                             }
                             ui.label(RichText::new(name).color(color));
                             ui.label(RichText::new(when(f.modified as i64)).color(t.text_muted));
-                            if IconButton::new("folder-open", "Show in folder")
+                            if IconButton::new("folder-open", tr("Show in folder"))
                                 .size(IconButtonSize::Small)
                                 .show(ui, &mut self.icons)
                                 .clicked()
@@ -572,7 +598,7 @@ impl App {
 
     fn similar_tab(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
-        if Button::new("Find similar pictures")
+        if Button::new(tr("Find similar pictures"))
             .size(Size::Sm)
             .variant(ButtonVariant::Primary)
             .show(ui)
@@ -582,13 +608,15 @@ impl App {
         }
         let Some(groups) = self.cleanup.similar.clone() else {
             ui.label(
-                RichText::new("Finds pictures that look alike (resized, re-saved or lightly edited copies).")
-                    .color(t.text_muted),
+                RichText::new(tr(
+                    "Finds pictures that look alike (resized, re-saved or lightly edited copies).",
+                ))
+                .color(t.text_muted),
             );
             return;
         };
         if groups.is_empty() {
-            ui.label("No similar pictures found.");
+            ui.label(tr("No similar pictures found."));
         }
         let mut show = None;
         let mut trash = None;
@@ -618,14 +646,14 @@ impl App {
                                     .on_hover_text(p.display().to_string());
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 2.0;
-                                    if IconButton::new("folder-open", "Show in folder")
+                                    if IconButton::new("folder-open", tr("Show in folder"))
                                         .size(IconButtonSize::Small)
                                         .show(ui, &mut self.icons)
                                         .clicked()
                                     {
                                         show = Some(p.clone());
                                     }
-                                    if IconButton::new("trash-2", "Move to trash")
+                                    if IconButton::new("trash-2", tr("Move to trash"))
                                         .size(IconButtonSize::Small)
                                         .color(t.danger)
                                         .show(ui, &mut self.icons)
@@ -658,9 +686,9 @@ impl App {
         let t = theme::current(ui.ctx());
         ui.horizontal(|ui| {
             Switch::new(&mut self.cleanup.home_caches)
-                .label("Include package caches in the home folder")
+                .label(tr("Include package caches in the home folder"))
                 .show(ui);
-            if Button::new("Find")
+            if Button::new(tr("Find"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Primary)
                 .show(ui)
@@ -671,16 +699,16 @@ impl App {
         });
         let Some(list) = self.cleanup.suggestions.clone() else {
             ui.label(
-                RichText::new(
+                RichText::new(tr(
                     "Looks for build outputs (target/, node_modules/, __pycache__…) and download caches that \
                      are rebuilt or downloaded again when needed.",
-                )
+                ))
                 .color(t.text_muted),
             );
             return;
         };
         if list.is_empty() {
-            ui.label("Nothing to clean here.");
+            ui.label(tr("Nothing to clean here."));
             return;
         }
         let picked: u64 = list
@@ -703,12 +731,12 @@ impl App {
                         }
                     }
                     ui.label(RichText::new(format::size(s.bytes)).strong());
-                    ui.label(RichText::new(s.what).color(t.text_muted));
+                    ui.label(RichText::new(tr(s.what)).color(t.text_muted));
                     ui.end_row();
                 }
             });
         ui.add_space(6.0);
-        if Button::new(&format!("Move {} to the trash", format::size(picked)))
+        if Button::new(&trf!("Move {size} to the trash", size = format::size(picked)))
             .variant(ButtonVariant::Primary)
             .show(ui)
             .clicked()
@@ -717,15 +745,17 @@ impl App {
             self.trash_with_summary(paths);
         }
         ui.label(
-            RichText::new("The space comes back when the trash is emptied (see the Trash tab).")
-                .color(t.text_muted)
-                .size(crate::fonts::size(ui.ctx(), 11.5)),
+            RichText::new(tr(
+                "The space comes back when the trash is emptied (see the Trash tab).",
+            ))
+            .color(t.text_muted)
+            .size(crate::fonts::size(ui.ctx(), 11.5)),
         );
     }
 
     fn leftovers_tab(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
-        if Button::new("Find empty folders and broken links")
+        if Button::new(tr("Find empty folders and broken links"))
             .size(Size::Sm)
             .variant(ButtonVariant::Primary)
             .show(ui)
@@ -737,12 +767,12 @@ impl App {
             return;
         };
         if left.empty_dirs.is_empty() && left.broken_links.is_empty() {
-            ui.label("No empty folders or broken links.");
+            ui.label(tr("No empty folders or broken links."));
             return;
         }
         for (title, list) in [
-            ("Empty folders", &left.empty_dirs),
-            ("Broken links", &left.broken_links),
+            (tr("Empty folders"), &left.empty_dirs),
+            (tr("Broken links"), &left.broken_links),
         ] {
             if list.is_empty() {
                 continue;
@@ -750,7 +780,7 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{title} ({})", list.len())).strong());
-                if Button::new("Move all to the trash")
+                if Button::new(tr("Move all to the trash"))
                     .size(Size::Sm)
                     .variant(ButtonVariant::Ghost)
                     .show(ui)
@@ -768,12 +798,12 @@ impl App {
     fn trash_tab(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
         if !cleanup::TRASH_MANAGEMENT {
-            ui.label("Listing and restoring the trash is not available on this system.");
+            ui.label(tr("Listing and restoring the trash is not available on this system."));
             return;
         }
         let items = match &self.cleanup.trash {
             None => {
-                ui.label("Loading…");
+                ui.label(tr("Loading…"));
                 return;
             }
             Some(Err(e)) => {
@@ -784,15 +814,15 @@ impl App {
         };
         let old = cleanup::older_than(&items, self.cleanup.trash_days, now_secs());
         ui.horizontal(|ui| {
-            ui.label(format!("{} in the trash.", format::items(items.len() as u64)));
-            ui.label("Empty items deleted over");
+            ui.label(trf!("{x} in the trash.", x = format::items(items.len() as u64)));
+            ui.label(tr("Empty items deleted over"));
             ui.add(
                 egui::DragValue::new(&mut self.cleanup.trash_days)
                     .range(0..=3650)
-                    .suffix(" days"),
+                    .suffix(tr(" days")),
             );
             ui.label("ago:");
-            if Button::new(&format!("Delete {} for good", format::items(old.len() as u64)))
+            if Button::new(&trf!("Delete {x} for good", x = format::items(old.len() as u64)))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Destructive)
                 .show(ui)
@@ -801,10 +831,9 @@ impl App {
             {
                 self.spawn_clean(move |out, _| {
                     let n = old.len();
-                    out.send(CleanMsg::Done(
-                        cleanup::trash_purge(&old)
-                            .map(|()| format!("Deleted {} from the trash", format::items(n as u64))),
-                    ));
+                    out.send(CleanMsg::Done(cleanup::trash_purge(&old).map(|()| {
+                        trf!("Deleted {items} from the trash", items = format::items(n as u64))
+                    })));
                 });
             }
         });
@@ -830,14 +859,14 @@ impl App {
                     ui.label(RichText::new(when(item.deleted)).color(t.text_muted));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        if IconButton::new("rotate-ccw", "Restore")
+                        if IconButton::new("rotate-ccw", tr("Restore"))
                             .size(IconButtonSize::Small)
                             .show(ui, &mut self.icons)
                             .clicked()
                         {
                             restore = Some(item.clone());
                         }
-                        if IconButton::new("trash-2", "Delete permanently")
+                        if IconButton::new("trash-2", tr("Delete permanently"))
                             .size(IconButtonSize::Small)
                             .color(t.danger)
                             .show(ui, &mut self.icons)
@@ -853,7 +882,7 @@ impl App {
             self.spawn_clean(move |out, _| {
                 let name = item.name.clone();
                 out.send(CleanMsg::Done(
-                    cleanup::trash_restore(&[item]).map(|()| format!("Restored {name}")),
+                    cleanup::trash_restore(&[item]).map(|()| trf!("Restored {name}", name = name)),
                 ));
             });
         }
@@ -861,7 +890,7 @@ impl App {
             self.spawn_clean(move |out, _| {
                 let name = item.name.clone();
                 out.send(CleanMsg::Done(
-                    cleanup::trash_purge(&[item]).map(|()| format!("Deleted {name} for good")),
+                    cleanup::trash_purge(&[item]).map(|()| trf!("Deleted {name} for good", name = name)),
                 ));
             });
         }

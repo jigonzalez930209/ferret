@@ -17,6 +17,11 @@ Open Settings with <kbd>Ctrl</kbd>+<kbd>,</kbd>, the gear button in the toolbar 
 Settings starts with the most used options; **All settings** shows the rest. The search
 box finds an option on any page and takes you to it.
 
+## Language
+
+Ferret speaks English and Spanish. It follows the language of the system; **Settings ›
+General** chooses another one.
+
 ## Taking your settings elsewhere
 
 **Settings › General › Export Settings…** writes themes, shortcuts, layout and options to

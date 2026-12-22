@@ -71,7 +71,7 @@ pub fn forget(address: &str) -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn save(_address: &str, _password: &str) -> Result<(), String> {
-    Err("This system keeps no passwords for Ferret".into())
+    Err(crate::i18n::tr("This system keeps no passwords for Ferret").into())
 }
 
 #[cfg(not(target_os = "linux"))]

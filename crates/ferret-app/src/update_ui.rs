@@ -1,4 +1,6 @@
 //! Update dialog and background auto-update polling.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
@@ -32,7 +34,9 @@ impl App {
     /// Checks the configured manifest without blocking the UI.
     pub fn check_for_updates(&mut self) {
         if !self.settings.updates.enabled {
-            self.update = Some(UpdateState::Info("Update checking is disabled in settings.".to_owned()));
+            self.update = Some(UpdateState::Info(
+                tr("Update checking is disabled in settings.").to_owned(),
+            ));
             return;
         }
         let url = self.manifest_url();
@@ -96,13 +100,13 @@ impl App {
                                 }
                             }
                         }
-                        UpdateEvent::UpToDate => UpdateState::Info(format!(
-                            "You are running the latest version ({}).",
-                            current_version_label()
+                        UpdateEvent::UpToDate => UpdateState::Info(trf!(
+                            "You are running the latest version ({current_version_label}).",
+                            current_version_label = current_version_label()
                         )),
                         UpdateEvent::Failed(error) => UpdateState::Failed(error),
                         UpdateEvent::Downloaded(_) | UpdateEvent::Installed(_) => {
-                            UpdateState::Failed("Unexpected update event.".to_owned())
+                            UpdateState::Failed(tr("Unexpected update event.").to_owned())
                         }
                     });
                 }
@@ -221,19 +225,22 @@ impl App {
         let mut retry_check = false;
         let t = theme::current(ctx);
 
-        Dialog::new("ferret-update", "Software Update", &mut open)
+        Dialog::new("ferret-update", tr("Software Update"), &mut open)
             .width(480.0)
             .show(ctx, |ui| match &mut state {
                 UpdateState::Checking(_) => {
                     ui.label(
-                        RichText::new(format!("Current version: {}", current_version_label()))
-                            .size(crate::fonts::size(ui.ctx(), 12.0))
-                            .color(t.text_muted),
+                        RichText::new(trf!(
+                            "Current version: {current_version_label}",
+                            current_version_label = current_version_label()
+                        ))
+                        .size(crate::fonts::size(ui.ctx(), 12.0))
+                        .color(t.text_muted),
                     );
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Checking for updates…");
+                        ui.label(tr("Checking for updates…"));
                     });
                 }
                 UpdateState::Available {
@@ -242,10 +249,10 @@ impl App {
                     downloading,
                 } => {
                     ui.label(
-                        RichText::new(format!(
-                            "Current: {}  ->  New version: {}",
-                            current_version_label(),
-                            format_version(&manifest.version)
+                        RichText::new(trf!(
+                            "Current: {current_version_label}  ->  New version: {format_version}",
+                            current_version_label = current_version_label(),
+                            format_version = format_version(&manifest.version)
                         ))
                         .strong(),
                     );
@@ -263,15 +270,16 @@ impl App {
                         if verifying {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label("Verifying SHA-256 checksum…");
+                                ui.label(tr("Verifying SHA-256 checksum…"));
                             });
                         } else if total > 0 {
                             let fraction = (downloaded as f32 / total as f32).clamp(0.0, 1.0);
                             let pct = (fraction * 100.0).round() as u32;
-                            ui.label(format!(
-                                "Downloading update… {} / {} ({pct}%)",
-                                format::size(downloaded),
-                                format::size(total)
+                            ui.label(trf!(
+                                "Downloading update… {size} / {size2} ({pct}%)",
+                                size = format::size(downloaded),
+                                size2 = format::size(total),
+                                pct = pct
                             ));
                             ui.add_space(4.0);
                             let (bar_rect, _) =
@@ -286,7 +294,7 @@ impl App {
                         } else {
                             ui.horizontal(|ui| {
                                 ui.spinner();
-                                ui.label(format!("Downloading update… {}", format::size(downloaded)));
+                                ui.label(trf!("Downloading update… {size}", size = format::size(downloaded)));
                             });
                         }
                         ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -302,7 +310,7 @@ impl App {
                         };
                         ui.label(RichText::new(size_note).font(crate::fonts::monospace(ui.ctx(), 11.5)));
                         ui.add_space(6.0);
-                        if Button::new("Download")
+                        if Button::new(tr("Download"))
                             .variant(ButtonVariant::Primary)
                             .show(ui)
                             .clicked()
@@ -310,7 +318,7 @@ impl App {
                             download = Some((manifest_url.clone(), asset.clone()));
                         }
                     } else {
-                        ui.label("No package in this release matches this platform.");
+                        ui.label(tr("No package in this release matches this platform."));
                     }
                 }
                 UpdateState::Downloaded {
@@ -319,16 +327,19 @@ impl App {
                     installing,
                 } => {
                     let version_line = match target_version {
-                        Some(next) => format!(
-                            "Current: {}  ->  Updating to: {}",
-                            current_version_label(),
-                            format_version(next)
+                        Some(next) => trf!(
+                            "Current: {current_version_label}  ->  Updating to: {format_version}",
+                            current_version_label = current_version_label(),
+                            format_version = format_version(next)
                         ),
-                        None => format!("Current version: {}", current_version_label()),
+                        None => trf!(
+                            "Current version: {current_version_label}",
+                            current_version_label = current_version_label()
+                        ),
                     };
                     ui.label(RichText::new(version_line).strong());
                     ui.add_space(4.0);
-                    ui.label("Update downloaded and SHA-256 checksum verified.");
+                    ui.label(tr("Update downloaded and SHA-256 checksum verified."));
                     ui.label(
                         RichText::new(path.display().to_string())
                             .font(crate::fonts::monospace(ui.ctx(), 11.0))
@@ -338,19 +349,19 @@ impl App {
                     if installing.is_some() {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Installing update…");
+                            ui.label(tr("Installing update…"));
                         });
                     } else {
                         ui.horizontal(|ui| {
                             if can_auto_install(path)
-                                && Button::new("Install Update")
+                                && Button::new(tr("Install Update"))
                                     .variant(ButtonVariant::Primary)
                                     .show(ui)
                                     .clicked()
                             {
                                 install_path = Some(path.clone());
                             }
-                            if Button::new("Open Downloads Folder")
+                            if Button::new(tr("Open Downloads Folder"))
                                 .variant(ButtonVariant::Secondary)
                                 .show(ui)
                                 .clicked()
@@ -368,7 +379,7 @@ impl App {
                     ui.label(message.as_str());
                     if *needs_restart {
                         ui.add_space(8.0);
-                        if Button::new("Restart Now")
+                        if Button::new(tr("Restart Now"))
                             .variant(ButtonVariant::Primary)
                             .show(ui)
                             .clicked()
@@ -384,7 +395,7 @@ impl App {
                 UpdateState::Failed(error) => {
                     Banner::new(error).tone(Tone::Danger).show(ui, |_| {});
                     ui.add_space(8.0);
-                    if Button::new("Retry")
+                    if Button::new(tr("Retry"))
                         .variant(ButtonVariant::Secondary)
                         .show(ui)
                         .clicked()
@@ -408,7 +419,7 @@ impl App {
             && let Some(parent) = path.parent()
             && let Err(error) = open::that_detached(parent)
         {
-            self.toasts.error(format!("Cannot open folder: {error}"));
+            self.toasts.error(trf!("Cannot open folder: {error}", error = error));
         }
         if restart {
             match spawn_restart(restart_target.as_deref()) {

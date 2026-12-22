@@ -1,5 +1,7 @@
 //! The right-hand previewer. Loading runs on a worker per selection; changing the
 //! selection drops (and so cancels) the previous job.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -235,7 +237,7 @@ fn load(
         // Animated GIF / WebP play like a plugin's frames.
         Ok(Body::Core(Preview::Image(_))) if !props.is_dir => match animated_frames(&path) {
             Some(frames) => Ok(Body::Plugin {
-                name: "Animation".into(),
+                name: tr("Animation").into(),
                 text: String::new(),
                 blocks: Vec::new(),
                 frames,
@@ -360,9 +362,13 @@ impl App {
         let name = preview::official_preview_plugin(self.preview.path.as_deref()?)?;
         match self.plugins.iter().find(|p| p.manifest.name == name) {
             Some(p) if self.settings.enabled_plugins.contains(&p.manifest.id) => None,
-            Some(_) => Some(format!("Enable {name} in Settings › Plugins for the rendered preview.")),
-            None => Some(format!(
-                "Install {name} from Settings › Plugins for the rendered preview."
+            Some(_) => Some(trf!(
+                "Enable {name} in Settings › Plugins for the rendered preview.",
+                name = name
+            )),
+            None => Some(trf!(
+                "Install {name} from Settings › Plugins for the rendered preview.",
+                name = name
             )),
         }
     }
@@ -499,37 +505,39 @@ impl App {
         let mut reload: Option<preview::LoadOptions> = None;
 
         ui.horizontal(|ui| {
-            Label::new("Previewer").strong().show(ui);
+            Label::new(tr("Previewer")).strong().show(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.preview.loaded.is_some()
-                    && IconButton::new("maximize-2", "Expand preview (Shift+Space)")
+                    && IconButton::new("maximize-2", tr("Expand preview (Shift+Space)"))
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
                     commands.push(Command::TogglePreviewLightbox);
                 }
                 if self.preview.loaded.is_some()
-                    && IconButton::new("external-link", "Open with default app (Ctrl+Enter)")
+                    && IconButton::new("external-link", tr("Open with default app (Ctrl+Enter)"))
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
                     commands.push(Command::OpenWithDefault);
                 }
                 if let Some(txt) = &copyable_text
-                    && IconButton::new("copy", "Copy preview text")
+                    && IconButton::new("copy", tr("Copy preview text"))
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
                     ui.ctx().copy_text(txt.clone());
-                    self.toasts.add(Toast::new(ToastKind::Success, "Copied preview text"));
+                    self.toasts
+                        .add(Toast::new(ToastKind::Success, tr("Copied preview text")));
                 }
                 if let (Some(txt), Some(lang)) = (&copyable_text, &text_language)
-                    && IconButton::new("file-code", "Copy as Markdown code block")
+                    && IconButton::new("file-code", tr("Copy as Markdown code block"))
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
                     ui.ctx().copy_text(crate::preview_tools::as_markdown(lang, txt));
-                    self.toasts.add(Toast::new(ToastKind::Success, "Copied as Markdown"));
+                    self.toasts
+                        .add(Toast::new(ToastKind::Success, tr("Copied as Markdown")));
                 }
                 let searchable = match self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()) {
                     Some(Body::Core(Preview::Text { .. })) => true,
@@ -538,7 +546,7 @@ impl App {
                     _ => false,
                 };
                 if searchable
-                    && IconButton::new("search", "Find in preview (Ctrl+F over the preview)")
+                    && IconButton::new("search", tr("Find in preview (Ctrl+F over the preview)"))
                         .show(ui, &mut self.icons)
                         .clicked()
                 {
@@ -547,9 +555,9 @@ impl App {
                 }
                 if source_toggle {
                     let (icon, tip) = if self.preview.opts.source {
-                        ("eye", "Show rendered")
+                        ("eye", tr("Show rendered"))
                     } else {
-                        ("code", "Show source")
+                        ("code", tr("Show source"))
                     };
                     if IconButton::new(icon, tip).show(ui, &mut self.icons).clicked() {
                         reload = Some(preview::LoadOptions {
@@ -586,7 +594,11 @@ impl App {
                     }
                 }
                 if is_animated {
-                    let label = if self.preview.anim_paused { "Play" } else { "Pause" };
+                    let label = if self.preview.anim_paused {
+                        tr("Play")
+                    } else {
+                        tr("Pause")
+                    };
                     if Button::new(label)
                         .size(Size::Sm)
                         .variant(ButtonVariant::Ghost)
@@ -612,9 +624,9 @@ impl App {
                     ui.spinner();
                 } else {
                     let msg = if selection > 1 {
-                        format!("{selection} items selected")
+                        trf!("{selection} items selected", selection = selection)
                     } else {
-                        "Select a file to preview".into()
+                        tr("Select a file to preview").into()
                     };
                     ui.label(RichText::new(msg).color(t.text_muted));
                 }
@@ -624,7 +636,7 @@ impl App {
         let p = &loaded.props;
         ui.label(RichText::new(&p.name).strong().size(crate::fonts::size(ui.ctx(), 15.0)));
         let kind = if p.is_dir {
-            "Folder".to_owned()
+            tr("Folder").to_owned()
         } else {
             format!("{} · {}", format::size(p.size), p.mime)
         };
@@ -686,9 +698,9 @@ impl App {
                             total_pages,
                             ..
                         }) => {
-                            if name != "Animation" {
+                            if name != tr("Animation") {
                                 ui.label(
-                                    RichText::new(format!("via {name}"))
+                                    RichText::new(trf!("via {name}", name = name))
                                         .size(crate::fonts::size(ui.ctx(), 11.0))
                                         .color(t.text_muted),
                                 );
@@ -806,11 +818,11 @@ impl App {
                     ui.end_row();
                 };
                 if !p.is_dir {
-                    row(ui, "Size", format::size(p.size));
+                    row(ui, tr("Size"), format::size(p.size));
                 }
                 row(
                     ui,
-                    "Permissions",
+                    tr("Permissions"),
                     format!(
                         "{} ({:04o})",
                         format::mode_string(p.mode, p.is_dir, p.is_symlink),
@@ -818,10 +830,10 @@ impl App {
                     ),
                 );
                 if let Some(m) = p.modified {
-                    row(ui, "Modified", format::absolute(m));
+                    row(ui, tr("Modified"), format::absolute(m));
                 }
                 if let Some(target) = &p.link_target {
-                    row(ui, "Link to", target.display().to_string());
+                    row(ui, tr("Link to"), target.display().to_string());
                 }
             });
         let path = p.path.clone();
@@ -832,22 +844,26 @@ impl App {
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if Button::new("Details")
+            if Button::new(tr("Details"))
                 .variant(ButtonVariant::Secondary)
                 .show(ui)
                 .clicked()
             {
                 commands.push(Command::Details);
             }
-            if Button::new("Copy path")
+            if Button::new(tr("Copy path"))
                 .variant(ButtonVariant::Secondary)
                 .show(ui)
                 .clicked()
             {
                 ui.ctx().copy_text(copy_target.display().to_string());
-                self.toasts.add(Toast::new(ToastKind::Success, "Path copied"));
+                self.toasts.add(Toast::new(ToastKind::Success, tr("Path copied")));
             }
-            if Button::new("Open").variant(ButtonVariant::Primary).show(ui).clicked() {
+            if Button::new(tr("Open"))
+                .variant(ButtonVariant::Primary)
+                .show(ui)
+                .clicked()
+            {
                 commands.push(Command::Open(path));
             }
         });
@@ -895,7 +911,7 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             );
             if *truncated {
                 ui.label(
-                    RichText::new("… preview truncated")
+                    RichText::new(tr("… preview truncated"))
                         .color(muted)
                         .size(crate::fonts::size(ui.ctx(), 11.0)),
                 );
@@ -914,7 +930,7 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
             );
         }
         Preview::Binary { head, .. } => {
-            ui.label(RichText::new("Binary file").color(muted));
+            ui.label(RichText::new(tr("Binary file")).color(muted));
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
         }
         Preview::Folder { .. } | Preview::Audio => {}
@@ -1148,15 +1164,15 @@ fn show_plugin_frames(
     } else if textures.len() > 1 {
         let total = total_pages.unwrap_or(textures.len() as u32);
         ui.horizontal(|ui| {
-            if Button::new("Prev").show(ui).clicked() && *frame_index > 0 {
+            if Button::new(tr("Prev")).show(ui).clicked() && *frame_index > 0 {
                 *frame_index -= 1;
             }
             ui.label(
-                RichText::new(format!("Page {} of {total}", *frame_index + 1))
+                RichText::new(trf!("Page {x} of {total}", x = *frame_index + 1, total = total))
                     .size(crate::fonts::size(ui.ctx(), 11.0))
                     .color(muted),
             );
-            if Button::new("Next").show(ui).clicked() && *frame_index + 1 < textures.len() {
+            if Button::new(tr("Next")).show(ui).clicked() && *frame_index + 1 < textures.len() {
                 *frame_index += 1;
             }
         });
@@ -1282,8 +1298,10 @@ fn show_plugin_blocks(
                     .inner_margin(8)
                     .show(ui, |ui| {
                         let heading = match title {
-                            Some(title) if !title.is_empty() => format!("Slide {number}: {title}"),
-                            _ => format!("Slide {number}"),
+                            Some(title) if !title.is_empty() => {
+                                trf!("Slide {number}: {title}", number = number, title = title)
+                            }
+                            _ => trf!("Slide {number}", number = number),
                         };
                         ui.label(RichText::new(heading).strong());
                         for line in lines {
@@ -1490,7 +1508,7 @@ impl App {
                             ..
                         }) => {
                             ui.label(
-                                RichText::new(format!("via {name}"))
+                                RichText::new(trf!("via {name}", name = name))
                                     .size(crate::fonts::size(ui.ctx(), 11.0))
                                     .color(t.text_muted),
                             );
@@ -1544,9 +1562,9 @@ fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_cor
     let t = theme::current(ui.ctx());
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Details").strong());
+        ui.label(RichText::new(tr("Details")).strong());
         ui.spacing_mut().item_spacing.x = 2.0;
-        if IconButton::new("copy", "Copy all")
+        if IconButton::new("copy", tr("Copy all"))
             .size(IconButtonSize::Small)
             .show(ui, icons)
             .clicked()
@@ -1554,7 +1572,7 @@ fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_cor
             ui.ctx().copy_text(info.to_text());
         }
         if let Some(url) = info.map_link()
-            && IconButton::new("map", "Open map")
+            && IconButton::new("map", tr("Open map"))
                 .size(IconButtonSize::Small)
                 .show(ui, icons)
                 .on_hover_text(&url)
@@ -1612,13 +1630,13 @@ fn show_folder_preview(
     let header_h = 18.0f32.max((crate::fonts::size(ui.ctx(), 11.0) * 1.6).round());
     let (hrect, _) = ui.allocate_exact_size(egui::vec2(width, header_h), egui::Sense::hover());
     let small_font = crate::fonts::proportional(ui.ctx(), 11.0);
-    let name_hdr = crate::fonts::one_line(ui, "Name", small_font.clone(), t.text_muted, width * 0.5);
+    let name_hdr = crate::fonts::one_line(ui, tr("Name"), small_font.clone(), t.text_muted, width * 0.5);
     ui.painter().galley(
         egui::pos2(hrect.left() + 24.0, hrect.center().y - name_hdr.size().y * 0.5),
         name_hdr,
         t.text_muted,
     );
-    let size_hdr = crate::fonts::one_line(ui, "Size", small_font, t.text_muted, width * 0.4);
+    let size_hdr = crate::fonts::one_line(ui, tr("Size"), small_font, t.text_muted, width * 0.4);
     ui.painter().galley(
         egui::pos2(
             hrect.right() - 4.0 - size_hdr.size().x,
@@ -1702,10 +1720,10 @@ fn show_folder_preview(
             name_g,
             t.text,
         );
-        let acc_name = format!("{} (preview)", entry.name);
+        let acc_name = trf!("{name} (preview)", name = entry.name);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &acc_name));
         let resp = if entry.is_dir {
-            resp.on_hover_text("Double-click to open in a new window")
+            resp.on_hover_text(tr("Double-click to open in a new window"))
         } else {
             resp
         };
@@ -1725,7 +1743,7 @@ fn show_folder_preview(
     if items > entries.len() as u64 {
         ui.add_space(4.0);
         ui.label(
-            RichText::new(format!("… and {} more", items - entries.len() as u64))
+            RichText::new(trf!("… and {u64} more", u64 = items - entries.len() as u64))
                 .color(t.text_muted)
                 .size(crate::fonts::size(ui.ctx(), 11.5)),
         );

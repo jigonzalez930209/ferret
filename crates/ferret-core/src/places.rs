@@ -1,4 +1,6 @@
 //! Sidebar places: user folders, mounted volumes, trash and recent files.
+use crate::i18n::tr;
+use crate::trf;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,12 +15,12 @@ pub struct Place {
 /// XDG user directories that exist.
 pub fn user_places() -> Vec<Place> {
     let candidates: [(Option<PathBuf>, &str, &'static str); 6] = [
-        (dirs::document_dir(), "Documents", "file-text"),
-        (dirs::download_dir(), "Downloads", "download"),
-        (dirs::audio_dir(), "Music", "music"),
-        (dirs::picture_dir(), "Pictures", "image"),
-        (dirs::video_dir(), "Videos", "film"),
-        (dirs::desktop_dir(), "Desktop", "monitor"),
+        (dirs::document_dir(), tr("Documents"), "file-text"),
+        (dirs::download_dir(), tr("Downloads"), "download"),
+        (dirs::audio_dir(), tr("Music"), "music"),
+        (dirs::picture_dir(), tr("Pictures"), "image"),
+        (dirs::video_dir(), tr("Videos"), "film"),
+        (dirs::desktop_dir(), tr("Desktop"), "monitor"),
     ];
     let home = dirs::home_dir();
     candidates
@@ -77,8 +79,8 @@ impl DriveKind {
             Self::Ssd => "SSD",
             Self::Hdd => "HDD",
             Self::Usb => "USB",
-            Self::Network => "Network",
-            Self::Unknown => "Disk",
+            Self::Network => tr("Network"),
+            Self::Unknown => tr("Disk"),
         }
     }
 
@@ -250,7 +252,10 @@ pub fn unmounted_volumes(devs: &[BlockDev]) -> Vec<Volume> {
         })
         .map(|d| Volume {
             label: if d.label.is_empty() {
-                format!("{} drive", format_size_short(d.size))
+                trf!(
+                    "{format_size_short} drive",
+                    format_size_short = format_size_short(d.size)
+                )
             } else {
                 d.label.clone()
             },
@@ -306,7 +311,7 @@ pub fn volumes() -> Vec<Volume> {
         let name = disk.name().to_string_lossy().into_owned();
         let dev = devs.iter().find(|d| d.path == name || Path::new(&d.mount) == mount);
         let label = if mount == Path::new("/") || mount == Path::new("/System/Volumes/Data") {
-            "File System".to_owned()
+            tr("File System").to_owned()
         } else if cfg!(windows) {
             let drive = mount.display().to_string();
             if name.is_empty() {

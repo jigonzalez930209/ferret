@@ -1,3 +1,5 @@
+use crate::i18n::tr;
+use crate::trf;
 use std::path::PathBuf;
 
 /// Errors from file-system operations, always carrying the path involved.
@@ -11,9 +13,9 @@ pub enum Error {
     },
     #[error("{0}")]
     Invalid(String),
-    #[error("cannot move to trash: {0}")]
+    #[error("{}", trf!("cannot move to trash: {e}", e = _0))]
     Trash(String),
-    #[error("cancelled")]
+    #[error("{}", tr("cancelled"))]
     Cancelled,
 }
 
@@ -32,20 +34,20 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub fn friendly_io(e: &std::io::Error) -> String {
     use std::io::ErrorKind as K;
     let msg = match e.kind() {
-        K::PermissionDenied => "Access denied",
-        K::NotFound => "Not found: the file or folder does not exist",
-        K::AlreadyExists => "An item with that name already exists",
-        K::DirectoryNotEmpty => "The folder is not empty",
-        K::StorageFull => "The disk is full",
-        K::ReadOnlyFilesystem => "The disk is read-only",
-        K::TimedOut => "The operation timed out",
-        K::InvalidInput | K::InvalidData => "Invalid name or data",
-        K::NotADirectory => "That is not a folder",
-        K::IsADirectory => "That is a folder",
+        K::PermissionDenied => tr("Access denied"),
+        K::NotFound => tr("Not found: the file or folder does not exist"),
+        K::AlreadyExists => tr("An item with that name already exists"),
+        K::DirectoryNotEmpty => tr("The folder is not empty"),
+        K::StorageFull => tr("The disk is full"),
+        K::ReadOnlyFilesystem => tr("The disk is read-only"),
+        K::TimedOut => tr("The operation timed out"),
+        K::InvalidInput | K::InvalidData => tr("Invalid name or data"),
+        K::NotADirectory => tr("That is not a folder"),
+        K::IsADirectory => tr("That is a folder"),
         _ => match e.raw_os_error() {
-            Some(32) => "The file is in use by another program",
-            Some(5) => "Access denied",
-            Some(2 | 3) => "Not found: the file or folder does not exist",
+            Some(32) => tr("The file is in use by another program"),
+            Some(5) => tr("Access denied"),
+            Some(2 | 3) => tr("Not found: the file or folder does not exist"),
             _ => return strip_os_code(&e.to_string()),
         },
     };

@@ -1,4 +1,6 @@
 //! Permissions, owner and dates of the selected files, all at once.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::PathBuf;
 
 use crisol::components::prelude::*;
@@ -33,13 +35,15 @@ impl Attributes {
             "" => Ok(None),
             t => attributes::parse_time(t)
                 .map(Some)
-                .ok_or(format!("\"{t}\" is not a date like 2026-12-31 18:00")),
+                .ok_or(trf!("\"{t}\" is not a date like 2026-12-31 18:00", t = t)),
         };
         let id = |text: &str, group: bool| match text.trim() {
             "" => Ok(None),
-            t => attributes::find_id(t, group)
-                .map(Some)
-                .ok_or(format!("There is no {} \"{t}\"", if group { "group" } else { "user" })),
+            t => attributes::find_id(t, group).map(Some).ok_or(trf!(
+                "There is no {x} \"{t}\"",
+                x = if group { tr("group") } else { tr("user") },
+                t = t
+            )),
         };
         Ok(Change {
             uid: id(&self.owner, false)?,
@@ -55,7 +59,7 @@ impl App {
     pub(crate) fn open_attributes(&mut self) {
         let entries = self.tab().selected_entries();
         if entries.is_empty() {
-            self.toasts.info("Select the files to change first.");
+            self.toasts.info(tr("Select the files to change first."));
             return;
         }
         let paths = entries.iter().map(|e| e.path.clone()).collect();
@@ -73,7 +77,7 @@ impl App {
         let Some(state) = &mut self.attributes else { return };
         match state.read() {
             Err(e) => state.error = Some(e),
-            Ok(change) if change.is_empty() => state.error = Some("Nothing to change yet.".into()),
+            Ok(change) if change.is_empty() => state.error = Some(tr("Nothing to change yet.").into()),
             Ok(change) => {
                 state.error = None;
                 let paths = state.paths.clone();
@@ -99,18 +103,21 @@ impl App {
         match errors.as_slice() {
             [] => {
                 self.attributes = None;
-                self.toasts.success(format!("Changed {}", format::items(changed)));
+                self.toasts
+                    .success(trf!("Changed {items}", items = format::items(changed)));
             }
             [(path, first), rest @ ..] => {
                 let more = if rest.is_empty() {
                     String::new()
                 } else {
-                    format!(" and {} more", rest.len())
+                    trf!(" and {n} more", n = rest.len())
                 };
-                state.error = Some(format!(
-                    "Changed {}. Could not change {}: {first}{more}",
-                    format::items(changed),
-                    path.display()
+                state.error = Some(trf!(
+                    "Changed {items}. Could not change {path}: {first}{more}",
+                    items = format::items(changed),
+                    path = path.display(),
+                    first = first,
+                    more = more
                 ));
             }
         }
@@ -122,12 +129,12 @@ impl App {
         let t = theme::current(ctx);
         let mut open = true;
         let (mut go, mut close) = (false, false);
-        Dialog::new("ferret-attributes", "Permissions and Dates", &mut open)
+        Dialog::new("ferret-attributes", tr("Permissions and Dates"), &mut open)
             .width(500.0)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "For {}. What is not set stays as it is.",
-                    format::items(state.paths.len() as u64)
+                ui.label(trf!(
+                    "For {x}. What is not set stays as it is.",
+                    x = format::items(state.paths.len() as u64)
                 ));
                 ui.add_space(6.0);
                 let c = &mut state.change;
@@ -136,33 +143,33 @@ impl App {
                         .num_columns(4)
                         .spacing([14.0, 4.0])
                         .show(ui, |ui| {
-                            for h in ["", "Read", "Write", "Execute"] {
+                            for h in ["", tr("Read"), tr("Write"), tr("Execute")] {
                                 ui.label(RichText::new(h).color(t.text_muted));
                             }
                             ui.end_row();
-                            for (who, shift) in [("Owner", 6u32), ("Group", 3), ("Others", 0)] {
+                            for (who, shift) in [(tr("Owner"), 6u32), (tr("Group"), 3), (tr("Others"), 0)] {
                                 ui.label(who);
                                 for (bit, what) in [(4u32, "read"), (2, "write"), (1, "execute")] {
                                     let mask = bit << shift;
                                     let now = if c.set & mask != 0 {
-                                        "Yes"
+                                        tr("Yes")
                                     } else if c.clear & mask != 0 {
-                                        "No"
+                                        tr("No")
                                     } else {
-                                        "Same"
+                                        tr("Same")
                                     };
                                     let button = ui.add_sized([64.0, 24.0], egui::Button::new(now));
                                     button.widget_info(|| {
                                         egui::WidgetInfo::labeled(
                                             egui::Role::Button,
                                             true,
-                                            format!("{who} can {what}: {now}"),
+                                            trf!("{who} can {what}: {now}", who = who, what = what, now = now),
                                         )
                                     });
-                                    if button.on_hover_text("Same, yes or no").clicked() {
+                                    if button.on_hover_text(tr("Same, yes or no")).clicked() {
                                         match now {
-                                            "Same" => c.set |= mask,
-                                            "Yes" => {
+                                            n if n == tr("Same") => c.set |= mask,
+                                            n if n == tr("Yes") => {
                                                 c.set &= !mask;
                                                 c.clear |= mask;
                                             }
@@ -174,37 +181,40 @@ impl App {
                             }
                         });
                     ui.horizontal(|ui| {
-                        ui.label("Owner");
+                        ui.label(tr("Owner"));
                         ui.add(
                             crate::fonts::field(&mut state.owner)
-                                .hint_text("Same")
+                                .hint_text(tr("Same"))
                                 .desired_width(110.0),
                         );
-                        ui.label("Group");
+                        ui.label(tr("Group"));
                         ui.add(
                             crate::fonts::field(&mut state.group)
-                                .hint_text("Same")
+                                .hint_text(tr("Same"))
                                 .desired_width(110.0),
                         );
                     });
                 } else {
                     ui.horizontal(|ui| {
-                        ui.label("Read-only");
-                        for (value, name) in [(None, "Same"), (Some(true), "Yes"), (Some(false), "No")] {
+                        ui.label(tr("Read-only"));
+                        for (value, name) in [(None, tr("Same")), (Some(true), tr("Yes")), (Some(false), tr("No"))] {
                             ui.selectable_value(&mut c.read_only, value, name);
                         }
                     });
                 }
                 ui.add_space(6.0);
-                for (label, text) in [("Modified", &mut state.modified), ("Opened", &mut state.accessed)] {
+                for (label, text) in [
+                    (tr("Modified"), &mut state.modified),
+                    (tr("Opened"), &mut state.accessed),
+                ] {
                     ui.horizontal(|ui| {
                         ui.add_sized([70.0, 24.0], egui::Label::new(label));
                         ui.add(
                             crate::fonts::field(text)
-                                .hint_text("Same, or 2026-12-31 18:00")
+                                .hint_text(tr("Same, or 2026-12-31 18:00"))
                                 .desired_width(200.0),
                         );
-                        if ui.button("Now").clicked() {
+                        if ui.button(tr("Now")).clicked() {
                             *text = format::absolute(std::time::SystemTime::now())
                                 .chars()
                                 .take(16)
@@ -213,7 +223,7 @@ impl App {
                     });
                 }
                 if state.has_folders {
-                    ui.checkbox(&mut c.recursive, "Also everything inside the folders");
+                    ui.checkbox(&mut c.recursive, tr("Also everything inside the folders"));
                 }
                 if let Some(e) = &state.error {
                     ui.label(RichText::new(e).color(t.danger));
@@ -221,10 +231,13 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let busy = state.job.is_some();
-                    go = Button::new("Change").enabled(!busy).show(ui).clicked();
-                    close = Button::new("Cancel").variant(ButtonVariant::Ghost).show(ui).clicked();
+                    go = Button::new(tr("Change")).enabled(!busy).show(ui).clicked();
+                    close = Button::new(tr("Cancel"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked();
                     if busy {
-                        ui.label(format!("{} done…", format::items(state.done)));
+                        ui.label(trf!("{items} done…", items = format::items(state.done)));
                     }
                 });
             });

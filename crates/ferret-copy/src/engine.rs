@@ -1,3 +1,5 @@
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -202,7 +204,7 @@ impl Engine {
         let summary = match self.run_inner() {
             Ok(summary) => summary,
             Err(Cancelled) => {
-                self.log("Cancelled".into());
+                self.log(tr("Cancelled").into());
                 let mut s = self.summary();
                 s.cancelled = true;
                 s
@@ -236,14 +238,14 @@ impl Engine {
         for src in self.spec.sources.clone() {
             self.poll()?;
             let Some(name) = src.file_name() else {
-                self.log(format!("{}: cannot copy a root folder", src.display()));
+                self.log(trf!("{path}: cannot copy a root folder", path = src.display()));
                 continue;
             };
             let mut dst = self.spec.dest_dir.join(name);
             let canon_src = fs::canonicalize(&src).unwrap_or_else(|_| src.clone());
             let canon_dest = fs::canonicalize(&self.spec.dest_dir).unwrap_or_else(|_| self.spec.dest_dir.clone());
             if src.is_dir() && !src.is_symlink() && canon_dest.starts_with(&canon_src) {
-                self.log(format!("{}: cannot copy a folder into itself", src.display()));
+                self.log(trf!("{path}: cannot copy a folder into itself", path = src.display()));
                 continue;
             }
             if dst == src {
@@ -343,7 +345,11 @@ impl Engine {
                 _ => Ok(()),
             };
             if let Err(e) = result {
-                self.log(format!("{}: cannot remove source: {e}", item.src.display()));
+                self.log(trf!(
+                    "{path}: cannot remove source: {e}",
+                    path = item.src.display(),
+                    e = e
+                ));
             }
         }
     }
@@ -353,7 +359,7 @@ impl Engine {
             Kind::Dir => {
                 match fs::symlink_metadata(&item.dst) {
                     Ok(m) if m.is_dir() => {}
-                    Ok(_) => return Err(TransferError::Io("a file with that name exists".into())),
+                    Ok(_) => return Err(TransferError::Io(tr("a file with that name exists").into())),
                     Err(_) => fs::create_dir(&item.dst).map_err(TransferError::io)?,
                 }
                 if let Ok(m) = fs::metadata(&item.src) {
@@ -385,7 +391,10 @@ impl Engine {
                     self.poll().map_err(|_| TransferError::Cancelled)?;
                     let b = hash_file(&dst, algo, &cancel, |_| {}).map_err(|e| TransferError::Io(e.to_string()))?;
                     if a != b {
-                        return Err(TransferError::Io(format!("{} mismatch after copy", algo.label())));
+                        return Err(TransferError::Io(trf!(
+                            "{what} mismatch after copy",
+                            what = algo.label()
+                        )));
                     }
                     return Ok(Outcome::Verified);
                 }
@@ -400,7 +409,7 @@ impl Engine {
             return Ok(Some(item.dst.clone()));
         };
         if dst_meta.is_dir() {
-            return Err(TransferError::Io("a folder with that name exists".into()));
+            return Err(TransferError::Io(tr("a folder with that name exists").into()));
         }
         let src_meta = fs::symlink_metadata(&item.src).map_err(TransferError::io)?;
         let resolution = match self.policy {
@@ -480,10 +489,10 @@ impl Engine {
             (p, f, 0)
         };
         if offset > 0 {
-            self.emit(Event::Log(format!(
-                "Resuming {} at {}",
-                dst.display(),
-                ferret_core::format::size(offset)
+            self.emit(Event::Log(trf!(
+                "Resuming {path} at {size}",
+                path = dst.display(),
+                size = ferret_core::format::size(offset)
             )));
             self.account_resumed(offset);
         }
@@ -499,10 +508,12 @@ impl Engine {
                 Err(TransferError::Io(e)) if attempt < self.spec.retries => {
                     attempt += 1;
                     let wait = Duration::from_millis(500 << attempt.min(4));
-                    self.emit(Event::Log(format!(
-                        "{}: {e}. Retrying ({attempt} of {})",
-                        src.display(),
-                        self.spec.retries
+                    self.emit(Event::Log(trf!(
+                        "{path}: {e}. Retrying ({attempt} of {retries})",
+                        path = src.display(),
+                        e = e,
+                        attempt = attempt,
+                        retries = self.spec.retries
                     )));
                     self.sleep_polling(wait).map_err(|_| TransferError::Cancelled)?;
                     offset = written;
@@ -601,7 +612,7 @@ fn create_part_file(dst: &Path) -> io::Result<(PathBuf, fs::File)> {
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
-        "could not allocate unique temporary file",
+        tr("could not allocate unique temporary file"),
     ))
 }
 

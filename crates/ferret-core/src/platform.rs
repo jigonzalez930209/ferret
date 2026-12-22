@@ -1,5 +1,6 @@
 //! The few file-system facts that differ between Unix (Linux, macOS) and Windows,
 //! behind one portable API. Everything else in Ferret uses `std` directly.
+use crate::i18n::tr;
 use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -170,7 +171,7 @@ pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
         let _ = (target, link);
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "symbolic links are not supported",
+            tr("symbolic links are not supported"),
         ))
     }
 }
@@ -178,13 +179,13 @@ pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
 /// Opens a system terminal window with `dir` as its working directory.
 pub fn open_in_terminal(dir: &Path) -> io::Result<()> {
     if !dir.is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "not a folder"));
+        return Err(io::Error::new(io::ErrorKind::NotFound, tr("not a folder")));
     }
 
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .args(["-a", "Terminal"])
+            .args(["-a", tr("Terminal")])
             .arg(dir)
             .spawn()
             .map(|_| ())
@@ -241,7 +242,10 @@ pub fn open_in_terminal(dir: &Path) -> io::Result<()> {
                 return Ok(());
             }
         }
-        Err(io::Error::new(io::ErrorKind::NotFound, "No terminal emulator found"))
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            tr("No terminal emulator found"),
+        ))
     }
 }
 

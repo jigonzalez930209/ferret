@@ -1,4 +1,6 @@
 //! Title bar, sidebar, tab strip and status bar.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
@@ -21,7 +23,7 @@ pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::
     let rect = egui::Rect::from_center_size(center, Vec2::splat(22.0));
     let response = ui
         .interact(rect, ui.scope_id().with(("eject", mount)), Sense::click())
-        .on_hover_text("Eject safely")
+        .on_hover_text(tr("Eject safely"))
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.has_focus() {
         crate::states::paint_focus_ring(ui, rect, 11);
@@ -31,7 +33,7 @@ pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::
     }
     let color = if response.hovered() { t.accent } else { t.text_muted };
     icons.paint(ui, "eject", center, 14.0, color);
-    let name = format!("Eject {}", mount.display());
+    let name = trf!("Eject {path}", path = mount.display());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     response.clicked()
 }
@@ -148,82 +150,87 @@ impl App {
     pub fn file_menu(&self) -> Menu {
         let has_selection = !self.tab().selected.is_empty();
         Menu::new()
-            .item("square-plus", "New Tab", "Ctrl+T", Command::NewTab)
-            .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
+            .item("square-plus", tr("New Tab"), "Ctrl+T", Command::NewTab)
+            .item("copy", tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab)
             .item(
                 "rotate-ccw",
-                "Reopen Closed Tab",
+                tr("Reopen Closed Tab"),
                 "Ctrl+Shift+T",
                 Command::ReopenClosedTab,
             )
             .enabled(!self.closed_tabs.is_empty())
-            .item("folder-plus", "New Folder…", "Ctrl+Shift+N", Command::NewFolder)
-            .item("file-plus", "New File…", "Ctrl+Alt+N", Command::NewFile)
-            .item("terminal", "Open in Terminal", "F4", Command::OpenInTerminal(None))
+            .item("folder-plus", tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder)
+            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile)
+            .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
             .enabled(self.current_dir().is_some())
-            .item("server", "Connect to Server…", "", Command::ConnectServer(None))
-            .item("wand-sparkles", "Automation Rules…", "", Command::AutomationRules)
+            .item("server", tr("Connect to Server…"), "", Command::ConnectServer(None))
+            .item("wand-sparkles", tr("Automation Rules…"), "", Command::AutomationRules)
             .item(
                 "sparkles",
-                "Clean Up…",
+                tr("Clean Up…"),
                 "",
                 Command::Cleanup(crate::cleanup_ui::CleanupTab::Duplicates),
             )
             .item(
                 "trash",
-                "Manage Trash…",
+                tr("Manage Trash…"),
                 "",
                 Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash),
             )
             .separator()
-            .item("folder-open", "Open", "Enter", Command::OpenSelection)
+            .item("folder-open", tr("Open"), "Enter", Command::OpenSelection)
             .enabled(has_selection)
             .item(
                 "external-link",
-                "Open with Default App",
+                tr("Open with Default App"),
                 "Ctrl+Enter",
                 Command::OpenWithDefault,
             )
             .enabled(has_selection)
-            .item("info", "Details", "Alt+Enter", Command::Details)
+            .item("info", tr("Details"), "Alt+Enter", Command::Details)
             .separator()
-            .item("x", "Close Tab", "Ctrl+W", Command::CloseCurrentTab)
-            .item("log-out", "Quit", "Ctrl+Q", Command::Quit)
+            .item("x", tr("Close Tab"), "Ctrl+W", Command::CloseCurrentTab)
+            .item("log-out", tr("Quit"), "Ctrl+Q", Command::Quit)
     }
 
     pub fn edit_menu(&self) -> Menu {
         let has_selection = !self.tab().selected.is_empty();
         Menu::new()
-            .item("scissors", "Cut", "Ctrl+X", Command::Cut)
+            .item("scissors", tr("Cut"), "Ctrl+X", Command::Cut)
             .enabled(has_selection)
-            .item("copy", "Copy", "Ctrl+C", Command::Copy)
+            .item("copy", tr("Copy"), "Ctrl+C", Command::Copy)
             .enabled(has_selection)
-            .item("clipboard-paste", "Paste", "Ctrl+V", Command::Paste)
+            .item("clipboard-paste", tr("Paste"), "Ctrl+V", Command::Paste)
             .enabled(self.clipboard.is_some())
-            .item("zap", "Copy to…", "F5", Command::CopyTo)
+            .item("zap", tr("Copy to…"), "F5", Command::CopyTo)
             .enabled(has_selection)
-            .item("folder-input", "Move to…", "F6", Command::MoveTo)
+            .item("folder-input", tr("Move to…"), "F6", Command::MoveTo)
             .enabled(has_selection)
             .separator()
-            .item("undo-2", "Undo", "Ctrl+Z", Command::Undo)
+            .item("undo-2", tr("Undo"), "Ctrl+Z", Command::Undo)
             .enabled(!self.journal.undo.is_empty())
-            .item("redo-2", "Redo", "Ctrl+Shift+Z", Command::Redo)
+            .item("redo-2", tr("Redo"), "Ctrl+Shift+Z", Command::Redo)
             .enabled(!self.journal.redo.is_empty())
-            .item("history", "Undo History…", "", Command::UndoHistory)
+            .item("history", tr("Undo History…"), "", Command::UndoHistory)
             .separator()
-            .item("pencil", "Rename", "F2", Command::Rename)
+            .item("pencil", tr("Rename"), "F2", Command::Rename)
             .enabled(self.tab().selected.len() == 1)
-            .item("trash-2", "Move to Trash", "Delete", Command::Trash)
+            .item("trash-2", tr("Move to Trash"), "Delete", Command::Trash)
             .enabled(has_selection)
-            .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
+            .item(
+                "x",
+                tr("Delete Permanently…"),
+                "Shift+Delete",
+                Command::DeletePermanently,
+            )
             .enabled(has_selection)
             .danger()
             .separator()
-            .item("list-checks", "Select All", "Ctrl+A", Command::SelectAll)
-            .item("link", "Copy Path", "Ctrl+Shift+C", Command::CopyPath)
+            .item("list-checks", tr("Select All"), "Ctrl+A", Command::SelectAll)
+            .item("link", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath)
             .enabled(has_selection)
             .separator()
-            .item("settings", "Settings…", "Ctrl+,", Command::Settings)
+            .item("settings", tr("Settings…"), "Ctrl+,", Command::Settings)
     }
 
     pub fn view_menu(&self) -> Menu {
@@ -231,28 +238,28 @@ impl App {
         let menu = Menu::new()
             .toggle(
                 "list",
-                "List",
+                tr("List"),
                 "Ctrl+1",
                 view == ViewMode::List,
                 Command::SetView(ViewMode::List),
             )
             .toggle(
                 "layout-grid",
-                "Grid",
+                tr("Grid"),
                 "Ctrl+2",
                 view == ViewMode::Grid,
                 Command::SetView(ViewMode::Grid),
             )
             .toggle(
                 "columns-3",
-                "Columns",
+                tr("Columns"),
                 "Ctrl+3",
                 view == ViewMode::Columns,
                 Command::SetView(ViewMode::Columns),
             )
             .toggle(
                 "chart-pie",
-                "Disk Usage Map",
+                tr("Disk Usage Map"),
                 "Ctrl+4",
                 view == ViewMode::Map,
                 Command::SetView(ViewMode::Map),
@@ -260,22 +267,22 @@ impl App {
             .separator()
             .toggle(
                 "eye",
-                "Hidden Files",
+                tr("Hidden Files"),
                 "Ctrl+H",
                 self.settings.show_hidden,
                 Command::ToggleHidden,
             )
             .toggle(
                 "panel-right",
-                "Previewer",
+                tr("Previewer"),
                 "Space",
                 self.settings.show_preview,
                 Command::TogglePreview,
             )
-            .toggle("panel-left", "Sidebar", "F9", self.sidebar, Command::ToggleSidebar)
+            .toggle("panel-left", tr("Sidebar"), "F9", self.sidebar, Command::ToggleSidebar)
             .toggle(
                 "columns-2",
-                "Split Folders",
+                tr("Split Folders"),
                 "F3",
                 self.other.is_some(),
                 Command::ToggleSplit,
@@ -283,21 +290,21 @@ impl App {
             .item_if(
                 self.other.is_some(),
                 "arrow-left-right",
-                "Swap Folders",
+                tr("Swap Folders"),
                 "Ctrl+U",
                 Command::SwapPanes,
             )
             .item_if(
                 self.other.is_some(),
                 "git-compare",
-                "Mark Differences",
+                tr("Mark Differences"),
                 "",
                 Command::CompareWithNextTab,
             )
             .item_if(
                 self.other.is_some(),
                 "folder-sync",
-                "Update Other Side…",
+                tr("Update Other Side…"),
                 "",
                 Command::SyncToOther,
             )
@@ -305,22 +312,22 @@ impl App {
                 self.other.is_some(),
                 "link-2",
                 if self.settings.sync_panes {
-                    "Move Each Folder on Its Own"
+                    tr("Move Each Folder on Its Own")
                 } else {
-                    "Move Both Folders Together"
+                    tr("Move Both Folders Together")
                 },
                 "",
                 Command::ToggleSyncPanes,
             )
             .separator()
-            .item("layout-panel-left", "Save Layout…", "", Command::SaveWorkspace)
-            .item("zoom-in", "Zoom In", "Ctrl++", Command::ZoomIn)
-            .item("zoom-out", "Zoom Out", "Ctrl+-", Command::ZoomOut)
-            .item("scan", "Actual Size", "Ctrl+0", Command::ZoomReset)
+            .item("layout-panel-left", tr("Save Layout…"), "", Command::SaveWorkspace)
+            .item("zoom-in", tr("Zoom In"), "Ctrl++", Command::ZoomIn)
+            .item("zoom-out", tr("Zoom Out"), "Ctrl+-", Command::ZoomOut)
+            .item("scan", tr("Actual Size"), "Ctrl+0", Command::ZoomReset)
             .separator()
-            .item("search", "Command Palette…", "Ctrl+K", Command::CommandPalette)
-            .item("puzzle", "Plugin Marketplace…", "", Command::OpenMarketplace)
-            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
+            .item("search", tr("Command Palette…"), "Ctrl+K", Command::CommandPalette)
+            .item("puzzle", tr("Plugin Marketplace…"), "", Command::OpenMarketplace)
+            .item("refresh-cw", tr("Refresh"), "Ctrl+R", Command::Refresh);
         ferret_core::settings::Workspace::builtin()
             .into_iter()
             .chain(self.settings.workspaces.iter().cloned())
@@ -328,7 +335,7 @@ impl App {
                 let now = self.settings.sidebar_open == w.sidebar
                     && self.settings.show_preview == w.preview
                     && self.other.is_some() == w.split;
-                let label = format!("Layout: {}", w.name);
+                let label = trf!("Layout: {name}", name = w.name);
                 menu.toggle("layout-dashboard", label, "", now, Command::ApplyWorkspace(Box::new(w)))
             })
     }
@@ -336,16 +343,16 @@ impl App {
     pub fn go_menu(&self) -> Menu {
         let tab = self.tab();
         let mut menu = Menu::new()
-            .item("arrow-left", "Back", "Alt+Left", Command::Back)
+            .item("arrow-left", tr("Back"), "Alt+Left", Command::Back)
             .enabled(!tab.back.is_empty())
-            .item("arrow-right", "Forward", "Alt+Right", Command::Forward)
+            .item("arrow-right", tr("Forward"), "Alt+Right", Command::Forward)
             .enabled(!tab.forward.is_empty())
-            .item("arrow-up", "Parent Folder", "Alt+Up", Command::Up)
+            .item("arrow-up", tr("Parent Folder"), "Alt+Up", Command::Up)
             .enabled(tab.location.dir().and_then(Path::parent).is_some())
-            .item("house", "Home", "Alt+Home", Command::Home)
+            .item("house", tr("Home"), "Alt+Home", Command::Home)
             .separator()
-            .item("text-cursor-input", "Location…", "Ctrl+L", Command::EditPath)
-            .item("search", "Search…", "Ctrl+F", Command::Find);
+            .item("text-cursor-input", tr("Location…"), "Ctrl+L", Command::EditPath)
+            .item("search", tr("Search…"), "Ctrl+F", Command::Find);
         let frequent = self.frequent_folders(6);
         if !frequent.is_empty() {
             menu = menu.separator();
@@ -362,38 +369,38 @@ impl App {
         Menu::new()
             .toggle(
                 "star",
-                "Starred",
+                tr("Starred"),
                 "",
                 sec.starred,
                 Command::ToggleSidebarSection("starred"),
             )
             .toggle(
                 "history",
-                "Frequent Folders",
+                tr("Frequent Folders"),
                 "",
                 sec.frequent,
                 Command::ToggleSidebarSection("frequent"),
             )
             .toggle(
                 "hard-drive",
-                "Devices",
+                tr("Devices"),
                 "",
                 sec.devices,
                 Command::ToggleSidebarSection("devices"),
             )
             .separator()
-            .item("panel-left-close", "Hide Sidebar", "F9", Command::ToggleSidebar)
+            .item("panel-left-close", tr("Hide Sidebar"), "F9", Command::ToggleSidebar)
     }
 
     fn status_menu(&self) -> Menu {
         let sb = self.settings.status_bar;
         [
-            ("items", "Item Count", sb.item_count),
-            ("selection", "Selection Size", sb.selection),
-            ("free", "Free Space", sb.free_space),
-            ("clipboard", "Clipboard", sb.clipboard),
-            ("transfers", "Transfers", sb.transfers),
-            ("hints", "Shortcut Hints", sb.hints),
+            ("items", tr("Item Count"), sb.item_count),
+            ("selection", tr("Selection Size"), sb.selection),
+            ("free", tr("Free Space"), sb.free_space),
+            ("clipboard", tr("Clipboard"), sb.clipboard),
+            ("transfers", tr("Transfers"), sb.transfers),
+            ("hints", tr("Shortcut Hints"), sb.hints),
         ]
         .into_iter()
         .fold(Menu::new(), |menu, (id, name, on)| {
@@ -403,16 +410,16 @@ impl App {
 
     pub fn help_menu(&self) -> Menu {
         Menu::new()
-            .item("book-open", "Guide…", "", Command::Guide)
-            .item("keyboard", "Keyboard Shortcuts…", "?", Command::CheatSheet)
-            .item("sparkles", "What's New…", "", Command::WhatsNew)
-            .item("compass", "Welcome Tour…", "", Command::Welcome)
+            .item("book-open", tr("Guide…"), "", Command::Guide)
+            .item("keyboard", tr("Keyboard Shortcuts…"), "?", Command::CheatSheet)
+            .item("sparkles", tr("What's New…"), "", Command::WhatsNew)
+            .item("compass", tr("Welcome Tour…"), "", Command::Welcome)
             .separator()
-            .item("message-square", "Send Feedback…", "", Command::Feedback)
-            .item("stethoscope", "Diagnostic Report…", "", Command::Diagnostics)
+            .item("message-square", tr("Send Feedback…"), "", Command::Feedback)
+            .item("stethoscope", tr("Diagnostic Report…"), "", Command::Diagnostics)
             .separator()
-            .item("refresh-cw", "Check for Updates…", "", Command::CheckUpdates)
-            .item("info", "About Ferret…", "", Command::About)
+            .item("refresh-cw", tr("Check for Updates…"), "", Command::CheckUpdates)
+            .item("info", tr("About Ferret…"), "", Command::About)
     }
 
     pub fn ui_title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
@@ -423,11 +430,11 @@ impl App {
         bar.logo = "logo";
         bar.maximized = is_maximized(ui.ctx());
         let menus = [
-            ("File", self.file_menu()),
-            ("Edit", self.edit_menu()),
-            ("View", self.view_menu()),
-            ("Go", self.go_menu()),
-            ("Help", self.help_menu()),
+            (tr("File"), self.file_menu()),
+            (tr("Edit"), self.edit_menu()),
+            (tr("View"), self.view_menu()),
+            (tr("Go"), self.go_menu()),
+            (tr("Help"), self.help_menu()),
         ];
         let mut open_marketplace = false;
         let mut open_settings = false;
@@ -445,13 +452,13 @@ impl App {
                 }
             },
             |ui, icons| {
-                if IconButton::new("settings", "Settings (Ctrl+,)")
+                if IconButton::new("settings", tr("Settings (Ctrl+,)"))
                     .show(ui, icons)
                     .clicked()
                 {
                     open_settings = true;
                 }
-                if IconButton::new("puzzle", "Plugin Marketplace")
+                if IconButton::new("puzzle", tr("Plugin Marketplace"))
                     .show(ui, icons)
                     .clicked()
                 {
@@ -505,42 +512,54 @@ impl App {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             if let Some(home) = &home {
-                let row = place_row(ui, &mut self.icons, "house", "Home", current.as_ref() == Some(home));
+                let row = place_row(ui, &mut self.icons, "house", tr("Home"), current.as_ref() == Some(home));
                 self.dnd.register_rect(
                     ui,
                     row.rect,
                     DropAction::MoveInto(home.clone()),
                     PRIORITY_ITEM,
                     radius,
-                    "Home",
+                    tr("Home"),
                 );
                 if row.clicked() {
                     commands.push(Command::Go(Location::Dir(home.clone())));
                 }
             }
-            if place_row(ui, &mut self.icons, "monitor", "My PC", location == Location::MyPc).clicked() {
+            if place_row(ui, &mut self.icons, "monitor", tr("My PC"), location == Location::MyPc).clicked() {
                 commands.push(Command::Go(Location::MyPc));
             }
-            if place_row(ui, &mut self.icons, "clock", "Recent", location == Location::Recent).clicked() {
+            if place_row(ui, &mut self.icons, "clock", tr("Recent"), location == Location::Recent).clicked() {
                 commands.push(Command::Go(Location::Recent));
             }
-            let starred_row = place_row(ui, &mut self.icons, "star", "Starred", location == Location::Starred);
+            let starred_row = place_row(
+                ui,
+                &mut self.icons,
+                "star",
+                tr("Starred"),
+                location == Location::Starred,
+            );
             self.dnd.register_rect(
                 ui,
                 starred_row.rect,
                 DropAction::Favorite,
                 PRIORITY_ITEM,
                 radius,
-                "Starred",
+                tr("Starred"),
             );
             if starred_row.clicked() {
                 commands.push(Command::Go(Location::Starred));
             }
             if cfg!(target_os = "windows") {
                 let trash_active = self.cleanup.open && self.cleanup.tab == crate::cleanup_ui::CleanupTab::Trash;
-                let row = place_row(ui, &mut self.icons, "trash-2", "Recycle Bin", trash_active);
-                self.dnd
-                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, "Recycle Bin");
+                let row = place_row(ui, &mut self.icons, "trash-2", tr("Recycle Bin"), trash_active);
+                self.dnd.register_rect(
+                    ui,
+                    row.rect,
+                    DropAction::Trash,
+                    PRIORITY_ITEM,
+                    radius,
+                    tr("Recycle Bin"),
+                );
                 if row.clicked() {
                     commands.push(Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash));
                 }
@@ -549,11 +568,11 @@ impl App {
                     ui,
                     &mut self.icons,
                     "trash-2",
-                    "Trash",
+                    tr("Trash"),
                     current.as_ref() == Some(&trash),
                 );
                 self.dnd
-                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, "Trash");
+                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, tr("Trash"));
                 if row.clicked() {
                     commands.push(Command::Go(Location::Dir(trash)));
                 }
@@ -633,13 +652,13 @@ impl App {
         let menu = Menu::new()
             .item(
                 chevron,
-                if open { "Fold" } else { "Unfold" },
+                if open { tr("Fold") } else { tr("Unfold") },
                 "",
                 Command::ToggleSection(id),
             )
-            .item("arrow-up", "Move Up", "", Command::MoveSection { id, delta: -1 })
+            .item("arrow-up", tr("Move Up"), "", Command::MoveSection { id, delta: -1 })
             .enabled(order.first() != Some(&id))
-            .item("arrow-down", "Move Down", "", Command::MoveSection { id, delta: 1 })
+            .item("arrow-down", tr("Move Down"), "", Command::MoveSection { id, delta: 1 })
             .enabled(order.last() != Some(&id));
         let icons = &mut self.icons;
         row.context_menu(|ui| commands.extend(menu.show(ui, icons)));
@@ -654,7 +673,7 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         let dragging_folder = self.dnd.is_dragging_folder();
-        let (_, open) = self.section_title(ui, "pinned", "PLACES", commands);
+        let (_, open) = self.section_title(ui, "pinned", tr("PLACES"), commands);
         if !open {
             return;
         }
@@ -730,23 +749,23 @@ impl App {
             let icons = &mut self.icons;
             row.context_menu(|ui| {
                 let mut menu = Menu::new()
-                    .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
+                    .item("folder-open", tr("Open"), "", Command::Go(Location::Dir(path.clone())))
                     .item(
                         "square-plus",
-                        "Open in New Tab",
+                        tr("Open in New Tab"),
                         "",
                         Command::OpenInNewTab(path.clone()),
                     )
                     .item(
                         "terminal",
-                        "Open in Terminal",
+                        tr("Open in Terminal"),
                         "",
                         Command::OpenInTerminal(Some(path.clone())),
                     )
                     .separator()
                     .item(
                         "arrow-up",
-                        "Move Up",
+                        tr("Move Up"),
                         "",
                         Command::MovePinnedPlace {
                             path: path.clone(),
@@ -756,7 +775,7 @@ impl App {
                     .enabled(idx > 0)
                     .item(
                         "arrow-down",
-                        "Move Down",
+                        tr("Move Down"),
                         "",
                         Command::MovePinnedPlace {
                             path: path.clone(),
@@ -766,11 +785,11 @@ impl App {
                     .enabled(idx + 1 < places_count);
                 menu = menu
                     .separator()
-                    .item("palette", "Icon and Color…", "", Command::PlaceIcon(path.clone()));
+                    .item("palette", tr("Icon and Color…"), "", Command::PlaceIcon(path.clone()));
                 if is_pinned {
                     menu = menu.item(
                         "pin-off",
-                        "Unpin from Sidebar",
+                        tr("Unpin from Sidebar"),
                         "",
                         Command::TogglePinnedPlace(path.clone()),
                     );
@@ -779,14 +798,14 @@ impl App {
             });
         }
         if dragging_folder {
-            let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", "Drop folder to pin");
+            let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", tr("Drop folder to pin"));
             self.dnd.register_rect(
                 ui,
                 slot_rect,
                 DropAction::PinPlace,
                 PRIORITY_HEADER,
                 radius,
-                "Pin to Sidebar",
+                tr("Pin to Sidebar"),
             );
         }
     }
@@ -806,14 +825,14 @@ impl App {
             .filter(|p| !places.iter().any(|pl| &pl.path == *p))
             .collect();
         if !folders.is_empty() && self.settings.sidebar_sections.starred {
-            let (header_resp, open) = self.section_title(ui, "starred", "STARRED", commands);
+            let (header_resp, open) = self.section_title(ui, "starred", tr("STARRED"), commands);
             self.dnd.register_rect(
                 ui,
                 header_resp.rect,
                 DropAction::Favorite,
                 PRIORITY_HEADER,
                 radius,
-                "Starred",
+                tr("Starred"),
             );
             let fav_count = folders.len();
             for (idx, path) in folders.into_iter().enumerate().filter(|_| open) {
@@ -875,23 +894,23 @@ impl App {
                 let icons = &mut self.icons;
                 row.context_menu(|ui| {
                     let menu = Menu::new()
-                        .item("folder-open", "Open", "", Command::Go(Location::Dir(path.clone())))
+                        .item("folder-open", tr("Open"), "", Command::Go(Location::Dir(path.clone())))
                         .item(
                             "square-plus",
-                            "Open in New Tab",
+                            tr("Open in New Tab"),
                             "",
                             Command::OpenInNewTab(path.clone()),
                         )
                         .item(
                             "terminal",
-                            "Open in Terminal",
+                            tr("Open in Terminal"),
                             "",
                             Command::OpenInTerminal(Some(path.clone())),
                         )
                         .separator()
                         .item(
                             "arrow-up",
-                            "Move Up",
+                            tr("Move Up"),
                             "",
                             Command::MoveFavorite {
                                 path: path.clone(),
@@ -901,7 +920,7 @@ impl App {
                         .enabled(idx > 0)
                         .item(
                             "arrow-down",
-                            "Move Down",
+                            tr("Move Down"),
                             "",
                             Command::MoveFavorite {
                                 path: path.clone(),
@@ -910,16 +929,20 @@ impl App {
                         )
                         .enabled(idx + 1 < fav_count)
                         .separator()
-                        .item("palette", "Icon and Color…", "", Command::PlaceIcon(path.clone()))
+                        .item("palette", tr("Icon and Color…"), "", Command::PlaceIcon(path.clone()))
                         .item(
                             if pinned { "pin-off" } else { "pin" },
-                            if pinned { "Unpin from Sidebar" } else { "Pin to Sidebar" },
+                            if pinned {
+                                tr("Unpin from Sidebar")
+                            } else {
+                                tr("Pin to Sidebar")
+                            },
                             "",
                             Command::TogglePinnedPlace(path.clone()),
                         )
                         .item(
                             "star-off",
-                            "Remove from Starred",
+                            tr("Remove from Starred"),
                             "",
                             Command::ToggleFavorite(path.clone()),
                         );
@@ -927,9 +950,15 @@ impl App {
                 });
             }
             if dragging_folder {
-                let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "star", "Drop folder to star");
-                self.dnd
-                    .register_rect(ui, slot_rect, DropAction::Favorite, PRIORITY_HEADER, radius, "Starred");
+                let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "star", tr("Drop folder to star"));
+                self.dnd.register_rect(
+                    ui,
+                    slot_rect,
+                    DropAction::Favorite,
+                    PRIORITY_HEADER,
+                    radius,
+                    tr("Starred"),
+                );
             }
         }
     }
@@ -942,7 +971,7 @@ impl App {
         if folders.is_empty() {
             return;
         }
-        let (_, open) = self.section_title(ui, "frequent", "FREQUENT", commands);
+        let (_, open) = self.section_title(ui, "frequent", tr("FREQUENT"), commands);
         for path in folders.into_iter().filter(|_| open) {
             let row = place_row(ui, &mut self.icons, "history", &folder_name(&path), false)
                 .on_hover_text(path.to_string_lossy());
@@ -955,15 +984,20 @@ impl App {
                 let menu = Menu::new()
                     .item(
                         "square-plus",
-                        "Open in New Tab",
+                        tr("Open in New Tab"),
                         "",
                         Command::OpenInNewTab(path.clone()),
                     )
-                    .item("pin", "Pin to Sidebar", "", Command::TogglePinnedPlace(path.clone()))
+                    .item(
+                        "pin",
+                        tr("Pin to Sidebar"),
+                        "",
+                        Command::TogglePinnedPlace(path.clone()),
+                    )
                     .separator()
                     .item(
                         "eraser",
-                        "Clear Recent Files and Frequent Folders",
+                        tr("Clear Recent Files and Frequent Folders"),
                         "",
                         Command::ClearHistory,
                     );
@@ -988,7 +1022,7 @@ impl App {
             return;
         }
         self.refresh_widgets(false);
-        let (_, open) = self.section_title(ui, "widgets", "WIDGETS", commands);
+        let (_, open) = self.section_title(ui, "widgets", tr("WIDGETS"), commands);
         let t = theme::current(ui.ctx());
         for (plugin, widget) in widgets.into_iter().filter(|_| open) {
             let icon = widget.icon.as_deref().unwrap_or("puzzle");
@@ -1012,7 +1046,7 @@ impl App {
 
     fn section_collections(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         if !self.settings.collections.is_empty() {
-            let (_, open) = self.section_title(ui, "collections", "SMART COLLECTIONS", commands);
+            let (_, open) = self.section_title(ui, "collections", tr("SMART COLLECTIONS"), commands);
             ui.add_space(2.0);
             let collections = self.settings.collections.clone();
             for (i, c) in collections.iter().enumerate().filter(|_| open) {
@@ -1023,12 +1057,9 @@ impl App {
                 }
                 let icons = &mut self.icons;
                 row.context_menu(|ui| {
-                    let menu = Menu::new().item("search", "Run", "", Command::RunCollection(i)).item(
-                        "trash-2",
-                        "Remove Collection",
-                        "",
-                        Command::RemoveCollection(i),
-                    );
+                    let menu = Menu::new()
+                        .item("search", tr("Run"), "", Command::RunCollection(i))
+                        .item("trash-2", tr("Remove Collection"), "", Command::RemoveCollection(i));
                     commands.extend(menu.show(ui, icons));
                 });
             }
@@ -1043,7 +1074,7 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
-            let (_, open) = self.section_title(ui, "devices", "DEVICES", commands);
+            let (_, open) = self.section_title(ui, "devices", tr("DEVICES"), commands);
             ui.add_space(2.0);
             let volumes = self.volumes.clone();
             for v in volumes.iter().filter(|_| open) {
@@ -1066,32 +1097,37 @@ impl App {
                 let icons = &mut self.icons;
                 resp.context_menu(|ui| {
                     let menu = Menu::new()
-                        .item("folder-open", "Open", "", Command::Go(Location::Dir(v.mount.clone())))
+                        .item(
+                            "folder-open",
+                            tr("Open"),
+                            "",
+                            Command::Go(Location::Dir(v.mount.clone())),
+                        )
                         .item_if(
                             !v.unmounted,
                             "square-plus",
-                            "Open in New Tab",
+                            tr("Open in New Tab"),
                             "",
                             Command::OpenInNewTab(v.mount.clone()),
                         )
                         .item_if(
                             !v.unmounted,
                             "terminal",
-                            "Open in Terminal",
+                            tr("Open in Terminal"),
                             "",
                             Command::OpenInTerminal(Some(v.mount.clone())),
                         )
                         .item_if(
                             v.kind == ferret_core::places::DriveKind::Usb,
                             "eject",
-                            "Eject",
+                            tr("Eject"),
                             "",
                             Command::Eject(v.mount.clone()),
                         )
                         .separator()
                         .item(
                             "chart-pie",
-                            "Analyze Disk Usage",
+                            tr("Analyze Disk Usage"),
                             "",
                             Command::AnalyzeUsage(Some(v.mount.clone())),
                         );
@@ -1184,9 +1220,13 @@ impl App {
         let info_g = crate::fonts::one_line(
             ui,
             &if v.unmounted {
-                format!("{} · not mounted, click to open", format::size(v.total))
+                trf!("{size} · not mounted, click to open", size = format::size(v.total))
             } else {
-                format!("{} free of {}", format::size(v.free), format::size(v.total))
+                trf!(
+                    "{size} free of {size2}",
+                    size = format::size(v.free),
+                    size2 = format::size(v.total)
+                )
             },
             crate::fonts::proportional(ui.ctx(), 10.5),
             t.text_muted,
@@ -1265,7 +1305,10 @@ impl App {
             self.other.is_some().then_some(self.other_rect),
             40.0,
             |ui, icons| {
-                if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
+                if IconButton::new("plus", tr("New tab (Ctrl+T)"))
+                    .show(ui, icons)
+                    .clicked()
+                {
                     commands.push(Command::NewTab);
                 }
             },
@@ -1322,59 +1365,59 @@ impl App {
         let mut left = Vec::new();
         if tab.location == Location::MyPc {
             if st.item_count {
-                left.push(StatusItem::new(format!("{} devices", self.volumes.len())));
+                left.push(StatusItem::new(trf!("{n} devices", n = self.volumes.len())));
             }
             if st.free_space
                 && let Some(mount) = &self.selected_device
                 && let Some(vol) = self.volumes.iter().find(|v| &v.mount == mount)
             {
-                left.push(StatusItem::new(format!(
-                    "{} · {} free of {}",
-                    vol.label,
-                    format::size(vol.free),
-                    format::size(vol.total)
+                left.push(StatusItem::new(trf!(
+                    "{what} · {size} free of {size2}",
+                    what = vol.label,
+                    size = format::size(vol.free),
+                    size2 = format::size(vol.total)
                 )));
             }
         } else if let Some(search) = &tab.search {
-            left.push(StatusItem::new(format!(
-                "{} found{}",
-                format::items(search.results.len() as u64),
-                if search.done {
+            left.push(StatusItem::new(trf!(
+                "{x} found{x2}",
+                x = format::items(search.results.len() as u64),
+                x2 = if search.done {
                     String::new()
                 } else {
-                    format!(" · searching ({} folders)", search.visited)
+                    trf!(" · searching ({visited} folders)", visited = search.visited)
                 }
             )));
         } else if st.item_count {
             left.push(StatusItem::new(format::items(tab.visible.len() as u64)));
         }
         if tab.location.dir().is_some_and(|d| self.settings.has_profile(d)) {
-            left.push(StatusItem::new("Own view"));
+            left.push(StatusItem::new(tr("Own view")));
         }
         let selected = tab.selected_entries();
         if st.selection && !selected.is_empty() {
             let bytes: u64 = selected.iter().map(|e| e.size).sum();
-            left.push(StatusItem::new(format!(
-                "{} selected · {}",
-                selected.len(),
-                format::size(bytes)
+            left.push(StatusItem::new(trf!(
+                "{n} selected · {size}",
+                n = selected.len(),
+                size = format::size(bytes)
             )));
         }
         if st.clipboard
             && let Some(clip) = &self.clipboard
         {
-            left.push(StatusItem::new(format!(
-                "{} {} on clipboard",
-                format::items(clip.paths.len() as u64),
-                if clip.cut { "cut" } else { "copied" }
+            left.push(StatusItem::new(trf!(
+                "{x} {x2} on clipboard",
+                x = format::items(clip.paths.len() as u64),
+                x2 = if clip.cut { tr("cut") } else { tr("copied") }
             )));
         }
         let running = self.copies.iter().filter(|c| !c.finished()).count();
         let mut right = Vec::new();
         if st.hints {
-            right.push(StatusItem::new(
+            right.push(StatusItem::new(tr(
                 "Space Preview · F5 Copy · Ctrl+K Commands · Ctrl+, Settings",
-            ));
+            )));
         }
         if st.transfers && running > 0 {
             let p = self
@@ -1384,7 +1427,14 @@ impl App {
                 .map(|c| c.progress.fraction())
                 .sum::<f32>()
                 / running as f32;
-            right.insert(0, StatusItem::new(format!("{running} transfer(s) · {:.0}%", p * 100.0)));
+            right.insert(
+                0,
+                StatusItem::new(trf!(
+                    "{running} transfer(s) · {x}%",
+                    running = running,
+                    x = format!("{:.0}", p * 100.0)
+                )),
+            );
         }
         let area = ui.max_rect();
         let menu = self.status_menu();

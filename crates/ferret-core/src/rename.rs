@@ -5,6 +5,8 @@
 //! (counter), `{mtime:YYYY-MM-DD}` (any mix of `YYYY MM DD hh mm ss`), `{parent}`,
 //! `{exif:DateTimeOriginal}` (any EXIF field of a photo; dates also take a pattern:
 //! `{exif:DateTimeOriginal:YYYY-MM-DD}`).
+use crate::i18n::tr;
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -91,12 +93,12 @@ pub enum Problem {
 impl Problem {
     pub fn text(&self) -> String {
         match self {
-            Self::Empty => "name is empty".into(),
-            Self::InvalidChars => "contains / or other invalid characters".into(),
-            Self::Reserved => "reserved name".into(),
-            Self::Duplicate => "same name as another file in the batch".into(),
-            Self::Exists => "a file with this name already exists".into(),
-            Self::BadPattern(e) => format!("invalid pattern: {e}"),
+            Self::Empty => tr("name is empty").into(),
+            Self::InvalidChars => tr("contains / or other invalid characters").into(),
+            Self::Reserved => tr("reserved name").into(),
+            Self::Duplicate => tr("same name as another file in the batch").into(),
+            Self::Exists => tr("a file with this name already exists").into(),
+            Self::BadPattern(e) => trf!("invalid pattern: {e}", e = e),
         }
     }
 }
@@ -239,9 +241,9 @@ pub fn apply(steps: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
     for step in steps {
         if step.1.exists() && !crate::platform::same_file(&step.0, &step.1) {
             undo_done(&done);
-            return Err(std::io::Error::other(format!(
-                "\"{}\" already exists",
-                step.1.display()
+            return Err(std::io::Error::other(trf!(
+                "\"{path}\" already exists",
+                path = step.1.display()
             )));
         }
         if let Err(e) = std::fs::rename(&step.0, &step.1) {
@@ -412,7 +414,11 @@ pub fn plan_lines(items: &[Item], text: &str, existing: &BTreeSet<String>) -> Re
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     let used = lines.iter().rposition(|l| !l.is_empty()).map_or(0, |i| i + 1);
     if used != items.len() {
-        return Err(format!("{used} names for {} files: keep one per line", items.len()));
+        return Err(trf!(
+            "{used} names for {n} files: keep one per line",
+            used = used,
+            n = items.len()
+        ));
     }
     let mut plans: Vec<Plan> = items
         .iter()

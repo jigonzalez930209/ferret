@@ -1,4 +1,6 @@
 //! Plugin discovery and calls from the UI (always on workers).
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -140,11 +142,11 @@ pub fn is_user_installed(plugin: &Plugin) -> bool {
 
 fn remove_plugin_dir(id: &str, root: &Path) -> Result<(), String> {
     if !is_valid_plugin_id(id) {
-        return Err("Invalid plugin id".to_owned());
+        return Err(tr("Invalid plugin id").to_owned());
     }
     let target = root.join(id);
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Cannot remove plugin: {e}"))?;
+        std::fs::remove_dir_all(&target).map_err(|e| trf!("Cannot remove plugin: {e}", e = e))?;
     }
     Ok(())
 }
@@ -182,7 +184,7 @@ fn is_valid_plugin_id(id: &str) -> bool {
 fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
     let url = catalog_url();
     if !is_allowed_catalog_url(&url) {
-        return Err("Catalog URL must use HTTPS".to_owned());
+        return Err(tr("Catalog URL must use HTTPS").to_owned());
     }
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
@@ -193,17 +195,17 @@ fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
         .get(&url)
         .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
         .call()
-        .map_err(|e| format!("Catalog request failed: {e}"))?;
+        .map_err(|e| trf!("Catalog request failed: {e}", e = e))?;
     let body = response
         .body_mut()
         .read_to_string()
-        .map_err(|e| format!("Could not read catalog: {e}"))?;
+        .map_err(|e| trf!("Could not read catalog: {e}", e = e))?;
     if let Some(key) = crate::updater::safety::plugin_key() {
         let bytes = download_with_retries(&format!("{url}.sig"))?;
         crate::updater::safety::verify_signature(&body, &String::from_utf8_lossy(&bytes), &key)?;
     }
     let manifest: CatalogManifest =
-        serde_json::from_str(&body).map_err(|e| format!("Invalid plugin catalog JSON: {e}"))?;
+        serde_json::from_str(&body).map_err(|e| trf!("Invalid plugin catalog JSON: {e}", e = e))?;
     Ok(manifest.plugins)
 }
 
@@ -229,7 +231,7 @@ fn download_with_retries(url: &str) -> Result<Vec<u8>, String> {
         {
             Ok(r) => r,
             Err(e) => {
-                last = format!("Download failed: {e}");
+                last = trf!("Download failed: {e}", e = e);
                 continue;
             }
         };
@@ -241,39 +243,39 @@ fn download_with_retries(url: &str) -> Result<Vec<u8>, String> {
             .read_to_end(&mut bytes)
         {
             Ok(_) => return Ok(bytes),
-            Err(e) => last = format!("Download read failed: {e}"),
+            Err(e) => last = trf!("Download read failed: {e}", e = e),
         }
     }
-    Err(format!("{last}. Check your connection and try again."))
+    Err(trf!("{last}. Check your connection and try again.", last = last))
 }
 
 fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Result<(), String> {
     if !is_valid_plugin_id(id) {
-        return Err("Invalid plugin id".to_owned());
+        return Err(tr("Invalid plugin id").to_owned());
     }
     if !is_allowed_catalog_url(&asset.url) {
-        return Err("Plugin archive URL must use HTTPS".to_owned());
+        return Err(tr("Plugin archive URL must use HTTPS").to_owned());
     }
     let bytes = download_with_retries(&asset.url)?;
     if bytes.len() > MAX_ARCHIVE_BYTES {
-        return Err("Plugin archive exceeds 64 MiB limit".to_owned());
+        return Err(tr("Plugin archive exceeds 64 MiB limit").to_owned());
     }
     if !crate::updater::verify_sha256(&bytes, &asset.sha256) {
-        return Err("Plugin archive SHA-256 verification failed".to_owned());
+        return Err(tr("Plugin archive SHA-256 verification failed").to_owned());
     }
 
-    std::fs::create_dir_all(dest_root).map_err(|e| format!("Cannot create plugins folder: {e}"))?;
+    std::fs::create_dir_all(dest_root).map_err(|e| trf!("Cannot create plugins folder: {e}", e = e))?;
     let stage_dir = dest_root.join(format!(".stage-{id}"));
     if stage_dir.exists() {
         let _ = std::fs::remove_dir_all(&stage_dir);
     }
-    std::fs::create_dir_all(&stage_dir).map_err(|e| format!("Cannot create staging dir: {e}"))?;
+    std::fs::create_dir_all(&stage_dir).map_err(|e| trf!("Cannot create staging dir: {e}", e = e))?;
     let is_zip = asset.url.ends_with(".zip");
     let archive_path = stage_dir.join(if is_zip { "plugin.zip" } else { "plugin.tar.gz" });
-    std::fs::write(&archive_path, &bytes).map_err(|e| format!("Write archive failed: {e}"))?;
+    std::fs::write(&archive_path, &bytes).map_err(|e| trf!("Write archive failed: {e}", e = e))?;
 
     let unpack_dir = stage_dir.join("unpack");
-    std::fs::create_dir_all(&unpack_dir).map_err(|e| format!("Cannot create unpack dir: {e}"))?;
+    std::fs::create_dir_all(&unpack_dir).map_err(|e| trf!("Cannot create unpack dir: {e}", e = e))?;
     let install_result = (|| -> Result<(), String> {
         extract_archive(&archive_path, &unpack_dir, is_zip)?;
         let source_dir = locate_manifest_dir(&unpack_dir)?;
@@ -284,11 +286,11 @@ fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Resul
         ensure_executable(&ready);
         let old = stage_dir.join("old");
         if target_dir.exists() {
-            std::fs::rename(&target_dir, &old).map_err(|e| format!("Cannot replace existing plugin: {e}"))?;
+            std::fs::rename(&target_dir, &old).map_err(|e| trf!("Cannot replace existing plugin: {e}", e = e))?;
         }
         std::fs::rename(&ready, &target_dir).map_err(|e| {
             let _ = std::fs::rename(&old, &target_dir);
-            format!("Cannot install the plugin: {e}")
+            trf!("Cannot install the plugin: {e}", e = e)
         })
     })();
     let _ = std::fs::remove_dir_all(&stage_dir);
@@ -306,28 +308,28 @@ fn extract_archive(archive: &Path, dest: &Path, _is_zip: bool) -> Result<(), Str
         &mut |_, _| {},
     )
     .map(|_| ())
-    .map_err(|e| format!("Could not unpack the plugin archive: {e}"))
+    .map_err(|e| trf!("Could not unpack the plugin archive: {e}", e = e))
 }
 
 fn locate_manifest_dir(root: &Path) -> Result<PathBuf, String> {
     if root.join("plugin.toml").is_file() {
         return Ok(root.to_path_buf());
     }
-    let entries = std::fs::read_dir(root).map_err(|e| format!("Cannot read unpacked archive: {e}"))?;
+    let entries = std::fs::read_dir(root).map_err(|e| trf!("Cannot read unpacked archive: {e}", e = e))?;
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() && p.join("plugin.toml").is_file() {
             return Ok(p);
         }
     }
-    Err("Downloaded archive does not contain plugin.toml".to_owned())
+    Err(tr("Downloaded archive does not contain plugin.toml").to_owned())
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
-    for entry in std::fs::read_dir(src).map_err(|e| format!("Cannot read {}: {e}", src.display()))? {
-        let entry = entry.map_err(|e| format!("Directory entry error: {e}"))?;
-        let file_type = entry.file_type().map_err(|e| format!("File type error: {e}"))?;
+    std::fs::create_dir_all(dst).map_err(|e| trf!("Cannot create {path}: {e}", path = dst.display(), e = e))?;
+    for entry in std::fs::read_dir(src).map_err(|e| trf!("Cannot read {path}: {e}", path = src.display(), e = e))? {
+        let entry = entry.map_err(|e| trf!("Directory entry error: {e}", e = e))?;
+        let file_type = entry.file_type().map_err(|e| trf!("File type error: {e}", e = e))?;
         if file_type.is_symlink() {
             continue;
         }
@@ -335,7 +337,8 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if file_type.is_dir() {
             copy_dir_recursive(&entry.path(), &target)?;
         } else if file_type.is_file() {
-            std::fs::copy(entry.path(), &target).map_err(|e| format!("Cannot copy {}: {e}", target.display()))?;
+            std::fs::copy(entry.path(), &target)
+                .map_err(|e| trf!("Cannot copy {path}: {e}", path = target.display(), e = e))?;
         }
     }
     Ok(())
@@ -466,7 +469,7 @@ impl App {
             return;
         }
         let id = p.manifest.id.clone();
-        self.toasts.loading(format!("{} running…", p.manifest.name));
+        self.toasts.loading(trf!("{name} running…", name = p.manifest.name));
         self.plugin_jobs
             .push(worker::spawn("plugin", self.waker.clone(), move |out, _| {
                 let result = p
@@ -562,11 +565,15 @@ impl App {
             return;
         }
         let Some(asset) = entry.assets.get(platform_key()).cloned() else {
-            self.plugin_catalog.error = Some(format!("No prebuilt {} binary for {}", platform_key(), entry.name));
+            self.plugin_catalog.error = Some(trf!(
+                "No prebuilt {platform_key} binary for {name}",
+                platform_key = platform_key(),
+                name = entry.name
+            ));
             return;
         };
         let Some(dest_root) = user_plugins_dir() else {
-            self.plugin_catalog.error = Some("No local data directory available".to_owned());
+            self.plugin_catalog.error = Some(tr("No local data directory available").to_owned());
             return;
         };
         let id = entry.id.clone();
@@ -598,10 +605,10 @@ impl App {
                     let updates = self.plugin_catalog.updates(&self.plugins).len();
                     if std::mem::take(&mut self.plugin_catalog.announce) && updates > 0 {
                         let text = match updates {
-                            1 => "A plugin has an update".to_owned(),
-                            n => format!("{n} plugins have updates"),
+                            1 => tr("A plugin has an update").to_owned(),
+                            n => trf!("{n} plugins have updates", n = n),
                         };
-                        let toast = Toast::new(ToastKind::Info, text).action("Update").duration(12.0);
+                        let toast = Toast::new(ToastKind::Info, text).action(tr("Update")).duration(12.0);
                         let id = self.toasts.add(toast);
                         self.toast_actions.push((id, crate::commands::Command::UpdatePlugins));
                     }
@@ -626,9 +633,9 @@ impl App {
                             self.preview.path = None;
                             self.toasts
                                 .add(Toast::new(ToastKind::Success, name).description(if is_new {
-                                    "Official plugin installed and enabled."
+                                    tr("Official plugin installed and enabled.")
                                 } else {
-                                    "Official plugin installed."
+                                    tr("Official plugin installed.")
                                 }));
                         }
                         Err(err) => {
@@ -645,7 +652,7 @@ impl App {
 
     pub fn uninstall_plugin(&mut self, id: &str, name: &str) {
         let Some(root) = user_plugins_dir() else {
-            self.plugin_catalog.error = Some("No local data directory available".to_owned());
+            self.plugin_catalog.error = Some(tr("No local data directory available").to_owned());
             return;
         };
         match remove_plugin_dir(id, &root) {
@@ -659,7 +666,7 @@ impl App {
                 self.preview.clear_cache();
                 self.preview.path = None;
                 self.toasts
-                    .add(Toast::new(ToastKind::Success, name.to_owned()).description("Plugin uninstalled."));
+                    .add(Toast::new(ToastKind::Success, name.to_owned()).description(tr("Plugin uninstalled.")));
             }
             Err(err) => {
                 self.plugin_catalog.error = Some(err.clone());

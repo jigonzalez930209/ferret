@@ -1,5 +1,7 @@
 //! Plugin API 2 in the app: sandbox policies and consent, toolbar buttons, batch
 //! actions with progress, and My PC widgets.
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -118,7 +120,7 @@ impl App {
         };
         let asked = plugin.manifest.consent_needed();
         let mut decision: Option<Vec<Permission>> = None;
-        egui::Window::new("Permission needed")
+        egui::Window::new(tr("Permission needed"))
             .id(egui::Id::unique("ferret-plugin-consent"))
             .frame(crisol::dialog_frame(ctx))
             .collapsible(false)
@@ -126,29 +128,33 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 let t = theme::current(ui.ctx());
-                ui.label(format!("Before it runs, {} asks to:", plugin.manifest.name));
+                ui.label(trf!("Before it runs, {name} asks to:", name = plugin.manifest.name));
                 ui.add_space(4.0);
                 for p in &asked {
-                    ui.label(RichText::new(format!("• {}", p.describe())).strong());
+                    ui.label(RichText::new(format!("• {}", tr(p.describe()))).strong());
                 }
                 ui.add_space(6.0);
                 let note = if self.settings.plugin_sandbox && sandbox::available() {
-                    "Without them it still runs, in a sandbox: it can read files but not change them or go online."
+                    tr("Without them it still runs, in a sandbox: it can read files but not change them or go online.")
                 } else {
-                    "The sandbox is off or not available here, so the plugin is trusted either way."
+                    tr("The sandbox is off or not available here, so the plugin is trusted either way.")
                 };
                 ui.label(RichText::new(note).color(t.text_muted).size(11.5));
                 ui.label(
-                    RichText::new("You can change this later in Settings, under Plugins.")
+                    RichText::new(tr("You can change this later in Settings, under Plugins."))
                         .color(t.text_muted)
                         .size(11.5),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if Button::new("Allow").variant(ButtonVariant::Primary).show(ui).clicked() {
+                    if Button::new(tr("Allow"))
+                        .variant(ButtonVariant::Primary)
+                        .show(ui)
+                        .clicked()
+                    {
                         decision = Some(asked.clone());
                     }
-                    if Button::new("Don't allow")
+                    if Button::new(tr("Don't allow"))
                         .variant(ButtonVariant::Secondary)
                         .show(ui)
                         .clicked()
@@ -234,11 +240,20 @@ impl App {
             let cancelled = b.job.cancel.is_cancelled();
             self.batch = None;
             let result = if errors.is_empty() && !cancelled {
-                Ok(format!("{title}: {} done", ferret_core::format::items(total as u64)))
+                Ok(trf!(
+                    "{title}: {items} done",
+                    title = title,
+                    items = ferret_core::format::items(total as u64)
+                ))
             } else if cancelled {
-                Ok(format!("{title}: stopped"))
+                Ok(trf!("{title}: stopped", title = title))
             } else {
-                Err(format!("{title}: {} failed. {}", errors.len(), errors.join("; ")))
+                Err(trf!(
+                    "{title}: {n} failed. {join}",
+                    title = title,
+                    n = errors.len(),
+                    join = errors.join("; ")
+                ))
             };
             self.toast_result(result);
             self.reload_current();
@@ -264,11 +279,16 @@ impl App {
                 };
                 ui.add(egui::ProgressBar::new(frac).desired_width(300.0));
                 ui.label(
-                    RichText::new(format!("{} of {} · {}", b.done + 1, b.total, b.current))
-                        .color(t.text_muted)
-                        .size(11.5),
+                    RichText::new(trf!(
+                        "{x} of {total} · {current}",
+                        x = b.done + 1,
+                        total = b.total,
+                        current = b.current
+                    ))
+                    .color(t.text_muted)
+                    .size(11.5),
                 );
-                if Button::new("Cancel")
+                if Button::new(tr("Cancel"))
                     .variant(ButtonVariant::Secondary)
                     .show(ui)
                     .clicked()
@@ -339,7 +359,7 @@ impl App {
         let t = theme::current(ui.ctx());
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            Label::new("WIDGETS").size(Size::Sm).tone(Tone::Muted).show(ui);
+            Label::new(tr("WIDGETS")).size(Size::Sm).tone(Tone::Muted).show(ui);
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {

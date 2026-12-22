@@ -1,4 +1,6 @@
 //! `~/.config/ferret-rs/settings.toml`: loaded once, saved atomically on change.
+use crate::i18n::{later, tr};
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -159,23 +161,23 @@ impl Default for ToolbarItems {
 /// Everything the toolbar can hold, in the default order: id and name. What comes after
 /// the path is drawn on its right.
 pub const TOOLBAR: [(&str, &str); 17] = [
-    ("navigation", "Back / Forward / Up"),
-    ("home", "Home"),
-    ("refresh", "Refresh"),
-    ("new", "New"),
-    ("path", "Path"),
-    ("filter", "Filter"),
-    ("view_switcher", "View switcher"),
-    ("plugins", "Plugin buttons"),
-    ("undo", "Undo"),
-    ("hidden", "Show hidden files"),
-    ("split", "Split into two folders"),
-    ("new_folder", "New folder"),
-    ("terminal", "Terminal"),
-    ("previewer", "Previewer"),
-    ("separator", "Separator"),
-    ("separator_2", "Second separator"),
-    ("spacer", "Flexible space"),
+    ("navigation", later("Back / Forward / Up")),
+    ("home", later("Home")),
+    ("refresh", later("Refresh")),
+    ("new", later("New")),
+    ("path", later("Path")),
+    ("filter", later("Filter")),
+    ("view_switcher", later("View switcher")),
+    ("plugins", later("Plugin buttons")),
+    ("undo", later("Undo")),
+    ("hidden", later("Show hidden files")),
+    ("split", later("Split into two folders")),
+    ("new_folder", later("New folder")),
+    ("terminal", later("Terminal")),
+    ("previewer", later("Previewer")),
+    ("separator", later("Separator")),
+    ("separator_2", later("Second separator")),
+    ("spacer", later("Flexible space")),
 ];
 
 /// An arrangement of the window that can be called back.
@@ -202,10 +204,10 @@ impl Workspace {
             preview_width,
         };
         [
-            make("Single", false, false, DEFAULT_PREVIEW_WIDTH),
-            make("With Previewer", true, false, DEFAULT_PREVIEW_WIDTH),
-            make("Inspector", true, false, 480),
-            make("Two Folders", false, true, DEFAULT_PREVIEW_WIDTH),
+            make(tr("Single"), false, false, DEFAULT_PREVIEW_WIDTH),
+            make(tr("With Previewer"), true, false, DEFAULT_PREVIEW_WIDTH),
+            make(tr("Inspector"), true, false, 480),
+            make(tr("Two Folders"), false, true, DEFAULT_PREVIEW_WIDTH),
         ]
     }
 
@@ -354,6 +356,8 @@ pub struct Settings {
     pub mono_font: String,
     /// File icons in one color instead of a color per type.
     pub plain_icons: bool,
+    /// The plain icons filled in instead of drawn with lines.
+    pub filled_icons: bool,
     /// Colors by extension for the plain icons: "pdf" → "#e5534b".
     pub icon_colors: BTreeMap<String, String>,
     /// Use the accent color of the desktop.
@@ -365,6 +369,8 @@ pub struct Settings {
     pub dark_from: String,
     /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
     pub text_size: u16,
+    /// Language of the interface (`en`, `es`); empty for the one of the system.
+    pub language: String,
     /// Widths of the list's Size and Modified columns, in points (the name column
     /// takes the rest).
     pub list_columns: [u16; 2],
@@ -505,7 +511,7 @@ impl Settings {
             }
         }
         ids.into_iter()
-            .map(|(id, name)| (id, name, self.toolbar_shows(id)))
+            .map(|(id, name)| (id, tr(name), self.toolbar_shows(id)))
             .collect()
     }
 
@@ -650,12 +656,14 @@ impl Default for Settings {
             ui_font: String::new(),
             mono_font: String::new(),
             plain_icons: false,
+            filled_icons: false,
             icon_colors: BTreeMap::new(),
             system_accent: false,
             theme_schedule: false,
             light_from: "07:00".into(),
             dark_from: "20:00".into(),
             text_size: 100,
+            language: String::new(),
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
             show_hidden: false,
@@ -1049,15 +1057,15 @@ impl Bundle {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         if fs::metadata(path).is_ok_and(|m| m.len() > MAX_SETTINGS_BYTES) {
-            return Err("the file is too large".into());
+            return Err(tr("the file is too large").into());
         }
         let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
         let bundle: Self = toml::from_str(&text).map_err(|e| describe_error(&text, &e))?;
         if bundle.ferret_profile == 0 {
-            return Err("this is not a Ferret settings export".into());
+            return Err(tr("this is not a Ferret settings export").into());
         }
         if bundle.ferret_profile > 1 {
-            return Err("it was exported by a newer version of Ferret".into());
+            return Err(tr("it was exported by a newer version of Ferret").into());
         }
         // The names become files in the themes folder.
         if let Some(bad) = bundle
@@ -1065,7 +1073,7 @@ impl Bundle {
             .keys()
             .find(|k| k.is_empty() || k.starts_with('.') || k.contains(['/', '\\', ':']))
         {
-            return Err(format!("invalid theme name \"{bad}\""));
+            return Err(trf!("invalid theme name \"{bad}\"", bad = bad));
         }
         Ok(bundle)
     }
@@ -1079,7 +1087,12 @@ pub(crate) fn describe_error(text: &str, error: &toml::de::Error) -> String {
             let before = text.get(..span.start).unwrap_or(text);
             let line = before.matches('\n').count();
             let code = text.lines().nth(line).unwrap_or_default().trim();
-            format!("line {}, `{code}`: {message}", line + 1)
+            trf!(
+                "line {x}, `{code}`: {message}",
+                x = line + 1,
+                code = code,
+                message = message
+            )
         }
         None => message.to_owned(),
     }
@@ -1103,15 +1116,17 @@ pub fn load_checked(path: &Path) -> (Settings, Option<String>) {
         backup.push(".broken");
         let kept = fs::copy(path, &backup).is_ok();
         let kept = if kept {
-            format!(" It was kept as {}.", Path::new(&backup).display())
+            trf!(" It was kept as {path}.", path = Path::new(&backup).display())
         } else {
             String::new()
         };
         let why = describe_error(&text, &error);
         return (
             Settings::default(),
-            Some(format!(
-                "The settings file has an error: {why}. Defaults are in use.{kept}"
+            Some(trf!(
+                "The settings file has an error: {why}. Defaults are in use.{kept}",
+                why = why,
+                kept = kept
             )),
         );
     }

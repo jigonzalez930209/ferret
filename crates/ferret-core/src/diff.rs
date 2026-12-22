@@ -1,4 +1,5 @@
 //! Line diff of two text files with word-level highlights, for the diff preview.
+use crate::trf;
 use std::fs;
 use std::path::Path;
 
@@ -41,11 +42,11 @@ impl Diff {
 fn read_text(path: &Path) -> Result<String, String> {
     let meta = fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if meta.len() > DIFF_LIMIT {
-        return Err(format!("{} is too large to compare here", path.display()));
+        return Err(trf!("{path} is too large to compare here", path = path.display()));
     }
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.iter().take(8192).any(|&b| b == 0) {
-        return Err(format!("{} is not a text file", path.display()));
+        return Err(trf!("{path} is not a text file", path = path.display()));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
