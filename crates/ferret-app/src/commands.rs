@@ -96,6 +96,8 @@ pub enum Command {
     /// The Undo button of a toast: takes back this step if it is still the last one.
     UndoStep(Box<ferret_core::undo::Step>),
     UndoHistory,
+    /// Permissions, owner and dates of the selected files.
+    Attributes,
     /// Forgets the files opened and folders visited.
     ClearHistory,
     /// Goes to the item's folder and selects it.

@@ -34,6 +34,8 @@ impl App {
         self.ui_update_dialog(&ctx);
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
+        self.ui_attributes(&ctx);
+        self.paint_fade(&ctx);
         self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);
         self.ui_about(&ctx);
@@ -330,6 +332,7 @@ impl App {
             ("Undo", "Ctrl+Z", Command::Undo),
             ("Redo", "Ctrl+Shift+Z", Command::Redo),
             ("Undo History…", "", Command::UndoHistory),
+            ("Permissions and Dates…", "", Command::Attributes),
             ("Keyboard Shortcuts…", "?", Command::CheatSheet),
             ("Guide…", "", Command::Guide),
             ("What's New…", "", Command::WhatsNew),

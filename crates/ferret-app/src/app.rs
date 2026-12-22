@@ -233,6 +233,17 @@ pub struct App {
     pub icon_picker: Option<(PathBuf, String)>,
     /// Hints may appear (never in tests that do not ask for them).
     pub tips_on: bool,
+    /// Families installed in egui now.
+    fonts_in_use: (String, String),
+    /// Accent of the desktop, read on a worker.
+    pub(crate) desktop_accent: Option<[u8; 3]>,
+    pub(crate) accent_job: Option<Job<Option<[u8; 3]>>>,
+    /// The side of the light / dark schedule applied last.
+    pub(crate) schedule_dark: Option<bool>,
+    /// Background before the last theme change and when it happened, to fade it out.
+    pub(crate) fade: Option<(Color32, f64)>,
+    pub(crate) last_background: Option<Color32>,
+    pub attributes: Option<crate::attributes_ui::Attributes>,
     /// The pointer is on a sidebar item with its own menu.
     pub(crate) sidebar_hot: bool,
     pub(crate) ctx: egui::Context,
@@ -426,6 +437,13 @@ impl App {
             diagnostics: None,
             icon_picker: None,
             tips_on: false,
+            fonts_in_use: Default::default(),
+            desktop_accent: None,
+            accent_job: None,
+            schedule_dark: None,
+            fade: None,
+            last_background: None,
+            attributes: None,
             sidebar_hot: false,
             ctx: ctx.clone(),
             last_window_sync: 0.0,
@@ -628,10 +646,23 @@ impl App {
         if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
             ctx.set_zoom_factor(zoom);
         }
-        let accent = self
-            .settings
-            .accent
+        crate::views::set_icon_look(
+            ctx,
+            crate::views::IconLook {
+                plain: self.settings.plain_icons,
+                colors: self.settings.icon_colors.clone(),
+            },
+        );
+        let fonts = (self.settings.ui_font.clone(), self.settings.mono_font.clone());
+        if self.fonts_in_use != fonts {
+            crate::fonts::install_named(ctx, &fonts.0, &fonts.1);
+            self.fonts_in_use = fonts;
+        }
+        let desktop = self.desktop_accent.filter(|_| self.settings.system_accent);
+        let desktop = desktop.map(ferret_core::theme_file::to_hex);
+        let accent = desktop
             .as_deref()
+            .or(self.settings.accent.as_deref())
             .and_then(ferret_core::theme_file::parse_hex)
             .map(|[r, g, b]| Color32::from_rgb(r, g, b));
         // Built-in themes pick this up inside crisol. Custom themes (Ferret Dark
@@ -1422,6 +1453,7 @@ impl App {
                     self.tab_mut().select_after_load = Some(path);
                 }
             }
+            Command::Attributes => self.open_attributes(),
             Command::UndoHistory => self.undo_history_open = true,
             Command::ClearHistory => self.clear_history(),
             Command::DuplicateTab => {
@@ -2246,6 +2278,8 @@ impl App {
         self.poll_batch();
         self.poll_undo();
         self.poll_sync();
+        self.poll_look(ctx);
+        self.poll_attributes();
         self.poll_widgets();
         self.poll_automation();
         if let Some(job) = &self.device_info_job
@@ -2642,16 +2676,16 @@ impl WorkbenchApp for App {
         self.ui_title_bar(ui)
     }
     fn sidebar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_sidebar(ui)
+        crate::fonts::area(ui, self.settings.sidebar_text, |ui| self.ui_sidebar(ui))
     }
     fn tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         self.ui_tab_strip(ui)
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_central(ui)
+        crate::fonts::area(ui, self.settings.list_text, |ui| self.ui_central(ui))
     }
     fn right_panel(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        self.ui_preview(ui)
+        crate::fonts::area(ui, self.settings.preview_text, |ui| self.ui_preview(ui))
     }
     fn status_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         self.ui_status_bar(ui)

@@ -133,19 +133,65 @@ pub fn grid_columns(ctx: &egui::Context) -> usize {
         .unwrap_or(1)
 }
 
+/// The color icons of files and folders, or plain ones, as the settings say.
+#[derive(Clone, Default)]
+pub struct IconLook {
+    pub plain: bool,
+    /// Colors by extension for the plain ones.
+    pub colors: std::collections::BTreeMap<String, String>,
+}
+
+fn icon_look_id() -> egui::Id {
+    egui::Id::unique("ferret-icon-look")
+}
+
+pub fn set_icon_look(ctx: &egui::Context, look: IconLook) {
+    ctx.data_mut(|d| d.insert_temp(icon_look_id(), std::sync::Arc::new(look)));
+}
+
+fn plain_icon(entry: &Entry) -> &'static str {
+    if entry.is_dir() {
+        return "folder";
+    }
+    [
+        ("image", "file-image"),
+        ("video", "file-play"),
+        ("audio", "file-music"),
+        ("archive", "file-archive"),
+        ("code", "file-code"),
+        ("document", "file-text"),
+    ]
+    .into_iter()
+    .find(|(kind, _)| ferret_core::query::kind_matches(kind, entry))
+    .map_or("file", |(_, icon)| icon)
+}
+
+/// The icon of an entry and the color to paint it with.
 pub fn file_icon(
     icons: &mut Icons,
     ctx: &egui::Context,
     entry: &Entry,
     light: bool,
     size: f32,
-) -> Option<TextureHandle> {
+) -> Option<(TextureHandle, Color32)> {
+    let look = ctx.data(|d| d.get_temp::<std::sync::Arc<IconLook>>(icon_look_id()));
+    if let Some(look) = look.filter(|l| l.plain) {
+        let t = theme::current(ctx);
+        let tint = look
+            .colors
+            .get(&entry.extension().to_lowercase())
+            .and_then(|hex| ferret_core::theme_file::parse_hex(hex))
+            .map_or(if entry.is_dir() { t.accent } else { t.text_muted }, |[r, g, b]| {
+                Color32::from_rgb(r, g, b)
+            });
+        return Some((icons.texture_sized(ctx, plain_icon(entry), size)?, tint));
+    }
     let id = if entry.is_dir() {
         icons.material.folder_icon(&entry.name, false, false, light)
     } else {
         icons.material.file_icon(&entry.path, light)
     };
-    icons.material.texture_sized(ctx, &id, light, size)
+    Some((icons.material.texture_sized(ctx, &id, light, size)?, Color32::WHITE))
 }
 
 fn size_text(entry: &Entry) -> String {
@@ -1047,12 +1093,12 @@ impl App {
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);
-        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
+        if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
             let r = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(18.0));
             let tint = if cut || entry.hidden {
-                Color32::from_white_alpha(140)
+                tint.gamma_multiply(0.55)
             } else {
-                Color32::WHITE
+                tint
             };
             ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
         }
@@ -1448,6 +1494,7 @@ impl App {
             .item("x", "Delete Permanently…", "Shift+Delete", Command::DeletePermanently)
             .danger()
             .separator()
+            .item("shield", "Permissions and Dates…", "", Command::Attributes)
             .item("info", "Details…", "Alt+Enter", Command::Details)
             .item(
                 "chart-pie",
@@ -1687,12 +1734,12 @@ impl App {
             if ferret_core::media::is_video(&entry.path) {
                 paint_video_marks(ui, r, self.thumbs.duration(&entry.path));
             }
-        } else if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
+        } else if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, icon_side) {
             ui.painter().image(
                 tex.id(),
                 Rect::from_center_size(icon_rect.center(), Vec2::splat(icon_side)),
                 crisol::FULL_UV,
-                Color32::WHITE,
+                tint,
             );
         }
         // File-extension badge on the icon's bottom-right corner.
@@ -1873,9 +1920,9 @@ impl App {
             );
             ui.ctx().request_repaint();
         }
-        if let Some(tex) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
+        if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, 16.0) {
             let r = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(16.0));
-            ui.painter().image(tex.id(), r, crisol::FULL_UV, Color32::WHITE);
+            ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
         }
         let name_rect = Rect::from_min_max(
             pos2(rect.left() + 28.0, rect.top()),

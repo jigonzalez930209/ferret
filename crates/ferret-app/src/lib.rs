@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod app;
 pub mod archive_ui;
+pub mod attributes_ui;
 pub mod automation_ui;
 pub mod batch_rename;
 pub mod button;
@@ -18,6 +19,7 @@ pub mod floating;
 pub mod fonts;
 pub mod help;
 pub mod lightbox;
+pub mod look;
 pub mod map;
 pub mod media_ui;
 pub mod menu;

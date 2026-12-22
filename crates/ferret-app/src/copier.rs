@@ -326,6 +326,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         let mut open_folder = None;
         let icons = &mut self.icons;
+        let thumbs = &mut self.thumbs;
         let mut hidden_slot = 0;
         for copy in &mut self.copies {
             if copy.closed {
@@ -371,7 +372,7 @@ impl App {
                         .pivot(egui::Align2::CENTER_CENTER)
                         .default_pos(ctx.content_rect().center() + egui::vec2(0.0, (copy_id % 4) as f32 * 24.0))
                 },
-                |ui| copy_body(ui, icons, copy, verify_algo, closes_in),
+                |ui| copy_body(ui, icons, thumbs, copy, verify_algo, closes_in),
             );
             if copy.open_folder_requested {
                 copy.open_folder_requested = false;
@@ -489,6 +490,7 @@ fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, 
 fn copy_body(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
+    thumbs: &mut crate::thumbs::Thumbs,
     copy: &mut CopyUi,
     verify_algo: HashAlgo,
     closes_in: Option<f64>,
@@ -642,7 +644,7 @@ fn copy_body(
 
     if let Some(conflict) = copy.conflict.clone() {
         ui.add_space(10.0);
-        conflict_card(ui, icons, copy, &conflict, &t);
+        conflict_card(ui, icons, thumbs, copy, &conflict, &t);
     }
 
     ui.add_space(10.0);
@@ -809,6 +811,7 @@ fn copy_body(
 fn conflict_card(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
+    thumbs: &mut crate::thumbs::Thumbs,
     copy: &mut CopyUi,
     conflict: &Conflict,
     t: &theme::Theme,
@@ -839,15 +842,36 @@ fn conflict_card(
                 (Some(s), Some(d)) if s < d => ("", " · newer"),
                 _ => ("", ""),
             };
-            for (label, size, modified, newer) in [
-                ("Incoming", conflict.src_size, conflict.src_modified, newer_src),
-                ("Existing", conflict.dst_size, conflict.dst_modified, newer_dst),
+            ui.add_space(4.0);
+            for (label, path, size, modified, newer) in [
+                (
+                    "Incoming",
+                    &conflict.src,
+                    conflict.src_size,
+                    conflict.src_modified,
+                    newer_src,
+                ),
+                (
+                    "Existing",
+                    &conflict.dst,
+                    conflict.dst_size,
+                    conflict.dst_modified,
+                    newer_dst,
+                ),
             ] {
-                ui.label(
-                    RichText::new(format!("{label}: {} · {}{newer}", format::size(size), when(modified)))
-                        .size(crate::fonts::size(ui.ctx(), 11.5))
-                        .color(t.text_muted),
-                );
+                ui.horizontal(|ui| {
+                    if ferret_core::preview::is_image(path)
+                        && let Some(tex) = thumbs.get(path)
+                    {
+                        ui.add(egui::Image::new(&tex).fit_to_exact_size(vec2(56.0, 42.0)));
+                    }
+                    ui.label(
+                        RichText::new(format!("{label}: {} · {}{newer}", format::size(size), when(modified)))
+                            .size(crate::fonts::size(ui.ctx(), 11.5))
+                            .color(t.text_muted),
+                    )
+                    .on_hover_text(path.display().to_string());
+                });
             }
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {

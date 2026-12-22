@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crisol::egui;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::app::SettingsPage;
 use ferret_app::commands::Command;
@@ -111,5 +112,20 @@ fn everyday_screens() {
             h.state_mut().settings_page = page;
             shot(&mut h, name);
         }
+        let tokens = crisol::theme::current(&ctx);
+        h.state_mut().settings.advanced_settings = true;
+        h.state_mut().theme_draft = Some(ferret_app::theme_editor::Draft::from_theme("Mine", &tokens, None));
+        h.state_mut().settings_page = SettingsPage::Appearance;
+        settle(&mut h);
+        h.get_by_label("Preview: Before").scroll_to_me();
+        shot(&mut h, "theme-editor");
+        h.get_by_label("File icons").scroll_to_me();
+        h.state_mut().settings.plain_icons = true;
+        h.state_mut().apply_appearance(&ctx);
+        shot(&mut h, "type");
+        h.state_mut().settings_open = false;
+        h.state_mut().tab_mut().selected = [root.join("notes.md"), root.join("src")].into();
+        h.state_mut().handle(&ctx, Command::Attributes);
+        shot(&mut h, "attributes");
     }
 }

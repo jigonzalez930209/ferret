@@ -14,7 +14,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 46] = {
+pub const INDEX: [(SettingsPage, &str, bool); 54] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, "Follow the system light / dark mode", false),
@@ -27,6 +27,14 @@ pub const INDEX: [(SettingsPage, &str, bool); 46] = {
         (A, "Accent and density", false),
         (A, "Text size", false),
         (A, "Interface scale", false),
+        (A, "Light by day, dark by night", false),
+        (A, "Accent color of the desktop", false),
+        (A, "Text size by area", true),
+        (A, "Fonts", true),
+        (A, "Interface font", true),
+        (A, "Fixed-width font", true),
+        (A, "File icons", true),
+        (A, "Plain icons in one color", true),
         (B, "Open with one click", false),
         (B, "Folders before files", false),
         (B, "Typing on the list", false),

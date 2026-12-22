@@ -338,6 +338,24 @@ pub struct Settings {
     pub list_zebra: bool,
     /// Thin divider lines between List rows.
     pub list_dividers: bool,
+    /// Text size of the sidebar, the files and the previewer, in percent of `text_size`.
+    pub sidebar_text: u16,
+    pub list_text: u16,
+    pub preview_text: u16,
+    /// Installed font families; empty = the system's.
+    pub ui_font: String,
+    pub mono_font: String,
+    /// File icons in one color instead of a color per type.
+    pub plain_icons: bool,
+    /// Colors by extension for the plain icons: "pdf" → "#e5534b".
+    pub icon_colors: BTreeMap<String, String>,
+    /// Use the accent color of the desktop.
+    pub system_accent: bool,
+    /// Light and dark by the time of day.
+    pub theme_schedule: bool,
+    /// When light and dark start, "07:00".
+    pub light_from: String,
+    pub dark_from: String,
     /// Size of all text, in percent of the default (one of [`TEXT_SIZES`]).
     pub text_size: u16,
     /// Widths of the list's Size and Modified columns, in points (the name column
@@ -609,6 +627,17 @@ impl Default for Settings {
             flat_shadows: false,
             list_zebra: false,
             list_dividers: false,
+            sidebar_text: 100,
+            list_text: 100,
+            preview_text: 100,
+            ui_font: String::new(),
+            mono_font: String::new(),
+            plain_icons: false,
+            icon_colors: BTreeMap::new(),
+            system_accent: false,
+            theme_schedule: false,
+            light_from: "07:00".into(),
+            dark_from: "20:00".into(),
             text_size: 100,
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
@@ -996,7 +1025,7 @@ impl Bundle {
 }
 
 /// "line 12, `text_size = "big"`: …", from a TOML error.
-fn describe_error(text: &str, error: &toml::de::Error) -> String {
+pub(crate) fn describe_error(text: &str, error: &toml::de::Error) -> String {
     let message = error.message();
     match error.span() {
         Some(span) => {

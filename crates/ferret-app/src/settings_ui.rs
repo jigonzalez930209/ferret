@@ -20,7 +20,7 @@ const PAGES: [(SettingsPage, &str, &str); 6] = [
 ];
 
 /// A theme card: a swatch strip of the theme's own colors, name and family.
-fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, active: bool) -> bool {
+fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, active: bool) -> egui::Response {
     let t = theme::current(ui.ctx());
     let scale = crisol::style::get(ui.ctx()).text_scale().max(1.0);
     let (rect, response) = ui.allocate_exact_size(vec2(160.0 * scale, 92.0 * scale), Sense::click());
@@ -69,7 +69,7 @@ fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, activ
     let sub_pos = rect.left_bottom() + vec2(8.0, -12.0 * scale - sub.size().y / 2.0);
     ui.painter().galley(sub_pos, sub, tokens.text_muted);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, active, name));
-    response.clicked()
+    response
 }
 
 fn summarize_extensions(exts: &[String]) -> String {
@@ -226,13 +226,14 @@ impl App {
             self.apply_appearance(&ctx);
             self.save_settings();
         }
+        self.day_section(ui);
         ui.add_space(8.0);
         heading(ui, "Built-in themes");
         let custom_active = self.settings.theme.strip_prefix("custom:").map(str::to_owned);
         ui.horizontal_wrapped(|ui| {
             for id in ThemeId::ALL {
                 let active = custom_active.is_none() && self.theme.requested() == id;
-                if theme_card(ui, &Theme::for_id(id), id.label(), id.family(), active) {
+                if theme_card(ui, &Theme::for_id(id), id.label(), id.family(), active).clicked() {
                     self.set_builtin_theme(&ctx, id);
                 }
             }
@@ -304,6 +305,9 @@ impl App {
             .color(t.text_muted)
             .size(crate::fonts::size(ui.ctx(), 11.5)),
         );
+        if self.settings.advanced_settings {
+            self.type_section(ui);
+        }
     }
 
     fn custom_themes_section(&mut self, ui: &mut egui::Ui, custom_active: Option<&str>) {
@@ -329,6 +333,8 @@ impl App {
                 .color(t.text_muted),
         );
         let customs = self.custom_themes.clone();
+        let mut action = None;
+        let mut trash = None;
         ui.horizontal_wrapped(|ui| {
             for theme in &customs {
                 let active = custom_active == Some(theme.id.as_str());
@@ -337,11 +343,59 @@ impl App {
                 } else {
                     "Custom · Light"
                 };
-                if theme_card(ui, &themes::to_crisol(theme), &theme.file.name, family, active) {
+                let tokens = themes::to_crisol(theme);
+                let card = theme_card(ui, &tokens, &theme.file.name, family, active);
+                if card.clicked() {
                     self.set_custom_theme(&ctx, &theme.id);
                 }
+                let file = self
+                    .themes_dir()
+                    .map(|d| d.join(format!("{}.toml", theme.id)))
+                    .filter(|f| f.is_file());
+                card.context_menu(|ui| {
+                    if ui.button("Duplicate and Edit").clicked() {
+                        action = Some((theme.clone(), None));
+                    }
+                    if ui
+                        .add_enabled(file.is_some(), egui::Button::new("Edit or Rename"))
+                        .clicked()
+                    {
+                        action = Some((theme.clone(), Some(theme.id.clone())));
+                    }
+                    if ui
+                        .add_enabled(file.is_some(), egui::Button::new("Move to Trash"))
+                        .clicked()
+                    {
+                        trash.clone_from(&file);
+                    }
+                });
             }
         });
+        if let Some((theme, editing)) = action {
+            let name = match &editing {
+                Some(_) => theme.file.name.clone(),
+                None => format!("{} copy", theme.file.name),
+            };
+            let tokens = themes::to_crisol(&theme);
+            self.theme_draft = Some(crate::theme_editor::Draft::from_theme(&name, &tokens, editing));
+            self.apply_appearance(&ctx);
+        }
+        if let Some(file) = trash {
+            match ferret_core::ops::trash(std::slice::from_ref(&file)) {
+                Ok(()) => {
+                    if self.settings.theme.strip_prefix("custom:") == file.file_stem().and_then(|s| s.to_str()) {
+                        let mode = if self.is_dark() {
+                            ThemeId::GithubDark
+                        } else {
+                            ThemeId::GithubLight
+                        };
+                        self.set_builtin_theme(&ctx, mode);
+                    }
+                    self.reload_custom_themes();
+                }
+                Err(e) => self.toast_result(Err(e.to_string())),
+            }
+        }
         for e in &self.theme_errors {
             ui.label(
                 RichText::new(e)
@@ -371,6 +425,102 @@ impl App {
             }
         });
         if switch_grid(ui, &mut [(&mut self.settings.flat_shadows, "Flat (no shadows)")]) {
+            self.apply_appearance(&ctx);
+            self.save_settings();
+        }
+    }
+
+    /// Light and dark by the hour, and the accent of the desktop.
+    fn day_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut changed = switch_grid(
+            ui,
+            &mut [
+                (&mut self.settings.theme_schedule, "Light by day, dark by night"),
+                (&mut self.settings.system_accent, "Accent color of the desktop"),
+            ],
+        );
+        if self.settings.theme_schedule {
+            ui.horizontal(|ui| {
+                for (label, value) in [
+                    ("Light from", &mut self.settings.light_from),
+                    ("Dark from", &mut self.settings.dark_from),
+                ] {
+                    ui.label(label);
+                    let r = ui.add(crate::fonts::field(value).desired_width(56.0));
+                    changed |= r.changed();
+                    if ferret_core::desktop::parse_clock(value).is_none() {
+                        ui.label(RichText::new("like 07:30").color(theme::current(ui.ctx()).danger));
+                    }
+                }
+            });
+        }
+        if changed {
+            self.schedule_dark = None;
+            self.apply_appearance(&ctx);
+            self.save_settings();
+        }
+    }
+
+    /// Fonts, text size of each part of the window and the look of the file icons.
+    fn type_section(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut changed = false;
+        ui.add_space(8.0);
+        heading(ui, "Text size by area");
+        ui.horizontal_wrapped(|ui| {
+            for (label, value) in [
+                ("Sidebar", &mut self.settings.sidebar_text),
+                ("Files", &mut self.settings.list_text),
+                ("Previewer", &mut self.settings.preview_text),
+            ] {
+                ui.label(label);
+                changed |= ui
+                    .add(egui::DragValue::new(value).range(75..=150).suffix(" %"))
+                    .changed();
+            }
+        });
+        ui.add_space(8.0);
+        heading(ui, "Fonts");
+        for (label, mono) in [("Interface font", false), ("Fixed-width font", true)] {
+            let value = if mono {
+                &mut self.settings.mono_font
+            } else {
+                &mut self.settings.ui_font
+            };
+            ui.horizontal(|ui| {
+                ui.add_sized([120.0, 24.0], egui::Label::new(label));
+                let shown = if value.is_empty() {
+                    "The system's".to_owned()
+                } else {
+                    value.clone()
+                };
+                let button = ui.button(shown);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+                egui::Popup::menu(&button).show(|ui| {
+                    ui.set_min_width(240.0);
+                    if ui.selectable_label(value.is_empty(), "The system's").clicked() {
+                        value.clear();
+                        changed = true;
+                    }
+                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                        for name in crate::fonts::families(mono) {
+                            if ui.selectable_label(*value == name, &name).clicked() {
+                                *value = name;
+                                changed = true;
+                            }
+                        }
+                    });
+                });
+            });
+        }
+        ui.add_space(8.0);
+        heading(ui, "File icons");
+        changed |= switch_grid(ui, &mut [(&mut self.settings.plain_icons, "Plain icons in one color")]);
+        if self.settings.plain_icons {
+            changed |= icon_colors(ui, &mut self.settings.icon_colors);
+        }
+        if changed {
             self.apply_appearance(&ctx);
             self.save_settings();
         }
@@ -1472,4 +1622,41 @@ fn select_found(ui: &mut egui::Ui, label: &str, index: &mut usize, labels: &[(us
     let r = ui.scope(|ui| Select::new(label, index, labels).width(150.0).show(ui));
     spotlight(ui, &r.response, label);
     r.inner
+}
+
+/// Colors by extension for the plain icons.
+fn icon_colors(ui: &mut egui::Ui, colors: &mut std::collections::BTreeMap<String, String>) -> bool {
+    let mut changed = false;
+    let mut remove = None;
+    ui.horizontal_wrapped(|ui| {
+        for (ext, hex) in colors.iter_mut() {
+            let mut rgb = ferret_core::theme_file::parse_hex(hex).unwrap_or([128; 3]);
+            ui.label(format!(".{ext}"));
+            if ui.color_edit_button_srgb(&mut rgb).changed() {
+                *hex = ferret_core::theme_file::to_hex(rgb);
+                changed = true;
+            }
+            if ui.small_button("×").on_hover_text(format!("Remove .{ext}")).clicked() {
+                remove = Some(ext.clone());
+            }
+        }
+        let id = egui::Id::unique("ferret-icon-color-ext");
+        let mut ext: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        ui.add(crate::fonts::field(&mut ext).hint_text("pdf").desired_width(56.0));
+        let clean = ext.trim().trim_start_matches('.').to_lowercase();
+        if ui
+            .add_enabled(!clean.is_empty(), egui::Button::new("Add Color"))
+            .clicked()
+        {
+            colors.insert(clean, "#e5534b".into());
+            ext.clear();
+            changed = true;
+        }
+        ui.data_mut(|d| d.insert_temp(id, ext));
+    });
+    if let Some(ext) = remove {
+        colors.remove(&ext);
+        changed = true;
+    }
+    changed
 }

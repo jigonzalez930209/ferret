@@ -17,22 +17,54 @@ use crisol::egui::{Context, FontDefinitions, FontId, FontTweak};
 /// Install desktop UI fonts, grid-fitting hinting, and a fallback that can
 /// supply any character the UI face does not have. Call once, before the first frame.
 pub fn install(ctx: &Context) {
+    install_named(ctx, "", "");
+}
+
+/// The same with the families the user chose; an empty or missing one is the system's.
+pub fn install_named(ctx: &Context, ui: &str, mono: &str) {
     let mut definitions = FontDefinitions::default();
     for data in definitions.font_data.values_mut() {
         let tweaked = Arc::make_mut(data);
         tweaked.tweak = crisp(tweaked.tweak.clone());
     }
     let catalog = system::shared();
-    catalog.install_ui_faces(&mut definitions);
+    catalog.install_ui_faces(&mut definitions, ui, mono);
     ctx.set_fonts(definitions);
     // Replaces any previously registered provider, so a second install does not
     // stack fallbacks. FontDefinitions stay the head of every chain.
     ctx.set_font_providers(vec![catalog]);
 }
 
+/// Installed families, sorted; only the fixed-width ones with `mono`.
+pub fn families(mono: bool) -> Vec<String> {
+    system::shared().families(mono)
+}
+
+fn area_id() -> crisol::egui::Id {
+    crisol::egui::Id::unique("ferret::fonts::area")
+}
+
+/// Draws a part of the window with its own text size, in percent of the rest.
+pub fn area<R>(ui: &mut crisol::egui::Ui, percent: u16, draw: impl FnOnce(&mut crisol::egui::Ui) -> R) -> R {
+    let factor = (f32::from(percent) / 100.0).clamp(0.75, 1.5);
+    if percent == 100 {
+        return draw(ui);
+    }
+    let ctx = ui.ctx().clone();
+    let ppp = ctx.pixels_per_point();
+    for font in ui.style_mut().text_styles.values_mut() {
+        font.size = snap_to_pixels(font.size * factor, ppp);
+    }
+    ctx.data_mut(|d| d.insert_temp(area_id(), factor));
+    let out = draw(ui);
+    ctx.data_mut(|d| d.remove::<f32>(area_id()));
+    out
+}
+
 /// `points` at the current text size, rounded so the em box is a whole number of device pixels.
 pub fn size(ctx: &Context, points: f32) -> f32 {
-    snap_to_pixels(crisol::style::get(ctx).font_size(points), ctx.pixels_per_point())
+    let area = ctx.data(|d| d.get_temp::<f32>(area_id())).unwrap_or(1.0);
+    snap_to_pixels(crisol::style::get(ctx).font_size(points) * area, ctx.pixels_per_point())
 }
 
 /// The proportional font of `points` at the current text size.

@@ -23,6 +23,8 @@ pub struct Draft {
     undo: Vec<BTreeMap<String, [u8; 3]>>,
     redo: Vec<BTreeMap<String, [u8; 3]>>,
     dragging: bool,
+    /// The theme it started from, to compare.
+    before: Theme,
 }
 
 impl Draft {
@@ -36,6 +38,7 @@ impl Draft {
             undo: Vec::new(),
             redo: Vec::new(),
             dragging: false,
+            before: *theme,
         }
     }
 
@@ -43,6 +46,7 @@ impl Draft {
         LoadedTheme {
             id: "draft".into(),
             file: theme_file::ThemeFile {
+                schema: theme_file::SCHEMA,
                 name: self.name.clone(),
                 dark: self.dark,
                 colors: self
@@ -72,6 +76,21 @@ impl Draft {
 
     /// Raises every failing pair to AA by moving the foreground color. Pairs are
     /// re-read after each change, and the pass repeats because one fix can affect another.
+    /// Selection, hover, focus and link colors that go with the accent.
+    pub fn shades_from_accent(&mut self) {
+        let Some(&[r, g, b]) = self.colors.get("accent") else {
+            return;
+        };
+        let base = themes::to_crisol(&self.as_theme()).with_accent(egui::Color32::from_rgb(r, g, b));
+        let shades = themes::tokens_of(&base);
+        self.push_undo();
+        for token in ["accent_text", "selection", "hover", "focus", "link"] {
+            if let Some(color) = shades.get(token) {
+                self.colors.insert(token.to_owned(), *color);
+            }
+        }
+    }
+
     pub fn fix_contrast(&mut self) {
         self.push_undo();
         for _ in 0..4 {
@@ -131,6 +150,71 @@ impl Draft {
             self.undo.push(std::mem::replace(&mut self.colors, next));
         }
     }
+}
+
+/// A small Ferret painted with `t`: sidebar, toolbar, list, dialog and message.
+fn canvas(ui: &mut egui::Ui, t: &Theme, name: &str) {
+    let size = egui::vec2(250.0, 165.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, format!("Preview: {name}")));
+    let p = ui.painter().with_clip_rect(rect);
+    let at = |x: f32, y: f32, w: f32, h: f32| egui::Rect::from_min_size(rect.min + egui::vec2(x, y), egui::vec2(w, h));
+    let text = |x: f32, y: f32, s: &str, color| {
+        let font = crate::fonts::proportional(ui.ctx(), 10.0);
+        p.text(rect.min + egui::vec2(x, y), egui::Align2::LEFT_CENTER, s, font, color);
+    };
+    p.rect_filled(rect, 6.0, t.background);
+    p.rect_filled(at(0.0, 0.0, 66.0, size.y), 0.0, t.surface);
+    p.vline(rect.left() + 66.0, rect.y_range(), egui::Stroke::new(1.0, t.border));
+    for (i, place) in ["Home", "Pictures", "Music"].into_iter().enumerate() {
+        let y = 14.0 + 17.0 * i as f32;
+        if i == 1 {
+            p.rect_filled(at(3.0, y - 8.0, 60.0, 16.0), 4.0, t.selection);
+        }
+        text(9.0, y, place, if i == 1 { t.text } else { t.text_muted });
+    }
+    p.rect_filled(at(72.0, 6.0, 110.0, 16.0), 4.0, t.sunken);
+    text(78.0, 14.0, "Home / Pictures", t.text_muted);
+    p.rect_filled(at(188.0, 6.0, 56.0, 16.0), 4.0, t.accent);
+    text(204.0, 14.0, "New", t.accent_text);
+    for (i, (file, size)) in [
+        ("beach.jpg", "2 MB"),
+        ("trip.mp4", "80 MB"),
+        ("notes.md", "3 KB"),
+        ("old.zip", "9 MB"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 36.0 + 17.0 * i as f32;
+        match i {
+            0 => _ = p.rect_filled(at(70.0, y - 8.0, 176.0, 16.0), 4.0, t.selection),
+            1 => _ = p.rect_filled(at(70.0, y - 8.0, 176.0, 16.0), 4.0, t.hover),
+            _ => {}
+        }
+        text(78.0, y, file, t.text);
+        text(208.0, y, size, t.text_muted);
+    }
+    p.rect(
+        at(84.0, 98.0, 150.0, 38.0),
+        6.0,
+        t.surface_raised,
+        egui::Stroke::new(1.0, t.border),
+        egui::StrokeKind::Inside,
+    );
+    text(92.0, 110.0, "Delete 2 files?", t.text);
+    text(92.0, 125.0, "Delete", t.danger);
+    text(134.0, 125.0, "Learn more", t.link);
+    p.circle_filled(rect.min + egui::vec2(78.0, 152.0), 3.0, t.success);
+    text(86.0, 152.0, "Copied", t.text);
+    p.circle_filled(rect.min + egui::vec2(134.0, 152.0), 3.0, t.warning);
+    text(142.0, 152.0, name, t.text_muted);
+    ui.painter().rect_stroke(
+        rect,
+        6.0,
+        egui::Stroke::new(1.0, theme::current(ui.ctx()).border),
+        egui::StrokeKind::Inside,
+    );
 }
 
 fn label_of(token: &str) -> String {
@@ -199,6 +283,12 @@ impl App {
                 draft.dragging = false;
             }
             ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let shown = themes::to_crisol(&draft.as_theme());
+                canvas(ui, &shown, "Draft");
+                canvas(ui, &draft.before, "Before");
+            });
+            ui.add_space(6.0);
             Label::new("Contrast (WCAG)").size(Size::Sm).tone(Tone::Muted).show(ui);
             for (fg, bg) in CONTRAST_PAIRS {
                 let (Some(f), Some(b)) = (draft.colors.get(fg), draft.colors.get(bg)) else {
@@ -237,6 +327,14 @@ impl App {
                     .clicked()
                 {
                     draft.redo();
+                    changed = true;
+                }
+                if ui
+                    .button("Shades from Accent")
+                    .on_hover_text("Selection, hover, focus and link colors that go with the accent")
+                    .clicked()
+                {
+                    draft.shades_from_accent();
                     changed = true;
                 }
                 if ui.button("Copy as TOML").clicked() {
