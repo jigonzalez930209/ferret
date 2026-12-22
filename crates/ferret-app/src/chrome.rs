@@ -185,6 +185,12 @@ impl App {
             .item("folder-input", "Move to…", "F6", Command::MoveTo)
             .enabled(has_selection)
             .separator()
+            .item("undo-2", "Undo", "Ctrl+Z", Command::Undo)
+            .enabled(!self.journal.undo.is_empty())
+            .item("redo-2", "Redo", "Ctrl+Shift+Z", Command::Redo)
+            .enabled(!self.journal.redo.is_empty())
+            .item("history", "Undo History…", "", Command::UndoHistory)
+            .separator()
             .item("pencil", "Rename", "F2", Command::Rename)
             .enabled(self.tab().selected.len() == 1)
             .item("trash-2", "Move to Trash", "Delete", Command::Trash)
@@ -253,6 +259,38 @@ impl App {
                 "F3",
                 self.other.is_some(),
                 Command::ToggleSplit,
+            )
+            .item_if(
+                self.other.is_some(),
+                "arrow-left-right",
+                "Swap Folders",
+                "Ctrl+U",
+                Command::SwapPanes,
+            )
+            .item_if(
+                self.other.is_some(),
+                "git-compare",
+                "Mark Differences",
+                "",
+                Command::CompareWithNextTab,
+            )
+            .item_if(
+                self.other.is_some(),
+                "folder-sync",
+                "Update Other Side…",
+                "",
+                Command::SyncToOther,
+            )
+            .item_if(
+                self.other.is_some(),
+                "link-2",
+                if self.settings.sync_panes {
+                    "Move Each Folder on Its Own"
+                } else {
+                    "Move Both Folders Together"
+                },
+                "",
+                Command::ToggleSyncPanes,
             )
             .separator()
             .item("zoom-in", "Zoom In", "Ctrl++", Command::ZoomIn)
@@ -901,6 +939,7 @@ impl App {
             .iter()
             .map(|t| t.location.dir().map(Path::to_path_buf))
             .collect();
+        let colors: Vec<Option<String>> = self.tabs.iter().map(|t| t.color.clone()).collect();
         let shown = crate::tabbar::disambiguate(&raw, &dirs);
         let labels: Vec<(String, bool, bool)> = self
             .tabs
@@ -917,7 +956,8 @@ impl App {
         let items: Vec<crate::tabbar::TabBarItem<'_>> = labels
             .iter()
             .zip(&pinned)
-            .map(|((l, map, mypc), pinned)| {
+            .zip(&colors)
+            .map(|(((l, map, mypc), pinned), color)| {
                 let icon = if *pinned {
                     "pin"
                 } else if *map {
@@ -931,6 +971,7 @@ impl App {
                     label: l,
                     icon,
                     pinned: *pinned,
+                    color: color.as_deref(),
                 }
             })
             .collect();
@@ -1015,6 +1056,9 @@ impl App {
             )));
         } else if st.item_count {
             left.push(StatusItem::new(format::items(tab.visible.len() as u64)));
+        }
+        if tab.location.dir().is_some_and(|d| self.settings.has_profile(d)) {
+            left.push(StatusItem::new("Own view"));
         }
         let selected = tab.selected_entries();
         if st.selection && !selected.is_empty() {

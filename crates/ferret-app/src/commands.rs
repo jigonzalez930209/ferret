@@ -93,6 +93,14 @@ pub enum Command {
     BatchRename,
     Undo,
     Redo,
+    /// The Undo button of a toast: takes back this step if it is still the last one.
+    UndoStep(Box<ferret_core::undo::Step>),
+    UndoHistory,
+    /// Forgets the files opened and folders visited.
+    ClearHistory,
+    /// Goes to the item's folder and selects it.
+    Reveal(PathBuf),
+    RevealInNewTab(PathBuf),
     /// Sets (or with `None` clears) the color label of the selection.
     SetLabel(Option<String>),
     /// Saves the filter text as a smart collection in the sidebar.
@@ -130,6 +138,20 @@ pub enum Command {
     ToggleSidebar,
     /// Shows or hides the second folder pane (`F3`).
     ToggleSplit,
+    /// The two folders of a split change sides.
+    SwapPanes,
+    OpenInOtherPane(PathBuf),
+    MoveTabToOtherPane(usize),
+    /// Both panes navigate and scroll together.
+    ToggleSyncPanes,
+    /// Copies to the other pane what is missing or older there, after a preview.
+    SyncToOther,
+    /// Color label of a tab.
+    SetTabColor(usize, Option<String>),
+    /// The current folder keeps its own order, or goes back to the general one.
+    ToggleFolderSort,
+    /// Drops the view, order and column widths of the current folder.
+    ForgetFolder,
     /// The other pane becomes the one that receives keys and the toolbar.
     FocusOtherPane,
     /// Opens a disk usage map tab of this folder (`None`: the selected folder, or the
@@ -145,6 +167,8 @@ pub enum Command {
     OpenMarketplace,
     Settings,
     CheckUpdates,
+    /// Every shortcut on one screen (`?`).
+    CheatSheet,
     About,
     RunPluginAction {
         plugin: String,
@@ -359,6 +383,14 @@ pub fn bindings() -> Vec<Binding> {
             none,
             Key::F8,
             Command::FocusOtherPane,
+        ),
+        b(
+            "swap_panes",
+            "Swap the two folders",
+            G,
+            ctrl,
+            Key::U,
+            Command::SwapPanes,
         ),
         b("zoom_in", "Zoom in", G, ctrl, Key::Equals, Command::ZoomIn),
         b("zoom_out", "Zoom out", G, ctrl, Key::Minus, Command::ZoomOut),

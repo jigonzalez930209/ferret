@@ -18,7 +18,7 @@ impl App {
         let d = dir.clone();
         let job = worker::spawn("column", self.waker.clone(), move |out, _| {
             let mut entries = entry::list_dir(&d, hidden).unwrap_or_default();
-            entry::sort_entries(&mut entries, sort.0, sort.1);
+            entry::sort_with(&mut entries, sort);
             out.send(entries);
         });
         self.column_load = Some(ColumnLoad { dir, job });

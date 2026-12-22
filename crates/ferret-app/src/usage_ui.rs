@@ -162,6 +162,7 @@ impl App {
                 .map_err(|e| e.to_string()),
             select: None,
             rename: false,
+            undo: None,
         });
     }
 

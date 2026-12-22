@@ -1,5 +1,4 @@
-//! The batch rename dialog (select several files, press F2) and the undo journal for
-//! renames (`Ctrl+Z` / `Ctrl+Shift+Z`).
+//! The batch rename dialog (select several files, press F2).
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -7,6 +6,7 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::rename::{self, CaseMode, Item, Plan, Rules};
+use ferret_core::undo::Step;
 
 use crate::app::App;
 
@@ -18,9 +18,6 @@ pub struct BatchRename {
     pub existing: BTreeSet<String>,
     pub error: Option<String>,
 }
-
-/// One undoable batch: `(original, final)` paths.
-pub type Applied = Vec<(PathBuf, PathBuf)>;
 
 const CASES: [(CaseMode, &str); 7] = [
     (CaseMode::Keep, "Keep case"),
@@ -156,7 +153,7 @@ impl App {
         let steps = rename::steps(plans);
         match rename::apply(&steps) {
             Ok(()) => {
-                let applied: Applied = plans
+                let applied: Vec<(PathBuf, PathBuf)> = plans
                     .iter()
                     .filter_map(|p| {
                         let dir = p.from.parent()?;
@@ -165,74 +162,17 @@ impl App {
                     })
                     .collect();
                 let n = applied.len();
-                self.record_undo(applied);
                 self.batch_rename = None;
                 self.reload_current();
-                self.toasts.success(format!("Renamed {n} files · Ctrl+Z to undo"));
+                for (from, to) in &applied {
+                    ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
+                }
+                self.record_step(Step::Rename { pairs: applied }, Some(format!("Renamed {n} files")));
             }
             Err(e) => {
                 if let Some(state) = &mut self.batch_rename {
                     state.error = Some(format!("Nothing was renamed: {e}"));
                 }
-            }
-        }
-    }
-
-    /// Remembers a finished batch so it can be undone.
-    pub fn record_undo(&mut self, applied: Applied) {
-        if applied.is_empty() {
-            return;
-        }
-        self.undo_stack.push(applied);
-        self.redo_stack.clear();
-        if self.undo_stack.len() > 100 {
-            self.undo_stack.remove(0);
-        }
-    }
-
-    /// `Ctrl+Z`: reverses the last rename batch.
-    pub fn undo_last(&mut self) {
-        let Some(applied) = self.undo_stack.pop() else {
-            self.toasts.info("Nothing to undo.");
-            return;
-        };
-        match rename::apply(&rename::steps(&rename::reverse(&applied))) {
-            Ok(()) => {
-                self.redo_stack.push(applied);
-                self.reload_current();
-                self.toasts.info("Undid the last rename");
-            }
-            Err(e) => {
-                self.toasts.error(format!("Cannot undo: {e}"));
-            }
-        }
-    }
-
-    /// `Ctrl+Shift+Z`: renames again what was undone.
-    pub fn redo_last(&mut self) {
-        let Some(applied) = self.redo_stack.pop() else {
-            self.toasts.info("Nothing to redo.");
-            return;
-        };
-        let plans: Vec<Plan> = applied
-            .iter()
-            .map(|(from, to)| Plan {
-                from: from.clone(),
-                new_name: to
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                problem: None,
-            })
-            .collect();
-        match rename::apply(&rename::steps(&plans)) {
-            Ok(()) => {
-                self.undo_stack.push(applied);
-                self.reload_current();
-                self.toasts.info("Redid the rename");
-            }
-            Err(e) => {
-                self.toasts.error(format!("Cannot redo: {e}"));
             }
         }
     }

@@ -43,7 +43,13 @@ pub fn follow_move(labels: &mut BTreeMap<String, String>, from: &Path, to: &Path
     for (key, id) in moved {
         labels.remove(&key);
         if let Ok(rest) = Path::new(&key).strip_prefix(from) {
-            labels.insert(to.join(rest).to_string_lossy().into_owned(), id);
+            // Joining nothing would leave a "/" at the end, and the label out of reach.
+            let new = if rest.as_os_str().is_empty() {
+                to.to_path_buf()
+            } else {
+                to.join(rest)
+            };
+            labels.insert(new.to_string_lossy().into_owned(), id);
         }
     }
 }
@@ -62,5 +68,7 @@ mod tests {
         let moved = Path::new("/b/dir2").join("y").to_string_lossy().into_owned();
         assert_eq!(m.get(&moved).map(String::as_str), Some("red"));
         assert!(!m.contains_key("/a/dir/y"));
+        follow_move(&mut m, Path::new(&moved), Path::new("/b/z"));
+        assert!(m.contains_key("/b/z"), "the file itself: {m:?}");
     }
 }

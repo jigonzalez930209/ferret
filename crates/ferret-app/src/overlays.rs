@@ -32,6 +32,8 @@ impl App {
         self.ui_confirm_delete(&ctx);
         self.ui_plugin_output(&ctx);
         self.ui_update_dialog(&ctx);
+        self.ui_undo_history(&ctx);
+        self.ui_sync(&ctx);
         self.ui_about(&ctx);
         for event in self.toasts.show(&ctx, &mut self.icons) {
             match event {
@@ -298,8 +300,16 @@ impl App {
             ("Label: Gray", "", Command::SetLabel(Some("gray".into()))),
             ("Clear Label", "", Command::SetLabel(None)),
             ("Batch Rename Selection…", "F2", Command::BatchRename),
-            ("Undo Rename", "Ctrl+Z", Command::Undo),
-            ("Redo Rename", "Ctrl+Shift+Z", Command::Redo),
+            ("Undo", "Ctrl+Z", Command::Undo),
+            ("Redo", "Ctrl+Shift+Z", Command::Redo),
+            ("Undo History…", "", Command::UndoHistory),
+            ("Keyboard Shortcuts…", "?", Command::CheatSheet),
+            ("Swap the Two Folders", "", Command::SwapPanes),
+            ("Synchronize the Two Folders' Navigation", "", Command::ToggleSyncPanes),
+            ("Update Other Side…", "", Command::SyncToOther),
+            ("Keep Own Order for This Folder", "", Command::ToggleFolderSort),
+            ("Forget This Folder's View and Order", "", Command::ForgetFolder),
+            ("Clear Recent Files and Frequent Folders", "", Command::ClearHistory),
             ("Reset Zoom", "Ctrl+0", Command::ZoomReset),
             ("Apply This View to All Subfolders", "", Command::ApplyViewToSubfolders),
             ("Extract Here", "", Command::ExtractHere),

@@ -23,6 +23,8 @@ pub struct TabBarItem<'a> {
     pub label: &'a str,
     pub icon: &'a str,
     pub pinned: bool,
+    /// Color label id.
+    pub color: Option<&'a str>,
 }
 
 /// Labels that stay unique: a repeated folder name gets its parent folder after it.
@@ -168,7 +170,13 @@ fn tab_button(
         .rect
         .width();
     let width = (text_width + 58.0).clamp(96.0, 240.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, TAB_HEIGHT), Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(
+            width,
+            (TAB_HEIGHT * (0.7 + 0.3 * crate::chrome::density_factor(ui.ctx()))).min(ui.max_rect().height().max(24.0)),
+        ),
+        Sense::click_and_drag(),
+    );
     let hovered = response.hovered();
     let radius = CornerRadius {
         nw: 6,
@@ -188,6 +196,13 @@ fn tab_button(
     } else if hovered {
         ui.painter()
             .rect_filled(rect, radius, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    if let Some([r, g, b]) = tab.color.and_then(ferret_core::labels::color_of) {
+        let line = Rect::from_min_max(
+            egui::pos2(rect.left() + 4.0, rect.bottom() - 2.5),
+            egui::pos2(rect.right() - 4.0, rect.bottom()),
+        );
+        ui.painter().rect_filled(line, 1.0, Color32::from_rgb(r, g, b));
     }
     let icon_color = if active {
         t.accent
@@ -243,6 +258,12 @@ fn tab_button(
                 Command::TogglePinTabAt(index),
             )
             .item("external-link", "Move to New Window", "", Command::TearOffTab(index))
+            .item(
+                "columns-2",
+                "Move to the Other Side",
+                "",
+                Command::MoveTabToOtherPane(index),
+            )
             .item("copy", "Duplicate Tab", "Ctrl+Shift+D", Command::DuplicateTab)
             .separator()
             .item("x", "Close Tab", "Ctrl+W", Command::CloseTab(index))
@@ -257,6 +278,31 @@ fn tab_button(
         if let Some(command) = menu.show(ui, icons) {
             menu_event = Some(TabBarEvent::Command(command));
         }
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            let colors = ferret_core::labels::LABELS
+                .iter()
+                .map(|(id, name, rgb)| (Some(*id), *name, *rgb));
+            for (id, name, [r, g, b]) in std::iter::once((None, "No color", [128; 3])).chain(colors) {
+                let (dot, hit) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                if id.is_some() {
+                    ui.painter()
+                        .circle_filled(dot.center(), 6.0, Color32::from_rgb(r, g, b));
+                } else {
+                    icons.paint(ui, "circle-off", dot.center(), 13.0, t.text_muted);
+                }
+                if tab.color == id {
+                    ui.painter()
+                        .circle_stroke(dot.center(), 7.5, egui::Stroke::new(1.5, t.text));
+                }
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Tab color: {name}")));
+                if hit.on_hover_text(name).clicked() {
+                    menu_event = Some(TabBarEvent::Command(Command::SetTabColor(index, id.map(str::to_owned))));
+                    ui.close();
+                }
+            }
+        });
     });
     let event = if menu_event.is_some() {
         menu_event

@@ -7,10 +7,12 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, Color32};
 use crisol::{Icons, ThemeId, WindowAction, apply_window_action, eframe, style};
 use crossbeam_channel::Receiver;
-use ferret_core::entry::{SortDir, SortKey};
+use ferret_core::entry::{Sort, SortDir, SortKey};
+use ferret_core::history::History;
 use ferret_core::places::{self, Place, Volume};
 use ferret_core::settings::{self, Settings, ViewMode};
 use ferret_core::theme_file::LoadedTheme;
+use ferret_core::undo::Step;
 use ferret_core::worker::{self, Job, Waker};
 use ferret_core::{format, ops};
 use ferret_plugins::Plugin;
@@ -54,6 +56,8 @@ pub struct OpDone {
     pub select: Option<PathBuf>,
     /// Start renaming it (new folder / file).
     pub rename: bool,
+    /// How to take it back.
+    pub undo: Option<Step>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +77,7 @@ pub struct SidePane {
 }
 
 impl SidePane {
-    fn new(location: Location, view: ViewMode) -> Self {
+    pub(crate) fn new(location: Location, view: ViewMode) -> Self {
         Self {
             tabs: vec![Tab::new(location, view)],
             active: 0,
@@ -86,13 +90,13 @@ impl SidePane {
         &self.tabs[i]
     }
 
-    fn dir(&self) -> Option<PathBuf> {
+    pub(crate) fn dir(&self) -> Option<PathBuf> {
         self.tab().location.dir().map(Path::to_path_buf)
     }
 
-    fn reload(&mut self, hidden: bool, favorites: &[PathBuf], sort: (SortKey, SortDir), waker: &Waker) {
+    fn reload(&mut self, settings: &Settings, history: &History, waker: &Waker) {
         for tab in &mut self.tabs {
-            tab.reload(hidden, favorites, sort, waker);
+            reload_tab(tab, settings, history, waker);
         }
     }
 }
@@ -125,11 +129,23 @@ pub struct App {
     pub copies: Vec<CopyUi>,
     pub prompt: Option<Prompt>,
     pub batch_rename: Option<crate::batch_rename::BatchRename>,
-    /// Finished rename batches, newest last (`Ctrl+Z` undoes the last).
-    pub undo_stack: Vec<crate::batch_rename::Applied>,
+    /// Finished operations that can be taken back (`Ctrl+Z`), kept across restarts.
+    pub journal: ferret_core::undo::Journal,
+    pub(crate) undo_job: Option<Job<crate::undo_ui::Undone>>,
+    pub undo_history_open: bool,
+    /// Files opened and folders visited.
+    pub history: History,
+    /// Letters typed on the list and when the last one came (jump to a name, `g h`).
+    pub(crate) typed: (String, f64),
+    /// Differences painted on both panes after comparing them.
+    pub compared: Option<crate::panes::Compared>,
+    pub sync: Option<crate::panes::SyncDialog>,
+    /// The pane being drawn is the one without the keyboard.
+    pub(crate) drawing_other: bool,
+    /// Scroll offset of the focused list, followed by the other one when synchronized.
+    pub(crate) sync_scroll: f32,
     /// A shared copy of `settings.file_labels` that tabs filter with; rebuilt on change.
     pub labels_arc: Arc<std::collections::BTreeMap<String, String>>,
-    pub redo_stack: Vec<crate::batch_rename::Applied>,
     pub confirm_delete: Option<Vec<PathBuf>>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
@@ -152,6 +168,7 @@ pub struct App {
     pub path_edit: Option<String>,
     pub focus_path_edit: bool,
     pub focus_filter: bool,
+    pub(crate) folder_names: crate::pathbar::FolderNames,
     op_jobs: Vec<Job<OpDone>>,
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
@@ -198,6 +215,7 @@ pub struct App {
     pub update: Option<crate::updater::UpdateState>,
     pub(crate) auto_update: Option<crate::updater::AutoUpdate>,
     pub about_open: bool,
+    pub cheat_sheet_open: bool,
     last_window_sync: f64,
     pub closed_tabs: Vec<(Location, ViewMode)>,
     /// The folder pane that is not receiving keys. `None` is a single pane.
@@ -219,9 +237,9 @@ impl App {
 
     /// `config_dir` holds `settings.toml` and `themes/` (tests pass a temporary folder).
     pub fn with_config_dir(ctx: &egui::Context, start: Option<PathBuf>, config_dir: Option<PathBuf>) -> Self {
-        let settings = config_dir
+        let (settings, settings_problem) = config_dir
             .as_ref()
-            .map(|d| settings::load_from(&d.join("settings.toml")))
+            .map(|d| settings::load_checked(&d.join("settings.toml")))
             .unwrap_or_default();
         let theme = ThemeState::from_settings(ctx, &settings.theme, settings.follow_system, settings.reduced_motion);
         let ctx2 = ctx.clone();
@@ -238,6 +256,7 @@ impl App {
                 .map(|t| {
                     let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
                     tab.pinned = t.pinned;
+                    tab.color = t.color.clone();
                     tab
                 })
                 .collect();
@@ -291,7 +310,6 @@ impl App {
             icons,
             theme,
             theme_changes: themes::watch(themes_dir.clone(), waker.clone()),
-            config_dir,
             waker: waker.clone(),
             tabs,
             active,
@@ -313,9 +331,23 @@ impl App {
             copies: Vec::new(),
             prompt: None,
             batch_rename: None,
-            undo_stack: Vec::new(),
+            journal: config_dir
+                .as_ref()
+                .map(|d| ferret_core::undo::Journal::load(&d.join("undo.json")))
+                .unwrap_or_default(),
+            undo_job: None,
+            undo_history_open: false,
+            history: config_dir
+                .as_ref()
+                .map(|d| History::load(&d.join("history.json")))
+                .unwrap_or_default(),
+            typed: Default::default(),
+            compared: None,
+            sync: None,
+            drawing_other: false,
+            sync_scroll: 0.0,
             labels_arc: Arc::default(),
-            redo_stack: Vec::new(),
+            config_dir,
             confirm_delete: None,
             settings_open: false,
             settings_page: SettingsPage::Appearance,
@@ -335,6 +367,7 @@ impl App {
             path_edit: None,
             focus_path_edit: false,
             focus_filter: false,
+            folder_names: Default::default(),
             op_jobs: Vec::new(),
             column_load: None,
             settings,
@@ -364,6 +397,7 @@ impl App {
             update: None,
             auto_update: None,
             about_open: false,
+            cheat_sheet_open: false,
             last_window_sync: 0.0,
             closed_tabs: Vec::new(),
             other: None,
@@ -381,6 +415,9 @@ impl App {
         app.restore_other_pane();
         app.refresh_volumes();
         app.start_auto_update();
+        if let Some(problem) = settings_problem {
+            app.toasts.add(Toast::new(ToastKind::Warning, problem).persistent());
+        }
         app
     }
 
@@ -398,27 +435,22 @@ impl App {
         &mut self.tabs[i]
     }
 
-    pub fn sort(&self) -> (SortKey, SortDir) {
-        (self.settings.sort_key, self.settings.sort_dir)
+    /// The order of the folder in front.
+    pub fn sort(&self) -> Sort {
+        self.settings.sort_for(self.tab().location.dir())
     }
 
     pub fn reload_current(&mut self) {
-        let hidden = self.settings.show_hidden;
-        let favorites = self.settings.favorites.clone();
-        let waker = self.waker.clone();
-        let sort = self.sort();
-        self.tab_mut().reload(hidden, &favorites, sort, &waker);
+        let i = self.active.min(self.tabs.len().saturating_sub(1));
+        reload_tab(&mut self.tabs[i], &self.settings, &self.history, &self.waker);
     }
 
     pub(crate) fn reload_all(&mut self) {
-        let hidden = self.settings.show_hidden;
-        let favorites = self.settings.favorites.clone();
-        let sort = self.sort();
         for tab in &mut self.tabs {
-            tab.reload(hidden, &favorites, sort, &self.waker);
+            reload_tab(tab, &self.settings, &self.history, &self.waker);
         }
         if let Some(side) = &mut self.other {
-            side.reload(hidden, &favorites, sort, &self.waker);
+            side.reload(&self.settings, &self.history, &self.waker);
         }
     }
 
@@ -545,6 +577,17 @@ impl App {
             workbench.text_scale = workbench.text_scale.max(1.25);
         }
         style::set(ctx, workbench);
+        // Thin bars that widen under the pointer and fade when nothing scrolls.
+        ctx.all_styles_mut(|s| {
+            s.spacing.scroll = egui::style::ScrollStyle {
+                bar_width: 8.0,
+                floating_width: 3.0,
+                floating_allocated_width: 0.0,
+                dormant_handle_opacity: 0.0,
+                dormant_background_opacity: 0.0,
+                ..egui::style::ScrollStyle::floating()
+            };
+        });
         // The interface scale is the app's own setting: eframe's Ctrl+/- zoom would
         // change it behind the settings' back, so the app's commands handle those keys.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
@@ -722,10 +765,7 @@ impl App {
             let location = self.tab().location.clone();
             let view = self.tab().view;
             let mut side = SidePane::new(location, view);
-            let hidden = self.settings.show_hidden;
-            let favorites = self.settings.favorites.clone();
-            let sort = self.sort();
-            side.reload(hidden, &favorites, sort, &self.waker);
+            side.reload(&self.settings, &self.history, &self.waker);
             self.other = Some(side);
         }
         self.sync_session_state();
@@ -768,6 +808,7 @@ impl App {
             .map(|t| {
                 let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
                 tab.pinned = t.pinned;
+                tab.color = t.color.clone();
                 tab
             })
             .collect();
@@ -781,14 +822,12 @@ impl App {
             active,
             closed_tabs: Vec::new(),
         };
-        let hidden = self.settings.show_hidden;
-        let favorites = self.settings.favorites.clone();
-        side.reload(hidden, &favorites, self.sort(), &self.waker);
+        side.reload(&self.settings, &self.history, &self.waker);
         self.other = Some(side);
     }
 
     /// The remembered view mode of the folder now shown.
-    fn restore_view(&mut self) {
+    pub(crate) fn restore_view(&mut self) {
         if self.tab().view == ViewMode::Map {
             return;
         }
@@ -809,6 +848,10 @@ impl App {
             let view = self.settings.view_for(dir);
             self.tab_mut().view = view;
         }
+        self.follow_in_other(&location);
+        if let Location::Dir(dir) = &location {
+            self.remember_folder(dir);
+        }
         self.tab_mut().go(location, true);
         self.path_edit = None;
         self.reload_current();
@@ -825,6 +868,7 @@ impl App {
                     location: d.to_path_buf(),
                     view: t.view,
                     pinned: t.pinned,
+                    color: t.color.clone(),
                 })
             })
             .collect();
@@ -841,6 +885,7 @@ impl App {
                         location: d.to_path_buf(),
                         view: t.view,
                         pinned: t.pinned,
+                        color: t.color.clone(),
                     })
                 })
                 .collect();
@@ -896,10 +941,21 @@ impl App {
         if sources.is_empty() {
             return;
         }
+        let conflict = self.settings.copy.conflict;
+        self.start_copy_with(op, sources, dest, conflict);
+    }
+
+    pub(crate) fn start_copy_with(
+        &mut self,
+        op: ferret_copy::Op,
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        conflict: settings::ConflictPolicy,
+    ) {
         let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
         let c = &self.settings.copy;
         spec.verify = c.verify.then_some(c.hash);
-        spec.conflict = c.conflict;
+        spec.conflict = conflict;
         spec.buffer_size = (c.buffer_kib.clamp(64, 64 * 1024) as usize) * 1024;
         spec.resume = c.resume;
         spec.retries = c.retries.min(10);
@@ -1020,6 +1076,7 @@ impl App {
                 if !valid.is_empty() {
                     let count = valid.len() as u64;
                     self.run_op(move || OpDone {
+                        undo: Some(trash_step(&valid)),
                         result: ops::trash(&valid)
                             .map(|()| format!("Moved {} to the trash", format::items(count)))
                             .map_err(|e| e.to_string()),
@@ -1265,7 +1322,78 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::CompareWithNextTab if self.other.is_some() => self.compare_panes(),
             Command::CompareWithNextTab => self.compare_with_next_tab(),
+            Command::SyncToOther => self.open_sync(),
+            Command::SwapPanes => {
+                if self.other.is_some() {
+                    // The folders change sides; the keyboard stays with its folder.
+                    self.focused_right = !self.focused_right;
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::OpenInOtherPane(dir) => self.open_in_other(dir),
+            Command::MoveTabToOtherPane(i) => self.move_tab_to_other(i),
+            Command::ToggleSyncPanes => {
+                self.settings.sync_panes = !self.settings.sync_panes;
+                self.save_settings();
+                self.toasts.info(if self.settings.sync_panes {
+                    "Both folders move and scroll together"
+                } else {
+                    "Each folder moves on its own"
+                });
+            }
+            Command::SetTabColor(i, color) => {
+                if let Some(tab) = self.tabs.get_mut(i) {
+                    tab.color = color;
+                    self.sync_session_state();
+                    self.save_settings();
+                }
+            }
+            Command::ToggleFolderSort => {
+                if let Some(dir) = self.current_dir() {
+                    let key = dir.to_string_lossy().into_owned();
+                    let now = self.sort();
+                    if self.settings.folder_sorts.remove(&key).is_some() {
+                        self.settings.folder_columns.remove(&key);
+                    } else {
+                        self.settings
+                            .folder_columns
+                            .insert(key.clone(), self.settings.list_columns);
+                        let own = settings::FolderSort {
+                            key: now.key,
+                            dir: now.dir,
+                        };
+                        self.settings.folder_sorts.insert(key, own);
+                    }
+                    self.resort_all();
+                    self.save_settings();
+                }
+            }
+            Command::ForgetFolder => {
+                if let Some(dir) = self.current_dir() {
+                    self.settings.forget_folder(&dir);
+                    self.restore_view();
+                    self.resort_all();
+                    self.save_settings();
+                    self.toasts.info("This folder uses the general settings again");
+                }
+            }
+            Command::Reveal(path) => {
+                if let Some(parent) = path.parent().map(Path::to_path_buf) {
+                    self.navigate(Location::Dir(parent));
+                    self.tab_mut().select_after_load = Some(path);
+                }
+            }
+            Command::RevealInNewTab(path) => {
+                if let Some(parent) = path.parent().map(Path::to_path_buf) {
+                    self.open_tab(Location::Dir(parent));
+                    self.tab_mut().select_after_load = Some(path);
+                }
+            }
+            Command::UndoHistory => self.undo_history_open = true,
+            Command::ClearHistory => self.clear_history(),
             Command::DuplicateTab => {
                 let location = self.tab().location.clone();
                 let view = self.tab().view;
@@ -1325,6 +1453,7 @@ impl App {
                         }),
                     select: None,
                     rename: false,
+                    undo: None,
                 });
             }
             Command::ExtractHere => self.extract_here(),
@@ -1405,6 +1534,17 @@ impl App {
             Command::SetLabel(label) => {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {
+                    let before = paths
+                        .iter()
+                        .map(|p| (p.clone(), self.settings.file_labels.get(&*p.to_string_lossy()).cloned()))
+                        .collect();
+                    self.record_step(
+                        Step::Label {
+                            before,
+                            after: label.clone(),
+                        },
+                        None,
+                    );
                     ferret_core::labels::set(&mut self.settings.file_labels, &paths, label.as_deref());
                     self.save_settings();
                 }
@@ -1435,10 +1575,11 @@ impl App {
                         .unwrap_or_else(|| PathBuf::from("/"));
                     self.navigate(Location::Dir(root));
                     let hidden = self.settings.show_hidden;
+                    let gitignore = self.settings.search_gitignore;
                     let waker = self.waker.clone();
                     let tab = self.tab_mut();
                     tab.filter = c.query.clone();
-                    tab.start_search(c.query, hidden, &waker);
+                    tab.start_search(c.query, hidden, gitignore, &waker);
                 }
             }
             Command::RemoveCollection(i) => {
@@ -1448,6 +1589,14 @@ impl App {
                 }
             }
             Command::Undo => self.undo_last(),
+            Command::UndoStep(step) => {
+                if self.journal.undo.last() == Some(&*step) {
+                    self.undo_last();
+                } else {
+                    self.toasts
+                        .info("Something else was done after it: use Edit › Undo History");
+                }
+            }
             Command::Redo => self.redo_last(),
             Command::BatchRename => self.open_batch_rename(),
             Command::Rename if self.tab().selected.len() > 1 => self.open_batch_rename(),
@@ -1510,6 +1659,7 @@ impl App {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {
                     self.run_op(move || OpDone {
+                        undo: Some(trash_step(&paths)),
                         result: {
                             // Measured first: the summary says how much space it was.
                             let bytes = ferret_core::cleanup::bytes_of(&paths, &worker::Cancel::new());
@@ -1610,20 +1760,24 @@ impl App {
                 }
             }
             Command::SortBy(key) => {
-                if self.settings.sort_key == key {
-                    self.settings.sort_dir = if self.settings.sort_dir == SortDir::Asc {
-                        SortDir::Desc
-                    } else {
-                        SortDir::Asc
-                    };
+                let now = self.sort();
+                let dir = if now.key == key && now.dir == SortDir::Asc {
+                    SortDir::Desc
                 } else {
-                    self.settings.sort_key = key;
-                    self.settings.sort_dir = SortDir::Asc;
+                    SortDir::Asc
+                };
+                // A folder with its own order keeps the change to itself.
+                let own = self
+                    .current_dir()
+                    .and_then(|d| self.settings.folder_sorts.get_mut(&*d.to_string_lossy()));
+                match own {
+                    Some(own) => *own = settings::FolderSort { key, dir },
+                    None => {
+                        self.settings.sort_key = key;
+                        self.settings.sort_dir = dir;
+                    }
                 }
-                let sort = self.sort();
-                for tab in &mut self.tabs {
-                    tab.resort(sort);
-                }
+                self.resort_all();
                 self.save_settings();
             }
             Command::ToggleHidden => {
@@ -1692,6 +1846,7 @@ impl App {
             }
             Command::Settings => self.settings_open = true,
             Command::CheckUpdates => self.check_for_updates(),
+            Command::CheatSheet => self.cheat_sheet_open = true,
             Command::About => self.about_open = true,
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
             Command::Quit => {
@@ -1737,7 +1892,15 @@ impl App {
         ));
     }
 
-    fn open_tab(&mut self, location: Location) {
+    pub(crate) fn resort_all(&mut self) {
+        let settings = &self.settings;
+        let other = self.other.iter_mut().flat_map(|s| s.tabs.iter_mut());
+        for tab in self.tabs.iter_mut().chain(other) {
+            tab.resort(settings.sort_for(tab.location.dir()));
+        }
+    }
+
+    pub(crate) fn open_tab(&mut self, location: Location) {
         let view = location
             .dir()
             .map(|d| self.settings.view_for(d))
@@ -1799,6 +1962,7 @@ impl App {
     }
 
     pub fn open_default(&mut self, path: &Path) {
+        self.remember_file(path);
         let path = path.to_path_buf();
         self.run_op(move || OpDone {
             result: open::that_detached(&path)
@@ -1806,6 +1970,7 @@ impl App {
                 .map_err(|e| format!("{}: {e}", path.display())),
             select: None,
             rename: false,
+            undo: None,
         });
     }
 
@@ -1836,6 +2001,7 @@ impl App {
                 .map_err(|e| format!("Cannot open terminal: {e}")),
             select: None,
             rename: false,
+            undo: None,
         });
     }
 
@@ -1862,6 +2028,9 @@ impl App {
                     match made {
                         Ok(path) => OpDone {
                             result: Ok(String::new()),
+                            undo: Some(Step::Create {
+                                paths: vec![path.clone()],
+                            }),
                             select: Some(path),
                             rename: false,
                         },
@@ -1869,6 +2038,7 @@ impl App {
                             result: Err(e.to_string()),
                             select: None,
                             rename: false,
+                            undo: None,
                         },
                     }
                 });
@@ -1913,7 +2083,12 @@ impl App {
         match ops::rename(&rename.path, &rename.text) {
             Ok(path) => {
                 ferret_core::labels::follow_move(&mut self.settings.file_labels, &rename.path, &path);
-                self.record_undo(vec![(rename.path.clone(), path.clone())]);
+                self.record_step(
+                    Step::Rename {
+                        pairs: vec![(rename.path.clone(), path.clone())],
+                    },
+                    None,
+                );
                 self.tab_mut().select_after_load = Some(path);
                 self.reload_current();
             }
@@ -1930,16 +2105,16 @@ impl App {
                 .map_err(|e| e.to_string()),
             select: None,
             rename: false,
+            undo: None,
         });
     }
 
     /// Drains every worker. Called once per frame from `logic`.
     fn poll_workers(&mut self, ctx: &egui::Context) {
-        let sort = self.sort();
         let (sizes_changed, measured) = self.sizes.poll();
-        poll_listings(&mut self.tabs, sort, &self.sizes, sizes_changed, &measured);
+        poll_listings(&mut self.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         if let Some(side) = &mut self.other {
-            poll_listings(&mut side.tabs, sort, &self.sizes, sizes_changed, &measured);
+            poll_listings(&mut side.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         }
         // Measure the folders of the tab in front once its listing is in.
         let map = self.tab().view == ViewMode::Map;
@@ -1972,6 +2147,8 @@ impl App {
         self.poll_cleanup();
         self.poll_remote();
         self.poll_batch();
+        self.poll_undo();
+        self.poll_sync();
         self.poll_widgets();
         self.poll_automation();
         if let Some(job) = &self.device_info_job
@@ -2023,7 +2200,13 @@ impl App {
                     });
                 }
             }
-            self.toast_result(done.result);
+            match (done.undo, done.result) {
+                (Some(step), Ok(message)) => {
+                    // A new item is in sight, selected: no message needed.
+                    self.record_step(step, (!message.is_empty()).then_some(message));
+                }
+                (_, result) => self.toast_result(result),
+            }
         }
         if any_op {
             self.sizes.forget();
@@ -2031,8 +2214,21 @@ impl App {
         }
         // Copy jobs: reload the folders when one finishes.
         let mut copy_finished = false;
+        let mut steps = Vec::new();
         for copy in &mut self.copies {
-            copy_finished |= copy.poll();
+            if copy.poll() {
+                copy_finished = true;
+                steps.extend(copy.undo_step());
+            }
+        }
+        for step in steps {
+            if let Step::Move { pairs } = &step {
+                for (from, to) in pairs {
+                    ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
+                }
+            }
+            let message = step.describe();
+            self.record_step(step, Some(message));
         }
         if copy_finished {
             self.sizes.forget();
@@ -2153,7 +2349,17 @@ impl App {
                 _ => {}
             }
         }
+        if self.typing(ctx) {
+            return;
+        }
         if let Some(command) = self.list_keys.command_cloned(ctx) {
+            // Backspace goes where the user expects it: up, or back.
+            let backspace = command == Command::Up && ctx.input(|i| i.keys_down.contains(&egui::Key::Backspace));
+            let command = if backspace && self.settings.backspace_back {
+                Command::Back
+            } else {
+                command
+            };
             self.handle(ctx, command);
             return;
         }
@@ -2411,21 +2617,41 @@ fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>> {
     rx
 }
 
+/// The journal entry of moving `paths` to the trash now.
+fn trash_step(paths: &[PathBuf]) -> Step {
+    Step::Trash {
+        paths: paths.to_vec(),
+        at: crate::undo_ui::unix_now() as i64,
+    }
+}
+
+/// Lists a tab's location again, in the order its folder has.
+fn reload_tab(tab: &mut Tab, settings: &Settings, history: &History, waker: &Waker) {
+    let sort = settings.sort_for(tab.location.dir());
+    let listed = match tab.location {
+        Location::Starred => settings.favorites.clone(),
+        Location::Recent => history.recent_files(),
+        _ => Vec::new(),
+    };
+    tab.reload(settings.show_hidden, &listed, sort, waker);
+}
+
 /// Applies finished listings to every tab of one pane, including the one that is not focused.
 fn poll_listings(
     tabs: &mut [Tab],
-    sort: (SortKey, SortDir),
+    settings: &Settings,
     sizes: &crate::sizes::Sizes,
     sizes_changed: bool,
     measured: &[PathBuf],
 ) {
     for tab in tabs {
+        let sort = settings.sort_for(tab.location.dir());
         let loaded = tab.poll(sort);
         if loaded || sizes_changed {
             fill_totals(tab, sizes);
         }
         let finished = tab.location.dir().is_some_and(|d| measured.iter().any(|m| m == d));
-        if sort.0 == SortKey::Size && (finished || (loaded && !sizes.is_measuring_dir(tab))) {
+        if sort.key == SortKey::Size && (finished || (loaded && !sizes.is_measuring_dir(tab))) {
             tab.resort(sort);
         }
     }
