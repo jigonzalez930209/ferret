@@ -6,6 +6,34 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
+### Added
+
+- **Theme studio**: a sample window with the draft next to the current theme, shades worked out from the accent, themes to rename, duplicate, star and share, and errors that say the line.
+- **Your look**: fonts for the interface and for code, a text size for each area, plain or colored icons, corners of buttons and cards, the accent of the system, and light and dark by the hour.
+- **Sound and video** in the previewer (needs `ffmpeg`).
+- **Instant search** in the folders you choose, with a size limit and exclusions.
+- **Archives by dragging**: take items out, or drop files on an archive to add them.
+- **Permissions, owner and dates** of many files at once.
+- **Tabs between windows**: drag a tab to another Ferret window, to the other half of a split window, or out to a new one.
+- **Servers**: passwords in the system's keyring, **Connect Again** after losing the connection, and folders that show their last content while the server answers.
+- **Network drives of Windows** and the shared folders of a computer (`\\computer`).
+- **Cloud marks** for Dropbox, OneDrive, Nextcloud and iCloud Drive files.
+- **Plugins** can add widgets to the sidebar, and **Update All** updates them together.
+- **Welcome** with more to choose, layouts in the View menu, spacers in the toolbar, and a reset for each page and option.
+
+### Changed
+
+- When a file exists already, the question shows both pictures.
+- **Updates** are checked before they replace anything, and the old version comes back if the new one does not start.
+- **Flat** also removes the shadows of menus and dialogs.
+
+### Fixed
+
+- Tabs, eject and star buttons have a name for screen readers and a visible focus.
+- Folders of a server no longer count what is inside each folder, which made them slow.
+
 ## [0.20.0] - 2026-12-22
 
 ### Changed

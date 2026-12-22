@@ -56,3 +56,8 @@ trash.
 <kbd>F3</kbd> splits the window. **View › Mark Differences** shows what is only on one
 side, newer or different; **View › Update Other Side…** lists what is missing or older on
 the other side and copies it, and can move to the trash what is only there.
+
+## Archives
+
+Open an archive like a folder. Drag items out to extract just those, or drop files on it
+to add them. When a file exists already, the question shows both, with their pictures.

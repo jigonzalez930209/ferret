@@ -700,6 +700,18 @@ impl App {
             None => theme,
         });
         self.theme.set_custom(ctx, installed);
+        // Menus and dialogs too: their shadows are drawn by egui.
+        let flat = self.settings.flat_shadows;
+        ctx.all_styles_mut(|s| {
+            let usual = if s.visuals.dark_mode {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            let shadow = |usual| if flat { egui::Shadow::NONE } else { usual };
+            s.visuals.window_shadow = shadow(usual.window_shadow);
+            s.visuals.popup_shadow = shadow(usual.popup_shadow);
+        });
         // Theme application rewrites text styles at fractional point sizes.
         crate::fonts::snap_text_styles(ctx);
     }
