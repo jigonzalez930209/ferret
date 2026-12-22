@@ -8,7 +8,6 @@ pub mod compare;
 pub mod devices;
 pub mod diff;
 pub mod dirsize;
-pub mod documents;
 pub mod dupes;
 pub mod entry;
 pub mod error;

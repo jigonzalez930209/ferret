@@ -73,6 +73,16 @@ fn api_1_still_loads_and_api_2_negotiates() {
                  [[widgets]]\nid = \"weather\"\ntitle = \"Weather\"\n";
     let v2 = Plugin::load(&plugin(root.path(), "new", extra, 2, PROBE)).unwrap();
     assert!(v2.manifest.actions[0].toolbar && v2.manifest.actions[0].batch);
+    let dirs = Plugin::load(&plugin(
+        root.path(),
+        "gitview",
+        "[[previewers]]\ndirectories = true\n",
+        2,
+        PROBE,
+    ))
+    .unwrap();
+    assert!(dirs.previews_directories());
+    assert!(!dirs.previews("rs"));
     assert_eq!(v2.manifest.widgets[0].id, "weather");
     assert_eq!(v2.manifest.consent_needed(), [Permission::Write, Permission::Network]);
     // Needs something this build does not have: a clear message, not a crash.

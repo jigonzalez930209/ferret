@@ -5,12 +5,11 @@ toolbar button or **View › Previewer**.
 
 | Kind | What you see |
 |---|---|
-| Source code and text | Syntax highlighting for 100+ languages, up to 2,000 lines (256 KB) |
-| Markdown | Headings, paragraphs, lists, quotes and code blocks |
+| Text | Plain source, up to 2,000 lines (256 KB). **Load more** reads further |
 | Images | A scaled preview (files up to 80 MB) and the original size |
 | Binary files | A hex and ASCII dump of the first bytes |
 | Folders | Structured list of folders and files with icons and sizes (or item counts); double-click to open |
-| Plugin formats | Whatever an enabled [previewer plugin](/plugins/) renders, such as CSV tables |
+| Plugin formats | Whatever an enabled [previewer plugin](/plugins/) renders: Markdown, HTML, highlighted code, PDF, Office, SVG, CSV tables |
 
 Below the preview: size, permissions and modification time, plus **Details** and
 **Open**.

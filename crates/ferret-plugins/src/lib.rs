@@ -35,6 +35,7 @@ pub const CAPABILITIES: &[&str] = &[
     "batch",
     "permissions",
     "sandbox",
+    "directories",
 ];
 /// Longest response line accepted.
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
@@ -182,7 +183,11 @@ pub struct Widget {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Previewer {
+    #[serde(default)]
     pub extensions: Vec<String>,
+    /// Preview folders (Git repositories and similar). API 2.
+    #[serde(default)]
+    pub directories: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -296,6 +301,20 @@ impl Plugin {
             .previewers
             .iter()
             .any(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+    }
+
+    /// Whether this plugin previews `path`, by extension or, for files without one
+    /// (`Dockerfile`, `Makefile`), by name.
+    pub fn previews_file(&self, path: &Path) -> bool {
+        path.extension()
+            .or_else(|| path.file_name())
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| self.previews(e))
+    }
+
+    /// Whether this plugin can preview a folder.
+    pub fn previews_directories(&self) -> bool {
+        self.manifest.previewers.iter().any(|p| p.directories)
     }
 
     fn resolve_program(&self, program: &str) -> std::ffi::OsString {
@@ -607,6 +626,9 @@ pub enum PreviewBlock {
         index: Option<u32>,
         checked: Option<bool>,
         spans: Vec<StyledSpan>,
+        /// Nesting level of a list inside a list (0 = top).
+        #[serde(default)]
+        depth: u8,
     },
     Rule,
 }

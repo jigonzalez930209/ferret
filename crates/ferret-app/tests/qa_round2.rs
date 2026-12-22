@@ -14,8 +14,9 @@ use ferret_app::cleanup_ui::CleanupTab;
 use ferret_app::commands::Command;
 use ferret_app::preview::Body;
 use ferret_app::updater::{DownloadHandle, DownloadProgress, UpdateAsset, UpdateManifest, UpdateState};
-use ferret_core::preview::{MdBlock, Preview};
+use ferret_core::preview::Preview;
 use ferret_core::settings::ViewMode;
+use ferret_plugins::PreviewBlock;
 
 fn settle(h: &mut Harness<'_, App>) {
     for _ in 0..40 {
@@ -80,12 +81,12 @@ fn markdown_preview_renders_links_and_highlights_in_panel_and_lightbox() {
     select(&mut h, "notes.md");
 
     match h.state().preview.loaded.as_ref().map(|l| &l.body) {
-        Some(Ok(Body::Core(Preview::Markdown(blocks)))) => {
-            let paragraph_spans = blocks.iter().find_map(|b| match b {
-                MdBlock::Paragraph(spans) => Some(spans),
+        Some(Ok(Body::Plugin { blocks, .. })) => {
+            let spans = blocks.iter().find_map(|b| match b {
+                PreviewBlock::Paragraph { spans } => Some(spans),
                 _ => None,
             });
-            let spans = paragraph_spans.expect("markdown paragraph block");
+            let spans = spans.expect("markdown paragraph block");
             assert!(
                 spans
                     .iter()
@@ -103,7 +104,18 @@ fn markdown_preview_renders_links_and_highlights_in_panel_and_lightbox() {
                 "expected highlighted span"
             );
         }
-        _ => panic!("expected rendered Markdown preview"),
+        Some(Ok(Body::Core(Preview::Text { lines, .. }))) => {
+            let text: String = lines
+                .iter()
+                .map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                text.contains("[Ferret](https://example.com)"),
+                "without the Markdown plugin the source is shown"
+            );
+        }
+        _ => panic!("expected Markdown preview"),
     }
 
     assert!(h.query_by_label_contains("Ferret").is_some());

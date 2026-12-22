@@ -1,5 +1,5 @@
-//! What the previewer loads for a file: highlighted code (as ANSI colors), Markdown
-//! blocks, image size, hex dump or folder contents.
+//! What the previewer loads for a file: plain text, image size, hex dump or folder
+//! contents. Rich formats are rendered by plugins.
 //!
 //! `cargo run -p ferret-examples --example preview -- crates/ferret-core/src/lib.rs`
 use ferret_core::preview::{Preview, load};
@@ -26,7 +26,6 @@ fn main() {
                 println!("…");
             }
         }
-        Preview::Markdown(blocks) => blocks.iter().for_each(|b| println!("{b:?}")),
         Preview::Image(img) => println!(
             "image {}×{} (thumbnail {}×{})",
             img.source_width, img.source_height, img.width, img.height

@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Previewer**: Markdown, HTML and syntax-highlighted code move out of the core and into the official plugins (`official-markdown`, `official-html`, `official-code`). Without those plugins Ferret shows the plain source and a hint to install them from Settings › Plugins. PDF, Office, SVG and document previews stay on the official plugin catalog.
+- **Folder preview plugins**: a plugin can set `directories = true` and render a selected folder. The official Git viewer uses this to show branch, status and recent commits.
+- **Official catalog**: CSV, EPUB, SQLite, notebooks, packages, fonts, torrents, comics, RAW, Parquet, layered images and certificates.
+
+### Added
+
+- **Find in preview** works in plugin previews: matches are marked, and next / previous scroll to them.
+- **Files without an extension** (`Dockerfile`, `Makefile`) reach the plugin that previews them.
+- **Nested lists** from plugins are indented (`depth` in `item` blocks).
+- The hint to get an official plugin also shows for binary formats, and says "Enable" when it is installed but off.
+- `scripts/test-official-plugins.sh` runs Ferret against every official plugin.
+
+### Fixed
+
+- **Temporary files**: pictures written by preview plugins are deleted once shown instead of piling up in the temporary folder.
+- **Permissions**: a previewer whose permission to run other programs was revoked is no longer started.
+
 ## [0.19.5] - 2026-12-21
 
 ### Fixed

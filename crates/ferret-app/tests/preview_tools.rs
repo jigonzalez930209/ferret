@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::preview::Body;
-use ferret_core::preview::{MdBlock, MdSpan, Preview};
+use ferret_core::preview::Preview;
 
 fn settle(h: &mut Harness<'_, App>) {
     for _ in 0..40 {
@@ -89,18 +89,32 @@ fn html_renders_and_toggles_to_source() {
     let (_tmp, _root, mut h) = setup();
     select(&mut h, "page.html");
     match h.state().preview.loaded.as_ref().map(|l| &l.body) {
-        Some(Ok(Body::Core(Preview::Markdown(blocks)))) => {
-            assert_eq!(blocks[0], MdBlock::Heading(1, vec![MdSpan::plain("Welcome")]));
+        Some(Ok(Body::Core(Preview::Text { lines, .. }))) => {
+            let text: String = lines
+                .iter()
+                .map(|l| l.iter().map(|s| s.text.as_str()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                text.contains("<h1>Welcome</h1>"),
+                "without the HTML plugin the source is shown"
+            );
+        }
+        Some(Ok(Body::Plugin { blocks, .. })) => {
+            assert!(
+                blocks.iter().any(|b| format!("{b:?}").contains("Welcome")),
+                "HTML plugin renders the heading"
+            );
             assert!(
                 !blocks.iter().any(|b| format!("{b:?}").contains("x()")),
                 "scripts dropped"
             );
         }
-        _ => panic!("HTML is rendered"),
+        _ => panic!("HTML preview missing"),
     }
     h.get_by_label("Show source").click();
     settle(&mut h);
-    assert!(text_lines(&h) > 0, "source view is highlighted text");
+    assert!(text_lines(&h) > 0, "source view is plain text");
     assert!(h.query_by_label("Show rendered").is_some());
 }
 

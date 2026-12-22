@@ -282,9 +282,9 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 
 ### `v0.12.0` — Rich Document Previews
 > Shipped; still open: verifying a checksum reads it from a paste field, not straight from the clipboard; SVG, PDF and Office previews come from the official plugin catalog (ferret-official-plugin), not the core.
-- [x] **Syntax highlighting**: lazy `syntect` grammars, theme-matched colors, line numbers.
+- [x] **Syntax highlighting**: official `official-code` plugin (`syntect` grammars, theme-matched colors, line numbers).
 - [x] **In-preview search**: `Ctrl+F` with match navigation.
-- [x] **Markdown & HTML**: rendered view with toggle to source.
+- [x] **Markdown & HTML**: rendered view with toggle to source (official `official-markdown` / `official-html` plugins).
 - [x] **SVG preview** via `resvg` (official `official-svg` plugin).
 - [x] **PDF preview**: first pages with optional backend (official `official-pdf` plugin).
 - [x] **Office/ODF text extraction**: plain-text preview of `.docx`, `.odt`, `.xlsx` (official `official-docs` / `official-office` plugins).

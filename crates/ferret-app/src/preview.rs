@@ -8,7 +8,7 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, ColorImage, RichText, Sense, TextureHandle, TextureOptions};
 use crisol::theme;
 use ferret_core::format;
-use ferret_core::preview::{self, MdBlock, Preview};
+use ferret_core::preview::{self, Preview};
 use ferret_core::props::{self, Properties};
 use ferret_core::settings::DEFAULT_PREVIEW_WIDTH;
 use ferret_core::worker::{self, Job};
@@ -170,11 +170,17 @@ fn animated_frames(path: &Path) -> Option<Vec<DecodedFrame>> {
 }
 
 fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
+    let shared = ferret_plugins::sandbox::frames_dir().canonicalize().ok();
     frames
         .into_iter()
-        .take(MAX_PLUGIN_FRAMES)
-        .filter_map(|frame| {
-            let img = image::open(&frame.path).ok()?.to_rgba8();
+        .enumerate()
+        .filter_map(|(i, frame)| {
+            let img = (i < MAX_PLUGIN_FRAMES).then(|| image::open(&frame.path));
+            // Written for this one preview: once read, it would only fill the disk.
+            if shared.as_ref().is_some_and(|dir| frame.path.starts_with(dir)) {
+                let _ = std::fs::remove_file(&frame.path);
+            }
+            let img = img?.ok()?.to_rgba8();
             let (width, height) = img.dimensions();
             Some(DecodedFrame {
                 rgba: img.into_raw(),
@@ -196,16 +202,31 @@ fn load(
 ) -> Option<Loaded> {
     let props = props::properties(&path).ok()?;
     let body = match plugin {
-        Some(p) if !props.is_dir => p
-            .render_preview(&path, dark, Duration::from_secs(15))
-            .map(|r| Body::Plugin {
-                name: p.manifest.name.clone(),
-                text: r.text.unwrap_or_default(),
-                blocks: r.blocks,
-                frames: decode_frames(r.frames),
-                total_pages: r.total_pages,
-            })
-            .map_err(|e| e.to_string()),
+        Some(p) if !props.is_dir || p.previews_directories() => {
+            match p.render_preview(&path, dark, Duration::from_secs(15)) {
+                Ok(r)
+                    if props.is_dir
+                        && r.blocks.is_empty()
+                        && r.frames.is_empty()
+                        && r.text.as_deref().unwrap_or("").trim().is_empty() =>
+                {
+                    preview::load_with(&path, dark, 600, opts, cancel)
+                        .map(Body::Core)
+                        .map_err(|e| e.to_string())
+                }
+                Ok(r) => Ok(Body::Plugin {
+                    name: p.manifest.name.clone(),
+                    text: r.text.unwrap_or_default(),
+                    blocks: r.blocks,
+                    frames: decode_frames(r.frames),
+                    total_pages: r.total_pages,
+                }),
+                Err(_) if props.is_dir => preview::load_with(&path, dark, 600, opts, cancel)
+                    .map(Body::Core)
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
         _ => preview::load_with(&path, dark, 600, opts, cancel)
             .map(Body::Core)
             .map_err(|e| e.to_string()),
@@ -297,8 +318,21 @@ impl App {
                 self.preview.loaded = Some(cached);
                 return;
             }
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_owned();
-            let plugin = self.enabled_plugins().find(|p| p.previews(&ext)).cloned();
+            let is_dir = path.is_dir();
+            let plugin = if opts.source && preview::has_source_view(&path) {
+                None
+            } else {
+                self.enabled_plugins()
+                    .find(|p| {
+                        let handles = if is_dir {
+                            p.previews_directories()
+                        } else {
+                            p.previews_file(&path)
+                        };
+                        handles && self.may_preview(p)
+                    })
+                    .cloned()
+            };
             self.preview.job = Some(worker::spawn("preview", self.waker.clone(), move |out, cancel| {
                 let path = match archive_job {
                     Some((archive, inner, password)) => {
@@ -315,6 +349,21 @@ impl App {
                     out.send(loaded);
                 }
             }));
+        }
+    }
+
+    /// How to get a rendered preview of the file shown, when an official plugin has one.
+    fn plugin_hint(&self) -> Option<String> {
+        if self.preview.opts.source {
+            return None;
+        }
+        let name = preview::official_preview_plugin(self.preview.path.as_deref()?)?;
+        match self.plugins.iter().find(|p| p.manifest.name == name) {
+            Some(p) if self.settings.enabled_plugins.contains(&p.manifest.id) => None,
+            Some(_) => Some(format!("Enable {name} in Settings › Plugins for the rendered preview.")),
+            None => Some(format!(
+                "Install {name} from Settings › Plugins for the rendered preview."
+            )),
         }
     }
 
@@ -440,10 +489,13 @@ impl App {
             .and_then(extract_copyable_text);
         let text_language = match self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()) {
             Some(Body::Core(Preview::Text { language, .. })) => Some(language.clone()),
+            Some(Body::Plugin { blocks, .. }) => blocks.iter().find_map(|b| match b {
+                PreviewBlock::Code { language, .. } => language.clone(),
+                _ => None,
+            }),
             _ => None,
         };
-        let core_body = matches!(self.preview.loaded.as_ref().map(|l| &l.body), Some(Ok(Body::Core(_))));
-        let source_toggle = core_body && self.preview.path.as_deref().is_some_and(preview::has_source_view);
+        let source_toggle = self.preview.path.as_deref().is_some_and(preview::has_source_view);
         let mut reload: Option<preview::LoadOptions> = None;
 
         ui.horizontal(|ui| {
@@ -479,7 +531,13 @@ impl App {
                     ui.ctx().copy_text(crate::preview_tools::as_markdown(lang, txt));
                     self.toasts.add(Toast::new(ToastKind::Success, "Copied as Markdown"));
                 }
-                if text_language.is_some()
+                let searchable = match self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()) {
+                    Some(Body::Core(Preview::Text { .. })) => true,
+                    // Only pictures: nothing to find.
+                    Some(Body::Plugin { text, blocks, .. }) => !text.is_empty() || !blocks.is_empty(),
+                    _ => false,
+                };
+                if searchable
                     && IconButton::new("search", "Find in preview (Ctrl+F over the preview)")
                         .show(ui, &mut self.icons)
                         .clicked()
@@ -542,6 +600,7 @@ impl App {
         });
         ui.separator();
         let selection = self.tab().selected.len();
+        let plugin_hint = self.plugin_hint();
         let Some(loaded) = &self.preview.loaded else {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {
@@ -571,14 +630,23 @@ impl App {
                 .size(crate::fonts::size(ui.ctx(), 12.0)),
         );
         ui.add_space(6.0);
-        if self.preview_tools.search.is_some() && matches!(&loaded.body, Ok(Body::Core(Preview::Text { .. }))) {
+        if self.preview_tools.search.is_some() {
             let found = match &loaded.body {
                 Ok(Body::Core(Preview::Text { lines, .. })) => {
                     crate::preview_tools::matches(lines, self.preview_tools.search.as_deref().unwrap_or(""))
                 }
+                Ok(Body::Plugin { text, blocks, .. }) => {
+                    let lines = plugin_lines(text, blocks);
+                    plugin_matches(&lines, self.preview_tools.search.as_deref().unwrap_or(""))
+                }
                 _ => Vec::new(),
             };
-            crate::preview_tools::search_bar(ui, &mut self.icons, &mut self.preview_tools, &found);
+            if matches!(
+                &loaded.body,
+                Ok(Body::Core(Preview::Text { .. })) | Ok(Body::Plugin { .. })
+            ) {
+                crate::preview_tools::search_bar(ui, &mut self.icons, &mut self.preview_tools, &found);
+            }
         }
         let hashable = !p.is_dir && self.tab().location.archive().is_none();
         let checksum_rows = match (&self.preview_tools.hash_path, self.preview_tools.hashes.len()) {
@@ -634,10 +702,27 @@ impl App {
                                     muted: t.text_muted,
                                 },
                             );
+                            let tools = &mut self.preview_tools;
+                            let query = tools.search.as_deref().unwrap_or("");
+                            let lines = if query.is_empty() {
+                                Vec::new()
+                            } else {
+                                plugin_lines(text, blocks)
+                            };
+                            let found = plugin_matches(&lines, query);
+                            let mut find = (!found.is_empty()).then(|| PluginFind {
+                                current: found.get(tools.search_index.min(found.len() - 1)).copied(),
+                                lines: &lines,
+                                found: &found,
+                                scroll_to: &mut tools.scroll_to_line,
+                            });
                             if !blocks.is_empty() {
-                                show_plugin_blocks(ui, blocks, &t);
+                                show_plugin_blocks(ui, blocks, &t, find.as_mut());
                             } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
-                                ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                                let r = ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                                if let Some(find) = &mut find {
+                                    find.mark(ui, 0, r.rect, t.warning);
+                                }
                             }
                         }
                         Ok(Body::Core(Preview::Folder { items, entries })) => {
@@ -648,6 +733,7 @@ impl App {
                             lines,
                             truncated,
                         })) => {
+                            plugin_hint_label(ui, plugin_hint.as_deref(), t.text_muted);
                             let tools = &mut self.preview_tools;
                             let found = tools
                                 .search
@@ -674,6 +760,7 @@ impl App {
                             }
                         }
                         Ok(Body::Core(Preview::Binary { size, .. })) => {
+                            plugin_hint_label(ui, plugin_hint.as_deref(), t.text_muted);
                             crate::preview_tools::hex_view(
                                 ui,
                                 &mut self.icons,
@@ -810,55 +897,6 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
                 );
             }
         }
-        Preview::Markdown(blocks) => {
-            let t = theme::current(ui.ctx());
-            for block in blocks {
-                match block {
-                    MdBlock::Heading(level, spans) => {
-                        let size = match level {
-                            1 => 20.0,
-                            2 => 17.0,
-                            _ => 15.0,
-                        };
-                        let render = md_to_render_spans(spans, t.text, true);
-                        show_inline_spans(ui, &render, size, &t);
-                    }
-                    MdBlock::Paragraph(spans) => {
-                        let render = md_to_render_spans(spans, t.text, false);
-                        show_inline_spans(ui, &render, 13.0, &t);
-                    }
-                    MdBlock::Item(depth, spans) => {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.add_space(f32::from(*depth) * 12.0);
-                            ui.label("•  ");
-                            let render = md_to_render_spans(spans, t.text, false);
-                            paint_inline_spans(ui, &render, 13.0, &t);
-                        });
-                    }
-                    MdBlock::Quote(spans) => {
-                        let render = md_to_render_spans(spans, muted, false);
-                        let resp = ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.add_space(10.0);
-                            paint_inline_spans(ui, &render, 13.0, &t);
-                        });
-                        let bar = egui::Rect::from_min_max(
-                            resp.response.rect.min,
-                            egui::pos2(resp.response.rect.min.x + 3.0, resp.response.rect.max.y),
-                        );
-                        ui.painter().rect_filled(bar, 1.5, t.accent);
-                    }
-                    MdBlock::Code(text) => {
-                        ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
-                    }
-                    MdBlock::Rule => {
-                        ui.separator();
-                    }
-                }
-                ui.add_space(4.0);
-            }
-        }
         Preview::Image(img) => {
             if let Some(tex) = texture {
                 let size = tex.size_vec2();
@@ -899,25 +937,6 @@ struct RenderSpan {
     code: bool,
     highlight: bool,
     url: Option<String>,
-}
-
-fn md_to_render_spans(
-    spans: &[ferret_core::preview::MdSpan],
-    default_color: Color32,
-    force_bold: bool,
-) -> Vec<RenderSpan> {
-    spans
-        .iter()
-        .map(|s| RenderSpan {
-            text: s.text.clone(),
-            color: default_color,
-            bold: force_bold || s.bold,
-            italic: s.italic,
-            code: s.code,
-            highlight: s.highlight,
-            url: s.url.clone(),
-        })
-        .collect()
 }
 
 fn styled_to_render_spans(spans: &[StyledSpan], default_color: Color32) -> Vec<RenderSpan> {
@@ -1157,10 +1176,16 @@ fn show_plugin_frames(
     ui.add_space(6.0);
 }
 
-fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Theme) {
+fn show_plugin_blocks(
+    ui: &mut egui::Ui,
+    blocks: &[PreviewBlock],
+    t: &crisol::Theme,
+    mut find: Option<&mut PluginFind<'_>>,
+) {
     let text_color = t.text;
     let muted = t.text_muted;
     for (idx, block) in blocks.iter().enumerate() {
+        let top = ui.cursor().top();
         match block {
             PreviewBlock::Heading { level, text } => {
                 let size = match level {
@@ -1289,9 +1314,11 @@ fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Th
                 index,
                 checked,
                 spans,
+                depth,
             } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(f32::from((*depth).min(8)) * 14.0);
                     let prefix = match checked {
                         Some(true) => "☑ ".to_string(),
                         Some(false) => "☐ ".to_string(),
@@ -1307,6 +1334,89 @@ fn show_plugin_blocks(ui: &mut egui::Ui, blocks: &[PreviewBlock], t: &crisol::Th
                 ui.separator();
             }
         }
+        if let Some(find) = &mut find {
+            let bottom = ui.cursor().top() - ui.spacing().item_spacing.y;
+            let rect = egui::Rect::from_x_y_ranges(ui.min_rect().x_range(), top..=bottom.max(top));
+            find.mark(ui, idx, rect, t.warning);
+        }
+        ui.add_space(4.0);
+    }
+}
+
+/// The text of a plugin preview, line by line, with the block each line is in.
+fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, String)> {
+    if !text.is_empty() {
+        return text.lines().map(|l| (0, l.to_owned())).collect();
+    }
+    let joined = |spans: &[StyledSpan]| spans.iter().map(|s| s.text.as_str()).collect::<String>();
+    let mut lines = Vec::new();
+    for (i, block) in blocks.iter().enumerate() {
+        let mut push = |line: String| lines.push((i, line));
+        match block {
+            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => push(text.clone()),
+            PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => push(joined(spans)),
+            PreviewBlock::Code { lines, .. } => lines.iter().for_each(|l| push(joined(l))),
+            PreviewBlock::Table { headers, rows, .. } => {
+                if !headers.is_empty() {
+                    push(headers.join("\t"));
+                }
+                rows.iter().for_each(|r| push(r.join("\t")));
+            }
+            PreviewBlock::Slide { title, lines, .. } => {
+                title.iter().chain(lines).for_each(|l| push(l.clone()));
+            }
+            PreviewBlock::Rule => push("---".into()),
+        }
+    }
+    lines
+}
+
+fn plugin_matches(lines: &[(usize, String)], needle: &str) -> Vec<usize> {
+    let needle = needle.to_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    (0..lines.len())
+        .filter(|i| lines[*i].1.to_lowercase().contains(&needle))
+        .collect()
+}
+
+/// Search matches to mark in a plugin preview.
+struct PluginFind<'a> {
+    lines: &'a [(usize, String)],
+    found: &'a [usize],
+    current: Option<usize>,
+    scroll_to: &'a mut Option<usize>,
+}
+
+impl PluginFind<'_> {
+    /// Marks the matches of block `index`, drawn in `rect`. Its lines share the height.
+    fn mark(&mut self, ui: &egui::Ui, index: usize, rect: egui::Rect, color: Color32) {
+        let first = self.lines.partition_point(|(b, _)| *b < index);
+        let count = self.lines.partition_point(|(b, _)| *b <= index) - first;
+        let height = rect.height() / count.max(1) as f32;
+        let from = self.found.partition_point(|l| *l < first);
+        for line in self.found[from..].iter().take_while(|l| **l < first + count) {
+            let top = rect.top() + (line - first) as f32 * height;
+            let strip = egui::Rect::from_min_size(egui::pos2(rect.left(), top), egui::vec2(rect.width(), height));
+            let strength = if self.current == Some(*line) { 0.35 } else { 0.14 };
+            ui.painter().rect_filled(strip, 2.0, color.gamma_multiply(strength));
+            if *self.scroll_to == Some(*line) {
+                let target = egui::Rect::from_min_size(strip.left_top(), egui::vec2(1.0, height));
+                ui.scroll_to_rect(target, Some(egui::Align::Center));
+                *self.scroll_to = None;
+            }
+        }
+    }
+}
+
+fn plugin_hint_label(ui: &mut egui::Ui, hint: Option<&str>, color: Color32) {
+    if let Some(hint) = hint {
+        ui.label(
+            RichText::new(hint)
+                .color(color)
+                .size(crate::fonts::size(ui.ctx(), 11.0)),
+        );
         ui.add_space(4.0);
     }
 }
@@ -1327,35 +1437,7 @@ fn extract_copyable_text(body: &Body) -> Option<String> {
             if blocks.is_empty() {
                 return None;
             }
-            let mut out = Vec::new();
-            for block in blocks {
-                match block {
-                    PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => out.push(text.clone()),
-                    PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => {
-                        out.push(spans.iter().map(|s| s.text.as_str()).collect::<String>());
-                    }
-                    PreviewBlock::Code { lines, .. } => {
-                        for line in lines {
-                            out.push(line.iter().map(|s| s.text.as_str()).collect::<String>());
-                        }
-                    }
-                    PreviewBlock::Table { headers, rows, .. } => {
-                        if !headers.is_empty() {
-                            out.push(headers.join("\t"));
-                        }
-                        for row in rows {
-                            out.push(row.join("\t"));
-                        }
-                    }
-                    PreviewBlock::Slide { title, lines, .. } => {
-                        if let Some(t) = title {
-                            out.push(t.clone());
-                        }
-                        out.extend(lines.iter().cloned());
-                    }
-                    PreviewBlock::Rule => out.push("---".to_owned()),
-                }
-            }
+            let out: Vec<String> = plugin_lines(text, blocks).into_iter().map(|(_, l)| l).collect();
             Some(out.join("\n"))
         }
         _ => None,
@@ -1422,7 +1504,7 @@ impl App {
                                 },
                             );
                             if !blocks.is_empty() {
-                                show_plugin_blocks(ui, blocks, &t);
+                                show_plugin_blocks(ui, blocks, &t, None);
                             } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
                                 ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                             }

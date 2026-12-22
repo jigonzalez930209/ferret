@@ -563,7 +563,12 @@ impl App {
                                 points.push(format!("widget: {}", w.title));
                             }
                             for pv in &m.previewers {
-                                points.push(format!("previews: {}", summarize_extensions(&pv.extensions)));
+                                let mut kinds = summarize_extensions(&pv.extensions);
+                                if pv.directories {
+                                    let sep = if kinds.is_empty() { "" } else { ", " };
+                                    kinds = format!("folders{sep}{kinds}");
+                                }
+                                points.push(format!("previews: {kinds}"));
                             }
                             if !points.is_empty() {
                                 ui.label(
