@@ -245,6 +245,30 @@ jobs:
           name: post-install-linux
           path: ${{ runner.temp }}/post-install-linux
 
+  verify-linux-packages:
+    name: Smoke test (.rpm, .AppImage, .flatpak)
+    needs: [preflight, linux, flatpak]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/dist
+      - name: Install Flatpak and the libraries every desktop has
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak libxkbcommon0 libwayland-client0 libfontconfig1
+      - name: Install and start each package
+        run: ./scripts/platform/linux-packages.sh "${{ runner.temp }}/dist" "${{ needs.preflight.outputs.version }}"
+
   verify-windows-post-install:
     name: Post-install E2E (Windows)
     needs: [preflight, windows]
@@ -292,7 +316,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-windows-post-install]
+    needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

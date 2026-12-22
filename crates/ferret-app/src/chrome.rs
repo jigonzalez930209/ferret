@@ -567,6 +567,7 @@ impl App {
                     "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
                     "frequent" => self.section_frequent(ui, &mut commands),
                     "collections" => self.section_collections(ui, &mut commands),
+                    "widgets" => self.section_widgets(ui, &mut commands),
                     _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
                 }
             }
@@ -967,6 +968,44 @@ impl App {
                         Command::ClearHistory,
                     );
                 commands.extend(menu.show(ui, icons));
+            });
+        }
+    }
+
+    /// Plugin widgets that asked for a place here.
+    fn section_widgets(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let widgets: Vec<_> = self
+            .enabled_plugins()
+            .flat_map(|p| {
+                p.manifest
+                    .widgets
+                    .iter()
+                    .map(move |w| (p.manifest.id.clone(), w.clone()))
+            })
+            .filter(|(_, w)| w.place == ferret_plugins::Place::Sidebar)
+            .collect();
+        if widgets.is_empty() {
+            return;
+        }
+        self.refresh_widgets(false);
+        let (_, open) = self.section_title(ui, "widgets", "WIDGETS", commands);
+        let t = theme::current(ui.ctx());
+        for (plugin, widget) in widgets.into_iter().filter(|_| open) {
+            let icon = widget.icon.as_deref().unwrap_or("puzzle");
+            let row = place_row(ui, &mut self.icons, icon, &widget.title, false);
+            self.sidebar_hot |= row.hovered();
+            let (text, color) = match self.widgets.results.get(&(plugin, widget.id)) {
+                None => continue,
+                Some(Ok(r)) => (
+                    r.message.clone().or_else(|| r.text.clone()).unwrap_or_default(),
+                    t.text_muted,
+                ),
+                Some(Err(e)) => (e.clone(), t.danger),
+            };
+            ui.horizontal(|ui| {
+                ui.add_space(30.0);
+                ui.add(egui::Label::new(egui::RichText::new(&text).color(color).small()).truncate())
+                    .on_hover_text(&text);
             });
         }
     }

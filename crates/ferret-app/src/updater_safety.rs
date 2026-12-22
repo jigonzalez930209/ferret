@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 /// signed yet. Made by `scripts/update-key.sh`.
 const RELEASE_KEY: &str = include_str!("../../../packaging/update-key.pub");
 
+/// The same for the plugin catalog (`plugins.json.sig`), kept by the plugin repository.
+const PLUGIN_KEY: &str = include_str!("../../../packaging/plugin-key.pub");
+
 const MARKER: &str = "update-pending";
 /// Starts that may fail before going back.
 const TRIES: u32 = 2;
@@ -17,6 +20,11 @@ const TRIES: u32 = 2;
 /// The key the manifest must be signed with, if releases are signed.
 pub fn release_key() -> Option<Vec<u8>> {
     from_hex(RELEASE_KEY).filter(|k| k.len() == 32)
+}
+
+/// The key the plugin catalog must be signed with, if it is signed.
+pub fn plugin_key() -> Option<Vec<u8>> {
+    from_hex(PLUGIN_KEY).filter(|k| k.len() == 32)
 }
 
 fn from_hex(text: &str) -> Option<Vec<u8>> {

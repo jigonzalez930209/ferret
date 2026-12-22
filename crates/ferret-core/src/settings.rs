@@ -257,7 +257,7 @@ pub struct SidebarSections {
 }
 
 /// The sidebar sections that can be folded and moved, in the default order.
-pub const SECTIONS: [&str; 5] = ["pinned", "starred", "frequent", "collections", "devices"];
+pub const SECTIONS: [&str; 6] = ["pinned", "starred", "frequent", "collections", "devices", "widgets"];
 
 impl Default for SidebarSections {
     fn default() -> Self {
@@ -385,6 +385,8 @@ pub struct Settings {
     /// Usage reports stay on the drive they start on.
     pub scan_one_filesystem: bool,
     /// "Old files": not used for this many months…
+    /// Of the player in the previewer, 0 to 100.
+    pub volume: u8,
     /// Folders whose names are kept for instant search.
     pub indexed_folders: Vec<PathBuf>,
     /// Names not kept in that index.
@@ -663,6 +665,7 @@ impl Default for Settings {
             slideshow_secs: 4,
             scan_exclude: Vec::new(),
             scan_one_filesystem: true,
+            volume: 80,
             indexed_folders: Vec::new(),
             index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
             index_limit_k: 1000,

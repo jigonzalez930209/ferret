@@ -171,6 +171,7 @@ impl App {
     /// update, and the offer to report a crash.
     pub fn greet(&mut self) {
         self.tips_on = true;
+        self.announce_plugin_updates();
         let version = env!("CARGO_PKG_VERSION");
         if !self.settings.welcomed {
             self.welcome_step = Some(0);

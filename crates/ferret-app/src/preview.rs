@@ -601,6 +601,10 @@ impl App {
         ui.separator();
         let selection = self.tab().selected.len();
         let plugin_hint = self.plugin_hint();
+        let playable = self.preview.loaded.as_ref().filter(|l| !l.props.is_dir);
+        if let Some(path) = playable.map(|l| l.props.path.clone()) {
+            self.ui_player(ui, &path);
+        }
         let Some(loaded) = &self.preview.loaded else {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {

@@ -22,6 +22,7 @@ pub mod media;
 pub mod ops;
 pub mod places;
 pub mod platform;
+pub mod player;
 pub mod presets;
 pub mod preview;
 pub mod props;

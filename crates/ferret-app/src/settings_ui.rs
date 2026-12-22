@@ -878,6 +878,16 @@ impl App {
                             .size(crate::fonts::size(ui.ctx(), 11.5)),
                     );
                 }
+                let updates = self.plugin_catalog.updates(&self.plugins).len();
+                if updates > 0
+                    && self.plugin_catalog.installing.is_none()
+                    && Button::new(&format!("Update All ({updates})"))
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
+                {
+                    self.update_all_plugins();
+                }
                 let entries = self.plugin_catalog.filtered_entries(&self.plugins);
                 let installing_id = self.plugin_catalog.installing.clone();
                 if entries.is_empty() && !self.plugin_catalog.loading {

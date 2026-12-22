@@ -102,6 +102,11 @@ jobs:
           retention-days: 14
       - name: Release build
         run: cargo build --release -p ferret-app
+      - name: Speed and memory budgets
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --release -p ferret-core --test budget -- --ignored --nocapture
+          cargo test --release -p ferret-app --test budget -- --ignored --nocapture
       - name: Update E2E test (previous -> newly built release)
         shell: bash
         run: |

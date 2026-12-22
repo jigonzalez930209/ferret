@@ -28,6 +28,7 @@ pub mod mypc;
 pub mod overlays;
 pub mod panes;
 pub mod pathbar;
+pub mod player_ui;
 pub mod plugin_v2;
 pub mod plugins;
 pub mod preferences;

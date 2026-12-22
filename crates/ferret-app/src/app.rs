@@ -244,6 +244,7 @@ pub struct App {
     /// Background before the last theme change and when it happened, to fade it out.
     pub(crate) fade: Option<(Color32, f64)>,
     pub(crate) last_background: Option<Color32>,
+    pub playback: crate::player_ui::PlayerState,
     pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
     /// The pointer is on a sidebar item with its own menu.
@@ -446,6 +447,7 @@ impl App {
             start_confirmed: false,
             fade: None,
             last_background: None,
+            playback: Default::default(),
             indexing: Default::default(),
             attributes: None,
             sidebar_hot: false,
@@ -1472,6 +1474,7 @@ impl App {
                     self.tab_mut().select_after_load = Some(path);
                 }
             }
+            Command::UpdatePlugins => self.update_all_plugins(),
             Command::Attributes => self.open_attributes(),
             Command::UndoHistory => self.undo_history_open = true,
             Command::ClearHistory => self.clear_history(),
@@ -2300,6 +2303,7 @@ impl App {
         self.poll_sync();
         self.poll_look(ctx);
         self.poll_index();
+        self.poll_player();
         self.poll_attributes();
         self.poll_widgets();
         self.poll_automation();
