@@ -1260,15 +1260,29 @@ impl App {
                 None => self.result_folder(&entry.path).map(|f| (f, t.text_muted)),
             };
             let mut room = name_rect.width() - CELL_PAD;
+            // What a plugin says about the file (its state in Git).
+            if let Some((text, color, tip)) = self.file_mark(&entry.path, &t) {
+                let font = crate::fonts::monospace(ui.ctx(), 12.0);
+                let galley = crate::fonts::one_line(ui, &text, font, color, 30.0);
+                let at = pos2(
+                    name_rect.right() - CELL_PAD - galley.size().x,
+                    rect.center().y - galley.size().y / 2.0,
+                );
+                if let Some(tip) = tip {
+                    let id = ui.scope_id().with(("plugin-mark", &entry.path));
+                    ui.interact(Rect::from_min_size(at, galley.size()), id, Sense::hover())
+                        .on_hover_text(tip);
+                }
+                room -= galley.size().x + CELL_PAD;
+                ui.painter().galley(at, galley, color);
+            }
+            let note_right = name_rect.left() + room;
             if let Some((text, color)) = note {
                 let font = crate::fonts::proportional(ui.ctx(), 11.5);
                 let galley = crate::fonts::one_line(ui, &text, font, color, room * 0.45);
                 room -= galley.size().x + CELL_PAD;
                 ui.painter().galley(
-                    pos2(
-                        name_rect.right() - CELL_PAD - galley.size().x,
-                        rect.center().y - galley.size().y / 2.0,
-                    ),
+                    pos2(note_right - galley.size().x, rect.center().y - galley.size().y / 2.0),
                     galley,
                     color,
                 );
@@ -1684,7 +1698,8 @@ impl App {
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {
-                m = m.item("puzzle", title, "", Command::RunPluginAction { plugin, action });
+                let icon = self.plugin_icon(&plugin, &action);
+                m = m.item(icon, title, "", Command::RunPluginAction { plugin, action });
             }
         }
         m.separator()
@@ -1781,7 +1796,8 @@ impl App {
         if !actions.is_empty() {
             m = m.separator();
             for (plugin, action, title) in actions {
-                m = m.item("puzzle", title, "", Command::RunPluginAction { plugin, action });
+                let icon = self.plugin_icon(&plugin, &action);
+                m = m.item(icon, title, "", Command::RunPluginAction { plugin, action });
             }
         }
         if let Some(dir) = self.tab().location.dir() {
@@ -1966,6 +1982,16 @@ impl App {
             ui.painter()
                 .rect_stroke(pill, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             ui.painter().galley(pill.min + vec2(4.0, 1.5), galley, t.text_muted);
+        }
+        if let Some((text, color, _)) = self.file_mark(&entry.path, &t) {
+            let font = crate::fonts::monospace(ui.ctx(), 12.0);
+            ui.painter().text(
+                pos2(rect.right() - 8.0, rect.top() + 6.0),
+                egui::Align2::RIGHT_TOP,
+                text,
+                font,
+                color,
+            );
         }
         if let Some(cloud) = entry.cloud {
             self.cloud_badge(ui, entry, cloud, icon_rect.left_bottom() + vec2(8.0, -8.0));

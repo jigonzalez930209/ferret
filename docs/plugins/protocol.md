@@ -1,8 +1,31 @@
 # Protocol reference
 
-Protocol version **2** (`api = 2` in the manifest). Ferret still loads `api = 1`
-plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
+Protocol version **3** (`api = 3` in the manifest). Ferret still loads `api = 1` and
+`api = 2` plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
 spoken by the running Ferret.
+
+## What is new in API 3
+
+Ferret 0.24. The Git plugin uses all of it.
+
+- **Graphs.** A `graph` block is a history with its branches as colored lanes. A click on
+  a row unfolds its details (`graph/detail`). Rows and badges have a menu with the
+  actions whose `when` is `row` or `badge`; a double click on a badge runs the first one.
+- **Actions that ask first**: for a text (`input`), or "are you sure?" (`confirm`).
+- **Actions for repositories** (`repository = "inside"` or `"outside"`). Inside one, the
+  `write` permission covers the whole repository.
+- **Marks next to files** (`marks = true`), asked for with `folder/marks`.
+- **Windows with blocks.** An action can answer with `blocks`, not only `text`, and name
+  the `actions` to show as buttons above them. The window of an action with
+  `reads = true` is brought up to date after another one says `refresh`.
+- **Languages**: `params.ferret.language` is the language of the interface, and
+  `titles`, `inputs` and `confirms` have the texts of an action in others.
+- **Two manifests.** Older versions of Ferret refuse keys they do not know. To work on
+  them too, keep an API 2 `plugin.toml` and put the new one in `plugin.api3.toml`, which
+  Ferret 0.24 reads in its place.
+- New capabilities: `input`, `repository`, `marks`, `graph` and `result-actions`.
+- In the sandbox, a file or folder in `/tmp` is visible when the call is about it. With
+  `network` and `exec` granted, the plugin can use the SSH agent.
 
 ## What is new in API 2
 
@@ -42,13 +65,14 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `name` | string | yes | Shown in Settings |
 | `version` | string | yes | Shown in Settings |
 | `description` | string | no | Shown in Settings |
-| `api` | integer | yes | `2` (or `1` for the original protocol) |
+| `api` | integer | yes | `3`, `2`, or `1` for the original protocol |
 | `command` | array of strings | yes | Program and arguments, run with the plugin folder as working directory |
 | `actions` | array of tables | no | Context-menu actions (below) |
 | `previewers` | array of tables | no | Previewers (below) |
 | `requires` | array of strings | no | Capabilities it needs (API 2) |
 | `permissions` | array of `read` \| `write` \| `network` \| `exec` | no | What it asks to do (API 2) |
 | `widgets` | array of tables | no | My PC cards: `id`, `title`, optional `icon`; `place = "sidebar"` shows it in the sidebar instead (Ferret 0.21) (API 2) |
+| `marks` | bool | no | Marks the files of folders in a Git repository (API 3) |
 
 Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
@@ -58,11 +82,18 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 |---|---|---|---|
 | `id` | string | | Sent back in the request |
 | `title` | string | | Menu label |
-| `when` | `file` \| `dir` \| `any` \| `background` | `file` | `file`: only files are selected. `dir`: only folders. `any`: anything. `background`: right-click on empty space; receives the current folder. |
+| `when` | `file` \| `dir` \| `any` \| `background` \| `row` \| `badge` \| `result` | `file` | `row`, `badge`: on a graph. `result`: only as a button above an answer (API 3). `file`: only files are selected. `dir`: only folders. `any`: anything. `background`: right-click on empty space; receives the current folder. |
 | `extensions` | array of strings | `[]` | Lower case, no dot. Empty means every file. |
 | `icon` | string | none | [Lucide](https://lucide.dev/icons) icon name for the toolbar button |
 | `toolbar` | bool | `false` | Also show it as a toolbar button |
 | `batch` | bool | `false` | One call per selected file, with progress and Cancel |
+| `input` | string | none | Label of a text to ask for first, sent as `input` (API 3) |
+| `confirm` | string | none | Question to ask first. `{name}` here and in `title` is the row or badge (API 3) |
+| `repository` | `inside` \| `outside` | none | Offered only inside, or outside, a Git repository (API 3) |
+| `badges` | array of badge kinds | `[]` | For `when = "badge"`: only for these (API 3) |
+| `reads` | bool | `false` | It only shows something: its window can be brought up to date (API 3) |
+| `timeout_secs` | integer | `30` | Time limit, up to 600 (API 3) |
+| `titles`, `inputs`, `confirms` | table | none | The texts by language: `{ es = "…" }` (API 3) |
 
 ### `[[previewers]]`
 
@@ -84,7 +115,8 @@ writes a single response line to stdout and exits.
  "params":{"action":"count","paths":["/home/me/a.txt","/home/me/b.txt"]}}
 ```
 
-`paths` are absolute. For `background` actions it holds the current folder.
+`paths` are absolute. For `background` actions it holds the current folder. In API 3 there
+can also be `target`, the id of the row or badge, and `input`, the text typed.
 
 ### `preview/render`
 
@@ -100,6 +132,23 @@ writes a single response line to stdout and exits.
 
 The card shows `message` large and `text` below it.
 
+### `graph/detail` (API 3)
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"graph/detail","params":{"path":"/home/me/repo","target":"90d148c"}}
+```
+
+Answers with the `blocks` to unfold under that row.
+
+### `folder/marks` (API 3)
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"folder/marks","params":{"path":"/home/me/repo/src"}}
+{"jsonrpc":"2.0","id":1,"result":{"marks":{"main.rs":{"text":"M","kind":"warning","tip":"Modified"}}}}
+```
+
+Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `muted`.
+
 ### Response
 
 ```json
@@ -111,8 +160,25 @@ The card shows `message` large and `text` below it.
 | `message` | string, optional | Short text shown as a notification |
 | `text` | string, optional | Monospace text: the preview, or the content of the result window for actions |
 | `refresh` | bool, default `false` | Reload the current folder after the action |
-| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item` and `rule`. An `item` can carry `depth` (0 = top) for nested lists |
+| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule` and `graph`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
+| `actions` | array of strings, optional | Ids of the actions to show as buttons above the answer (API 3) |
+| `marks` | object, optional | The answer to `folder/marks` (API 3) |
+
+### The `graph` block (API 3)
+
+```json
+{"type":"graph","headers":["Hash","Author"],"rows":[
+ {"id":"90d148c","text":"Merge ui","lane":0,"color":0,"hollow":true,
+  "top":[[0,0,0]],"bottom":[[0,0,0],[0,1,1]],
+  "badges":[{"id":"refs/heads/main","text":"main","kind":"current"}],
+  "columns":["90d148c","Ana"]}]}
+```
+
+`top` has the lines from the top of the row to its centre, and `bottom` from there to the
+next row, each one as `[from lane, to lane, color]`. A badge is `current`, `branch`,
+`remote`, `tag`, `stash` or `other`. `hollow` draws a ring, and `pending` marks a row that
+is not in the history yet.
 
 ### Errors
 

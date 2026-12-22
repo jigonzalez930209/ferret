@@ -18,6 +18,7 @@ use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
 
 use crate::app::App;
 use crate::commands::Command;
+use crate::plugin_graph::GraphUi;
 
 /// The copy of the last file of a server that was previewed.
 static SERVER_COPY: std::sync::Mutex<Option<tempfile::TempDir>> = std::sync::Mutex::new(None);
@@ -45,6 +46,10 @@ pub struct DecodedFrame {
 pub enum Body {
     Core(Preview),
     Plugin {
+        /// Id of the plugin (empty for Ferret's own animations).
+        plugin: String,
+        /// Actions offered as buttons.
+        actions: Vec<String>,
         name: String,
         text: String,
         blocks: Vec<PreviewBlock>,
@@ -83,6 +88,10 @@ pub struct PreviewState {
     cache: Vec<CachedPreview>,
     /// Text read so far and source / rendered view of the current file.
     pub opts: preview::LoadOptions,
+    /// The open row and the search of a plugin's graph.
+    pub graph: crate::plugin_graph::GraphState,
+    /// The folder it is of.
+    graph_of: Option<PathBuf>,
     /// Reload with `opts` kept (Load more, source toggle).
     keep_opts: bool,
 }
@@ -103,6 +112,8 @@ impl Default for PreviewState {
             lightbox_open: false,
             cache: Vec::new(),
             opts: preview::LoadOptions::default(),
+            graph: Default::default(),
+            graph_of: None,
             keep_opts: false,
         }
     }
@@ -227,6 +238,8 @@ fn load(
                         .map_err(|e| e.to_string())
                 }
                 Ok(r) => Ok(Body::Plugin {
+                    plugin: p.manifest.id.clone(),
+                    actions: r.actions,
                     name: p.manifest.name.clone(),
                     text: r.text.unwrap_or_default(),
                     blocks: r.blocks,
@@ -247,6 +260,8 @@ fn load(
         // Animated GIF / WebP play like a plugin's frames.
         Ok(Body::Core(Preview::Image(_))) if !props.is_dir => match animated_frames(&path) {
             Some(frames) => Ok(Body::Plugin {
+                plugin: String::new(),
+                actions: Vec::new(),
                 name: tr("Animation").into(),
                 text: String::new(),
                 blocks: Vec::new(),
@@ -321,6 +336,10 @@ impl App {
         if target != self.preview.path && !std::mem::take(&mut self.preview.keep_opts) {
             self.preview.opts = preview::LoadOptions::default();
             self.preview_tools.reset_for(target.as_deref());
+            if self.preview.graph_of != target {
+                self.preview.graph = Default::default();
+                self.preview.graph_of.clone_from(&target);
+            }
         }
         self.preview.path = target.clone();
         self.preview.dark = dark;
@@ -465,6 +484,7 @@ impl App {
     }
 
     fn poll_one_preview(&mut self, ctx: &egui::Context) {
+        self.poll_preview_graph();
         if self.preview.loaded.is_some() {
             self.upload_preview_textures(ctx);
             return;
@@ -476,6 +496,8 @@ impl App {
         self.preview.frame_index = 0;
         if let Some(path) = self.preview.path.clone()
             && self.preview.opts == preview::LoadOptions::default()
+            // The date of a folder does not say that its repository has changed.
+            && !(loaded.props.is_dir && matches!(loaded.body, Ok(Body::Plugin { .. })))
         {
             let modified = loaded.props.modified;
             self.preview
@@ -711,6 +733,7 @@ impl App {
         };
         let body_height = (ui.available_height() - 150.0 - checksum_rows * 26.0).max(120.0);
         let mut action: Option<PreviewAction> = None;
+        let graph_menu = self.preview_graph_menu(loaded);
         let light = !self.is_dark();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
         egui::Frame::new()
@@ -731,6 +754,8 @@ impl App {
                             ui.label(RichText::new(e).color(t.text_muted));
                         }
                         Ok(Body::Plugin {
+                            plugin,
+                            actions,
                             name,
                             text,
                             blocks,
@@ -772,7 +797,19 @@ impl App {
                                 scroll_to: &mut tools.scroll_to_line,
                             });
                             if !blocks.is_empty() {
-                                show_plugin_blocks(ui, blocks, &t, find.as_mut());
+                                let mut graph = GraphUi {
+                                    icons: &mut self.icons,
+                                    state: &mut self.preview.graph,
+                                    menu: &graph_menu,
+                                    event: None,
+                                };
+                                let pressed = graph.buttons(ui, actions);
+                                show_plugin_blocks(ui, blocks, &t, find.as_mut(), Some(&mut graph));
+                                if let Some(event) = graph.event.take().or(pressed) {
+                                    let path = loaded.props.path.clone();
+                                    self.preview.graph.chosen = Some((plugin.clone(), path, event));
+                                    ui.ctx().request_repaint();
+                                }
                             } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
                                 let r = ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                                 if let Some(find) = &mut find {
@@ -1235,11 +1272,12 @@ fn show_plugin_frames(
     ui.add_space(6.0);
 }
 
-fn show_plugin_blocks(
+pub(crate) fn show_plugin_blocks(
     ui: &mut egui::Ui,
     blocks: &[PreviewBlock],
     t: &crisol::Theme,
     mut find: Option<&mut PluginFind<'_>>,
+    mut graph: Option<&mut GraphUi<'_>>,
 ) {
     let text_color = t.text;
     let muted = t.text_muted;
@@ -1394,6 +1432,11 @@ fn show_plugin_blocks(
             PreviewBlock::Rule => {
                 ui.separator();
             }
+            PreviewBlock::Graph { headers, rows } => {
+                if let Some(graph) = &mut graph {
+                    graph.show(ui, headers, rows, t);
+                }
+            }
         }
         if let Some(find) = &mut find {
             let bottom = ui.cursor().top() - ui.spacing().item_spacing.y;
@@ -1427,6 +1470,17 @@ fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, String)> {
                 title.iter().chain(lines).for_each(|l| push(l.clone()));
             }
             PreviewBlock::Rule => push("---".into()),
+            PreviewBlock::Graph { rows, .. } => rows.iter().for_each(|r| {
+                let names = r.badges.iter().map(|b| b.text.as_str());
+                let cells = r.columns.iter().map(String::as_str);
+                push(
+                    names
+                        .chain([r.text.as_str()])
+                        .chain(cells)
+                        .collect::<Vec<_>>()
+                        .join("\t"),
+                );
+            }),
         }
     }
     lines
@@ -1443,7 +1497,7 @@ fn plugin_matches(lines: &[(usize, String)], needle: &str) -> Vec<usize> {
 }
 
 /// Search matches to mark in a plugin preview.
-struct PluginFind<'a> {
+pub(crate) struct PluginFind<'a> {
     lines: &'a [(usize, String)],
     found: &'a [usize],
     current: Option<usize>,
@@ -1523,6 +1577,7 @@ impl App {
         let title = loaded.props.name.clone();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
         let mut action: Option<PreviewAction> = None;
+        let graph_menu = self.preview_graph_menu(&loaded);
         Dialog::new("ferret-preview-lightbox", &title, &mut open)
             .width(width)
             .show(ctx, |ui| {
@@ -1540,6 +1595,8 @@ impl App {
                             ui.label(RichText::new(e).color(t.text_muted));
                         }
                         Ok(Body::Plugin {
+                            plugin,
+                            actions,
                             name,
                             text,
                             blocks,
@@ -1565,7 +1622,19 @@ impl App {
                                 },
                             );
                             if !blocks.is_empty() {
-                                show_plugin_blocks(ui, blocks, &t, None);
+                                let mut graph = GraphUi {
+                                    icons: &mut self.icons,
+                                    state: &mut self.preview.graph,
+                                    menu: &graph_menu,
+                                    event: None,
+                                };
+                                let pressed = graph.buttons(ui, actions);
+                                show_plugin_blocks(ui, blocks, &t, None, Some(&mut graph));
+                                if let Some(event) = graph.event.take().or(pressed) {
+                                    let path = loaded.props.path.clone();
+                                    self.preview.graph.chosen = Some((plugin.clone(), path, event));
+                                    ui.ctx().request_repaint();
+                                }
                             } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
                                 ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                             }

@@ -1,0 +1,178 @@
+//! Plugin API 3: the second manifest, texts and targets in a request, repositories,
+//! marks and graphs.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ferret_plugins::{BadgeKind, MarkKind, Permission, Plugin, PreviewBlock, Side, repository_of, sandbox};
+
+const T: Duration = Duration::from_secs(20);
+
+const SCRIPT: &str = r#"
+import json, os, sys
+req = json.loads(sys.stdin.readline())
+p = req["params"]
+out = {}
+if req["method"] == "folder/marks":
+    out["marks"] = {"a": {"text": "MODIFIED", "kind": "warning", "tip": "Modified"}, "b": {"text": "x", "kind": "newer"}}
+elif req["method"] == "graph/detail":
+    out["blocks"] = [{"type": "heading", "level": 1, "text": p["target"]}]
+elif p["action"] == "write":
+    try:
+        open(os.path.join(p["input"], "made"), "w").close()
+        out["message"] = "wrote"
+    except OSError as e:
+        out["message"] = "denied"
+elif p["action"] == "see":
+    out["message"] = str(os.path.exists(p["paths"][0]))
+else:
+    out["message"] = json.dumps([p.get("target"), p.get("input"), p["ferret"]["language"]])
+    out["actions"] = ["write"]
+    out["blocks"] = [{"type": "graph", "headers": ["Hash"], "rows": [
+        {"id": "1", "text": "one\u0007", "lane": 60000, "top": [[0, 60000, 1], [0, 1, 1]],
+         "badges": [{"id": "x", "text": "main", "kind": "current"}, {"text": "?", "kind": "newer"}]}]}]
+print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": out}))
+"#;
+
+const ACTIONS: &str = r#"
+[[actions]]
+id = "echo"
+title = "Echo"
+titles = { es = "Eco" }
+input = "Name"
+confirm = "Sure?"
+timeout_secs = 100000
+when = "badge"
+badges = ["branch"]
+
+[[actions]]
+id = "write"
+title = "Write"
+when = "any"
+repository = "inside"
+
+[[actions]]
+id = "see"
+title = "See"
+"#;
+
+fn plugin(root: &Path) -> Plugin {
+    let dir = root.join("plugin");
+    fs::create_dir_all(&dir).unwrap();
+    let head =
+        "id = \"p\"\nname = \"P\"\nversion = \"1\"\ncommand = [\"python3\", \"main.py\"]\npermissions = [\"write\"]\n";
+    fs::write(dir.join("main.py"), SCRIPT).unwrap();
+    fs::write(dir.join("plugin.toml"), format!("api = 2\n{head}")).unwrap();
+    fs::write(
+        dir.join("plugin.api3.toml"),
+        format!("api = 3\nmarks = true\nrequires = [\"graph\", \"marks\"]\n{head}{ACTIONS}"),
+    )
+    .unwrap();
+    Plugin::load(&dir).unwrap()
+}
+
+/// Outside the temporary folder, which is private in the sandbox.
+fn work() -> tempfile::TempDir {
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+}
+
+#[test]
+fn the_newer_manifest_is_the_one_used() {
+    let tmp = work();
+    let p = plugin(tmp.path());
+    assert!(p.manifest.marks);
+    let echo = &p.manifest.actions[0];
+    assert_eq!((echo.title_in("es"), echo.title_in("en")), ("Eco", "Echo"));
+    assert_eq!(echo.input_in("es"), Some("Name"));
+    assert_eq!(echo.badges, [BadgeKind::Branch]);
+    // Nobody waits for a day.
+    assert_eq!(echo.timeout(), Duration::from_secs(600));
+    assert_eq!(p.manifest.actions[1].repository, Some(Side::Inside));
+}
+
+#[test]
+fn requests_carry_what_was_typed_and_where() {
+    let tmp = work();
+    let mut p = plugin(tmp.path());
+    p.language = "es".into();
+    let paths = [tmp.path().to_path_buf()];
+    let r = p
+        .run_action_with("echo", &paths, Some("refs/heads/x"), Some("año"), T)
+        .unwrap();
+    let said: Vec<String> = serde_json::from_str(&r.message.unwrap()).unwrap();
+    assert_eq!(said, ["refs/heads/x", "año", "es"]);
+    assert_eq!(r.actions, ["write"]);
+    let PreviewBlock::Graph { rows, .. } = &r.blocks[0] else {
+        panic!("no graph");
+    };
+    // Lanes out of reason and control characters do not reach the screen.
+    assert_eq!((rows[0].text.as_str(), rows[0].top.len()), ("one", 1));
+    assert!(rows[0].lane < 1000);
+    let kinds: Vec<BadgeKind> = rows[0].badges.iter().map(|b| b.kind).collect();
+    assert_eq!(kinds, [BadgeKind::Current, BadgeKind::Other]);
+
+    let marks = p.folder_marks(tmp.path(), T).unwrap();
+    assert_eq!((marks["a"].text.as_str(), marks["a"].kind), ("MOD", MarkKind::Warning));
+    assert_eq!(marks["b"].kind, MarkKind::Muted);
+    let detail = p.graph_detail(tmp.path(), "abc", T).unwrap();
+    assert!(matches!(&detail[0], PreviewBlock::Heading { text, .. } if text == "abc"));
+}
+
+#[test]
+fn in_a_repository_the_whole_of_it_can_be_written() {
+    if !sandbox::available() {
+        return;
+    }
+    let tmp = work();
+    let mut p = plugin(tmp.path());
+    p.policy = sandbox::Policy {
+        sandbox: true,
+        granted: [Permission::Write].into(),
+        memory_mb: 0,
+    };
+    let repo = tmp.path().join("repo");
+    let real = tmp.path().join("real");
+    for d in [
+        "repo/deep/er",
+        "linked/sub",
+        "real/worktrees/w",
+        "real/objects",
+        "other/objects",
+    ] {
+        fs::create_dir_all(tmp.path().join(d)).unwrap();
+    }
+    fs::create_dir(repo.join(".git")).unwrap();
+    // A linked worktree: `.git` is a file that says where the rest is.
+    fs::write(tmp.path().join("linked/.git"), "gitdir: ../real/worktrees/w\n").unwrap();
+    fs::write(real.join("worktrees/w/HEAD"), "x").unwrap();
+    fs::write(real.join("worktrees/w/commondir"), "../..\n").unwrap();
+    assert_eq!(repository_of(&repo.join("deep/er")), Some(repo.as_path()));
+    let write = |from: &str, to: &Path| {
+        let paths: [PathBuf; 1] = [tmp.path().join(from)];
+        let r = p.run_action_with("write", &paths, None, Some(&to.to_string_lossy()), T);
+        r.unwrap().message.unwrap()
+    };
+    assert_eq!(write("repo/deep/er", &repo.join(".git")), "wrote");
+    assert_eq!(write("linked/sub", &real), "wrote");
+    assert_eq!(write("repo/deep/er", &real), "denied");
+    assert_eq!(write("repo", tmp.path()), "denied");
+    // A `.git` that names a folder that is not one opens nothing.
+    fs::write(tmp.path().join("linked/.git"), "gitdir: ../other\n").unwrap();
+    assert_eq!(write("linked/sub", &tmp.path().join("other")), "denied");
+}
+
+/// The temporary folder is an empty one, except for what the user has chosen.
+#[test]
+fn what_is_asked_about_can_be_seen_in_the_temporary_folder() {
+    if !sandbox::available() {
+        return;
+    }
+    let tmp = work();
+    let mut p = plugin(tmp.path());
+    p.policy.sandbox = true;
+    let shown = tempfile::tempdir().unwrap();
+    let r = p.run_action("see", &[shown.path().to_path_buf()], T).unwrap();
+    assert_eq!(r.message.as_deref(), Some("True"));
+}

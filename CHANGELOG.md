@@ -6,6 +6,19 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
+### Added
+
+- **Plugins can draw a history with its branches**: colored lanes, badges for branches and tags, details under each commit, search, and a menu on each one. The new version of the official **Git** plugin uses it.
+- **The state of each file in a Git repository**, next to its name, with that plugin.
+- Plugin API 3: actions that ask for a text or a confirmation, actions only for repositories, answers with formatted content and buttons, and texts in more than one language. Plugins for API 1 and 2 work as before.
+
+### Fixed
+
+- The preview of a repository no longer shows an old state when you come back to it.
+- In the sandbox, a plugin can read the file it is asked about when it is in `/tmp`.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

@@ -60,7 +60,9 @@ impl App {
     /// call made from a clone of it is confined as chosen.
     pub fn apply_plugin_policies(&mut self) {
         let confine = self.settings.plugin_sandbox && sandbox::available();
+        let language = ferret_core::i18n::current().code();
         for p in &mut self.plugins {
+            p.language = language.to_owned();
             let granted = self
                 .settings
                 .plugin_grants
@@ -111,9 +113,10 @@ impl App {
     /// "Plugin X wants to…": asked the first time an action needs more than reading.
     pub fn ui_plugin_consent(&mut self, ctx: &egui::Context) -> Vec<Command> {
         let mut commands = Vec::new();
-        let Some((id, action)) = self.plugin_consent.clone() else {
+        let Some(pending) = self.plugin_consent.clone() else {
             return commands;
         };
+        let id = pending.plugin.clone();
         let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == id).cloned() else {
             self.plugin_consent = None;
             return commands;
@@ -166,21 +169,28 @@ impl App {
         if let Some(granted) = decision {
             self.plugin_consent = None;
             self.set_plugin_grants(&id, &granted);
-            commands.push(Command::RunPluginAction { plugin: id, action });
+            commands.push(Command::RunPluginOn(Box::new(pending)));
         }
         commands
     }
 
     /// Toolbar buttons of enabled plugins: (plugin, action, icon, title).
     pub fn plugin_toolbar_buttons(&self) -> Vec<(String, String, String, String)> {
+        let language = ferret_core::i18n::current().code();
+        let in_repository = self.marks.in_repository();
         self.enabled_plugins()
             .flat_map(|p| {
-                p.manifest.actions.iter().filter(|a| a.toolbar).map(|a| {
+                let here = |a: &&ferret_plugins::Action| {
+                    a.toolbar
+                        && a.repository
+                            .is_none_or(|side| (side == ferret_plugins::Side::Inside) == in_repository)
+                };
+                p.manifest.actions.iter().filter(here).map(move |a| {
                     (
                         p.manifest.id.clone(),
                         a.id.clone(),
                         a.icon.clone().unwrap_or_else(|| "puzzle".into()),
-                        a.title.clone(),
+                        a.title_in(language).to_owned(),
                     )
                 })
             })
@@ -194,7 +204,7 @@ impl App {
             .actions
             .iter()
             .find(|a| a.id == action)
-            .map_or_else(|| action.clone(), |a| a.title.clone());
+            .map_or_else(|| action.clone(), |a| a.title_in(&plugin.language).to_owned());
         let total = paths.len();
         let job = worker::spawn("plugin-batch", self.waker.clone(), move |out, cancel| {
             let mut errors = Vec::new();
