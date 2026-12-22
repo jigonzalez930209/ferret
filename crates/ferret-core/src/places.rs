@@ -354,6 +354,10 @@ pub fn volumes() -> Vec<Volume> {
             unmounted: false,
         });
     }
+    // The two halves of the disk of macOS, which are one for whoever uses it.
+    if out.iter().any(|v| v.mount == Path::new("/")) {
+        out.retain(|v| v.mount != Path::new("/System/Volumes/Data"));
+    }
     out.extend(unmounted_volumes(&devs));
     for drive in crate::network_drives::mapped() {
         if !out.iter().any(|v| v.mount == drive.mount) {
@@ -440,6 +444,12 @@ pub fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_disk_of_the_system_is_listed_once() {
+        let system = |v: &&Volume| v.mount == Path::new("/") || v.mount == Path::new("/System/Volumes/Data");
+        assert!(volumes().iter().filter(system).count() <= 1);
+    }
 
     const LSBLK: &str = r#"PATH="/dev/nvme0n1" LABEL="" FSTYPE="" SIZE="500107862016" MOUNTPOINT="" RM="0" HOTPLUG="0" TRAN="nvme" ROTA="0" TYPE="disk"
 PATH="/dev/nvme0n1p2" LABEL="" FSTYPE="ext4" SIZE="124999467008" MOUNTPOINT="/" RM="0" HOTPLUG="0" TRAN="" ROTA="0" TYPE="part"

@@ -6,6 +6,10 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS the disk of the system is listed once, not twice.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added
