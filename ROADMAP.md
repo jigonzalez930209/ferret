@@ -339,6 +339,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 > Shipped. Servers are connected by the system (GVFS on Linux, its own tools on Windows and macOS), which gives them a path that every part of Ferret understands. Still open: SFTP and FTP on Windows and macOS, which those systems do not mount; discovery is mDNS only (no WS-Discovery).
 - [x] **Servers on Windows and macOS**: SMB and WebDAV, through the system instead of a file system inside Ferret.
 - [ ] **SFTP and FTP on Windows and macOS**: they need a client inside Ferret.
+  - SSHFS-Win was tried for SFTP on Windows (#21) and left out: creating a file is denied the first time, disconnecting can fail, and it does not check who the server is.
 - [x] **SFTP/SSH**: key, agent and password auth; known-hosts verification.
 - [x] **SMB**: browse shares with credentials.
 - [x] **WebDAV**: Nextcloud/ownCloud compatible.
