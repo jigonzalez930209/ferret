@@ -36,6 +36,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [0.20.0] - 2026-12-22
 
+This version was not published on its own: its changes arrived with 0.21.0.
+
 ### Changed
 
 - **Previewer**: Markdown, HTML and syntax-highlighted code move out of the core and into the official plugins (`official-markdown`, `official-html`, `official-code`). Without those plugins Ferret shows the plain source and a hint to install them from Settings › Plugins. PDF, Office, SVG and document previews stay on the official plugin catalog.
