@@ -48,6 +48,26 @@ fn check(name: &str, now: &str) {
     );
 }
 
+/// As [`check`], with every number up to `slack` pixels away: the letters of each system
+/// are not exactly as high.
+fn check_near(name: &str, now: &str, slack: i32) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/drift").join(name);
+    let before = fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
+    let numbers = |text: &str| -> Vec<i32> {
+        text.split(|c: char| !c.is_ascii_digit() && c != '-')
+            .filter_map(|n| n.parse().ok())
+            .collect()
+    };
+    let words = |text: &str| text.replace(|c: char| c.is_ascii_digit() || c == '-', "");
+    let near = numbers(&before)
+        .iter()
+        .zip(numbers(now))
+        .all(|(a, b)| (a - b).abs() <= slack);
+    if words(&before) != words(now) || !near {
+        check(name, now);
+    }
+}
+
 fn app(tmp: &Path) -> Harness<'static, App> {
     let root = tmp.join("files");
     for d in ["alpha", "beta"] {
@@ -113,21 +133,32 @@ fn my_pc_with_each_kind_of_drive() {
     h.state_mut().navigate(Location::MyPc);
     h.state_mut().settings.sidebar_open = false;
     settle(&mut h);
-    // From the first bar down: what is above depends on the folders of each computer.
-    let rect = |label: &str| h.get_all_by_label(label).map(|n| n.rect()).collect::<Vec<_>>();
-    let bars = rect("50% used");
-    let top = bars.iter().map(|r| r.top()).fold(f32::MAX, f32::min);
+    // The sidebar and the page, each from its first bar down: what is above depends on
+    // the folders of each computer.
+    let rects = |label: &str| h.get_all_by_label(label).map(|n| n.rect()).collect::<Vec<_>>();
+    let bars = rects("50% used");
+    let wide = |r: &egui::Rect| r.height() > 9.0;
+    let sidebar = bars.iter().filter(|r| !wide(r)).map(|r| r.right()).fold(0.0, f32::max);
     let mut out = String::new();
-    for (name, rects) in [
-        ("bars", bars),
-        ("eject usb", rect("Eject /drift/Usb")),
-        ("eject network", rect("Eject /drift/Network")),
-    ] {
-        let all: Vec<_> = rects
+    for (part, in_page) in [("sidebar", false), ("page", true)] {
+        let here = |r: &egui::Rect| (r.left() > sidebar) == in_page;
+        let top = bars
             .iter()
-            .map(|r| ((r.top() - top).round() as i32, r.height().round() as i32))
-            .collect();
-        writeln!(out, "{name}: {all:?}").unwrap();
+            .filter(|r| here(r))
+            .map(|r| r.top())
+            .fold(f32::MAX, f32::min);
+        for (name, label) in [
+            ("bars", "50% used"),
+            ("eject usb", "Eject /drift/Usb"),
+            ("eject network", "Eject /drift/Network"),
+        ] {
+            let all: Vec<_> = rects(label)
+                .iter()
+                .filter(|r| here(r))
+                .map(|r| ((r.top() - top).round() as i32, r.height().round() as i32))
+                .collect();
+            writeln!(out, "{part} {name}: {all:?}").unwrap();
+        }
     }
-    check("my-pc.txt", &out);
+    check_near("my-pc.txt", &out, 3);
 }
