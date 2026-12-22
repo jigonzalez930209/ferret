@@ -58,10 +58,24 @@ pub fn mount(profile: &Profile, password: Option<&str>, timeout: Duration) -> Re
         } else {
             network.clone()
         };
-        let mut cmd = Command::new("powershell");
-        cmd.args(["-NoProfile", "-NonInteractive", "-Command", "-"]);
         let script = windows_script(&target, profile.user.trim(), password);
-        let out = crate::remote::run_tool(cmd, &script, timeout)?;
+        let started = Instant::now();
+        let mut tries = 0;
+        let out = loop {
+            let mut cmd = Command::new("powershell");
+            cmd.args(["-NoProfile", "-NonInteractive", "-Command", "-"]);
+            let left = timeout.saturating_sub(started.elapsed()).max(Duration::from_secs(1));
+            let out = crate::remote::run_tool(cmd, &script, left)?;
+            tries += 1;
+            // SSHFS-Win starts a program for each server, and Windows may look for the
+            // folder before it is ready, or while that of an earlier try is closing.
+            let early =
+                profile.protocol == Protocol::Sftp && matches!(windows_code(&out.err), Some(53 | 67 | 1203 | 1231));
+            if out.ok || !early || tries == 4 || started.elapsed() >= timeout {
+                break out;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        };
         if !out.ok {
             return Err(windows_error(&out.err));
         }
@@ -272,12 +286,13 @@ fn windows_script(network: &str, user: &str, password: &str) -> String {
 }
 
 /// The number of the error, since its words come in the language of the system.
+fn windows_code(err: &str) -> Option<u32> {
+    let code = err.lines().find_map(|l| l.trim().strip_prefix("code 8007"))?;
+    u32::from_str_radix(code.trim(), 16).ok()
+}
+
 fn windows_error(err: &str) -> String {
-    let code = err
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("code 8007"))
-        .and_then(|c| u32::from_str_radix(c.trim(), 16).ok());
-    match code {
+    match windows_code(err) {
         Some(5 | 86 | 1326 | 1327 | 2202) => tr("The server refused the user name or password.").to_owned(),
         Some(53 | 1203 | 1231) => tr("That server name was not found. Check the address.").to_owned(),
         Some(67) => tr("The server has no shared folder with that name.").to_owned(),
@@ -387,16 +402,14 @@ fn parse_unc(path: &str) -> Option<Mounted> {
 }
 
 /// The connections without a drive letter in the output of `net use`: those with one are
-/// among the devices.
+/// among the devices. SSHFS-Win always takes a letter, so its servers count too.
 fn parse_net_use(text: &str) -> Vec<Mounted> {
     text.lines()
         .filter_map(|line| {
             let at = line.find("\\\\")?;
             let has_letter = line[..at].split_whitespace().last().is_some_and(|d| d.ends_with(':'));
-            if has_letter {
-                return None;
-            }
-            parse_unc(line[at..].split("  ").next()?.trim())
+            let server = parse_unc(line[at..].split("  ").next()?.trim())?;
+            (!has_letter || server.protocol == Some(Protocol::Sftp)).then_some(server)
         })
         .collect()
 }
@@ -490,15 +503,16 @@ mod tests {
                     Conectado    Z:        \\\\nas\\films               Microsoft Windows Network\r\n\
                     Conectado              \\\\nas\\music               Microsoft Windows Network\r\n\
                     Conectado              \\\\pc\\IPC$                 Microsoft Windows Network\r\n\
+             Y:        \\\\sshfs.r\\ana@nas!2222 \r\n                                                WinFsp.Np\r\n\
                                            \\\\cloud@SSL\\DavWWWRoot   Web Client Network\r\n";
         let found = parse_net_use(text);
         let titles: Vec<String> = found.iter().map(Mounted::title).collect();
-        assert_eq!(titles, ["nas · music", "pc", "cloud"]);
+        assert_eq!(titles, ["nas · music", "pc", "ana@nas", "cloud"]);
         assert_eq!(found[1].path, PathBuf::from("\\\\pc"));
-        assert_eq!(found[2].protocol, Some(Protocol::WebDavs));
+        assert_eq!(found[3].protocol, Some(Protocol::WebDavs));
         assert!(is_of(&found[0], &profile("smb://ana@NAS/music/rock")));
         assert!(!is_of(&found[0], &profile("smb://nas/films")));
-        assert!(!is_of(&found[2], &profile("smb://cloud/x")));
+        assert!(!is_of(&found[3], &profile("smb://cloud/x")));
         assert!(parse_unc("C:\\x").is_none() && parse_unc("\\\\?\\C:\\x").is_none());
     }
 

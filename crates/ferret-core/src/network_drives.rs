@@ -44,6 +44,10 @@ fn parse_net_use(text: &str) -> Vec<(String, String)> {
             let letter = drive.strip_suffix(':').filter(|d| d.len() == 1 && d.is_ascii())?;
             // The network's name follows in its own column.
             let share = line[at..].split("  ").next()?.trim();
+            // Servers of SSHFS-Win are among the network locations.
+            if share.to_ascii_lowercase().starts_with("\\\\sshfs") {
+                return None;
+            }
             Some((format!("{}:", letter.to_ascii_uppercase()), share.to_owned()))
         })
         .collect()

@@ -43,7 +43,8 @@ jobs:
           Add-LocalGroupMember -Group Users -Member ferret -ErrorAction SilentlyContinue
           New-Item -ItemType Directory C:\served\inside | Out-Null
           Set-Content C:\served\inside\hello.txt hello
-          icacls C:\served /grant 'ferret:(OI)(CI)M' | Out-Null
+          icacls C:\served /grant '*S-1-1-0:(OI)(CI)F' /T | Out-Null
+          icacls C:\served\inside /setowner ferret /T | Out-Null
           Start-Service sshd
           Stop-Service sshd
           $config = "$env:ProgramData\ssh\sshd_config"
@@ -55,22 +56,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           Get-Service sshd, WinFsp.Launcher | Format-Table -AutoSize
-          Get-NetTCPConnection -State Listen -LocalPort 2222, 22 -ErrorAction SilentlyContinue | Format-Table -AutoSize
-          Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order | Format-List ProviderOrder
-          Get-ChildItem 'HKLM:\SOFTWARE\WOW6432Node\WinFsp\Services' | ForEach-Object { $_.Name; $_ | Get-ItemProperty | Format-List CommandLine, Credentials, Executable }
-          & "$env:ProgramFiles\SSHFS-Win\bin\ssh.exe" -v -o BatchMode=yes -o StrictHostKeyChecking=no -p 2222 ferret@127.0.0.1 exit 2>&1 | Select-Object -Last 15
-          foreach ($name in '\\sshfs.r\ferret@127.0.0.1!2222', '\\sshfs\ferret@127.0.0.1!2222', '\\sshfs.r\ferret@localhost!2222') {
-            "== $name"
-            net use $name $env:FERRET_SFTP_PASSWORD /user:ferret 2>&1
-            net use 2>&1
-            Get-ChildItem $name -ErrorAction Continue 2>&1 | Out-String
-            net use $name /delete /y 2>&1
-            net use Y: $name $env:FERRET_SFTP_PASSWORD /user:ferret 2>&1
-            Get-ChildItem Y:\ -ErrorAction Continue 2>&1 | Out-String
-            net use Y: /delete /y 2>&1
-          }
-          Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object ProviderName -match 'WinFsp|SSHFS' | Format-List TimeCreated, Message
-          Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 15 -ErrorAction SilentlyContinue | Format-List Message
+          $name = '\\sshfs.r\ferret@localhost!2222'
+          net use $name $env:FERRET_SFTP_PASSWORD /user:ferret 2>&1
+          net use 2>&1
+          Get-Acl "$name\inside", "$name\inside\hello.txt" | Format-List Path, Owner, AccessToString
+          Set-Content "$name\inside\new.txt" new
+          Get-ChildItem "$name\inside"
+          net use $name /delete /y 2>&1
+          whoami
           exit 0
       - name: Connect, read, write and disconnect
         run: cargo test -p ferret-core --lib os_servers -- --nocapture --test-threads=1
