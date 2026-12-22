@@ -8,6 +8,7 @@ use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::devices::{self, GvfsDevice};
 use ferret_core::remote::{self, Discovered, Mounted, Profile, Protocol};
+use ferret_core::secrets;
 use ferret_core::worker::{self, Job};
 
 use crate::app::App;
@@ -17,6 +18,8 @@ use crate::tab::Location;
 pub enum RemoteMsg {
     /// A connection attempt ended: the address and its folder, or why not.
     Mounted(String, Result<PathBuf, String>),
+    /// The keyring did not take the password.
+    NotKept(String),
     Unmounted(Result<(), String>),
     Discovered(Vec<Discovered>),
     Listed(Vec<Mounted>, Vec<GvfsDevice>),
@@ -32,6 +35,8 @@ pub struct ConnectDialog {
     pub address: String,
     pub password: String,
     pub save: bool,
+    /// Keep the password in the system's keyring.
+    pub keep_password: bool,
     pub error: Option<String>,
 }
 
@@ -41,6 +46,8 @@ pub struct RemoteState {
     pub job: Option<Job<RemoteMsg>>,
     /// What is connecting, for the spinner.
     pub connecting: Option<String>,
+    /// The folder to go back to after connecting again.
+    return_to: Option<PathBuf>,
     pub mounted: Vec<Mounted>,
     pub discovered: Vec<Discovered>,
     /// Phones, cameras and cloud drives.
@@ -71,6 +78,14 @@ impl App {
         self.connect_uri(profile.uri(), profile.title(), password);
     }
 
+    /// Connects to the server of `folder` and goes back to it.
+    pub fn reconnect(&mut self, profile: Profile, folder: PathBuf) {
+        if self.remote.job.is_none() {
+            self.remote.return_to = Some(folder);
+            self.connect(profile, None);
+        }
+    }
+
     /// Mounts any GVFS address (a server, a phone `mtp://…`) and opens it.
     pub fn connect_uri(&mut self, uri: String, title: String, password: Option<String>) {
         if self.remote.job.is_some() {
@@ -78,8 +93,20 @@ impl App {
         }
         self.remote.connecting = Some(title);
         let timeout = Duration::from_secs(u64::from(self.settings.remote_timeout_secs.clamp(5, 120)));
+        // Tests never touch the keyring of whoever runs them.
+        let keyring = secrets::available() && !self.suppress_window_spawn;
+        let keep = keyring && self.remote.dialog.as_ref().is_some_and(|d| d.save && d.keep_password);
         self.remote.job = Some(worker::spawn("remote-mount", self.waker.clone(), move |out, _| {
-            let result = remote::mount(&uri, password.as_deref().filter(|p| !p.is_empty()), timeout);
+            let typed = password.filter(|p| !p.is_empty());
+            if let (Some(password), true) = (&typed, keep) {
+                // Kept before it is known to be good: a wrong one is typed again, and
+                // the new one takes its place.
+                if let Err(e) = secrets::save(&uri, password) {
+                    out.send(RemoteMsg::NotKept(e));
+                }
+            }
+            let password = typed.or_else(|| keyring.then(|| secrets::load(&uri)).flatten());
+            let result = remote::mount(&uri, password.as_deref(), timeout);
             out.send(RemoteMsg::Mounted(uri, result));
         }));
     }
@@ -165,7 +192,13 @@ impl App {
                             {
                                 self.save_profile(d.profile, d.editing);
                             }
-                            self.navigate(Location::Dir(path));
+                            let back = self.remote.return_to.take().filter(|d| d.is_dir());
+                            if let Some(dir) = back.as_ref().filter(|d| self.current_dir().as_ref() == Some(*d)) {
+                                log::info!("connected again to {}", dir.display());
+                                self.reload_all();
+                            } else {
+                                self.navigate(Location::Dir(back.unwrap_or(path)));
+                            }
                             self.refresh_network(true);
                         }
                         Err(e) if Profile::parse(&uri).is_none() => {
@@ -182,6 +215,9 @@ impl App {
                             dialog.error = Some(e);
                         }
                     }
+                }
+                RemoteMsg::NotKept(e) => {
+                    self.toasts.warning(format!("The password was not saved: {e}"));
                 }
                 RemoteMsg::Unmounted(result) => {
                     if let Err(e) = result {
@@ -213,7 +249,15 @@ impl App {
 
     pub fn remove_profile(&mut self, index: usize) {
         if index < self.settings.remote_profiles.len() {
-            self.settings.remote_profiles.remove(index);
+            let gone = self.settings.remote_profiles.remove(index);
+            if secrets::available() && !self.suppress_window_spawn {
+                self.run_op(move || crate::app::OpDone {
+                    result: secrets::forget(&gone.uri()).map(|()| String::new()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                });
+            }
             self.save_settings();
         }
     }
@@ -316,8 +360,13 @@ impl App {
                     });
                 ui.add_space(4.0);
                 Checkbox::new(&mut dialog.save)
-                    .label("Keep in Network Locations (the password is not saved)")
+                    .label("Keep in Network Locations")
                     .show(ui);
+                if secrets::available() && dialog.save {
+                    Checkbox::new(&mut dialog.keep_password)
+                        .label("Remember the password in the system's keyring")
+                        .show(ui);
+                }
                 if let Some(e) = &dialog.error {
                     ui.add_space(4.0);
                     ui.label(RichText::new(e).color(t.danger));

@@ -1257,16 +1257,25 @@ impl App {
                 }
             })
             .collect();
-        let event = crate::tabbar::show(ui, &mut self.icons, &items, self.active, 40.0, |ui, icons| {
-            if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
-                commands.push(Command::NewTab);
-            }
-        });
+        let event = crate::tabbar::show(
+            ui,
+            &mut self.icons,
+            &items,
+            self.active,
+            self.other.is_some().then_some(self.other_rect),
+            40.0,
+            |ui, icons| {
+                if IconButton::new("plus", "New tab (Ctrl+T)").show(ui, icons).clicked() {
+                    commands.push(Command::NewTab);
+                }
+            },
+        );
         match event {
             Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
             Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
             Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
-            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::TearOffTab(i)),
+            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::OfferTab(i)),
+            Some(crate::tabbar::TabBarEvent::ToOther(i)) => commands.push(Command::MoveTabToOtherPane(i)),
             Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
             None => {}
         }

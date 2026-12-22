@@ -350,6 +350,11 @@ pub fn volumes() -> Vec<Volume> {
         });
     }
     out.extend(unmounted_volumes(&devs));
+    for drive in crate::network_drives::mapped() {
+        if !out.iter().any(|v| v.mount == drive.mount) {
+            out.push(drive);
+        }
+    }
     out
 }
 

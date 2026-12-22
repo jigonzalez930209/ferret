@@ -39,6 +39,9 @@ kamadak-exif.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+
 [dev-dependencies]
 zip.workspace = true
 tar.workspace = true

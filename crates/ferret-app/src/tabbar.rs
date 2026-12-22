@@ -17,6 +17,8 @@ pub enum TabBarEvent {
     Command(Command),
     /// Dragged out of the window, or "Move to New Window".
     TearOff(usize),
+    /// Dragged to the other half of a split window.
+    ToOther(usize),
 }
 
 pub struct TabBarItem<'a> {
@@ -49,12 +51,13 @@ pub fn disambiguate(labels: &[String], paths: &[Option<std::path::PathBuf>]) -> 
 }
 
 /// Draws the strip over `ui.max_rect()`; `controls` runs right-to-left in the last
-/// `controls_width` points.
+/// `controls_width` points. `other` is the other half of a split window.
 pub fn show(
     ui: &mut Ui,
     icons: &mut crisol::Icons,
     tabs: &[TabBarItem<'_>],
     active: usize,
+    other: Option<Rect>,
     controls_width: f32,
     controls: impl FnOnce(&mut Ui, &mut crisol::Icons),
 ) -> Option<TabBarEvent> {
@@ -108,6 +111,18 @@ pub fn show(
                 FontId::proportional(12.5),
                 t.accent,
             );
+        } else if tabs.len() > 1
+            && let Some(half) = other.filter(|half| pos.is_some_and(|p| half.contains(p)))
+        {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            let painter = ui
+                .ctx()
+                .layer_painter(egui::LayerId::new(egui::Order::Foreground, drag_id));
+            painter.rect_filled(half, 4.0, t.accent.gamma_multiply(0.12));
+            painter.rect_stroke(half, 4.0, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
+            if !ui.input(|i| i.pointer.any_down()) {
+                event = Some(TabBarEvent::ToOther(from));
+            }
         } else if let Some(pos) = pos {
             let to = rects
                 .iter()
@@ -177,6 +192,7 @@ fn tab_button(
         ),
         Sense::click_and_drag(),
     );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, format!("Tab: {}", tab.label)));
     let hovered = response.hovered();
     let radius = CornerRadius {
         nw: 6,
@@ -232,6 +248,7 @@ fn tab_button(
     let close_rect = Rect::from_center_size(egui::pos2(rect.right() - 13.0, rect.center().y), Vec2::splat(16.0));
     let close = ui.interact(close_rect, ui.scope_id().with(("tab-close", index)), Sense::click());
     let close = close.on_hover_text("Close tab");
+    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Close tab: {}", tab.label)));
     if !tab.pinned && (active || hovered || close.hovered()) {
         if close.hovered() {
             ui.painter()

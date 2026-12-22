@@ -244,6 +244,10 @@ pub struct App {
     /// Background before the last theme change and when it happened, to fade it out.
     pub(crate) fade: Option<(Color32, f64)>,
     pub(crate) last_background: Option<Color32>,
+    pub(crate) leaving: Option<crate::windows::Leaving>,
+    pub(crate) pointer_in: bool,
+    /// Where the half without the keyboard was drawn, to drop tabs on it.
+    pub(crate) other_rect: egui::Rect,
     pub playback: crate::player_ui::PlayerState,
     pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
@@ -447,6 +451,9 @@ impl App {
             start_confirmed: false,
             fade: None,
             last_background: None,
+            leaving: None,
+            pointer_in: false,
+            other_rect: egui::Rect::NOTHING,
             playback: Default::default(),
             indexing: Default::default(),
             attributes: None,
@@ -1364,6 +1371,8 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::OfferTab(i) if !self.suppress_window_spawn => self.offer_tab(i),
+            Command::OfferTab(i) => self.handle(ctx, Command::TearOffTab(i)),
             Command::TearOffTab(i) => {
                 if self.tabs.len() > 1
                     && let Some(dir) = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf)
@@ -2125,7 +2134,7 @@ impl App {
         });
     }
 
-    fn open_in_new_window(&mut self, path: PathBuf) {
+    pub(crate) fn open_in_new_window(&mut self, path: PathBuf) {
         self.last_window_launch = Some(path.clone());
         if self.suppress_window_spawn {
             return;
@@ -2304,6 +2313,7 @@ impl App {
         self.poll_look(ctx);
         self.poll_index();
         self.poll_player();
+        self.poll_windows(ctx);
         self.poll_attributes();
         self.poll_widgets();
         self.poll_automation();

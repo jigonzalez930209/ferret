@@ -80,6 +80,8 @@ pub enum Command {
     MoveTab(usize, usize),
     TogglePinTabAt(usize),
     TearOffTab(usize),
+    /// Let go outside the window: another window may take it.
+    OfferTab(usize),
     /// Selects what differs from the next tab's folder.
     CompareWithNextTab,
     SelectTab(usize),

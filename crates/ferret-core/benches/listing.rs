@@ -15,6 +15,7 @@ fn entry(name: &str) -> Entry {
         total: None,
         modified: None,
         hidden: false,
+        cloud: None,
     }
 }
 

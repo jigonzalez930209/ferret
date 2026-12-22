@@ -31,6 +31,8 @@ pub struct Entry {
     pub total: Option<u64>,
     pub modified: Option<SystemTime>,
     pub hidden: bool,
+    /// Kept by a cloud service: whether its contents are here.
+    pub cloud: Option<crate::cloud::State>,
 }
 
 impl Entry {
@@ -72,6 +74,7 @@ impl Entry {
         };
         Ok(Self {
             hidden: name.starts_with('.'),
+            cloud: meta.as_ref().and_then(|m| crate::cloud::state(path, m)),
             name,
             path: path.to_path_buf(),
             kind,
@@ -87,6 +90,16 @@ impl Entry {
 /// Lists a directory. Unreadable children are skipped (logged), the directory itself
 /// must be readable.
 pub fn list_dir(dir: &Path, show_hidden: bool) -> Result<Vec<Entry>> {
+    list_dir_telling(dir, show_hidden, |_| {})
+}
+
+/// [`list_dir`] that says how many items it has so far, for slow disks and servers.
+pub fn list_dir_telling(dir: &Path, show_hidden: bool, mut so_far: impl FnMut(usize)) -> Result<Vec<Entry>> {
+    if let Some(shares) = crate::network_drives::shares(dir) {
+        return Ok(shares.iter().filter_map(|s| Entry::from_path(s, false).ok()).collect());
+    }
+    // Counting what each folder has inside is one more question to the server for each.
+    let count = !crate::remote::is_remote(dir);
     let read = fs::read_dir(dir).map_err(|e| Error::io(dir, e))?;
     let mut out = Vec::new();
     for item in read {
@@ -95,8 +108,11 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Result<Vec<Entry>> {
         if !show_hidden && item.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        match Entry::from_path(&path, true) {
-            Ok(entry) => out.push(entry),
+        match Entry::from_path(&path, count) {
+            Ok(entry) => {
+                out.push(entry);
+                so_far(out.len());
+            }
             Err(error) => log::debug!("skip {}: {error}", path.display()),
         }
     }
@@ -306,6 +322,7 @@ mod tests {
             total: None,
             modified: None,
             hidden: false,
+            cloud: None,
         }
     }
 

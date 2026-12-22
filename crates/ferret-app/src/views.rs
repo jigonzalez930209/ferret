@@ -267,6 +267,9 @@ impl App {
     /// before the panes are swapped back.
     fn show_split_pane(&mut self, ui: &mut egui::Ui, focused: bool, salt: &str) -> Vec<Command> {
         let mut commands = Vec::new();
+        if !focused {
+            self.other_rect = ui.available_rect_before_wrap();
+        }
         ui.push_id(salt, |ui| {
             if let Some(focus) = self.pane_heading(ui, focused) {
                 commands.push(focus);
@@ -363,6 +366,11 @@ impl App {
             return commands;
         }
         if tab.loading.is_some() && tab.entries.is_empty() {
+            if tab.so_far > 0 {
+                let found = ferret_core::format::items(tab.so_far as u64);
+                let color = theme::current(ui.ctx()).text_muted;
+                ui.label(egui::RichText::new(format!("Reading the folder: {found} so far…")).color(color));
+            }
             crate::states::skeleton_rows(ui, list_row(ui.ctx()));
             return commands;
         }
@@ -693,6 +701,24 @@ impl App {
             tab.search = None;
             tab.refilter();
         }
+    }
+
+    /// Where the contents of a file kept by a cloud service are.
+    fn cloud_badge(&mut self, ui: &mut egui::Ui, entry: &Entry, cloud: ferret_core::cloud::State, center: egui::Pos2) {
+        use ferret_core::cloud::{State, service};
+        let t = theme::current(ui.ctx());
+        let color = match cloud {
+            State::Online => t.accent,
+            State::Conflict => t.warning,
+            State::Here | State::Kept => t.success,
+        };
+        self.icons.paint(ui, cloud.icon(), center, 12.0, color);
+        let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
+        let id = ui.scope_id().with(("cloud-hint", &entry.path));
+        ui.interact(hover, id, Sense::hover()).on_hover_ui(|ui| {
+            let service = service(&entry.path).unwrap_or("Cloud");
+            ui.label(format!("{service}: {}", cloud.label().to_lowercase()));
+        });
     }
 
     fn path_bar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
@@ -1161,9 +1187,17 @@ impl App {
                 galley,
                 text_color,
             );
+            let mut after = text_width;
+            if let Some(cloud) = entry.cloud {
+                let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
+                if center.x + 8.0 < name_rect.right() {
+                    self.cloud_badge(ui, entry, cloud, center);
+                    after += 18.0;
+                }
+            }
             if entry.is_symlink {
                 // A shortcut arrow after the name, with a plain-language tooltip.
-                let center = pos2(name_rect.left() + text_width + 12.0, rect.center().y);
+                let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
                 if center.x + 8.0 < name_rect.right() {
                     self.icons.paint(ui, "corner-up-right", center, 12.0, t.accent);
                     let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
@@ -1800,6 +1834,9 @@ impl App {
             ui.painter()
                 .rect_stroke(pill, 4, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             ui.painter().galley(pill.min + vec2(4.0, 1.5), galley, t.text_muted);
+        }
+        if let Some(cloud) = entry.cloud {
+            self.cloud_badge(ui, entry, cloud, icon_rect.left_bottom() + vec2(8.0, -8.0));
         }
         let name_top = if big {
             icon_rect.bottom() + 6.0

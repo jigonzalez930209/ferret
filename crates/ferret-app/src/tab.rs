@@ -140,6 +140,7 @@ pub fn archive_entries(archive: &Path, inner: &str, password: Option<&str>) -> R
                 .then(|| ferret_core::archive::children(&list, &e.path).len() as u64);
             Entry {
                 hidden: name.starts_with('.'),
+                cloud: None,
                 path: base.join(&name),
                 name,
                 kind: if e.is_dir {
@@ -158,7 +159,38 @@ pub fn archive_entries(archive: &Path, inner: &str, password: Option<&str>) -> R
 }
 
 pub enum ListMsg {
+    /// Items found so far in a folder that takes long.
+    SoFar(usize),
     Loaded(Result<Vec<Entry>, String>),
+}
+
+/// The last listing of each folder of a server: shown at once when going back to it,
+/// while the server answers.
+#[derive(Default)]
+struct Remembered(std::collections::VecDeque<(PathBuf, bool, Vec<Entry>)>);
+
+impl Remembered {
+    const FOLDERS: usize = 40;
+    const ITEMS: usize = 20_000;
+
+    fn get(&self, dir: &Path, hidden: bool) -> Option<Vec<Entry>> {
+        let found = self.0.iter().find(|(d, h, _)| d == dir && *h == hidden);
+        found.map(|(_, _, entries)| entries.clone())
+    }
+
+    fn put(&mut self, dir: &Path, hidden: bool, entries: &[Entry]) {
+        self.0.retain(|(d, _, _)| d != dir);
+        if entries.len() <= Self::ITEMS {
+            self.0.push_front((dir.to_path_buf(), hidden, entries.to_vec()));
+            self.0.truncate(Self::FOLDERS);
+        }
+    }
+}
+
+static REMEMBERED: std::sync::Mutex<Option<Remembered>> = std::sync::Mutex::new(None);
+
+fn remembered<T>(act: impl FnOnce(&mut Remembered) -> T) -> Option<T> {
+    REMEMBERED.lock().ok().map(|mut r| act(r.get_or_insert_default()))
 }
 
 pub struct Search {
@@ -193,6 +225,8 @@ pub struct Tab {
     pub search: Option<Search>,
     pub error: Option<String>,
     pub loading: Option<Job<ListMsg>>,
+    /// Items found while loading.
+    pub so_far: usize,
     pub rename: Option<Rename>,
     pub view: ViewMode,
     pub scroll_to_cursor: bool,
@@ -226,6 +260,7 @@ impl Tab {
             search: None,
             error: None,
             loading: None,
+            so_far: 0,
             rename: None,
             view,
             scroll_to_cursor: false,
@@ -277,9 +312,36 @@ impl Tab {
         let listed = listed.to_vec();
         let password = self.archive_password.clone();
         self.sized = false;
+        self.so_far = 0;
+        let server = location.dir().is_some_and(ferret_core::remote::is_remote);
+        if server
+            && self.entries.is_empty()
+            && let Some(dir) = location.dir()
+            && let Some(mut entries) = remembered(|r| r.get(dir, show_hidden)).flatten()
+        {
+            entry::sort_with(&mut entries, sort);
+            self.entries = entries;
+            self.error = None;
+            self.refilter();
+        }
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
             let result = match &location {
-                Location::Dir(dir) => entry::list_dir(dir, show_hidden).map_err(|e| e.to_string()),
+                Location::Dir(dir) => {
+                    let mut told = std::time::Instant::now();
+                    let listing = entry::list_dir_telling(dir, show_hidden, |n| {
+                        if told.elapsed().as_millis() > 250 {
+                            told = std::time::Instant::now();
+                            out.send(ListMsg::SoFar(n));
+                        }
+                    });
+                    match &listing {
+                        Ok(entries) if server => {
+                            remembered(|r| r.put(dir, show_hidden, entries));
+                        }
+                        _ => {}
+                    }
+                    listing.map_err(|e| e.to_string())
+                }
                 Location::Recent => {
                     let mut paths = listed;
                     for p in ferret_core::places::recent_files(200) {
@@ -307,9 +369,11 @@ impl Tab {
     /// Applies finished worker results. Returns true when something changed.
     pub fn poll(&mut self, _sort: Sort) -> bool {
         let mut changed = false;
-        if let Some(job) = &self.loading
-            && let Some(ListMsg::Loaded(result)) = job.drain().pop()
-        {
+        let last = self.loading.as_ref().and_then(|job| job.drain().pop());
+        if let Some(ListMsg::SoFar(n)) = last {
+            self.so_far = n;
+            changed = true;
+        } else if let Some(ListMsg::Loaded(result)) = last {
             {
                 match result {
                     Ok(entries) => {
@@ -527,6 +591,21 @@ impl Tab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listings_of_servers_are_remembered_up_to_a_limit() {
+        let mut r = Remembered::default();
+        for i in 0..50 {
+            r.put(Path::new(&format!("/{i}")), false, &[]);
+        }
+        assert_eq!(r.0.len(), Remembered::FOLDERS);
+        assert!(r.get(Path::new("/49"), false).is_some());
+        assert!(
+            r.get(Path::new("/49"), true).is_none(),
+            "hidden files are another listing"
+        );
+        assert!(r.get(Path::new("/0"), false).is_none());
+    }
     use std::fs;
     use std::time::Duration;
 

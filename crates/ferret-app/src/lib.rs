@@ -49,5 +49,6 @@ pub mod update_ui;
 pub mod updater;
 pub mod usage_ui;
 pub mod views;
+pub mod windows;
 
 pub use app::App;

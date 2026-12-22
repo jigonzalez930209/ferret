@@ -90,7 +90,7 @@ fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
     assert!(workflow.contains("verify-windows-post-install:"));
     assert!(
         workflow.contains(
-            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-windows-post-install]"
+            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]"
         ),
         "publish must wait for post-install checks and exclude paused macos"
     );

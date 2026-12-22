@@ -500,8 +500,64 @@ fn unescape_avahi(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The saved server a folder belongs to, by the name GVFS gives its mount
+/// (`sftp:host=nas,user=ana`, `smb-share:server=nas,share=music`).
+pub fn profile_of<'a>(path: &Path, profiles: &'a [Profile]) -> Option<&'a Profile> {
+    let mount = path
+        .strip_prefix(gvfs_root()?)
+        .ok()?
+        .iter()
+        .next()?
+        .to_str()?
+        .to_lowercase();
+    profiles.iter().find(|p| is_mount_of(&mount, p))
+}
+
+fn is_mount_of(mount: &str, p: &Profile) -> bool {
+    let Some((kind, rest)) = mount.split_once(':') else {
+        return false;
+    };
+    let get = |key: &str| rest.split(',').find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='));
+    let user = p.user.trim().to_lowercase();
+    let kinds: &[&str] = match p.protocol.scheme() {
+        "smb" => &["smb-share", "smb-server"],
+        "sftp" => &["sftp"],
+        "ftp" | "ftps" => &["ftp", "ftps"],
+        _ => &["dav", "davs"],
+    };
+    let share = p
+        .path
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    kinds.contains(&kind)
+        && get("host").or_else(|| get("server")) == Some(p.host.trim().to_lowercase().as_str())
+        && (user.is_empty() || get("user").is_none_or(|u| u == user))
+        && (kind != "smb-share" || share.is_empty() || get("share") == Some(share.as_str()))
+}
+
 /// Whether `path` is on a remote mount (slow: listings run with a spinner and a
 /// timeout, and nothing walks it in the background).
 pub fn is_remote(path: &Path) -> bool {
     gvfs_root().is_some_and(|root| path.starts_with(root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_knows_its_server() {
+        let profile = |uri: &str| Profile::parse(uri).unwrap();
+        let sftp = profile("sftp://Ana@nas/srv");
+        assert!(is_mount_of("sftp:host=nas,user=ana", &sftp));
+        assert!(!is_mount_of("sftp:host=nas,user=eva", &sftp));
+        assert!(!is_mount_of("sftp:host=nas2,user=ana", &sftp));
+        let smb = profile("smb://nas/music/rock");
+        assert!(is_mount_of("smb-share:server=nas,share=music", &smb));
+        assert!(!is_mount_of("smb-share:server=nas,share=films", &smb));
+        assert!(!is_mount_of("sftp:host=nas", &smb));
+    }
 }

@@ -459,6 +459,7 @@ mod tests {
             total: None,
             modified: Some(at(modified)),
             hidden: false,
+            cloud: None,
         }
     }
 
