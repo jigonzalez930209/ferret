@@ -135,3 +135,71 @@ fn permissions_dates_and_mistakes() {
         assert_eq!(ferret_core::platform::mode(&meta) & 0o004, 0);
     }
 }
+
+#[test]
+fn a_page_goes_back_to_its_defaults() {
+    let (_tmp, _root, mut h) = setup();
+    let app = h.state_mut();
+    app.settings.density = "compact".into();
+    app.settings.card_corners = "sharp".into();
+    app.settings.show_hidden = true;
+    app.settings_open = true;
+    app.settings_page = SettingsPage::Appearance;
+    settle(&mut h);
+    click(&mut h, "Changed on this page (2)");
+    click(&mut h, "Reset Density");
+    assert_eq!(h.state().settings.density, "default");
+    assert_eq!(h.state().settings.card_corners, "sharp");
+    click(&mut h, "Reset This Page");
+    assert_eq!(h.state().settings.card_corners, "");
+    assert!(h.state().settings.show_hidden, "another page's option stays");
+}
+
+#[test]
+fn dropped_themes_are_installed_and_bad_ones_explained() {
+    let (tmp, _root, mut h) = setup();
+    let ctx = h.ctx.clone();
+    let (good, bad) = (tmp.path().join("sea.toml"), tmp.path().join("bad.toml"));
+    fs::write(&good, "name = \"Sea\"\ndark = true\n[colors]\naccent = \"#00aaff\"\n").unwrap();
+    fs::write(&bad, "name = \"Bad\"\n[colors]\naccent = \"blue\"\n").unwrap();
+    h.state_mut().install_theme_files(&ctx, &[bad, good]);
+    assert_eq!(h.state().settings.theme, "custom:sea");
+    h.step();
+    h.step();
+    assert!(h.query_by_label_contains("line 3: accent").is_some());
+}
+
+#[test]
+fn the_welcome_shows_themes_sizes_and_places() {
+    let (_tmp, _root, mut h) = setup();
+    h.state_mut().welcome_step = Some(0);
+    settle(&mut h);
+    click(&mut h, "Ferret Light");
+    assert_eq!(h.state().settings.theme, "custom:ferret-light");
+    click(&mut h, "Next");
+    click(&mut h, "Next");
+    click(&mut h, "Compact");
+    assert_eq!(h.state().settings.density, "compact");
+    click(&mut h, "Next");
+    click(&mut h, "Start");
+    assert!(h.state().settings.welcomed);
+}
+
+#[test]
+fn layouts_and_separators() {
+    let (_tmp, _root, mut h) = setup();
+    let ctx = h.ctx.clone();
+    for w in ferret_core::settings::Workspace::builtin() {
+        h.state_mut().handle(&ctx, Command::ApplyWorkspace(Box::new(w.clone())));
+        settle(&mut h);
+        assert_eq!(h.state().other.is_some(), w.split, "{}", w.name);
+        assert_eq!(h.state().settings.show_preview, w.preview, "{}", w.name);
+    }
+    for id in ["separator", "spacer"] {
+        h.state_mut().settings.set_toolbar_item(id, true);
+        for _ in 0..16 {
+            h.state_mut().settings.move_toolbar_item(16, 0);
+        }
+    }
+    settle(&mut h);
+}

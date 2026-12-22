@@ -69,6 +69,13 @@ impl App {
             self.schedule_dark = None;
         }
         self.watch_background(ctx);
+        // Five seconds of a real window: after an update, this version is good.
+        if self.tips_on && !self.start_confirmed && ctx.input(|i| i.time) > 5.0 {
+            self.start_confirmed = true;
+            if let Some(dir) = &self.config_dir {
+                crate::updater::safety::started_well(dir);
+            }
+        }
     }
 
     /// Changes the theme when the other part of the day starts. In between, a theme

@@ -23,12 +23,16 @@ pub fn eject_button(ui: &mut egui::Ui, icons: &mut crisol::Icons, center: egui::
         .interact(rect, ui.scope_id().with(("eject", mount)), Sense::click())
         .on_hover_text("Eject safely")
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.has_focus() {
+        crate::states::paint_focus_ring(ui, rect, 11);
+    }
     if response.hovered() {
         ui.painter().circle_filled(center, 11.0, t.accent.gamma_multiply(0.22));
     }
     let color = if response.hovered() { t.accent } else { t.text_muted };
     icons.paint(ui, "eject", center, 14.0, color);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Eject"));
+    let name = format!("Eject {}", mount.display());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     response.clicked()
 }
 
@@ -224,7 +228,7 @@ impl App {
 
     pub fn view_menu(&self) -> Menu {
         let view = self.tab().view;
-        Menu::new()
+        let menu = Menu::new()
             .toggle(
                 "list",
                 "List",
@@ -316,7 +320,17 @@ impl App {
             .separator()
             .item("search", "Command Palette…", "Ctrl+K", Command::CommandPalette)
             .item("puzzle", "Plugin Marketplace…", "", Command::OpenMarketplace)
-            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh)
+            .item("refresh-cw", "Refresh", "Ctrl+R", Command::Refresh);
+        ferret_core::settings::Workspace::builtin()
+            .into_iter()
+            .chain(self.settings.workspaces.iter().cloned())
+            .fold(menu.separator(), |menu, w| {
+                let now = self.settings.sidebar_open == w.sidebar
+                    && self.settings.show_preview == w.preview
+                    && self.other.is_some() == w.split;
+                let label = format!("Layout: {}", w.name);
+                menu.toggle("layout-dashboard", label, "", now, Command::ApplyWorkspace(Box::new(w)))
+            })
     }
 
     pub fn go_menu(&self) -> Menu {

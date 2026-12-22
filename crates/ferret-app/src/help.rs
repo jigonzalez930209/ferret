@@ -251,7 +251,12 @@ impl App {
         let t = theme::current(ctx);
         let mut open = true;
         let mut next = Some(step);
-        let titles = ["Welcome to Ferret", "What are you used to?", "Good to know"];
+        let titles = [
+            "Welcome to Ferret",
+            "What are you used to?",
+            "Size and places",
+            "Good to know",
+        ];
         let title = titles.get(step).copied().unwrap_or_default();
         Dialog::new("ferret-welcome", title, &mut open)
             .width(520.0)
@@ -265,6 +270,7 @@ impl App {
                 match step {
                     0 => self.welcome_look(ui),
                     1 => self.welcome_habits(ui),
+                    2 => self.welcome_size(ui),
                     _ => {
                         for (keys, what) in [
                             ("Space", "shows what is inside the selected file"),
@@ -332,11 +338,83 @@ impl App {
             }
         });
         ui.add_space(6.0);
+        let themes = self.custom_themes.clone();
+        egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for theme in &themes {
+                    let active = self.settings.theme.strip_prefix("custom:") == Some(theme.id.as_str());
+                    let tokens = crate::themes::to_crisol(theme);
+                    let mode = if theme.file.dark { "Dark" } else { "Light" };
+                    if crate::settings_ui::theme_card(ui, &tokens, &theme.file.name, mode, active).clicked() {
+                        self.theme.set_follow_system(&ctx, false);
+                        self.set_custom_theme(&ctx, &theme.id);
+                    }
+                }
+            });
+        });
+    }
+
+    /// Text, row height with a sample, and the folders to keep at hand.
+    fn welcome_size(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let t = theme::current(&ctx);
         ui.horizontal_wrapped(|ui| {
             ui.label("Text");
             for (percent, name) in [(100, "Normal"), (125, "Large"), (150, "Very large")] {
                 if ui.selectable_label(self.settings.text_size == percent, name).clicked() {
                     self.set_text_size(&ctx, percent);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Rows");
+            for (id, name) in [("compact", "Compact"), ("default", "Cozy"), ("comfortable", "Spacious")] {
+                if ui.selectable_label(self.settings.density == id, name).clicked() {
+                    self.settings.density = id.into();
+                    self.apply_appearance(&ctx);
+                    self.save_settings();
+                }
+            }
+        });
+        ui.add_space(6.0);
+        let row = (crate::chrome::ROW_HEIGHT * crate::chrome::density_factor(&ctx)).round();
+        egui::Frame::new().fill(t.surface).corner_radius(6).show(ui, |ui| {
+            for (i, (icon, name, size)) in [
+                ("folder", "Holidays", "12 items"),
+                ("file-image", "beach.jpg", "2.1 MB"),
+                ("file-text", "list.txt", "1 KB"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row), egui::Sense::hover());
+                if i == 1 {
+                    ui.painter().rect_filled(rect.shrink(2.0), 5.0, t.selection);
+                }
+                let y = rect.center().y;
+                self.icons
+                    .paint(ui, icon, egui::pos2(rect.left() + 18.0, y), 16.0, t.accent);
+                let font = crate::fonts::proportional(ui.ctx(), 13.0);
+                let left = egui::pos2(rect.left() + 34.0, y);
+                ui.painter()
+                    .text(left, egui::Align2::LEFT_CENTER, name, font.clone(), t.text);
+                let right = egui::pos2(rect.right() - 12.0, y);
+                ui.painter()
+                    .text(right, egui::Align2::RIGHT_CENTER, size, font, t.text_muted);
+            }
+        });
+        ui.add_space(8.0);
+        ui.label("Folders to keep starred in the sidebar:");
+        ui.horizontal_wrapped(|ui| {
+            for place in ferret_core::places::user_places() {
+                let mut on = self.settings.favorites.contains(&place.path);
+                if ui.checkbox(&mut on, &place.label).changed() {
+                    if on {
+                        self.settings.favorites.push(place.path.clone());
+                    } else {
+                        self.settings.favorites.retain(|p| *p != place.path);
+                    }
+                    self.save_settings();
                 }
             }
         });

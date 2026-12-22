@@ -287,6 +287,12 @@ impl App {
                 let shown = themes::to_crisol(&draft.as_theme());
                 canvas(ui, &shown, "Draft");
                 canvas(ui, &draft.before, "Before");
+                let (other, name) = if draft.dark {
+                    (Theme::light(), "Light")
+                } else {
+                    (Theme::dark(), "Dark")
+                };
+                canvas(ui, &other.with_accent(shown.accent), name);
             });
             ui.add_space(6.0);
             Label::new("Contrast (WCAG)").size(Size::Sm).tone(Tone::Muted).show(ui);
@@ -394,6 +400,30 @@ impl App {
     }
 
     /// Paste a theme's TOML, preview it, then install it.
+    /// Installs theme files dropped on the settings and uses the last one.
+    pub fn install_theme_files(&mut self, ctx: &egui::Context, paths: &[std::path::PathBuf]) {
+        let Some(dir) = self.themes_dir() else { return };
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "toml")) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let small = std::fs::metadata(path).is_ok_and(|m| m.len() < 256 * 1024);
+            let text = std::fs::read_to_string(path).ok().filter(|_| small);
+            let result = text
+                .ok_or_else(|| "it cannot be read".to_owned())
+                .and_then(|text| theme_file::parse("dropped", &text))
+                .and_then(|t| theme_file::save(&dir, &t.file.name, t.file.dark, &t.colors).map_err(|e| e.to_string()));
+            match result {
+                Ok(id) => {
+                    self.reload_custom_themes();
+                    self.set_custom_theme(ctx, &id);
+                    self.toasts.success(format!("Installed the theme {name}"));
+                }
+                Err(e) => {
+                    self.toasts.error(format!("{name}: {e}"));
+                }
+            }
+        }
+    }
+
     fn theme_import_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let id = egui::Id::unique("theme-import-text");

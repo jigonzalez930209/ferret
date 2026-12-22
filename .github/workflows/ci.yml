@@ -34,6 +34,27 @@ jobs:
       - name: clippy (every target, warnings are errors)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  security:
+    name: dependencies · fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-fuzz
+      - name: Known vulnerabilities, licenses and sources
+        run: cargo +nightly deny check
+      - name: Fuzz the readers of outside data
+        run: |
+          for target in text archive; do
+            cargo +nightly fuzz run "$target" -- -max_total_time=90 -rss_limit_mb=4096
+          done
+
   test:
     name: test (${{ matrix.name }})
     strategy:

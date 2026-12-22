@@ -511,6 +511,12 @@ impl App {
                     button(self, ui, icon, tip, enabled, false, command);
                 }
             }
+            "separator" | "separator_2" => {
+                let (rect, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
+                let stroke = egui::Stroke::new(1.0, theme::current(ui.ctx()).border);
+                ui.painter().vline(rect.center().x, rect.y_range(), stroke);
+            }
+            "spacer" => ui.add_space((ui.available_width() * 0.25).clamp(8.0, 240.0)),
             "home" => button(self, ui, "house", "Home folder (Alt+Home)", true, false, Command::Home),
             "refresh" => button(
                 self,

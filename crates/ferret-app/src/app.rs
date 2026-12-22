@@ -240,6 +240,7 @@ pub struct App {
     pub(crate) accent_job: Option<Job<Option<[u8; 3]>>>,
     /// The side of the light / dark schedule applied last.
     pub(crate) schedule_dark: Option<bool>,
+    pub(crate) start_confirmed: bool,
     /// Background before the last theme change and when it happened, to fade it out.
     pub(crate) fade: Option<(Color32, f64)>,
     pub(crate) last_background: Option<Color32>,
@@ -441,6 +442,7 @@ impl App {
             desktop_accent: None,
             accent_job: None,
             schedule_dark: None,
+            start_confirmed: false,
             fade: None,
             last_background: None,
             attributes: None,
@@ -616,6 +618,12 @@ impl App {
             _ => style::WorkbenchStyle::default(),
         };
         let mut workbench = base.with_density(density);
+        match self.settings.card_corners.as_str() {
+            "sharp" => (workbench.container_radius, workbench.dialog_radius) = (0, 0),
+            "rounded" => (workbench.container_radius, workbench.dialog_radius) = (8, 10),
+            "pill" => (workbench.container_radius, workbench.dialog_radius) = (14, 16),
+            _ => {}
+        }
         ctx.data_mut(|d| {
             d.insert_temp(egui::Id::unique("ferret-flat-shadows"), self.settings.flat_shadows);
             d.insert_temp(egui::Id::unique("ferret-touch"), self.settings.touch);
@@ -2623,6 +2631,14 @@ impl eframe::App for App {
             self.handle(&ctx, command);
         }
         pointing_hand_on_clickables(&ctx);
+        // A theme dropped while looking at the settings is installed, not moved.
+        let theme =
+            |e: &mut crate::dnd::PendingExternal| e.paths.iter().any(|p| p.extension().is_some_and(|x| x == "toml"));
+        if self.settings_open
+            && let Some(ext) = self.dnd.pending_external.take_if(theme)
+        {
+            self.install_theme_files(&ctx, &ext.paths);
+        }
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             self.execute_drop(completed);
         }

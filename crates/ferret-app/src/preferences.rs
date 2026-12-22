@@ -14,7 +14,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 54] = {
+pub const INDEX: [(SettingsPage, &str, bool); 55] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, "Follow the system light / dark mode", false),
@@ -23,6 +23,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 54] = {
         (A, "Built-in themes", false),
         (A, "Custom themes", true),
         (A, "Corners", true),
+        (A, "Card corners", true),
         (A, "Flat (no shadows)", true),
         (A, "Accent and density", false),
         (A, "Text size", false),
@@ -176,6 +177,42 @@ impl App {
         let busy = !query.trim().is_empty();
         ui.data_mut(|d| d.insert_temp(id, query));
         busy
+    }
+
+    /// What was changed on a page, and the way back: one by one or all of it.
+    pub(crate) fn changed_section(&mut self, ui: &mut egui::Ui, page: SettingsPage) {
+        let keys = page_keys(page);
+        let changed = self.settings.changed(keys);
+        if changed.is_empty() {
+            return;
+        }
+        ui.add_space(12.0);
+        let mut back = Vec::new();
+        egui::CollapsingHeader::new(format!("Changed on this page ({})", changed.len()))
+            .id_salt("ferret-changed")
+            .show(ui, |ui| {
+                for key in &changed {
+                    ui.horizontal(|ui| {
+                        let name = readable(key);
+                        let button = ui.small_button("Reset");
+                        button.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Reset {name}"))
+                        });
+                        if button.clicked() {
+                            back.push(*key);
+                        }
+                        ui.label(name);
+                    });
+                }
+                if ui.button("Reset This Page").clicked() {
+                    back.clone_from(&changed);
+                }
+            });
+        if !back.is_empty() {
+            let ctx = ui.ctx().clone();
+            let settings = self.settings.with_defaults(&back);
+            self.adopt_settings(&ctx, settings);
+        }
     }
 
     pub(crate) fn page_behavior(&mut self, ui: &mut egui::Ui) {
@@ -660,6 +697,85 @@ const COMMON: [&str; 40] = [
     "leaf",
     "coffee",
 ];
+
+/// The options of each page, by their name in `settings.toml`.
+fn page_keys(page: SettingsPage) -> &'static [&'static str] {
+    match page {
+        SettingsPage::Appearance => &[
+            "theme",
+            "follow_system",
+            "reduced_motion",
+            "touch",
+            "accent",
+            "system_accent",
+            "theme_schedule",
+            "light_from",
+            "dark_from",
+            "density",
+            "corner_style",
+            "card_corners",
+            "favorite_themes",
+            "flat_shadows",
+            "text_size",
+            "sidebar_text",
+            "list_text",
+            "preview_text",
+            "ui_font",
+            "mono_font",
+            "plain_icons",
+            "icon_colors",
+            "ui_scale",
+        ],
+        SettingsPage::Behavior => &[
+            "single_click",
+            "folders_first",
+            "typing",
+            "backspace_back",
+            "selection_chip",
+            "sync_panes",
+            "search_gitignore",
+            "notify_devices",
+            "track_history",
+            "show_tips",
+        ],
+        SettingsPage::Plugins => &["plugin_sandbox", "plugin_memory_mb"],
+        SettingsPage::Shortcuts => &["keybindings"],
+        SettingsPage::Copy => &["copy"],
+        SettingsPage::General => &[
+            "toolbar",
+            "toolbar_order",
+            "toolbar_extra",
+            "status_bar",
+            "sidebar_sections",
+            "section_order",
+            "list_zebra",
+            "list_dividers",
+            "list_columns",
+            "browse_archives",
+            "gallery",
+            "thumb_cache_mb",
+            "slideshow_secs",
+            "scan_exclude",
+            "scan_one_filesystem",
+            "old_files_months",
+            "old_files_min_mb",
+            "cleanup_reminder_days",
+            "discover_servers",
+            "remote_timeout_secs",
+            "updates",
+        ],
+    }
+}
+
+/// "sidebar_text" → "Sidebar text".
+fn readable(key: &str) -> String {
+    let words = key.replace('_', " ");
+    let mut chars = words.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
 
 #[cfg(test)]
 mod tests {

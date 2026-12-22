@@ -1769,6 +1769,7 @@ dependencies = [
  "jiff",
  "log",
  "open",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

@@ -158,7 +158,7 @@ impl Default for ToolbarItems {
 
 /// Everything the toolbar can hold, in the default order: id and name. What comes after
 /// the path is drawn on its right.
-pub const TOOLBAR: [(&str, &str); 14] = [
+pub const TOOLBAR: [(&str, &str); 17] = [
     ("navigation", "Back / Forward / Up"),
     ("home", "Home"),
     ("refresh", "Refresh"),
@@ -173,6 +173,9 @@ pub const TOOLBAR: [(&str, &str); 14] = [
     ("new_folder", "New folder"),
     ("terminal", "Terminal"),
     ("previewer", "Previewer"),
+    ("separator", "Separator"),
+    ("separator_2", "Second separator"),
+    ("spacer", "Flexible space"),
 ];
 
 /// An arrangement of the window that can be called back.
@@ -332,6 +335,10 @@ pub struct Settings {
     pub density: String,
     /// "sharp" | "rounded" | "pill": corner roundness of controls and cards.
     pub corner_style: String,
+    /// The same for cards, panels and dialogs; empty = like `corner_style`.
+    pub card_corners: String,
+    /// Custom themes shown first.
+    pub favorite_themes: BTreeSet<String>,
     /// Draw no drop shadows (flat look, cheaper on low-end GPUs).
     pub flat_shadows: bool,
     /// Alternate row shading in the List view.
@@ -624,6 +631,8 @@ impl Default for Settings {
             accent: None,
             density: "default".into(),
             corner_style: "rounded".into(),
+            card_corners: String::new(),
+            favorite_themes: BTreeSet::new(),
             flat_shadows: false,
             list_zebra: false,
             list_dividers: false,
@@ -752,6 +761,31 @@ impl Settings {
     }
 
     /// Takes everything portable from `from` and keeps this computer's own state.
+    /// The names of the options that are not at their default, of those in `keys`.
+    pub fn changed<'a>(&self, keys: &[&'a str]) -> Vec<&'a str> {
+        let (Ok(mine), Ok(default)) = (toml::Table::try_from(self), toml::Table::try_from(Self::default())) else {
+            return Vec::new();
+        };
+        keys.iter()
+            .filter(|k| mine.get(**k) != default.get(**k))
+            .copied()
+            .collect()
+    }
+
+    /// These settings with some options back at their default.
+    pub fn with_defaults(&self, keys: &[&str]) -> Self {
+        let (Ok(mut mine), Ok(default)) = (toml::Table::try_from(self), toml::Table::try_from(Self::default())) else {
+            return self.clone();
+        };
+        for key in keys {
+            match default.get(*key) {
+                Some(value) => mine.insert((*key).to_owned(), value.clone()),
+                None => mine.remove(*key),
+            };
+        }
+        mine.try_into().unwrap_or_else(|_| self.clone())
+    }
+
     pub fn import(&mut self, from: Self) {
         let mine = self.clone();
         let mut collections = mine.collections;
@@ -1312,6 +1346,19 @@ mod tests {
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+
+    #[test]
+    fn options_go_back_to_their_default() {
+        let mut s = Settings::default();
+        s.density = "compact".into();
+        s.accent = Some("#ff0000".into());
+        s.show_hidden = !s.show_hidden;
+        let keys = ["density", "accent", "theme"];
+        assert_eq!(s.changed(&keys), ["density", "accent"]);
+        let back = s.with_defaults(&keys);
+        assert!(back.changed(&keys).is_empty());
+        assert_eq!(back.show_hidden, s.show_hidden, "the rest stays");
+    }
 
     #[test]
     fn toolbar_order_survives_unknown_and_missing_items() {

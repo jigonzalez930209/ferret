@@ -20,7 +20,7 @@ const PAGES: [(SettingsPage, &str, &str); 6] = [
 ];
 
 /// A theme card: a swatch strip of the theme's own colors, name and family.
-fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, active: bool) -> egui::Response {
+pub(crate) fn theme_card(ui: &mut egui::Ui, tokens: &Theme, name: &str, family: &str, active: bool) -> egui::Response {
     let t = theme::current(ui.ctx());
     let scale = crisol::style::get(ui.ctx()).text_scale().max(1.0);
     let (rect, response) = ui.allocate_exact_size(vec2(160.0 * scale, 92.0 * scale), Sense::click());
@@ -196,6 +196,9 @@ impl App {
                                     SettingsPage::Behavior => self.page_behavior(ui),
                                     SettingsPage::General => self.page_general(ui),
                                 }
+                                if self.settings.advanced_settings {
+                                    self.changed_section(ui, self.settings_page);
+                                }
                             });
                     });
                 });
@@ -332,7 +335,8 @@ impl App {
                 .size(crate::fonts::size(ui.ctx(), 11.5))
                 .color(t.text_muted),
         );
-        let customs = self.custom_themes.clone();
+        let mut customs = self.custom_themes.clone();
+        customs.sort_by_key(|t| !self.settings.favorite_themes.contains(&t.id));
         let mut action = None;
         let mut trash = None;
         ui.horizontal_wrapped(|ui| {
@@ -353,6 +357,15 @@ impl App {
                     .map(|d| d.join(format!("{}.toml", theme.id)))
                     .filter(|f| f.is_file());
                 card.context_menu(|ui| {
+                    let mut first = self.settings.favorite_themes.contains(&theme.id);
+                    if ui.checkbox(&mut first, "Show First").changed() {
+                        if first {
+                            self.settings.favorite_themes.insert(theme.id.clone());
+                        } else {
+                            self.settings.favorite_themes.remove(&theme.id);
+                        }
+                        self.save_settings();
+                    }
                     if ui.button("Duplicate and Edit").clicked() {
                         action = Some((theme.clone(), None));
                     }
@@ -420,6 +433,22 @@ impl App {
                 .unwrap_or(1);
             if select_found(ui, "Corners", &mut index, &labels) {
                 self.settings.corner_style = corners.get(index).map(|c| c.0.clone()).unwrap_or_default();
+                self.apply_appearance(&ctx);
+                self.save_settings();
+            }
+            let cards = [
+                (String::new(), "Cards: the same".to_owned()),
+                ("sharp".to_owned(), "Cards: sharp".to_owned()),
+                ("rounded".to_owned(), "Cards: rounded".to_owned()),
+                ("pill".to_owned(), "Cards: very round".to_owned()),
+            ];
+            let labels: Vec<(usize, String)> = cards.iter().enumerate().map(|(i, (_, l))| (i, l.clone())).collect();
+            let mut index = cards
+                .iter()
+                .position(|(k, _)| *k == self.settings.card_corners)
+                .unwrap_or(0);
+            if select_found(ui, "Card corners", &mut index, &labels) {
+                self.settings.card_corners = cards.get(index).map(|c| c.0.clone()).unwrap_or_default();
                 self.apply_appearance(&ctx);
                 self.save_settings();
             }
@@ -1235,6 +1264,16 @@ impl App {
                 ),
             ],
         );
+        if let Ok(exe) = crate::updater::current_exe_path()
+            && crate::updater::safety::backup_of(&exe).is_file()
+            && ui
+                .button("Go Back to the Previous Version")
+                .on_hover_text("Puts back the version this one replaced; it opens on the next start")
+                .clicked()
+        {
+            let result = crate::updater::safety::rollback(&exe);
+            self.toast_result(result.map(|()| "The previous version opens the next time you start Ferret.".into()));
+        }
         if Button::new("Check for Updates")
             .size(Size::Sm)
             .variant(ButtonVariant::Secondary)
