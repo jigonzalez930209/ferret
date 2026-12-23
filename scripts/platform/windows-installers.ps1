@@ -481,7 +481,7 @@ show_preview = true
 }
 
 # --- MSI -------------------------------------------------------------------------------------
-$code = RunInstaller 'msiexec' @('/i', "`"$Msi`"", '/qb', '/l*v', "`"$Out\msi-install.log`"")
+$code = RunInstaller 'msiexec' @('/i', "`"$Msi`"", '/qb', '/norestart', '/l*v', "`"$Out\msi-install.log`"")
 Record 'MSI: installs' ($code -eq 0) "exit=$code"
 if ($code -ne 0) { ShowMsiFailure "$Out\msi-install.log" }
 Inspect 'MSI'
@@ -493,9 +493,11 @@ if ($exe) {
 }
 WaitFerretGone 'MSI'
 if ($GlDir -and $exe) { Get-ChildItem $GlDir -Filter *.dll | ForEach-Object { Remove-Item (Join-Path (Split-Path $exe) $_.Name) -ErrorAction SilentlyContinue } }
-$code = RunInstaller 'msiexec' @('/x', "`"$Msi`"", '/qn', '/l*v', "`"$Out\msi-uninstall.log`"")
-Record 'MSI: uninstalls' ($code -eq 0) "exit=$code"
-if ($code -ne 0) { ShowMsiFailure "$Out\msi-uninstall.log" }
+# Without /norestart, a silent msiexec restarts the computer when a file is still in use, and
+# the machine of the test never answers again. 3010: done, the rest goes when it restarts.
+$code = RunInstaller 'msiexec' @('/x', "`"$Msi`"", '/qn', '/norestart', '/l*v', "`"$Out\msi-uninstall.log`"")
+Record 'MSI: uninstalls' ($code -in 0, 3010) "exit=$code"
+if ($code -notin 0, 3010) { ShowMsiFailure "$Out\msi-uninstall.log" }
 
 # --- NSIS setup.exe --------------------------------------------------------------------------
 $code = RunInstaller $Setup @('/S')
