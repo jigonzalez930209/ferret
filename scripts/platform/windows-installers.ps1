@@ -122,7 +122,9 @@ function RunInstaller([string] $File, [string[]] $Arguments, [int] $Seconds = 30
   $null = $p.Handle
   if ($p.WaitForExit($Seconds * 1000)) { return $p.ExitCode }
   Shot "stuck-$([System.IO.Path]::GetFileNameWithoutExtension($File))"
-  Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msiexec|setup|ferret|uninstall' } |
+  # WMI can be stuck too, and then it never answers.
+  Get-CimInstance Win32_Process -OperationTimeoutSec 20 -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match 'msiexec|setup|ferret|uninstall' } |
     ForEach-Object { Write-Host "  still running: $($_.ProcessId) $($_.CommandLine)" }
   & taskkill /T /F /PID $p.Id 2>$null | Out-Null
   return $null
