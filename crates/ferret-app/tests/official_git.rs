@@ -78,7 +78,7 @@ fn repository(root: &Path) -> PathBuf {
 }
 
 fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
-    for _ in 0..3000 {
+    for _ in 0..1000 {
         h.step();
         if done(h.state()) {
             h.run_steps(3);
@@ -122,7 +122,7 @@ fn run(h: &mut Harness<'_, App>, action: &str, dir: &Path, target: Option<(&str,
 
 /// The list is read in the background, and a busy computer takes its time.
 fn wait_for(h: &mut Harness<'_, App>, label: &str) {
-    for _ in 0..3000 {
+    for _ in 0..1000 {
         h.step();
         if h.query_all_by_label(label).next().is_some() {
             h.run_steps(3);
@@ -130,7 +130,11 @@ fn wait_for(h: &mut Harness<'_, App>, label: &str) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("{label} is not in the window");
+    let shown: Vec<_> = h
+        .query_all_by_label_contains("")
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    panic!("{label} is not in the window: {shown:?}");
 }
 
 /// The texts of the rows of a graph.
