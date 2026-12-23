@@ -23,6 +23,14 @@ use crate::tab::Location;
 const LIST_ROW: f32 = 28.0;
 const TILE: Vec2 = Vec2::new(112.0, 118.0);
 
+/// The place of a file. It is known by its path, and not by its position: what is open on
+/// it, as its menu, stays with it when others come or go.
+fn file_area(ui: &mut egui::Ui, size: Vec2, path: &Path) -> (Rect, egui::Response) {
+    let (_, rect) = ui.allocate_space(size);
+    let id = ui.scope_id().with(("file", path));
+    (rect, ui.interact(rect, id, Sense::click_and_drag()))
+}
+
 /// Height of a list row: 28 points, taller when the text is larger.
 fn list_row(ctx: &egui::Context) -> f32 {
     // The density scales the row, including the floor that keeps large text readable.
@@ -1196,8 +1204,7 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         let t = theme::current(ui.ctx());
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), list_row(ui.ctx())), Sense::click_and_drag());
+        let (rect, response) = file_area(ui, vec2(ui.available_width(), list_row(ui.ctx())), &entry.path);
         let selected = self.tab().selected.contains(&entry.path);
         let cut = self
             .clipboard
@@ -1902,7 +1909,7 @@ impl App {
 
     fn tile(&mut self, ui: &mut egui::Ui, row: usize, entry: &Entry, light: bool, commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
-        let (rect, response) = ui.allocate_exact_size(tile(ui.ctx()), Sense::click_and_drag());
+        let (rect, response) = file_area(ui, tile(ui.ctx()), &entry.path);
         let selected = self.tab().selected.contains(&entry.path);
         let radius = crisol::style::get(ui.ctx()).container();
         if selected {
@@ -2125,8 +2132,7 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         let t = theme::current(ui.ctx());
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(COLUMN_WIDTH - 8.0, list_row(ui.ctx())), Sense::click_and_drag());
+        let (rect, response) = file_area(ui, vec2(COLUMN_WIDTH - 8.0, list_row(ui.ctx())), &entry.path);
         let in_chain = self.tab().columns.iter().any(|(d, _)| d == &entry.path);
         let selected = self.tab().selected.contains(&entry.path) || in_chain;
         let radius = crisol::style::get(ui.ctx()).control();
