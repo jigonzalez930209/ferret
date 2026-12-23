@@ -30,6 +30,10 @@ All notable changes to Ferret are listed here. The format follows
 
 - A video no longer takes more height than the panel has.
 
+### Fixed
+
+- On Windows, the programs that a plugin runs find their own parts: Docker did not find Compose.
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

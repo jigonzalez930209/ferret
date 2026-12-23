@@ -23,7 +23,8 @@ if [ -n "${FERRET_OFFICIAL_PACKAGES:-}" ]; then
         id=$(basename "$package" | sed -E 's/-[0-9].*//')
         mkdir "$stage/$id"
         case "$package" in
-        *.zip) unzip -q "$package" -d "$stage/$id" ;;
+        # The machines of Windows have one or the other.
+        *.zip) unzip -q "$package" -d "$stage/$id" 2>/dev/null || 7z x -y "$package" -o"$stage/$id" >/dev/null ;;
         *) tar -xzf "$package" -C "$stage/$id" ;;
         esac
     done

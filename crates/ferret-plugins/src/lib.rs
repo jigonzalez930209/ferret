@@ -86,10 +86,16 @@ fn is_safe_env_var(key: &std::ffi::OsStr) -> bool {
     let Some(k) = key.to_str() else {
         return false;
     };
+    // Windows writes `SystemRoot` and `ProgramData`, and takes any case.
+    let k = if cfg!(windows) {
+        k.to_ascii_uppercase()
+    } else {
+        k.to_owned()
+    };
     k.starts_with("LC_")
         || k.starts_with("XDG_")
         || matches!(
-            k,
+            k.as_str(),
             "PATH"
                 | "HOME"
                 | "USER"
@@ -105,6 +111,12 @@ fn is_safe_env_var(key: &std::ffi::OsStr) -> bool {
                 | "COMSPEC"
                 | "LOCALAPPDATA"
                 | "APPDATA"
+                // Where programs keep their parts, as Docker does with Compose.
+                | "PROGRAMDATA"
+                | "PROGRAMFILES"
+                | "PROGRAMFILES(X86)"
+                | "PROGRAMW6432"
+                | "SYSTEMDRIVE"
                 | "PYTHONPATH"
                 | "PYTHONUTF8"
         )
@@ -1047,6 +1059,15 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn plugins_only_get_harmless_variables() {
+        let safe = |k: &str| is_safe_env_var(std::ffi::OsStr::new(k));
+        assert!(safe("PATH") && safe("LC_ALL") && safe("PROGRAMDATA"));
+        assert!(!safe("GITHUB_TOKEN") && !safe("AWS_SECRET_ACCESS_KEY") && !safe("LD_PRELOAD"));
+        // As Windows writes them.
+        assert_eq!(safe("ProgramFiles") && safe("SystemRoot"), cfg!(windows));
+    }
+
     #[test]
     fn help_in_the_language_asked() {
         let root = tempfile::tempdir().unwrap();
