@@ -1042,6 +1042,15 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn plugins_only_get_harmless_variables() {
+        let safe = |k: &str| is_safe_env_var(std::ffi::OsStr::new(k));
+        assert!(safe("PATH") && safe("LC_ALL") && safe("PROGRAMDATA"));
+        assert!(!safe("GITHUB_TOKEN") && !safe("AWS_SECRET_ACCESS_KEY") && !safe("LD_PRELOAD"));
+        // As Windows writes them.
+        assert_eq!(safe("ProgramFiles") && safe("SystemRoot"), cfg!(windows));
+    }
+
     #[cfg(unix)]
     fn write_plugin(root: &Path, id: &str, script: &str) -> PathBuf {
         let dir = root.join(id);
@@ -1059,15 +1068,6 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn plugins_only_get_harmless_variables() {
-        let safe = |k: &str| is_safe_env_var(std::ffi::OsStr::new(k));
-        assert!(safe("PATH") && safe("LC_ALL") && safe("PROGRAMDATA"));
-        assert!(!safe("GITHUB_TOKEN") && !safe("AWS_SECRET_ACCESS_KEY") && !safe("LD_PRELOAD"));
-        // As Windows writes them.
-        assert_eq!(safe("ProgramFiles") && safe("SystemRoot"), cfg!(windows));
-    }
-
     #[test]
     fn help_in_the_language_asked() {
         let root = tempfile::tempdir().unwrap();
