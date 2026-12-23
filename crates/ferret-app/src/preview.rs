@@ -1341,6 +1341,11 @@ pub(crate) fn show_plugin_blocks(
             PreviewBlock::Rule => {
                 ui.separator();
             }
+            PreviewBlock::Choices { items } => {
+                if let Some(graph) = &mut graph {
+                    graph.choices(ui, items, t);
+                }
+            }
             PreviewBlock::Graph { headers, rows } => {
                 if let Some(graph) = &mut graph {
                     graph.show(ui, headers, rows, t);
@@ -1381,6 +1386,7 @@ fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, String)> {
             PreviewBlock::Slide { title, lines, .. } => {
                 title.iter().chain(lines).for_each(|l| push(l.clone()));
             }
+            PreviewBlock::Choices { items } => items.iter().for_each(|i| push(format!("{}\t{}", i.title, i.detail))),
             PreviewBlock::Rule => push("---".into()),
             PreviewBlock::Graph { rows, .. } => rows.iter().for_each(|r| {
                 let names = r.badges.iter().map(|b| b.text.as_str());

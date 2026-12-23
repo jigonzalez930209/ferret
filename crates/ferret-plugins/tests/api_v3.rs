@@ -6,12 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ferret_plugins::{BadgeKind, MarkKind, Permission, Plugin, PreviewBlock, Side, repository_of, sandbox};
+use ferret_plugins::{
+    BadgeKind, MarkKind, Permission, Plugin, PluginError, PreviewBlock, Side, repository_of, sandbox,
+};
 
 const T: Duration = Duration::from_secs(20);
 
 const SCRIPT: &str = r#"
-import json, os, sys
+import json, os, sys, time
 req = json.loads(sys.stdin.readline())
 p = req["params"]
 out = {}
@@ -25,6 +27,17 @@ elif p["action"] in ("write", "save", "here"):
         out["message"] = "wrote"
     except OSError as e:
         out["message"] = "denied"
+elif p["action"] == "work":
+    for i in range(6):
+        print(json.dumps({"method": "progress", "params": {"done": i / 4, "text": "part %d" % i}}), flush=True)
+        time.sleep(0.2)
+    sys.stderr.write("x" * 300000)
+    out["message"] = os.environ.get("FERRET_PLUGIN_DATA", "none")
+    with open(os.path.join(out["message"], "kept"), "w") as f:
+        f.write("1")
+elif p["action"] == "propose":
+    out["changes"] = [{"from": a, "to": b} for a, b in json.loads(p["input"])]
+    out["blocks"] = [{"type": "choices", "items": [{"id": "1", "title": "One\u0007", "action": "see"}]}]
 elif p["action"] == "see":
     out["message"] = str(os.path.exists(p["paths"][0]))
 else:
@@ -63,6 +76,15 @@ selected = 2
 [[actions]]
 id = "save"
 title = "Save"
+when = "any"
+
+[[actions]]
+id = "work"
+title = "Work"
+
+[[actions]]
+id = "propose"
+title = "Propose"
 when = "any"
 
 [[actions]]
@@ -157,6 +179,97 @@ fn what_is_made_with_a_chosen_folder_goes_next_to_it() {
     // The folder that is open was not chosen: nothing goes out of it.
     assert_eq!(write("here", &folder), "wrote");
     assert_eq!(write("here", folder.parent().unwrap()), "denied");
+}
+
+#[test]
+fn it_tells_how_far_it_is_and_can_be_stopped() {
+    let tmp = work();
+    let mut p = plugin(tmp.path());
+    p.policy.sandbox = sandbox::available();
+    let data = tmp.path().join("data/p");
+    p.data = Some(data.clone());
+    let paths = [tmp.path().to_path_buf()];
+    // It works for longer than it may be silent.
+    let silence = Duration::from_millis(900);
+    let mut told = Vec::new();
+    let r = p
+        .run_action_watched("work", &paths, None, None, silence, &mut |progress| {
+            told.extend(progress);
+            true
+        })
+        .unwrap();
+    assert_eq!(r.message.as_deref(), Some(&*data.to_string_lossy()));
+    assert!(data.join("kept").is_file());
+    let done: Vec<_> = told.iter().map(|t| t.done.unwrap()).collect();
+    assert_eq!(done, [0.0, 0.25, 0.5, 0.75, 1.0, 1.0]);
+    assert_eq!(told[1].text, "part 1");
+
+    let stopped = p.run_action_watched("work", &paths, None, None, T, &mut |progress| progress.is_none());
+    assert!(matches!(stopped, Err(PluginError::Cancelled)), "{stopped:?}");
+}
+
+#[test]
+fn it_only_proposes_changes_about_what_it_was_asked() {
+    let tmp = work();
+    let p = plugin(tmp.path());
+    let folder = tmp.path().join("folder");
+    fs::create_dir_all(folder.join("sub")).unwrap();
+    for f in ["a.txt", "b.txt", "sub/c.txt"] {
+        fs::write(folder.join(f), "").unwrap();
+    }
+    fs::write(tmp.path().join("outside.txt"), "").unwrap();
+    std::os::unix::fs::symlink(tmp.path(), folder.join("link")).unwrap();
+    let ask = |paths: &[PathBuf], pairs: &[(&str, &str)]| {
+        let full: Vec<_> = pairs
+            .iter()
+            .map(|(a, b)| (tmp.path().join(a), tmp.path().join(b)))
+            .collect();
+        let input = serde_json::to_string(&full).unwrap();
+        let r = p.run_action_with("propose", paths, None, Some(&input), T).unwrap();
+        let PreviewBlock::Choices { items } = &r.blocks[0] else {
+            panic!("no choices");
+        };
+        assert_eq!(items[0].title, "One");
+        r.changes.len()
+    };
+    let whole = [folder.clone()];
+    assert_eq!(
+        ask(
+            &whole,
+            &[
+                ("folder/a.txt", "folder/Notes/a.txt"),
+                ("folder/sub/c.txt", "folder/c.txt")
+            ]
+        ),
+        2
+    );
+    for bad in [
+        ("folder/a.txt", "a.txt"),
+        ("folder/a.txt", "folder/../a.txt"),
+        ("folder/a.txt", "folder/link/a.txt"),
+        ("folder/a.txt", "folder/a.txt"),
+        ("folder/a.txt", "folder/a?.txt"),
+        ("folder/none", "folder/some"),
+        ("folder/sub", "folder/sub/sub"),
+        ("outside.txt", "folder/outside.txt"),
+    ] {
+        assert_eq!(ask(&whole, &[bad]), 0, "{bad:?}");
+    }
+    // Two to the same place: only the first.
+    assert_eq!(
+        ask(&whole, &[("folder/a.txt", "folder/x"), ("folder/b.txt", "folder/x")]),
+        1
+    );
+    // A chosen file only changes its name.
+    let one = [folder.join("a.txt")];
+    assert_eq!(ask(&one, &[("folder/a.txt", "folder/letter.txt")]), 1);
+    assert_eq!(
+        ask(
+            &one,
+            &[("folder/a.txt", "folder/sub/letter.txt"), ("folder/b.txt", "folder/z")]
+        ),
+        0
+    );
 }
 
 #[test]

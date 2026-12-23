@@ -78,7 +78,7 @@ fn manifests_agree() {
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
         versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
     }
-    assert_eq!(versions.len(), 29);
+    assert_eq!(versions.len(), 32);
     versions.dedup();
     assert_eq!(versions.len(), 1, "{versions:?}");
 }

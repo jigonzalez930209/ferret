@@ -215,6 +215,12 @@ fn from_the_menu_to_the_new_file() {
     h.key_press(egui::Key::Escape);
     h.run_steps(5);
 
+    // A model of the computer, or how to get one. In a hurry: a real one takes its time.
+    choose(&mut h, &["two.txt"], "Summarize");
+    wait(&mut h, "the assistant", |a| !a.plugin_windows.is_empty());
+    shot(&mut h, "assistant");
+    close(&mut h);
+
     // The sound of a video.
     if std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
         return;
@@ -227,4 +233,17 @@ fn from_the_menu_to_the_new_file() {
     h.get_by_label("Save the Sound (MP3)").click();
     let sound = root.join("film.mp3");
     wait(&mut h, "the sound", |_| sound.is_file());
+    h.run_steps(30);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(5);
+
+    // The first time, with which model it listens. None is downloaded here.
+    h.state_mut().handle(&ctx, Command::Refresh);
+    h.run_steps(60);
+    choose(&mut h, &["film.mp4"], "Make Subtitles");
+    wait(&mut h, "the models", |a| !a.plugin_windows.is_empty());
+    h.get_by_label("Balanced");
+    assert_eq!(h.query_all_by_label("Use It").count(), 4);
+    shot(&mut h, "transcribe");
+    close(&mut h);
 }

@@ -2,7 +2,7 @@
 //!
 //! On Linux with bubblewrap (`bwrap`), a sandboxed plugin sees the whole file system
 //! read-only, a private `/tmp` (except the shared `ferret-plugin-frames` folder its
-//! previews are written to), its own folder writable, and no network. Granted
+//! previews are written to), its own folder and that of its data writable, and no network. Granted
 //! permissions open it up: `write` makes the folders it is run on writable, `network`
 //! keeps the network. `prlimit` caps its memory, file sizes and open files. Where
 //! neither tool exists the plugin runs as before, without confinement.
@@ -65,7 +65,7 @@ pub fn frames_dir() -> PathBuf {
 impl Policy {
     /// The program and arguments to put before the plugin's command (empty = none).
     /// It is asked about `read`, and may change the folders `write` if it is allowed to.
-    pub fn wrapper(&self, plugin_dir: &Path, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
+    pub fn wrapper(&self, plugin_dir: &Path, data: Option<&Path>, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
         if !self.sandbox {
             return Vec::new();
         }
@@ -73,7 +73,7 @@ impl Policy {
         if available()
             && let Some(bwrap) = which("bwrap")
         {
-            out.extend(self.bwrap_args(&bwrap, plugin_dir, read, write));
+            out.extend(self.bwrap_args(&bwrap, plugin_dir, data, read, write));
         }
         if self.memory_mb > 0
             && let Some(prlimit) = which("prlimit")
@@ -87,7 +87,14 @@ impl Policy {
         out
     }
 
-    fn bwrap_args(&self, bwrap: &Path, plugin_dir: &Path, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
+    fn bwrap_args(
+        &self,
+        bwrap: &Path,
+        plugin_dir: &Path,
+        data: Option<&Path>,
+        read: &[PathBuf],
+        write: &[PathBuf],
+    ) -> Vec<String> {
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let mut a: Vec<String> = vec![
             s(bwrap),
@@ -117,7 +124,9 @@ impl Policy {
         if std::fs::create_dir_all(&frames).is_ok() {
             a.extend(["--bind".into(), s(&frames), s(&frames)]);
         }
-        a.extend(["--bind".into(), s(plugin_dir), s(plugin_dir)]);
+        for own in [Some(plugin_dir), data].into_iter().flatten() {
+            a.extend(["--bind".into(), s(own), s(own)]);
+        }
         if !self.granted.contains(&Permission::Network) {
             a.push("--unshare-net".into());
         } else if self.granted.contains(&Permission::Exec)

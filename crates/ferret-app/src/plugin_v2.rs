@@ -86,6 +86,10 @@ impl App {
                         .collect()
                 })
                 .unwrap_or_default();
+            let keeps = p.manifest.requires.iter().any(|c| c == "data");
+            p.data = keeps
+                .then(|| crate::plugins::plugin_data_dir(&p.manifest.id, self.config_dir.as_deref()))
+                .flatten();
             p.policy = sandbox::Policy {
                 sandbox: confine,
                 granted,

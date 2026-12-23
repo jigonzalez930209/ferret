@@ -26,6 +26,7 @@ impl App {
         self.ui_connect(&ctx);
         commands.extend(self.ui_plugin_consent(&ctx));
         self.ui_batch(&ctx);
+        self.ui_plugin_working(&ctx);
         commands.extend(self.ui_automation(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
         self.ui_prompt(&ctx);

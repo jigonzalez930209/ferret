@@ -433,16 +433,19 @@ Done in the plugins 0.6, besides the four tools above:
 - [x] **Documents as they are**: the pages of Word, OpenDocument and RTF, and the slides of PowerPoint, drawn with the engines of WordCraft and DeckCraft; sheets with their formats, with that of GridCraft.
 - [x] **Tried on every system**: before a release, each plugin is installed on clean machines with Ubuntu 22.04, 24.04 and 26.04 and Windows Server 2022 and 2025, and all its formats and actions are tried.
 
-For later, not in the next versions:
+Done in the plugins 0.7, with Ferret 0.28:
 
-- [ ] **Local AI assistant**: summarize, suggest names and put in order, with a model on this computer (Ollama and the like). Nothing is sent out, and it only proposes: each change waits for a yes and can be undone.
-- [ ] **Send to a nearby device**: to a phone or another computer on the same network, compatible with LocalSend.
-- [ ] **Subtitles and transcription** of a video or a recording, on this computer. It needs a model of hundreds of megabytes, which would be downloaded apart.
+- [x] **Local AI assistant**: summarize, ask, suggest names and folders, with a model on this computer (Ollama, LM Studio, llama.cpp). Nothing is sent out, and it only proposes: each change waits for a yes and can be undone.
+- [x] **Send to a nearby device**: to a phone or another computer on the same network, compatible with LocalSend.
+- [x] **Subtitles and transcription** of a video or a recording, on this computer, and translated to English. Its model is downloaded apart, once.
 
 Discarded: saved emails (`.eml`, `.msg`).
 
 Ideas for the ones that exist:
 
+- [ ] **Send to a Nearby Device**: receive files too, and send a text.
+- [ ] **Subtitles and Transcription**: say who speaks; put the subtitles in the video.
+- [ ] **Local AI Assistant**: names for pictures, with a model that sees.
 - [ ] **Text in Images**: a PDF whose scanned text can be searched and copied; other alphabets.
 - [ ] **PDF**: put pages in order by dragging them; fill in forms.
 - [ ] **3D Models**: turn them with the mouse; STEP files.

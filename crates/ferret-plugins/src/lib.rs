@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +46,10 @@ pub const CAPABILITIES: &[&str] = &[
     "beside",
     "selected",
     "next-to-folders",
+    "progress",
+    "choices",
+    "changes",
+    "data",
 ];
 /// A whole second manifest, for Ferrets that speak API 3. An older one reads
 /// `plugin.toml` and refuses keys it does not know, so a plugin that wants to work on
@@ -53,6 +57,8 @@ pub const CAPABILITIES: &[&str] = &[
 const NEWER_MANIFEST: &str = "plugin.api3.toml";
 /// The longest an action may ask to run.
 const MAX_ACTION_SECS: u64 = 600;
+/// The longest it may run while it tells how far it is: a long recording, a big download.
+const MAX_WORKING: Duration = Duration::from_secs(12 * 3600);
 /// Longest response line accepted.
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 /// Maximum `plugin.toml` manifest size.
@@ -66,6 +72,8 @@ const MAX_GRAPH_ROWS: usize = 5000;
 const MAX_LANES: u16 = 200;
 const MAX_COLUMNS: usize = 6;
 const MAX_MARKS: usize = 20_000;
+const MAX_CHOICES: usize = 200;
+const MAX_CHANGES: usize = 1000;
 const MAX_FRAME_BYTES: u64 = 20 * 1024 * 1024;
 
 fn no_window(cmd: &mut Command) -> &mut Command {
@@ -400,6 +408,8 @@ pub enum PluginError {
     Protocol(String),
     #[error("plugin error: {0}")]
     Remote(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -410,6 +420,39 @@ pub struct Plugin {
     pub policy: sandbox::Policy,
     /// Language of the interface, sent in every request (`en`, `es`).
     pub language: String,
+    /// Its own folder for what it keeps (a model it has downloaded): its updates do not
+    /// touch it. Set by the app.
+    pub data: Option<PathBuf>,
+}
+
+/// How far a plugin is with what it was asked.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    /// From 0 to 1, when it is known.
+    pub done: Option<f32>,
+    pub text: String,
+}
+
+/// What comes out of a plugin: how far it is, any number of times, and then the answer.
+enum Line {
+    Progress(Progress),
+    Answer(String),
+}
+
+fn progress_of(line: &str) -> Option<Progress> {
+    #[derive(Deserialize)]
+    struct Told {
+        method: String,
+        params: Progress,
+    }
+    let told: Told = serde_json::from_str(line)
+        .ok()
+        .filter(|t: &Told| t.method == "progress")?;
+    Some(Progress {
+        done: told.params.done.filter(|d| d.is_finite()).map(|d| d.clamp(0.0, 1.0)),
+        text: sanitize_text(told.params.text, 512),
+    })
 }
 
 impl Plugin {
@@ -463,6 +506,7 @@ impl Plugin {
             dir: dir.to_path_buf(),
             policy: sandbox::Policy::default(),
             language: "en".into(),
+            data: None,
         })
     }
 
@@ -530,10 +574,24 @@ impl Plugin {
     pub fn call_on(
         &self,
         method: &str,
+        params: serde_json::Value,
+        read: &[PathBuf],
+        write: &[PathBuf],
+        timeout: Duration,
+    ) -> Result<Response, PluginError> {
+        self.call_watched(method, params, read, write, timeout, &mut |_| true)
+    }
+
+    /// Like [`Plugin::call_on`]. `watch` hears how far it is, or nothing now and then, and
+    /// stops it by answering `false`. While it tells how far it is, `timeout` starts again.
+    pub fn call_watched(
+        &self,
+        method: &str,
         mut params: serde_json::Value,
         read: &[PathBuf],
         write: &[PathBuf],
         timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
     ) -> Result<Response, PluginError> {
         let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
         // Capability negotiation: every request says what this Ferret offers.
@@ -547,7 +605,14 @@ impl Plugin {
                 }),
             );
         }
-        let wrapper = self.policy.wrapper(&self.dir, read, write);
+        let data = self.data.as_deref().filter(|d| match std::fs::create_dir_all(d) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("no folder for the data of {}: {e}", self.manifest.id);
+                false
+            }
+        });
+        let wrapper = self.policy.wrapper(&self.dir, data, read, write);
         // The keys of the SSH agent, for a plugin that may run programs and go online.
         let agent = [Permission::Network, Permission::Exec]
             .iter()
@@ -569,6 +634,7 @@ impl Plugin {
                 .env_clear()
                 .envs(safe_env.iter().map(|(k, v)| (k, v)))
                 .env("FERRET_PLUGIN_API", API_VERSION.to_string())
+                .envs(data.map(|d| ("FERRET_PLUGIN_DATA", d)))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
@@ -602,30 +668,57 @@ impl Plugin {
             let _ = writeln!(stdin, "{request}");
         }
         let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let (tx, rx) = crossbeam_channel::bounded(1);
+        // Read to the end: a program that writes a lot of it would stop, waiting.
+        let (err_tx, err_rx) = crossbeam_channel::bounded(1);
+        if let Some(mut stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                let mut first = Vec::new();
+                let _ = (&mut stderr).take(4096).read_to_end(&mut first);
+                let _ = err_tx.send(String::from_utf8_lossy(&first).into_owned());
+                let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+            });
+        }
+        let (tx, rx) = crossbeam_channel::bounded(16);
         std::thread::spawn(move || {
-            let mut line = String::new();
-            if let Some(out) = stdout {
-                let _ = BufReader::new(out.take(MAX_RESPONSE as u64)).read_line(&mut line);
+            let Some(out) = stdout else { return };
+            let mut out = BufReader::new(out);
+            loop {
+                let mut line = String::new();
+                let _ = (&mut out).take(MAX_RESPONSE as u64).read_line(&mut line);
+                let told = match progress_of(&line) {
+                    Some(progress) => Line::Progress(progress),
+                    None => Line::Answer(line),
+                };
+                let last = matches!(told, Line::Answer(_));
+                if tx.send(told).is_err() || last {
+                    return;
+                }
             }
-            let _ = tx.send(line);
         });
-        let line = match rx.recv_timeout(timeout) {
-            Ok(line) => line,
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(PluginError::Timeout(timeout));
+        let started = Instant::now();
+        let mut heard = started;
+        let line = loop {
+            let result = match rx.recv_timeout(Duration::from_millis(100).min(timeout)) {
+                Ok(Line::Answer(line)) => break Ok(line),
+                Ok(Line::Progress(progress)) => {
+                    heard = Instant::now();
+                    watch(Some(progress))
+                }
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break Ok(String::new()),
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => watch(None),
+            };
+            if !result {
+                break Err(PluginError::Cancelled);
+            }
+            if heard.elapsed() >= timeout || started.elapsed() >= MAX_WORKING {
+                break Err(PluginError::Timeout(timeout));
             }
         };
         let _ = child.kill();
         let _ = child.wait();
+        let line = line?;
         if line.trim().is_empty() {
-            let mut err = String::new();
-            if let Some(mut e) = stderr {
-                let _ = (&mut e).take(4096).read_to_string(&mut err);
-            }
+            let err = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
             return Err(if err.trim().is_empty() {
                 PluginError::NoResponse
             } else {
@@ -674,6 +767,19 @@ impl Plugin {
         input: Option<&str>,
         timeout: Duration,
     ) -> Result<Response, PluginError> {
+        self.run_action_watched(action, paths, target, input, timeout, &mut |_| true)
+    }
+
+    /// The same, hearing how far it is: see [`Plugin::call_watched`].
+    pub fn run_action_watched(
+        &self,
+        action: &str,
+        paths: &[PathBuf],
+        target: Option<&str>,
+        input: Option<&str>,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Response, PluginError> {
         let mut params = serde_json::json!({"action": action, "paths": paths});
         if let Some(obj) = params.as_object_mut() {
             for (key, value) in [("target", target), ("input", input)] {
@@ -698,7 +804,9 @@ impl Plugin {
             let roots: BTreeSet<&Path> = paths.iter().filter_map(|p| repository_of(p)).collect();
             folders.extend(roots.into_iter().flat_map(repository_folders));
         }
-        self.call_on("action/run", params, &folders, &folders, timeout)
+        let mut response = self.call_watched("action/run", params, &folders, &folders, timeout, watch)?;
+        response.changes = allowed_changes(response.changes, paths);
+        Ok(response)
     }
 
     /// `graph/detail`: what unfolds under a row of a graph.
@@ -814,9 +922,63 @@ fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
                 rows.truncate(MAX_GRAPH_ROWS);
                 rows.iter_mut().for_each(sanitize_row);
             }
+            PreviewBlock::Choices { items } => {
+                items.truncate(MAX_CHOICES);
+                for item in items {
+                    for text in [&mut item.id, &mut item.title, &mut item.detail] {
+                        *text = sanitize_text(std::mem::take(text), 1024);
+                    }
+                }
+            }
             PreviewBlock::Rule => {}
         }
     }
+}
+
+/// The changes that a plugin may propose about `paths`: what is inside a chosen folder goes
+/// to another place inside of it, and a chosen file gets another name in its folder.
+fn allowed_changes(changes: Vec<Change>, paths: &[PathBuf]) -> Vec<Change> {
+    let direct = |p: &Path| p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    // What there is may have any name, and what is new, one that every system takes.
+    let plain = |c: &Change| {
+        let kept = |name: &std::ffi::OsStr| c.from.iter().any(|n| n == name);
+        let mut names = c.to.components().filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        });
+        names.all(|name| kept(name) || name.to_str().is_some_and(is_plain_name))
+    };
+    // Through a link it would be somewhere else.
+    let really_in = |path: &Path, folder: &Path| {
+        let existing = path.ancestors().skip(1).find(|p| p.exists());
+        let real = existing.and_then(|p| p.canonicalize().ok());
+        real.zip(folder.canonicalize().ok())
+            .is_some_and(|(p, folder)| p.starts_with(folder))
+    };
+    let mut taken = BTreeSet::new();
+    let mut moved = BTreeSet::new();
+    changes
+        .into_iter()
+        .filter(|c| c.from != c.to && direct(&c.from) && direct(&c.to) && plain(c) && c.from.symlink_metadata().is_ok())
+        .filter(|c| {
+            paths.iter().any(|p| {
+                let inside = |x: &Path| x.starts_with(p) && x != p && really_in(x, p);
+                (p.is_dir() && inside(&c.from) && inside(&c.to)) || (c.from == *p && c.to.parent() == p.parent())
+            })
+        })
+        .filter(|c| !c.to.starts_with(&c.from) && moved.insert(c.from.clone()) && taken.insert(c.to.clone()))
+        .take(MAX_CHANGES)
+        .collect()
+}
+
+/// A name that every system takes.
+fn is_plain_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= 255
+        && !name.ends_with(['.', ' '])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
 }
 
 fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
@@ -913,6 +1075,28 @@ pub enum PreviewBlock {
         headers: Vec<String>,
         rows: Vec<GraphRow>,
     },
+    /// Things to choose from, each with its button (capability `choices`).
+    Choices {
+        items: Vec<Choice>,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// Sent back as `target`.
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    /// The action to run, whose icon and title are those of the button.
+    pub action: String,
+}
+
+/// A new place or name for a file, which Ferret does when the user accepts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub from: PathBuf,
+    pub to: PathBuf,
 }
 
 /// A row of a graph. The lines are drawn in two halves: from the top of the row to its
@@ -990,6 +1174,8 @@ pub struct Response {
     pub marks: BTreeMap<String, Mark>,
     /// Ids of the actions to offer as buttons above the result (API 3).
     pub actions: Vec<String>,
+    /// Files to rename or move, once the user agrees (capability `changes`).
+    pub changes: Vec<Change>,
 }
 
 /// A short text next to the name of a file.

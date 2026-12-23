@@ -165,6 +165,8 @@ pub struct App {
     pub plugins: Vec<Plugin>,
     pub plugin_errors: Vec<String>,
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
+    /// Those of the user, while they run.
+    pub plugin_working: Vec<crate::plugin_v3::Working>,
     /// What plugins answered, the last one in front.
     pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
     /// A plugin action waiting for the user to answer its permission request.
@@ -406,6 +408,7 @@ impl App {
             plugins,
             plugin_errors,
             plugin_jobs: Vec::new(),
+            plugin_working: Vec::new(),
             plugin_windows: Vec::new(),
             plugin_consent: None,
             plugin_ask: None,
