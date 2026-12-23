@@ -6,6 +6,23 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-23
+
+### Added
+
+- **For plugins:**
+  - One that takes long says how far it is, and has a Cancel button. As long as it keeps saying so,
+    it can work for hours: a long recording, a big download.
+  - Its answer can have a list to choose from, such as the devices nearby, each one with its button.
+  - It can propose to rename or move files. Ferret shows the list, does only what is left marked
+    after a yes, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it back.
+  - It has a folder for its data that updates do not touch, and which goes with it when it is
+    uninstalled.
+
+### Fixed
+
+- A plugin that wrote a lot of warnings could stop forever, until its time ran out.
+
 ## [0.27.1] - 2026-12-23
 
 ### Fixed

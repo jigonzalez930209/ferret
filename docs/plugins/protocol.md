@@ -35,6 +35,18 @@ Ferret 0.24. The Git plugin uses all of it.
 - **Saving next to a folder** (Ferret 0.27, capability `next-to-folders`). With
   `when = "dir"` or `"any"`, what is made with a chosen folder can be saved next to it, as
   with a file. Until now it could only be saved inside.
+- **Progress and Cancel** (Ferret 0.28, capability `progress`). Before its answer, an action
+  can write any number of lines that say [how far it is](#progress-api-3). Ferret shows them
+  with a Cancel button, and `timeout_secs` starts again with each one: an action can work for
+  up to 12 hours, as long as it does not go silent.
+- **Choosing from a list** (Ferret 0.28, capability `choices`): a block with things to pick,
+  each with the button of an action.
+- **Proposing changes** (Ferret 0.28, capability `changes`). The answer has files to rename or
+  move. Ferret shows them, does those that the user accepts, and can undo them. The plugin needs
+  no `write` permission for it.
+- **A folder for its data** (Ferret 0.28, capability `data`). With `data` in its `requires`,
+  the environment variable `FERRET_PLUGIN_DATA` has the path of a folder that updates do not
+  touch, and which is deleted when the plugin is uninstalled. It can always write in it.
 - **The pages of a document**: several `frames` without `delay_ms` are shown one under
   another. A form feed (`\u000c`) in `text` begins the next page: a search goes to the page
   of the word.
@@ -108,7 +120,7 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 | `repository` | `inside` \| `outside` | none | Offered only inside, or outside, a Git repository (API 3) |
 | `badges` | array of badge kinds | `[]` | For `when = "badge"`: only for these (API 3) |
 | `reads` | bool | `false` | It only shows something: its window can be brought up to date (API 3) |
-| `timeout_secs` | integer | `30` | Time limit, up to 600 (API 3) |
+| `timeout_secs` | integer | `30` | Time limit, up to 600 (API 3). It starts again with each line of progress |
 | `titles`, `inputs`, `confirms` | table | none | The texts by language: `{ es = "…" }` (API 3) |
 
 ### `[[previewers]]`
@@ -122,7 +134,8 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
 Every call is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) request
 written as a single line to the program's stdin. Stdin is then closed. The program
-writes a single response line to stdout and exits.
+writes a single response line to stdout and exits. It can say
+[how far it is](#progress-api-3) before that.
 
 ### `action/run`
 
@@ -176,10 +189,37 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `message` | string, optional | Short text shown as a notification |
 | `text` | string, optional | Monospace text: the preview, or the content of the result window for actions |
 | `refresh` | bool, default `false` | Reload the current folder after the action |
-| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule` and `graph`. An `item` can carry `depth` (0 = top) for nested lists |
+| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph` and `choices`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
 | `actions` | array of strings, optional | Ids of the actions to show as buttons above the answer (API 3) |
+| `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |
+
+Of the `changes`, Ferret ignores those that are not about what the action was run on: what is
+inside a chosen folder can go to another place inside it, and a chosen file can get another
+name in its folder. Nothing is ever overwritten, and either all are done or none.
+
+### Progress (API 3)
+
+One line each time, before the answer. Ferret 0.28 or later:
+
+```json
+{"method":"progress","params":{"done":0.42,"text":"holiday.mp4 · 3 of 7"}}
+```
+
+`done` goes from 0 to 1; leave it out when it is not known. Send them only when
+`params.ferret.capabilities` has `progress`: an older Ferret takes the first line as the
+answer. When the user cancels, the program is killed.
+
+### The `choices` block (API 3)
+
+```json
+{"type":"choices","items":[
+ {"id":"a1","title":"Phone of Ana","detail":"192.168.1.20","action":"send"}]}
+```
+
+Each one has a button with the title of its `action`, which is one with `when = "result"`. The
+action is run on the same files, with the `id` in `target`.
 
 ### The `graph` block (API 3)
 

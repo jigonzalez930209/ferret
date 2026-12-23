@@ -3,15 +3,17 @@
 //! marks next to the files of a repository.
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crisol::components::ToastId;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText};
 use crisol::{Theme, theme};
 use ferret_core::i18n::tr;
 use ferret_core::trf;
-use ferret_core::worker::{self, Job};
-use ferret_plugins::{Mark, MarkKind, Plugin, PreviewBlock, Response, When};
+use ferret_core::worker::{self, Cancel, Job};
+use ferret_plugins::{Change, Mark, MarkKind, Plugin, PluginError, PreviewBlock, Progress, Response, When};
 
 use crate::app::App;
 use crate::button::Button;
@@ -51,6 +53,25 @@ pub struct PluginWindow {
     /// The call it comes from, made again when something changes.
     pub call: Pending,
     pub graph: GraphState,
+    /// What it proposes to rename or move, and whether the user wants it.
+    pub changes: Vec<(Change, bool)>,
+}
+
+/// An action that is running, for the panel with its progress.
+pub struct Working {
+    title: String,
+    /// What it has told so far.
+    told: Arc<Mutex<Option<Progress>>>,
+    cancel: Cancel,
+    since: Instant,
+    /// The notice that it runs.
+    toast: Option<ToastId>,
+}
+
+impl Working {
+    pub(crate) fn is_of(&self, job: &Job<PluginDone>) -> bool {
+        self.cancel.is_same(&job.cancel)
+    }
 }
 
 struct FolderMarks {
@@ -129,6 +150,14 @@ pub(crate) fn menu_icon(name: Option<&str>) -> &'static str {
         "rotate-ccw",
         "rotate-cw",
         "scan-text",
+        "captions",
+        "folder-tree",
+        "languages",
+        "message-circle-question",
+        "pencil",
+        "send",
+        "smartphone",
+        "sparkles",
         "scissors",
         "scroll-text",
         "shrink",
@@ -160,6 +189,37 @@ fn graph_menu(plugin: &Plugin) -> Vec<GraphAction> {
             button: !matches!(a.when, When::Row | When::Badge),
         })
         .collect()
+}
+
+/// The user sees all of them marked.
+fn wanted(changes: Vec<Change>) -> Vec<(Change, bool)> {
+    changes.into_iter().map(|c| (c, true)).collect()
+}
+
+/// What a plugin proposes: each file, with its new name or folder, to accept or not.
+fn ui_changes(ui: &mut egui::Ui, changes: &mut [(Change, bool)], t: &Theme) {
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    // The folder that all have in common is not said.
+    let folder = |p: &Path| p.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut root = changes.first().map(|(c, _)| folder(&c.from)).unwrap_or_default();
+    for path in changes.iter().flat_map(|(c, _)| [&c.from, &c.to]) {
+        while !path.starts_with(&root) && root.pop() {}
+    }
+    for (change, wanted) in changes {
+        let to = change.to.strip_prefix(&root).unwrap_or(&change.to);
+        let from = name(&change.from);
+        ui.horizontal(|ui| {
+            ui.checkbox(
+                wanted,
+                RichText::new(&from).color(if *wanted { t.text } else { t.text_muted }),
+            );
+            ui.label(RichText::new("→").color(t.text_muted));
+            let color = if *wanted { t.accent } else { t.text_muted };
+            let shown = to.display().to_string();
+            ui.add(egui::Label::new(RichText::new(&shown).color(color)).truncate())
+                .on_hover_text(shown);
+        });
+    }
 }
 
 impl App {
@@ -195,8 +255,11 @@ impl App {
             self.start_batch(p, pending.action, pending.paths);
             return;
         }
-        self.toasts.loading(trf!("{name} running…", name = p.manifest.name));
+        let toast = self.toasts.loading(trf!("{name} running…", name = p.manifest.name));
         self.call_plugin(p, pending, false);
+        if let Some(working) = self.plugin_working.last_mut() {
+            working.toast = Some(toast);
+        }
     }
 
     fn call_plugin(&mut self, plugin: Plugin, call: Pending, quiet: bool) {
@@ -207,20 +270,125 @@ impl App {
             .find(|a| a.id == call.action)
             .map_or(Duration::from_secs(30), ferret_plugins::Action::timeout);
         let turn = self.plugin_turn;
-        self.plugin_jobs
-            .push(worker::spawn("plugin", self.waker.clone(), move |out, _| {
-                let target = call.target.as_ref().map(|(id, _)| id.as_str());
-                let result = plugin
-                    .run_action_with(&call.action, &call.paths, target, call.input.as_deref(), timeout)
-                    .map_err(|e| e.to_string());
-                out.send(PluginDone {
-                    plugin: plugin.manifest.id.clone(),
-                    call,
-                    quiet,
-                    turn,
-                    result,
-                });
-            }));
+        let told = Arc::new(Mutex::new(None));
+        let title = plugin.manifest.name.clone();
+        let (tell, waker) = (told.clone(), self.waker.clone());
+        let job = worker::spawn("plugin", self.waker.clone(), move |out, cancel| {
+            let target = call.target.as_ref().map(|(id, _)| id.as_str());
+            let mut watch = |progress: Option<Progress>| {
+                if progress.is_some() {
+                    *tell.lock().unwrap_or_else(PoisonError::into_inner) = progress;
+                    waker();
+                }
+                !cancel.is_cancelled()
+            };
+            let input = call.input.as_deref();
+            let result = plugin.run_action_watched(&call.action, &call.paths, target, input, timeout, &mut watch);
+            let result = match result {
+                // The user knows.
+                Err(PluginError::Cancelled) => Ok(Response {
+                    refresh: true,
+                    ..Default::default()
+                }),
+                other => other.map_err(|e| e.to_string()),
+            };
+            out.send(PluginDone {
+                plugin: plugin.manifest.id.clone(),
+                call,
+                quiet,
+                turn,
+                result,
+            });
+        });
+        if !quiet {
+            self.plugin_working.push(Working {
+                title,
+                told,
+                cancel: job.cancel.clone(),
+                since: Instant::now(),
+                toast: None,
+            });
+        }
+        self.plugin_jobs.push(job);
+    }
+
+    /// How far the long actions are, each with its Cancel.
+    pub(crate) fn ui_plugin_working(&mut self, ctx: &egui::Context) {
+        let mut shown = Vec::new();
+        for (i, w) in self.plugin_working.iter().enumerate() {
+            let told = w.told.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            // The quick ones only have their notice.
+            if told.is_some() || w.since.elapsed() > Duration::from_secs(5) {
+                shown.push((i, told.unwrap_or_default()));
+            }
+        }
+        if self.plugin_working.is_empty() {
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(250));
+        if shown.is_empty() {
+            return;
+        }
+        // The panel replaces the notice, and stays over the window of the plugin.
+        for w in &mut self.plugin_working {
+            if let Some(toast) = w.toast.take() {
+                self.toasts.dismiss(toast);
+            }
+        }
+        egui::Window::new("plugin-working")
+            .id(egui::Id::unique("ferret-plugin-working"))
+            .frame(crisol::dialog_frame(ctx))
+            .order(egui::Order::Foreground)
+            .title_bar(false)
+            .resizable(false)
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -40.0])
+            .default_width(320.0)
+            .show(ctx, |ui| {
+                let t = theme::current(ui.ctx());
+                ui.set_width(300.0);
+                for (n, (i, told)) in shown.iter().enumerate() {
+                    if n > 0 {
+                        ui.separator();
+                    }
+                    let working = &self.plugin_working[*i];
+                    ui.label(RichText::new(&working.title).strong());
+                    match told.done {
+                        Some(done) => ui.add(egui::ProgressBar::new(done).desired_width(300.0).show_percentage()),
+                        None => ui.spinner(),
+                    };
+                    if !told.text.is_empty() {
+                        let small = crate::fonts::size(ui.ctx(), 11.5);
+                        ui.label(RichText::new(&told.text).color(t.text_muted).size(small));
+                    }
+                    if Button::new(tr("Cancel"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .clicked()
+                    {
+                        working.cancel.cancel();
+                    }
+                }
+            });
+    }
+
+    /// Renames and moves what the user has left marked. It can be undone.
+    fn accept_changes(&mut self, changes: Vec<(Change, bool)>) {
+        let wanted = changes.into_iter().filter(|(_, wanted)| *wanted);
+        let pairs: Vec<_> = wanted.map(|(c, _)| (c.from, c.to)).collect();
+        match ferret_core::undo::rearrange(pairs) {
+            Ok(step) => {
+                let done = step.describe();
+                self.record_step(step, Some(done));
+            }
+            Err(e) => {
+                self.toasts.add(
+                    Toast::new(ToastKind::Error, tr("Nothing was changed"))
+                        .description(e)
+                        .duration(10.0),
+                );
+            }
+        }
+        self.after_plugin_change();
     }
 
     pub(crate) fn plugin_answered(&mut self, done: PluginDone) {
@@ -246,6 +414,7 @@ impl App {
             if let Some(w) = self.plugin_windows.iter_mut().find(|w| w.call == done.call) {
                 w.text = r.text.unwrap_or_default();
                 w.blocks = r.blocks;
+                w.changes = wanted(r.changes);
                 w.actions = r.actions;
             }
             return;
@@ -262,7 +431,7 @@ impl App {
 
     fn open_plugin_window(&mut self, title: String, call: Pending, r: Response) {
         let text = r.text.unwrap_or_default();
-        if text.trim().is_empty() && r.blocks.is_empty() {
+        if text.trim().is_empty() && r.blocks.is_empty() && r.changes.is_empty() {
             return;
         }
         self.plugin_windows.retain(|w| w.call != call);
@@ -273,6 +442,7 @@ impl App {
             actions: r.actions,
             call,
             graph: GraphState::default(),
+            changes: wanted(r.changes),
         });
     }
 
@@ -377,7 +547,7 @@ impl App {
             .map(graph_menu)
             .unwrap_or_default();
         let screen = ctx.content_rect();
-        let plain = window.blocks.is_empty();
+        let plain = window.blocks.is_empty() && window.changes.is_empty();
         let width = if plain {
             560.0
         } else {
@@ -387,6 +557,7 @@ impl App {
         let height = if plain { height.min(400.0) } else { height };
         let mut open = true;
         let mut event = None;
+        let mut accepted = false;
         // Closing one shows the one before.
         Dialog::new("ferret-plugin-output", &window.title, &mut open)
             .width(width)
@@ -411,9 +582,26 @@ impl App {
                             ui.add(egui::Label::new(text).selectable(true));
                         } else {
                             crate::preview::show_plugin_blocks(ui, &window.blocks, &t, None, Some(&mut graph));
+                            ui_changes(ui, &mut window.changes, &t);
                         }
                     });
                 event = graph.event.take().or(event.take());
+                let marked = window.changes.iter().filter(|(_, wanted)| *wanted).count();
+                if !window.changes.is_empty() {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let label = trf!("Apply the changes ({n})", n = marked);
+                        accepted = ui
+                            .add_enabled_ui(marked > 0, |ui| Button::new(&label).show(ui).clicked())
+                            .inner;
+                        let small = crate::fonts::size(ui.ctx(), 11.5);
+                        ui.label(
+                            RichText::new(tr("Nothing changes until you accept, and you can undo it."))
+                                .size(small)
+                                .color(t.text_muted),
+                        );
+                    });
+                }
                 if plain
                     && Button::new(tr("Copy"))
                         .variant(ButtonVariant::Secondary)
@@ -427,7 +615,9 @@ impl App {
             let paths = window.call.paths.clone();
             commands.extend(self.graph_event(&window.call.plugin.clone(), paths, event, &mut window.graph));
         }
-        if open {
+        if accepted {
+            self.accept_changes(window.changes);
+        } else if open {
             self.plugin_windows.push(window);
         }
         commands

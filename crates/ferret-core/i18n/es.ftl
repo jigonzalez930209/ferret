@@ -1,4 +1,5 @@
 # Ferret in Spanish. The name of each message comes from the English text: see en.ftl.
+apply-the-changes-n-6bf8e99a = Hacer los cambios ({ $n })
 double-click-to-open-its-ec5e1096 = { "\u000A" }Doble clic para abrir su mapa
 double-click-to-open-the-97e6a468 = { "\u000A" }Doble clic para abrir el mapa de esta carpeta
 n-hard-links-046e92df = { "  " }(+{ $n ->
@@ -6,6 +7,8 @@ n-hard-links-046e92df = { "  " }(+{ $n ->
        *[other] { $n } enlaces duros
     })
 batch-697dc226 = { " " }(por lotes)
+nothing-changes-until-you-accept-4e1d815b = No cambia nada hasta que aceptes, y se puede deshacer.
+nothing-was-changed-f20ce92b = No se ha cambiado nada
 toolbar-e3968f53 = { " " }(barra de herramientas)
 it-was-kept-as-path-a59274ce = { " " }Se conservó como { $path }.
 and-n-more-37b54759 = { " " }y { $n } más
@@ -1408,6 +1411,7 @@ trash-042152a5 = Papelera
 treemap-21f0d221 = Mapa de rectángulos
 trust-it-and-connect-3d2e8ae1 = Confiar y conectar
 try-it-7af82017 = Pruébalo:
+two-files-would-have-the-4020fee5 = Dos archivos tendrían el mismo nombre
 two-folders-542ccf54 = Dos carpetas
 two-key-shortcuts-g-h-1d51d29b = Atajos de dos teclas (g h: inicio)
 type-d155d06d = Tipo

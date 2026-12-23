@@ -8,7 +8,7 @@ use crisol::{Icons, Theme};
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use ferret_core::worker::Job;
-use ferret_plugins::{BadgeKind, GraphBadge, GraphRow, PreviewBlock};
+use ferret_plugins::{BadgeKind, Choice, GraphBadge, GraphRow, PreviewBlock};
 
 use crate::button::Button;
 
@@ -130,6 +130,39 @@ impl GraphUi<'_> {
         });
         ui.add_space(6.0);
         event
+    }
+
+    /// Things to choose from, each with the button of what it does.
+    pub fn choices(&mut self, ui: &mut Ui, items: &[Choice], t: &Theme) {
+        for item in items {
+            let action = self.menu.iter().find(|a| a.id == item.action);
+            egui::Frame::new()
+                .fill(t.surface)
+                .stroke(egui::Stroke::new(1.0, t.border))
+                .corner_radius(8.0)
+                .inner_margin(10)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        // The button first, at the right: the text takes the rest.
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(action) = action
+                                && Button::new(&action.title).show(ui).clicked()
+                            {
+                                let target = (item.id.clone(), item.title.clone());
+                                self.event = Some(GraphEvent::Run(action.id.clone(), Some(target)));
+                            }
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.label(RichText::new(&item.title).strong());
+                                if !item.detail.is_empty() {
+                                    let small = crate::fonts::size(ui.ctx(), 11.5);
+                                    ui.label(RichText::new(&item.detail).size(small).color(t.text_muted));
+                                }
+                            });
+                        });
+                    });
+                });
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, headers: &[String], rows: &[GraphRow], t: &Theme) {

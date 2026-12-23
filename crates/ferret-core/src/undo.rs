@@ -152,6 +152,24 @@ fn same_original(stored: &Path, path: &Path) -> bool {
             })
 }
 
+/// Moves and renames whole items to free names, all or none: what was done is taken back
+/// when one fails. The step to undo it.
+pub fn rearrange(pairs: Vec<(PathBuf, PathBuf)>) -> Result<Step, String> {
+    let targets: std::collections::BTreeSet<&PathBuf> = pairs.iter().map(|(_, to)| to).collect();
+    if targets.len() != pairs.len() {
+        return Err(tr("Two files would have the same name").into());
+    }
+    if let Err(e) = move_all(pairs.iter().map(|(from, to)| (from.as_path(), to.as_path()))) {
+        for (from, to) in pairs.iter().rev() {
+            if !exists(from) && exists(to) {
+                let _ = move_one(to, from);
+            }
+        }
+        return Err(e);
+    }
+    Ok(Step::Move { pairs })
+}
+
 /// Moves every item, checking all of them before touching the first.
 fn move_all<'a>(pairs: impl Iterator<Item = (&'a Path, &'a Path)> + Clone) -> Result<(), String> {
     for (from, to) in pairs.clone() {
@@ -239,6 +257,24 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rearranging_is_all_or_nothing_and_can_be_undone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |n: &str| tmp.path().join(n);
+        for n in ["a", "b", "taken"] {
+            fs::write(at(n), n).unwrap();
+        }
+        let step = rearrange(vec![(at("a"), at("new/a")), (at("b"), at("bee"))]).unwrap();
+        assert!(at("new/a").is_file() && at("bee").is_file() && !at("a").exists());
+        step.undo().unwrap();
+        assert!(at("a").is_file() && at("b").is_file());
+        // Nothing is overwritten, and nothing is left half done.
+        assert!(rearrange(vec![(at("a"), at("c")), (at("b"), at("taken"))]).is_err());
+        assert!(rearrange(vec![(at("a"), at("c")), (at("b"), at("c"))]).is_err());
+        assert!(rearrange(vec![(at("a"), at("c")), (at("b"), at("taken/x"))]).is_err());
+        assert!(at("a").is_file() && at("b").is_file() && !at("c").exists());
+    }
 
     #[test]
     fn move_back_and_again_without_overwriting() {

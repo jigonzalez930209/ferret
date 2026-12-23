@@ -148,6 +148,15 @@ pub fn user_plugins_dir() -> Option<PathBuf> {
     ferret_core::settings::data_dir().map(|d| d.join("plugins"))
 }
 
+/// Where a plugin keeps what its updates must not delete. With settings of another folder
+/// (the tests), it is next to them.
+pub fn plugin_data_dir(id: &str, config: Option<&Path>) -> Option<PathBuf> {
+    use ferret_core::settings::{config_dir, data_dir};
+    let ours = config.is_none() || config == config_dir().as_deref();
+    let base = if ours { data_dir()? } else { config?.to_path_buf() };
+    is_valid_plugin_id(id).then(|| base.join("plugin-data").join(id))
+}
+
 pub fn is_user_installed(plugin: &Plugin) -> bool {
     let Some(root) = user_plugins_dir() else {
         return false;
@@ -491,6 +500,9 @@ impl App {
         self.plugin_jobs.retain(|job| {
             let msgs = job.drain();
             let finished = !msgs.is_empty();
+            if finished {
+                self.plugin_working.retain(|w| !w.is_of(job));
+            }
             done.extend(msgs);
             !finished
         });
@@ -643,6 +655,12 @@ impl App {
         };
         match remove_plugin_dir(id, &root) {
             Ok(()) => {
+                // A model may take hundreds of megabytes.
+                if let Some(data) = plugin_data_dir(id, self.config_dir.as_deref()).filter(|d| d.is_dir())
+                    && let Err(e) = std::fs::remove_dir_all(&data)
+                {
+                    log::warn!("the data of {id} stay in {}: {e}", data.display());
+                }
                 let prev_len = self.settings.enabled_plugins.len();
                 self.settings.enabled_plugins.retain(|p| p != id);
                 if self.settings.enabled_plugins.len() != prev_len {
