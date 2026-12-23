@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-23
+
+### Fixed
+
+- The menu of a file stays with that file when the list changes while it is open, as when a
+  download ends. It passed to the file that took its place, and the click could be lost.
+
 ## [0.28.0] - 2026-12-23
 
 ### Added
