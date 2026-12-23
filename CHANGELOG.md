@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-23
+
+### Fixed
+
+- The tests in the window with the official plugins wait until the folder is read. On a busy
+  computer they failed at random and held back the releases of the plugins. The application does
+  not change.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added
