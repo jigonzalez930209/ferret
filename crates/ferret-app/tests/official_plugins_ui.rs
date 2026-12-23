@@ -15,7 +15,7 @@ use ferret_app::preview::Body;
 /// Selects `name` and waits for its preview: (plugin, text, number of frames).
 fn preview(h: &mut Harness<'_, App>, name: &str) -> (String, String, usize) {
     h.get_all_by_label(name).next().unwrap().click();
-    for _ in 0..400 {
+    for _ in 0..3000 {
         h.step();
         std::thread::sleep(Duration::from_millis(8));
         if let Some(loaded) = &h.state().preview.loaded
@@ -31,6 +31,19 @@ fn preview(h: &mut Harness<'_, App>, name: &str) -> (String, String, usize) {
         }
     }
     panic!("{name}: no preview");
+}
+
+/// The list is read in the background, and a busy computer takes its time.
+fn wait_for(h: &mut Harness<'_, App>, label: &str) {
+    for _ in 0..3000 {
+        h.step();
+        if h.query_all_by_label(label).next().is_some() {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{label} is not in the window");
 }
 
 #[test]
@@ -65,7 +78,7 @@ fn ui_previews_every_format() {
     app.settings.enabled_plugins = plugins.iter().map(|p| p.manifest.id.clone()).collect();
     app.plugins = plugins;
     app.apply_plugin_policies();
-    h.run_steps(20);
+    wait_for(&mut h, "t.csv");
 
     for (file, plugin, text, frames) in [
         ("t.csv", "CSV & Tables", "kiwi", 0),
