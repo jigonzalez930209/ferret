@@ -35,6 +35,8 @@ fn every_official_plugin_answers() {
         ("official-markdown", "notes.md", "nested"),
         ("official-html", "page.html", "Welcome"),
         ("official-code", "main.rs", "main"),
+        ("official-bills", "bill.xsig", "Total"),
+        ("official-office", "sample.xlsx", "iwi"),
     ] {
         let blocks = format!("{:?}", preview(id, &fixtures.join(file)).blocks);
         assert!(blocks.contains(text), "{id}: {blocks}");
@@ -44,9 +46,18 @@ fn every_official_plugin_answers() {
         ("official-comic", "c.cbr", 2),
         ("official-raw", "shot.dng", 1),
         ("official-psd", "a.psd", 1),
+        ("official-model", "cube.obj", 48),
+        ("official-docs", "sample.docx", 2),
     ] {
         let resp = preview(id, &fixtures.join(file));
         assert_eq!(resp.frames.len(), frames, "{id}");
+        for frame in resp.frames {
+            std::fs::remove_file(frame.path).unwrap();
+        }
+    }
+    for (id, file) in [("official-cad", "sample.dxf"), ("official-office", "sample.pptx")] {
+        let resp = preview(id, &fixtures.join(file));
+        assert!(!resp.frames.is_empty(), "{id}");
         for frame in resp.frames {
             std::fs::remove_file(frame.path).unwrap();
         }
@@ -67,7 +78,7 @@ fn manifests_agree() {
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
         versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
     }
-    assert_eq!(versions.len(), 20);
+    assert_eq!(versions.len(), 29);
     versions.dedup();
     assert_eq!(versions.len(), 1, "{versions:?}");
 }

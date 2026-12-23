@@ -114,7 +114,7 @@ impl App {
             // The one that failed.
             Err(_) => loaded.asked.clone(),
         };
-        // Those that found nothing to show in this folder are no choice for it.
+        // Those that found nothing to show in this item are no choice for it.
         let viewers = &self.preview.viewers;
         let plugins: Vec<(String, String)> = viewers
             .plugins

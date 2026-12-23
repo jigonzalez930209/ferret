@@ -52,6 +52,7 @@ fn repository(root: &Path) -> PathBuf {
         ("user.name", "Test Author"),
         ("user.email", "t@example.com"),
         ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
     ] {
         git(&dir, &["config", key, value]);
     }
@@ -77,7 +78,7 @@ fn repository(root: &Path) -> PathBuf {
 }
 
 fn wait(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
-    for _ in 0..600 {
+    for _ in 0..1000 {
         h.step();
         if done(h.state()) {
             h.run_steps(3);
@@ -119,6 +120,23 @@ fn run(h: &mut Harness<'_, App>, action: &str, dir: &Path, target: Option<(&str,
     h.step();
 }
 
+/// The list is read in the background, and a busy computer takes its time.
+fn wait_for(h: &mut Harness<'_, App>, label: &str) {
+    for _ in 0..1000 {
+        h.step();
+        if h.query_all_by_label(label).next().is_some() {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let shown: Vec<_> = h
+        .query_all_by_label_contains("")
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    panic!("{label} is not in the window: {shown:?}");
+}
+
 /// The texts of the rows of a graph.
 fn rows_of(blocks: &[PreviewBlock]) -> Vec<String> {
     let graph = blocks.iter().find_map(|b| match b {
@@ -157,12 +175,13 @@ fn git_from_the_folder_to_the_commit() {
     h.run_steps(20);
 
     // Selected from outside: the preview has the graph.
+    wait_for(&mut h, "demo-app");
     h.get_all_by_label("demo-app").next().unwrap().click();
     wait(&mut h, "the preview", |a| {
         let body = a.preview.loaded.as_ref().map(|l| format!("{:?}", l.body.is_ok()));
         body.is_some()
     });
-    h.get_by_label("Uncommitted changes (2)");
+    wait_for(&mut h, "Uncommitted changes (2)");
     h.get_by_label("feat: more data [main]").click();
     wait(
         &mut h,

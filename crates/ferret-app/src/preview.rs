@@ -64,7 +64,7 @@ pub struct Loaded {
     pub body: Result<Body, String>,
     /// EXIF of a photo, or streams and tags of an audio / video file.
     pub media: Option<ferret_core::media::MediaInfo>,
-    /// The first plugin that was asked, and those with nothing to show for this folder.
+    /// The last plugin that was asked, and those with nothing to show for this item.
     pub asked: String,
     pub nothing: Vec<String>,
 }
@@ -76,17 +76,17 @@ struct CachedPreview {
     loaded: Loaded,
 }
 
+#[derive(Default)]
 pub struct PreviewState {
     pub path: Option<PathBuf>,
     pub dark: bool,
     job: Option<Job<Loaded>>,
     pub loaded: Option<Loaded>,
     texture: Option<TextureHandle>,
-    plugin_textures: Vec<(TextureHandle, u32, Option<String>)>,
-    frame_index: usize,
-    anim_started: f64,
-    pub zoom: f32,
-    pub anim_paused: bool,
+    /// It can be seen through in some place.
+    clear: bool,
+    /// The pictures of a plugin, and how they are being looked at.
+    pub shown: crate::picture::Shown,
     pub lightbox_open: bool,
     cache: Vec<CachedPreview>,
     /// Text read so far and source / rendered view of the current file.
@@ -99,30 +99,6 @@ pub struct PreviewState {
     keep_opts: bool,
     /// The plugins that can show the item.
     pub viewers: crate::viewers::Viewers,
-}
-
-impl Default for PreviewState {
-    fn default() -> Self {
-        Self {
-            path: None,
-            dark: false,
-            job: None,
-            loaded: None,
-            texture: None,
-            plugin_textures: Vec::new(),
-            frame_index: 0,
-            anim_started: 0.0,
-            zoom: 1.0,
-            anim_paused: false,
-            lightbox_open: false,
-            cache: Vec::new(),
-            opts: preview::LoadOptions::default(),
-            graph: Default::default(),
-            graph_of: None,
-            keep_opts: false,
-            viewers: Default::default(),
-        }
-    }
 }
 
 impl PreviewState {
@@ -142,7 +118,7 @@ impl PreviewState {
     }
 
     pub fn set_zoom(&mut self, z: f32) {
-        self.zoom = z.clamp(0.5, 3.0);
+        self.shown.zoom = z.clamp(crate::picture::MIN_ZOOM, crate::picture::MAX_ZOOM);
     }
 
     fn take_cached(&mut self, path: &Path, dark: bool, modified: Option<SystemTime>) -> Option<Loaded> {
@@ -255,35 +231,33 @@ fn load(
         frames: decode_frames(r.frames),
         total_pages: r.total_pages,
     };
+    // The first with something to show; when there is none, Ferret's own preview. One that
+    // fails with a folder has nothing to say about it, but with a file it says why.
     let mut nothing = Vec::new();
-    let body = if props.is_dir {
-        // The first with something to show; when there is none, the contents.
-        let mut found = None;
-        for p in plugins {
-            if cancel.is_cancelled() {
-                return None;
-            }
-            match p.render_preview(&path, dark, Duration::from_secs(15)) {
-                Ok(r)
-                    if !r.blocks.is_empty()
-                        || !r.frames.is_empty()
-                        || !r.text.as_deref().unwrap_or("").trim().is_empty() =>
-                {
-                    found = Some(shown_by(p, r));
-                    break;
-                }
-                _ => nothing.push(p.manifest.id.clone()),
-            }
+    let mut found = None;
+    let mut asked = String::new();
+    for p in plugins {
+        asked.clone_from(&p.manifest.id);
+        if cancel.is_cancelled() {
+            return None;
         }
-        found.map_or_else(own, Ok)
-    } else if let Some(p) = plugins.first() {
         match p.render_preview(&path, dark, Duration::from_secs(15)) {
-            Ok(r) => Ok(shown_by(p, r)),
-            Err(e) => Err(e.to_string()),
+            Err(e) if !props.is_dir => found = Some(Err(e.to_string())),
+            Ok(r)
+                if !r.blocks.is_empty()
+                    || !r.frames.is_empty()
+                    || !r.text.as_deref().unwrap_or("").trim().is_empty() =>
+            {
+                found = Some(Ok(shown_by(p, r)));
+            }
+            _ => {
+                nothing.push(p.manifest.id.clone());
+                continue;
+            }
         }
-    } else {
-        own()
-    };
+        break;
+    }
+    let body = found.unwrap_or_else(own);
     let body = match body {
         // Animated GIF / WebP play like a plugin's frames.
         Ok(Body::Core(Preview::Image(_))) if !props.is_dir => match animated_frames(&path) {
@@ -307,7 +281,7 @@ fn load(
         props,
         body,
         media,
-        asked: plugins.first().map(|p| p.manifest.id.clone()).unwrap_or_default(),
+        asked,
         nothing,
     })
 }
@@ -379,11 +353,7 @@ impl App {
         self.preview.dark = dark;
         self.preview.loaded = None;
         self.preview.texture = None;
-        self.preview.plugin_textures.clear();
-        self.preview.frame_index = 0;
-        self.preview.anim_started = 0.0;
-        self.preview.zoom = 1.0;
-        self.preview.anim_paused = false;
+        self.preview.shown = Default::default();
         self.preview.job = None;
         if let Some(path) = target {
             self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, path.is_dir()));
@@ -463,18 +433,21 @@ impl App {
         match &loaded.body {
             Ok(Body::Core(Preview::Image(img))) if self.preview.texture.is_none() => {
                 let color = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
+                self.preview.clear = img.rgba.chunks_exact(4).any(|p| p[3] < 255);
                 self.preview.texture = Some(ctx.load_texture("ferret-preview", color, TextureOptions::LINEAR));
             }
-            Ok(Body::Plugin { frames, .. }) if self.preview.plugin_textures.is_empty() && !frames.is_empty() => {
-                for (i, frame) in frames.iter().enumerate() {
-                    let color =
-                        ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.rgba);
+            Ok(Body::Plugin {
+                frames, total_pages, ..
+            }) if !self.preview.shown.has_frames() && !frames.is_empty() => {
+                let load = |(i, frame): (usize, &DecodedFrame)| {
+                    let size = [frame.width as usize, frame.height as usize];
+                    let color = ColorImage::from_rgba_unmultiplied(size, &frame.rgba);
                     let tex = ctx.load_texture(format!("ferret-plugin-frame-{i}"), color, TextureOptions::LINEAR);
-                    self.preview
-                        .plugin_textures
-                        .push((tex, frame.delay_ms, frame.label.clone()));
-                }
-                self.preview.anim_started = ctx.input(|i| i.time);
+                    (tex, frame.delay_ms, frame.label.clone())
+                };
+                let pictures = frames.iter().enumerate().map(load).collect();
+                let now = ctx.input(|i| i.time);
+                self.preview.shown.start(pictures, *total_pages, now);
             }
             _ => {}
         }
@@ -483,11 +456,9 @@ impl App {
     /// The previewed picture's texture (a still image or an animation's current frame).
     pub fn preview_texture(&self) -> Option<TextureHandle> {
         self.preview.texture.clone().or_else(|| {
-            let i = self
-                .preview
-                .frame_index
-                .min(self.preview.plugin_textures.len().saturating_sub(1));
-            self.preview.plugin_textures.get(i).map(|(t, _, _)| t.clone())
+            let shown = &self.preview.shown;
+            let i = shown.current.min(shown.pictures.len().saturating_sub(1));
+            shown.pictures.get(i).map(|(t, _, _)| t.clone())
         })
     }
 
@@ -517,8 +488,7 @@ impl App {
         let Some(job) = &self.preview.job else { return };
         let Some(loaded) = job.drain().pop() else { return };
         self.preview.job = None;
-        self.preview.plugin_textures.clear();
-        self.preview.frame_index = 0;
+        self.preview.shown = Default::default();
         if let Some(path) = self.preview.path.clone()
             && self.preview.opts == preview::LoadOptions::default()
             // The date of a folder does not say that its repository has changed.
@@ -570,9 +540,8 @@ impl App {
         let has_image = matches!(
             self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()),
             Some(Body::Core(Preview::Image(_)))
-        ) || !self.preview.plugin_textures.is_empty();
-        let is_animated =
-            self.preview.plugin_textures.len() > 1 && self.preview.plugin_textures.iter().any(|(_, d, _)| *d > 0);
+        ) || self.preview.shown.has_frames();
+        let is_animated = self.preview.shown.is_animated();
         let copyable_text = self
             .preview
             .loaded
@@ -655,35 +624,11 @@ impl App {
                         });
                     }
                 }
-                if has_image {
-                    if Button::new("+")
-                        .size(Size::Sm)
-                        .variant(ButtonVariant::Ghost)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.preview.set_zoom(self.preview.zoom + 0.25);
-                    }
-                    let pct = format!("{}%", (self.preview.zoom * 100.0).round() as u32);
-                    if Button::new(&pct)
-                        .size(Size::Sm)
-                        .variant(ButtonVariant::Ghost)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.preview.set_zoom(1.0);
-                    }
-                    if Button::new("-")
-                        .size(Size::Sm)
-                        .variant(ButtonVariant::Ghost)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.preview.set_zoom(self.preview.zoom - 0.25);
-                    }
+                if has_image && self.preview.shown.pages() == 0 {
+                    self.preview.shown.ui_zoom(ui);
                 }
                 if is_animated {
-                    let label = if self.preview.anim_paused {
+                    let label = if self.preview.shown.paused {
                         tr("Play")
                     } else {
                         tr("Pause")
@@ -694,7 +639,7 @@ impl App {
                         .show(ui)
                         .clicked()
                     {
-                        self.preview.anim_paused = !self.preview.anim_paused;
+                        self.preview.shown.paused = !self.preview.shown.paused;
                     }
                 }
             });
@@ -727,7 +672,13 @@ impl App {
         let kind = if p.is_dir {
             tr("Folder").to_owned()
         } else {
-            format!("{} · {}", format::size(p.size), p.mime)
+            let kind = format!("{} · {}", format::size(p.size), p.mime);
+            match &loaded.body {
+                Ok(Body::Core(Preview::Image(img))) => {
+                    format!("{kind} · {} × {} px", img.source_width, img.source_height)
+                }
+                _ => kind,
+            }
         };
         ui.label(
             RichText::new(kind)
@@ -759,6 +710,21 @@ impl App {
                 crate::preview_tools::search_bar(ui, &mut self.icons, &mut self.preview_tools, &found);
             }
         }
+        if self.preview.shown.pages() > 0 {
+            ui.horizontal(|ui| {
+                self.preview.shown.ui_page_bar(ui, &mut self.icons);
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui));
+            });
+            // A match in the text takes to its page.
+            if let Ok(Body::Plugin { text, blocks, .. }) = &loaded.body
+                && blocks.is_empty()
+                && let Some(line) = self.preview_tools.scroll_to_line.take()
+            {
+                let page = text.lines().take(line + 1).filter(|l| l.starts_with(PAGE_BREAK));
+                self.preview.shown.turn_to(page.count());
+            }
+        }
         let hashable = !p.is_dir && self.tab().location.archive().is_none();
         let checksum_rows = match (&self.preview_tools.hash_path, self.preview_tools.hashes.len()) {
             (Some(h), n) if *h == p.path && n >= 2 => 3.0,
@@ -767,6 +733,7 @@ impl App {
         };
         let body_height = (ui.available_height() - 150.0 - checksum_rows * 26.0).max(120.0);
         let mut action: Option<PreviewAction> = None;
+        let mut expand = false;
         let graph_menu = self.preview_graph_menu(loaded);
         let light = !self.is_dark();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
@@ -792,21 +759,14 @@ impl App {
                             actions,
                             text,
                             blocks,
-                            total_pages,
                             ..
                         }) => {
-                            show_plugin_frames(
-                                ui,
-                                &self.preview.plugin_textures,
-                                &mut self.preview.frame_index,
-                                FrameDisplayOpts {
-                                    anim_started: self.preview.anim_started,
-                                    total_pages: *total_pages,
-                                    paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
-                                    zoom: self.preview.zoom,
-                                    muted: t.text_muted,
-                                },
-                            );
+                            let more = !blocks.is_empty();
+                            let still = self.settings.reduced_motion;
+                            // At full window, the pages are read there.
+                            if !self.preview.lightbox_open {
+                                expand |= self.preview.shown.ui_frames(ui, more, still);
+                            }
                             let tools = &mut self.preview_tools;
                             let query = tools.search.as_deref().unwrap_or("");
                             let lines = if query.is_empty() {
@@ -835,7 +795,7 @@ impl App {
                                     self.preview.graph.chosen = Some((plugin.clone(), path, event));
                                     ui.ctx().request_repaint();
                                 }
-                            } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
+                            } else if !self.preview.shown.has_frames() && !text.is_empty() {
                                 let r = ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                                 if let Some(find) = &mut find {
                                     find.mark(ui, 0, r.rect, t.warning);
@@ -886,15 +846,25 @@ impl App {
                                 *size,
                             );
                         }
-                        Ok(Body::Core(body)) => {
-                            show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted)
+                        Ok(Body::Core(Preview::Image(_))) => {
+                            if let Some(tex) = &self.preview.texture {
+                                let room = ui.available_size();
+                                let zoom = &mut self.preview.shown.zoom;
+                                let shown =
+                                    crate::picture::show(ui, tex, tr("Picture"), room, zoom, self.preview.clear);
+                                expand |= shown.double_clicked();
+                            }
                         }
+                        Ok(Body::Core(body)) => show_body(ui, body, t.text_muted),
                     }
                     if let Some(info) = &loaded.media {
                         media_details(ui, &mut self.icons, info);
                     }
                 });
             });
+        if expand {
+            commands.push(Command::TogglePreviewLightbox);
+        }
         match action {
             Some(PreviewAction::OpenFile(target)) => commands.push(Command::Open(target)),
             Some(PreviewAction::LaunchFolder { path, label, rect }) => {
@@ -975,7 +945,7 @@ impl App {
     }
 }
 
-fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>, zoom: f32, muted: Color32) {
+fn show_body(ui: &mut egui::Ui, body: &Preview, muted: Color32) {
     match body {
         Preview::Text {
             language,
@@ -1018,18 +988,8 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, texture: Option<&TextureHandle>,
                 );
             }
         }
-        Preview::Image(img) => {
-            if let Some(tex) = texture {
-                let size = tex.size_vec2();
-                let base_scale = (ui.available_width() / size.x).min(1.0);
-                ui.image((tex.id(), size * base_scale * zoom));
-            }
-            ui.label(
-                RichText::new(format!("{} × {} px", img.source_width, img.source_height))
-                    .size(crate::fonts::size(ui.ctx(), 11.0))
-                    .color(muted),
-            );
-        }
+        // Drawn by `picture::show`.
+        Preview::Image(_) => {}
         Preview::Binary { head, .. } => {
             ui.label(RichText::new(tr("Binary file")).color(muted));
             ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
@@ -1221,82 +1181,6 @@ fn append_styled_spans(
     }
 }
 
-struct FrameDisplayOpts {
-    anim_started: f64,
-    total_pages: Option<u32>,
-    paused_or_reduced: bool,
-    zoom: f32,
-    muted: Color32,
-}
-
-fn show_plugin_frames(
-    ui: &mut egui::Ui,
-    textures: &[(TextureHandle, u32, Option<String>)],
-    frame_index: &mut usize,
-    opts: FrameDisplayOpts,
-) {
-    let FrameDisplayOpts {
-        anim_started,
-        total_pages,
-        paused_or_reduced,
-        zoom,
-        muted,
-    } = opts;
-    if textures.is_empty() {
-        return;
-    }
-    let is_animated = textures.len() > 1 && textures.iter().any(|(_, d, _)| *d > 0);
-    if is_animated && !paused_or_reduced {
-        let total_ms: u64 = textures.iter().map(|(_, d, _)| u64::from((*d).max(16))).sum();
-        if total_ms > 0 {
-            let elapsed_ms = ((ui.input(|i| i.time) - anim_started).max(0.0) * 1000.0) as u64 % total_ms;
-            let mut acc = 0u64;
-            for (idx, (_, d, _)) in textures.iter().enumerate() {
-                acc += u64::from((*d).max(16));
-                if elapsed_ms < acc {
-                    *frame_index = idx;
-                    break;
-                }
-            }
-            let current_delay = textures[*frame_index].1.max(16);
-            ui.ctx()
-                .request_repaint_after(Duration::from_millis(u64::from(current_delay)));
-        }
-    } else if textures.len() > 1 {
-        let total = total_pages.unwrap_or(textures.len() as u32);
-        ui.horizontal(|ui| {
-            if Button::new(tr("Prev")).show(ui).clicked() && *frame_index > 0 {
-                *frame_index -= 1;
-            }
-            ui.label(
-                RichText::new(trf!("Page {x} of {total}", x = *frame_index + 1, total = total))
-                    .size(crate::fonts::size(ui.ctx(), 11.0))
-                    .color(muted),
-            );
-            if Button::new(tr("Next")).show(ui).clicked() && *frame_index + 1 < textures.len() {
-                *frame_index += 1;
-            }
-        });
-        ui.add_space(4.0);
-    }
-
-    let idx = (*frame_index).min(textures.len() - 1);
-    let (tex, _, label) = &textures[idx];
-    let size = tex.size_vec2();
-    if size.x > 0.0 && size.y > 0.0 {
-        let scale = (ui.available_width() / size.x).min(1.0) * zoom;
-        ui.image((tex.id(), size * scale));
-    }
-    if let Some(label) = label {
-        ui.label(
-            RichText::new(label)
-                .size(crate::fonts::size(ui.ctx(), 11.0))
-                .color(muted),
-        );
-    }
-    ui.add_space(6.0);
-}
-
 pub(crate) fn show_plugin_blocks(
     ui: &mut egui::Ui,
     blocks: &[PreviewBlock],
@@ -1473,6 +1357,9 @@ pub(crate) fn show_plugin_blocks(
 }
 
 /// The text of a plugin preview, line by line, with the block each line is in.
+/// Starts the line where another page begins, in the text of a document shown as pages.
+pub(crate) const PAGE_BREAK: char = '\u{c}';
+
 fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, String)> {
     if !text.is_empty() {
         return text.lines().map(|l| (0, l.to_owned())).collect();
@@ -1572,7 +1459,7 @@ fn extract_copyable_text(body: &Body) -> Option<String> {
         ),
         Body::Plugin { text, blocks, .. } => {
             if !text.is_empty() {
-                return Some(text.clone());
+                return Some(text.replace(PAGE_BREAK, ""));
             }
             if blocks.is_empty() {
                 return None;
@@ -1625,7 +1512,6 @@ impl App {
                             name,
                             text,
                             blocks,
-                            total_pages,
                             ..
                         }) => {
                             ui.label(
@@ -1634,18 +1520,9 @@ impl App {
                                     .color(t.text_muted),
                             );
                             ui.add_space(4.0);
-                            show_plugin_frames(
-                                ui,
-                                &self.preview.plugin_textures,
-                                &mut self.preview.frame_index,
-                                FrameDisplayOpts {
-                                    anim_started: self.preview.anim_started,
-                                    total_pages: *total_pages,
-                                    paused_or_reduced: self.settings.reduced_motion || self.preview.anim_paused,
-                                    zoom: self.preview.zoom,
-                                    muted: t.text_muted,
-                                },
-                            );
+                            let more = !blocks.is_empty();
+                            let still = self.settings.reduced_motion;
+                            self.preview.shown.ui_frames(ui, more, still);
                             if !blocks.is_empty() {
                                 let mut graph = GraphUi {
                                     icons: &mut self.icons,
@@ -1660,7 +1537,7 @@ impl App {
                                     self.preview.graph.chosen = Some((plugin.clone(), path, event));
                                     ui.ctx().request_repaint();
                                 }
-                            } else if self.preview.plugin_textures.is_empty() && !text.is_empty() {
+                            } else if !self.preview.shown.has_frames() && !text.is_empty() {
                                 ui.label(RichText::new(text).font(crate::fonts::monospace(ui.ctx(), 12.0)));
                             }
                         }
@@ -1668,7 +1545,7 @@ impl App {
                             action = show_folder_preview(ui, &mut self.icons, &self.sizes, light, *items, entries, &t);
                         }
                         Ok(Body::Core(body)) => {
-                            show_body(ui, body, self.preview.texture.as_ref(), self.preview.zoom, t.text_muted);
+                            show_body(ui, body, t.text_muted);
                         }
                     });
             });
@@ -1891,10 +1768,10 @@ mod tests {
     #[test]
     fn preview_cache_hits_and_zoom_clamps() {
         let mut state = PreviewState::default();
-        state.set_zoom(10.0);
-        assert_eq!(state.zoom, 3.0);
-        state.set_zoom(0.1);
-        assert_eq!(state.zoom, 0.5);
+        state.set_zoom(100.0);
+        assert_eq!(state.shown.zoom, crate::picture::MAX_ZOOM);
+        state.set_zoom(0.01);
+        assert_eq!(state.shown.zoom, crate::picture::MIN_ZOOM);
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.txt");

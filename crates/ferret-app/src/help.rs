@@ -259,7 +259,8 @@ fn plugin_icon(m: &Manifest, formats: &[String]) -> &'static str {
     } else if has(&[".pdf", ".docx", ".md"]) {
         "file-text"
     } else {
-        "puzzle"
+        // That of the first thing it does.
+        crate::plugin_v3::menu_icon(m.actions.first().and_then(|a| a.icon.as_deref()))
     }
 }
 

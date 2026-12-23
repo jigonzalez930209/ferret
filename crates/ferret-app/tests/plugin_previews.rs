@@ -170,12 +170,12 @@ fn frames_are_removed_once_read() {
 fn hint_to_install_then_to_enable() {
     let (tmp, mut h) = setup();
     select(&mut h, "report.pdf");
-    assert!(h.query_by_label_contains("Install PDF Preview").is_some());
+    assert!(h.query_by_label_contains("Install PDF").is_some());
     let previewer = "[[previewers]]\nextensions = [\"pdf\"]\n";
-    add_plugin(&mut h, tmp.path(), "official-pdf", "PDF Preview", previewer);
+    add_plugin(&mut h, tmp.path(), "official-pdf", "PDF", previewer);
     h.state_mut().settings.enabled_plugins.clear();
     settle(&mut h);
-    assert!(h.query_by_label_contains("Enable PDF Preview").is_some());
+    assert!(h.query_by_label_contains("Enable PDF").is_some());
 }
 
 fn shot(h: &mut Harness<'_, App>, name: &str) {
@@ -287,6 +287,51 @@ else:
     marks = {"a.pic": {"text": "M", "kind": "warning"}}
     print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"marks": marks}}))
 "#;
+
+/// A plugin that only knows some files of a kind leaves the others for the next one.
+#[test]
+fn a_file_goes_to_the_next_plugin_when_one_has_nothing() {
+    let (tmp, mut h) = setup();
+    let root = tmp.path().join("files");
+    fs::write(root.join("a.xml"), "<bill/>").unwrap();
+    fs::write(root.join("b.xml"), "<other/>").unwrap();
+    fs::write(root.join("c.xml"), "<broken/>").unwrap();
+    let plugins = tmp.path().join("choosy");
+    let extra = "[[previewers]]\nextensions = [\"xml\"]\n";
+    add_plugin(&mut h, &plugins, "bills", "Bills", extra);
+    // It only knows one of them, fails with another, and says it knows how to be asked.
+    let script = r#"
+import json, sys
+params = json.loads(sys.stdin.readline())["params"]
+assert "next-previewer" in params["ferret"]["capabilities"]
+text = open(params["path"]).read()
+out = {"jsonrpc": "2.0", "id": 1, "result": {}}
+if "bill" in text:
+    out["result"]["blocks"] = [{"type": "heading", "level": 1, "text": "A bill"}]
+if "broken" in text:
+    out = {"jsonrpc": "2.0", "id": 1, "error": {"code": 1, "message": "damaged"}}
+print(json.dumps(out))
+"#;
+    fs::write(plugins.join("bills/main.py"), script).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, ferret_app::commands::Command::Refresh);
+    settle(&mut h);
+    // Alone, what it does not know is shown by Ferret.
+    select(&mut h, "b.xml");
+    let loaded = h.state().preview.loaded.as_ref().unwrap();
+    assert!(matches!(loaded.body, Ok(Body::Core(Preview::Text { .. }))));
+    add_plugin(&mut h, &plugins, "code", "Code", extra);
+    select(&mut h, "a.xml");
+    assert_eq!(heading(&h).as_deref(), Some("A bill"));
+    h.state_mut().preview.clear_cache();
+    select(&mut h, "b.xml");
+    assert_eq!(heading(&h).as_deref(), Some("Seen b.xml"));
+    // A failure is told, and it is that of the plugin that failed.
+    select(&mut h, "c.xml");
+    let loaded = h.state().preview.loaded.as_ref().unwrap();
+    assert!(loaded.body.as_ref().err().unwrap().contains("damaged"));
+    assert_eq!(loaded.asked, "bills");
+}
 
 #[test]
 fn marks_are_asked_again_soon_after_a_failure() {

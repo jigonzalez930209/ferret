@@ -19,7 +19,7 @@ if req["method"] == "folder/marks":
     out["marks"] = {"a": {"text": "MODIFIED", "kind": "warning", "tip": "Modified"}, "b": {"text": "x", "kind": "newer"}}
 elif req["method"] == "graph/detail":
     out["blocks"] = [{"type": "heading", "level": 1, "text": p["target"]}]
-elif p["action"] == "write":
+elif p["action"] in ("write", "save", "here"):
     try:
         open(os.path.join(p["input"], "made"), "w").close()
         out["message"] = "wrote"
@@ -56,6 +56,19 @@ repository = "inside"
 [[actions]]
 id = "see"
 title = "See"
+extensions = ["compose.yml", "txt"]
+beside = ["compose.yml", "../x"]
+selected = 2
+
+[[actions]]
+id = "save"
+title = "Save"
+when = "any"
+
+[[actions]]
+id = "here"
+title = "Here"
+when = "background"
 "#;
 
 fn plugin(root: &Path) -> Plugin {
@@ -90,6 +103,60 @@ fn the_newer_manifest_is_the_one_used() {
     // Nobody waits for a day.
     assert_eq!(echo.timeout(), Duration::from_secs(600));
     assert_eq!(p.manifest.actions[1].repository, Some(Side::Inside));
+}
+
+#[test]
+fn an_action_says_where_it_is_offered() {
+    let tmp = work();
+    let p = plugin(tmp.path());
+    let see = &p.manifest.actions[2];
+    assert_eq!(see.selected, Some(2));
+    for (name, taken) in [
+        ("compose.yml", true),
+        ("Compose.YML", true),
+        ("a.txt", true),
+        ("other.yml", false),
+        ("compose.yml.bak", false),
+        ("txt", false),
+    ] {
+        assert_eq!(see.takes(name), taken, "{name}");
+    }
+    let folder = tmp.path().join("project");
+    fs::create_dir(&folder).unwrap();
+    // A name with a path is not looked for.
+    fs::write(tmp.path().join("x"), "").unwrap();
+    assert!(!see.fits_in(&folder));
+    fs::write(folder.join("compose.yml"), "").unwrap();
+    assert!(see.fits_in(&folder));
+    assert!(p.manifest.actions[0].fits_in(tmp.path()));
+}
+
+#[test]
+fn what_is_made_with_a_chosen_folder_goes_next_to_it() {
+    if !sandbox::available() {
+        return;
+    }
+    let tmp = work();
+    let mut p = plugin(tmp.path());
+    p.policy.sandbox = true;
+    p.policy.granted.insert(Permission::Write);
+    let folder = tmp.path().join("in/chosen");
+    fs::create_dir_all(&folder).unwrap();
+    let write = |action: &str, to: &Path| {
+        let r = p.run_action_with(
+            action,
+            std::slice::from_ref(&folder),
+            None,
+            Some(&to.to_string_lossy()),
+            T,
+        );
+        r.unwrap().message.unwrap()
+    };
+    assert_eq!(write("save", folder.parent().unwrap()), "wrote");
+    assert_eq!(write("save", tmp.path()), "denied");
+    // The folder that is open was not chosen: nothing goes out of it.
+    assert_eq!(write("here", &folder), "wrote");
+    assert_eq!(write("here", folder.parent().unwrap()), "denied");
 }
 
 #[test]

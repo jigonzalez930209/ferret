@@ -377,6 +377,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Batch processor plugins** over selections with progress.
 - [x] **Permissions model**: read, write, network, exec; prompt on first use; revoke in `Settings → Plugins`.
 - [x] **Sandbox**: process isolation and resource limits.
+- [x] **Tools, not only previews** (official plugins 0.6): PDF tools (merge, extract, split, turn, shrink, protect), text in images (OCR), electronic invoices, 3D models, video and audio, Docker, the origin of a picture, encryption with a password, comparing files and CAD plans. What comes next is in [Next official plugins](#next-official-plugins).
 - [ ] **Marketplace upgrades**: ratings (they need a server, which Ferret does not have).
   - [x] Updates one by one or all together; signature of the catalog checked when it has one
 - [x] **Automation rules engine**: trigger → condition → action.
@@ -414,3 +415,39 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Security audit**: `cargo audit`/`deny`, fuzzing, threat model.
 - [x] **Performance regression gate** in CI.
 - [ ] **Feature freeze & bug bash**: triage, stabilization, 1.0 release notes.
+
+---
+
+## Next official plugins
+
+Chosen in December 2026 by how much they give to most people, what is asked for today and how much work they are. They go in [ferret-official-plugin](https://github.com/jigonzalez930209/ferret-official-plugin), not in the core.
+
+Done in the plugins 0.6, besides the four tools above:
+
+- [x] **Video and audio**: make smaller, convert to MP4, cut, take out or remove the sound, make a GIF, save a picture. With FFmpeg.
+- [x] **Docker**: the services of a Compose project from its folder, start, stop and restart them, and read their logs.
+- [x] **Origin of a picture**: its Content Credentials (C2PA), checked on the computer, and the labels of the programs that made it. A picture without them proves nothing, and the plugin says so.
+- [x] **Encrypt with a password**: files and folders, in the open `age` format.
+- [x] **Compare files**: what changes between two texts, documents, PDFs or sheets.
+- [x] **CAD plans**: DXF and DWG, the drawing and its sheets.
+- [x] **Documents as they are**: the pages of Word, OpenDocument and RTF, and the slides of PowerPoint, drawn with the engines of WordCraft and DeckCraft; sheets with their formats, with that of GridCraft.
+- [x] **Tried on every system**: before a release, each plugin is installed on clean machines with Ubuntu 22.04, 24.04 and 26.04 and Windows Server 2022 and 2025, and all its formats and actions are tried.
+
+For later, not in the next versions:
+
+- [ ] **Local AI assistant**: summarize, suggest names and put in order, with a model on this computer (Ollama and the like). Nothing is sent out, and it only proposes: each change waits for a yes and can be undone.
+- [ ] **Send to a nearby device**: to a phone or another computer on the same network, compatible with LocalSend.
+- [ ] **Subtitles and transcription** of a video or a recording, on this computer. It needs a model of hundreds of megabytes, which would be downloaded apart.
+
+Discarded: saved emails (`.eml`, `.msg`).
+
+Ideas for the ones that exist:
+
+- [ ] **Text in Images**: a PDF whose scanned text can be searched and copied; other alphabets.
+- [ ] **PDF**: put pages in order by dragging them; fill in forms.
+- [ ] **3D Models**: turn them with the mouse; STEP files.
+- [ ] **Electronic Invoices**: check the signature; more countries.
+- [ ] **Spreadsheets**: draw the sheet as it is, with its colors and charts.
+- [ ] **CAD Plans**: turn layers on and off; measure.
+
+Left out, because Ferret already does it: duplicates, tags, picture conversion, removing metadata and servers.

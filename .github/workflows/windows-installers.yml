@@ -28,6 +28,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR stops the run still going.
+concurrency:
+  group: windows-installers-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   installers:
     strategy:
@@ -81,6 +86,8 @@ jobs:
           if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
           7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
       - name: Check the installers
+        # It takes about five; stuck, it would hold the machine until the end.
+        timeout-minutes: 20
         env:
           GALLIUM_DRIVER: llvmpipe
         run: >

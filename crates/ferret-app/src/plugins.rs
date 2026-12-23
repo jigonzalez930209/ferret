@@ -87,8 +87,17 @@ pub struct CatalogState {
 
 /// Whether an action for repositories, or for folders outside them, is offered here.
 fn in_right_place<'a>(action: &ferret_plugins::Action, paths: impl Iterator<Item = &'a Path>) -> bool {
-    let Some(side) = action.repository else { return true };
     let mut paths = paths.peekable();
+    if let Some(first) = paths.peek() {
+        let folder = match action.when {
+            When::Background => Some(*first),
+            _ => first.parent(),
+        };
+        if !folder.is_some_and(|f| action.fits_in(f)) {
+            return false;
+        }
+    }
+    let Some(side) = action.repository else { return true };
     let inside = side == ferret_plugins::Side::Inside;
     paths.peek().is_some() && paths.all(|p| ferret_plugins::repository_of(p).is_some() == inside)
 }
@@ -435,10 +444,8 @@ impl App {
                     When::Any => true,
                     When::Background | When::Row | When::Badge | When::Result => false,
                 };
-                let ext_ok = a.extensions.is_empty()
-                    || selection
-                        .iter()
-                        .all(|e| a.extensions.iter().any(|x| x.eq_ignore_ascii_case(&e.extension())));
+                let ext_ok =
+                    a.selected.is_none_or(|n| n == selection.len()) && selection.iter().all(|e| a.takes(&e.name));
                 let paths = selection.iter().map(|e| e.path.as_path());
                 if kind_ok && ext_ok && in_right_place(a, paths) {
                     out.push((p.manifest.id.clone(), a.id.clone(), a.title_in(language).to_owned()));
