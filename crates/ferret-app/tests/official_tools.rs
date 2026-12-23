@@ -39,6 +39,19 @@ fn shot(h: &mut Harness<'_, App>, name: &str) {
     }
 }
 
+/// The list is read in the background, and a busy computer takes its time.
+fn wait_for(h: &mut Harness<'_, App>, label: &str) {
+    for _ in 0..3000 {
+        h.step();
+        if h.query_all_by_label(label).next().is_some() {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{label} is not in the window");
+}
+
 /// The row of a file. The previewer, to its right, has the name too.
 fn row<'a>(h: &'a Harness<'_, App>, file: &'a str) -> egui_kittest::Node<'a> {
     h.get_all_by_label(file).find(|n| n.rect().left() < 1000.0).unwrap()
@@ -47,6 +60,7 @@ fn row<'a>(h: &'a Harness<'_, App>, file: &'a str) -> egui_kittest::Node<'a> {
 /// Selects the files and clicks an entry of their menu.
 fn choose(h: &mut Harness<'_, App>, files: &[&str], entry: &str) {
     for (n, file) in files.iter().enumerate() {
+        wait_for(h, file);
         let label = row(h, file);
         if n == 0 {
             label.click();
