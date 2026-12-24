@@ -663,6 +663,8 @@ mod tests {
         assert!(index.is_empty());
     }
 
+    // Windows does not let the file be copied while redb has it locked.
+    #[cfg(unix)]
     #[test]
     fn an_index_left_open_by_a_killed_process_needs_no_full_repair() {
         let tmp = tempfile::tempdir().unwrap();
