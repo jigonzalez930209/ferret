@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -56,7 +56,8 @@ pub struct Sizes {
     requests: Sender<Request>,
     replies: Receiver<Reply>,
     generation: Arc<AtomicU64>,
-    persistent: bool,
+    /// Cleared by the thread when the database could not be opened.
+    persistent: Arc<AtomicBool>,
     known: HashMap<PathBuf, Totals>,
     children: HashMap<PathBuf, Vec<PathBuf>>,
     /// Roots measured, to which depth and when.
@@ -67,22 +68,33 @@ pub struct Sizes {
 
 impl Sizes {
     /// Starts the measuring thread over the index at `index_path` (no path: nothing is
-    /// remembered between runs).
+    /// remembered between runs). The thread opens the index too: that can take seconds
+    /// (a big file, a busy disk, a repair after a crash) and the window must not wait.
     pub fn start(index_path: Option<PathBuf>, waker: Waker) -> Self {
-        let (requests, inbox) = unbounded::<Request>();
-        let (outbox, replies) = unbounded::<Reply>();
-        let generation = Arc::new(AtomicU64::new(0));
-        let index = match &index_path {
+        let persistent = index_path.is_some();
+        let open = move || match &index_path {
             Some(path) => SizeIndex::open(path),
             None => SizeIndex::in_memory(),
         };
-        let persistent = index.is_persistent();
+        Self::start_with(open, persistent, waker)
+    }
+
+    fn start_with(open: impl FnOnce() -> SizeIndex + Send + 'static, persistent: bool, waker: Waker) -> Self {
+        let (requests, inbox) = unbounded::<Request>();
+        let (outbox, replies) = unbounded::<Reply>();
+        let generation = Arc::new(AtomicU64::new(0));
+        let persistent = Arc::new(AtomicBool::new(persistent));
+        let opened = persistent.clone();
         let current = generation.clone();
         let spawned = std::thread::Builder::new()
             .name("ferret-sizes".into())
             // Deep trees recurse once per level.
             .stack_size(16 * 1024 * 1024)
-            .spawn(move || serve(&index, &inbox, &outbox, &current, &waker));
+            .spawn(move || {
+                let index = open();
+                opened.store(index.is_persistent(), Ordering::SeqCst);
+                serve(&index, &inbox, &outbox, &current, &waker);
+            });
         if let Err(error) = spawned {
             log::warn!("folder sizes disabled: {error}");
         }
@@ -98,9 +110,10 @@ impl Sizes {
         }
     }
 
-    /// Whether sizes are remembered between runs (the database could be opened).
+    /// Whether sizes are remembered between runs. Assumed until the thread has tried to
+    /// open the database.
     pub fn is_persistent(&self) -> bool {
-        self.persistent
+        self.persistent.load(Ordering::SeqCst)
     }
 
     /// Measures `root` reporting folders `depth` levels below it, unless that was done
@@ -299,6 +312,25 @@ mod tests {
         sizes.measure(&root, 1, true);
         wait(&mut sizes);
         assert_eq!(sizes.totals(&root).unwrap().bytes, 317);
+    }
+
+    #[test]
+    fn a_slow_index_does_not_hold_the_caller() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("f"), vec![0u8; 9]).unwrap();
+        let (release, held) = unbounded::<()>();
+        // Would never return if the index were opened by the caller.
+        let open = move || {
+            held.recv().unwrap();
+            SizeIndex::in_memory()
+        };
+        let mut sizes = Sizes::start_with(open, true, ferret_core::worker::noop_waker());
+        sizes.measure(tmp.path(), 1, false);
+        assert_eq!(sizes.state(tmp.path()), SizeState::Measuring);
+        release.send(()).unwrap();
+        assert_eq!(wait(&mut sizes), vec![tmp.path().to_path_buf()]);
+        assert_eq!(sizes.totals(tmp.path()).unwrap().bytes, 9);
+        assert!(!sizes.is_persistent());
     }
 
     #[test]

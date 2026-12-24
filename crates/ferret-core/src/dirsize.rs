@@ -256,7 +256,7 @@ impl SizeIndex {
     fn write(&self, writes: &[(String, Vec<u8>)], removed: &[String]) {
         let Some(db) = &self.db else { return };
         let result = (|| -> Result<(), redb::Error> {
-            let txn = db.begin_write()?;
+            let txn = begin_write(db)?;
             {
                 let mut table = txn.open_table(TABLE)?;
                 for gone in removed {
@@ -282,7 +282,7 @@ impl SizeIndex {
     pub fn clear(&self) {
         let Some(db) = &self.db else { return };
         let result = (|| -> Result<(), redb::Error> {
-            let txn = db.begin_write()?;
+            let txn = begin_write(db)?;
             txn.delete_table(TABLE)?;
             txn.commit()?;
             Ok(())
@@ -305,6 +305,14 @@ impl SizeIndex {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// A write that also stores what redb needs to open the file after the process was killed.
+/// Without it the next start reads the whole file first: seconds for a big index.
+fn begin_write(db: &Database) -> Result<redb::WriteTransaction, redb::Error> {
+    let mut txn = db.begin_write()?;
+    txn.set_quick_repair(true);
+    Ok(txn)
 }
 
 struct Walk<'a> {
@@ -653,5 +661,34 @@ mod tests {
         assert!(!index.is_empty(), "folders read before the stop are remembered");
         index.clear();
         assert!(index.is_empty());
+    }
+
+    // Windows does not let the file be copied while redb has it locked.
+    #[cfg(unix)]
+    #[test]
+    fn an_index_left_open_by_a_killed_process_needs_no_full_repair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("r");
+        tree(&root);
+        let path = tmp.path().join("sizes.redb");
+        let index = SizeIndex::open(&path);
+        index
+            .measure(&root, Measure::default(), &|| false, &mut |_| {})
+            .unwrap();
+        // What a killed process leaves: the file as it is while open.
+        let killed = tmp.path().join("killed.redb");
+        fs::copy(&path, &killed).unwrap();
+        let repaired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = repaired.clone();
+        let db = redb::Builder::new()
+            .set_repair_callback(move |_| seen.store(true, std::sync::atomic::Ordering::SeqCst))
+            .create(&killed)
+            .unwrap();
+        assert!(
+            !repaired.load(std::sync::atomic::Ordering::SeqCst),
+            "the whole file was read to open it"
+        );
+        drop(db);
+        assert_eq!(SizeIndex::open(&killed).len(), index.len());
     }
 }
