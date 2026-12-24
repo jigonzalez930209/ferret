@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Ferret no longer stops responding when it starts after it was killed or the session ended with it
+  open. It checked the whole database of folder sizes before the window could answer: with
+  hundreds of thousands of folders, or a busy disk, the desktop offered to force it to quit, and
+  doing so made the next start slow too.
+
 ## [0.28.1] - 2026-12-23
 
 ### Fixed
