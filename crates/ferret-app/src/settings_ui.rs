@@ -1306,6 +1306,23 @@ impl App {
         if switch_grid(ui, &mut [(&mut hidden, tr("Show hidden files"))]) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
+        if !self.settings.hidden_items.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(trf!(
+                    "Hidden by you in Ferret: {what}",
+                    what = ferret_core::format::items(self.settings.hidden_items.len() as u64)
+                ));
+                if Button::new(tr("Stop Hiding Them"))
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .clicked()
+                {
+                    let all = self.settings.hidden_items.iter().cloned().collect();
+                    self.handle(&ui.ctx().clone(), crate::commands::Command::SetHidden(all, false));
+                }
+            });
+        }
         changed |= switch_grid(ui, &mut [(&mut self.settings.show_preview, tr("Show the previewer"))]);
         if all {
             changed |= switch_grid(
@@ -1447,16 +1464,25 @@ impl App {
                 )
                 .changed();
         });
-        ui.horizontal(|ui| {
-            ui.label(tr("Remind me to clean up every"));
-            changed |= ui
-                .add(
-                    egui::DragValue::new(&mut self.settings.cleanup_reminder_days)
-                        .range(0..=365)
-                        .suffix(tr(" days")),
-                )
-                .on_hover_text(tr("0 turns the reminder off"))
-                .changed();
+        changed |= switch_grid(
+            ui,
+            &mut [(
+                &mut self.settings.cleanup_tools,
+                tr("Clean Up in the File menu: duplicates, caches and empty folders"),
+            )],
+        );
+        ui.add_enabled_ui(self.settings.cleanup_tools, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr("Remind me to clean up every"));
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut self.settings.cleanup_reminder_days)
+                            .range(0..=365)
+                            .suffix(tr(" days")),
+                    )
+                    .on_hover_text(tr("0 turns the reminder off"))
+                    .changed();
+            })
         });
         ui.label(
             RichText::new(tr(

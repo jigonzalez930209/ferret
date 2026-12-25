@@ -291,6 +291,7 @@ impl App {
             .as_ref()
             .map(|d| settings::load_checked(&d.join("settings.toml")))
             .unwrap_or_default();
+        ferret_core::hidden::sync(&settings.hidden_items);
         let theme = ThemeState::from_settings(ctx, &settings.theme, settings.follow_system, settings.reduced_motion);
         let ctx2 = ctx.clone();
         let waker: Waker = Arc::new(move || ctx2.request_repaint());
@@ -762,6 +763,40 @@ impl App {
         self.settings.text_size = percent;
         self.apply_appearance(ctx);
         self.save_settings();
+    }
+
+    /// Hides files in Ferret, or stops hiding them. Nothing changes on the disk.
+    fn set_hidden(&mut self, paths: Vec<PathBuf>, hide: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        for path in &paths {
+            if hide {
+                self.settings.hidden_items.insert(path.clone());
+            } else {
+                self.settings.hidden_items.remove(path);
+            }
+        }
+        ferret_core::hidden::sync(&self.settings.hidden_items);
+        self.save_settings();
+        self.reload_all();
+        if hide {
+            let title = trf!("Hidden: {what}", what = format::items(paths.len() as u64));
+            let id = self.toasts.add(
+                Toast::new(ToastKind::Info, title)
+                    .description(tr("Only in Ferret. Ctrl+H shows the hidden files."))
+                    .action(tr("Undo"))
+                    .duration(8.0),
+            );
+            self.toast_actions.push((id, Command::SetHidden(paths, false)));
+        }
+    }
+
+    /// Labels and hidden items go with what is renamed or moved.
+    pub(crate) fn follow_move(&mut self, from: &Path, to: &Path) {
+        ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
+        ferret_core::hidden::follow_move(&mut self.settings.hidden_items, from, to);
+        ferret_core::hidden::sync(&self.settings.hidden_items);
     }
 
     /// Gives every tab the current color labels; cheap unless the labels changed.
@@ -1960,6 +1995,11 @@ impl App {
                 self.save_settings();
                 self.reload_all();
             }
+            Command::HideSelection => {
+                let paths = self.tab().selected_paths();
+                self.handle(ctx, Command::SetHidden(paths, true));
+            }
+            Command::SetHidden(paths, hide) => self.set_hidden(paths, hide),
             Command::TogglePreview => {
                 self.settings.show_preview = !self.settings.show_preview;
                 // While split, this flag belongs to whichever pane is in front for this
@@ -1969,8 +2009,10 @@ impl App {
                 }
             }
             Command::TogglePreviewLightbox => {
-                if self.preview.loaded.is_some() {
-                    self.preview.lightbox_open = !self.preview.lightbox_open;
+                if self.preview.lightbox_open {
+                    self.close_lightbox();
+                } else if self.preview.loaded.is_some() {
+                    self.preview.lightbox_open = true;
                 }
             }
             Command::ToggleSidebar => {
@@ -2192,6 +2234,8 @@ impl App {
             self.open_from_server(&path);
         } else if is_dir == Some(true) {
             self.navigate(Location::Dir(path));
+        } else if self.open_here(&path) {
+            self.remember_file(&path);
         } else if self.settings.browse_archives && ferret_core::archive::browse_as_folder(&path) {
             // Archives open like folders (read-only); "Open with Default App" still works.
             self.navigate(Location::Archive(path, String::new()));
@@ -2335,7 +2379,7 @@ impl App {
         // A rename is one metadata call: done here so it can be recorded for undo.
         match ops::rename(&rename.path, &rename.text) {
             Ok(path) => {
-                ferret_core::labels::follow_move(&mut self.settings.file_labels, &rename.path, &path);
+                self.follow_move(&rename.path, &path);
                 self.record_step(
                     Step::Rename {
                         pairs: vec![(rename.path.clone(), path.clone())],
@@ -2485,7 +2529,7 @@ impl App {
         for step in steps {
             if let Step::Move { pairs } = &step {
                 for (from, to) in pairs {
-                    ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
+                    self.follow_move(from, to);
                 }
             }
             let message = step.describe();
@@ -2577,6 +2621,15 @@ impl App {
         }
         if let Some(command) = self.global_keys.command_cloned(ctx) {
             self.handle(ctx, command);
+            return;
+        }
+        // Escape pauses what is playing in the previewer. Menus and text fields go first.
+        if self.playback.is_playing()
+            && !ctx.egui_wants_keyboard_input()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.pause_player();
             return;
         }
         // Mouse side buttons: back / forward, like every file manager.

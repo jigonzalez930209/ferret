@@ -66,6 +66,8 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
                     if item.depth() > 0
                         && query.matches_name(&item.file_name().to_string_lossy())
                         && let Ok(entry) = Entry::from_path(item.path(), false)
+                        && (request.show_hidden
+                            || !entry.hidden && !crate::hidden::by_user_below(&entry.path, request.root))
                         && query.matches(&entry, now, &*request.label_of)
                         && query.matches_content(&entry)
                         && tx.send(entry).is_err()

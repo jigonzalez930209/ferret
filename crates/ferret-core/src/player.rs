@@ -7,19 +7,20 @@ use crate::trf;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, bounded};
+use crossbeam_channel::{Receiver, TryRecvError, bounded};
 
 use crate::media::{self, has_tool};
 use crate::preview::Image;
 use crate::worker::Waker;
 
 const MAX_SIDE: u32 = 960;
+const FPS: u32 = 30;
 
 /// Whether this file can be played here, and what is missing if not.
 pub fn can_play(path: &Path) -> Result<(), &'static str> {
-    if !(media::is_audio(path) || media::is_video(path)) {
+    if !(media::is_audio(path) || media::is_video(path)) || media::is_typescript(path) {
         return Err(tr("not a sound or a video"));
     }
     if !has_tool("ffplay") || !has_tool("ffmpeg") {
@@ -146,9 +147,11 @@ impl Player {
 
     fn pictures(&self, at: &str, w: u32, h: u32) -> Result<(Child, Receiver<Image>), String> {
         let mut cmd = Command::new("ffmpeg");
-        cmd.args(["-v", "quiet", "-nostdin", "-re", "-ss", at, "-i"])
+        // Without `-re`: ffmpeg fills all its threads at that pace before the first picture,
+        // which left it far behind the sound. The pace is kept below.
+        cmd.args(["-v", "quiet", "-nostdin", "-ss", at, "-i"])
             .arg(&self.path)
-            .args(["-an", "-sn", "-vf", &format!("scale={w}:{h},fps=30")])
+            .args(["-an", "-sn", "-vf", &format!("scale={w}:{h},fps={FPS}")])
             .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -158,9 +161,21 @@ impl Player {
         let mut out = child.stdout.take().ok_or(tr("Cannot play"))?;
         let (tx, rx) = bounded(2);
         let waker = self.waker.clone();
+        let start = Instant::now();
         std::thread::spawn(move || {
             let mut frame = vec![0u8; w as usize * h as usize * 4];
-            while out.read_exact(&mut frame).is_ok() {
+            for n in 0u32.. {
+                if out.read_exact(&mut frame).is_err() {
+                    break;
+                }
+                // Each picture at its time; those that come too late are left out.
+                let due = Duration::from_secs_f64(f64::from(n) / f64::from(FPS));
+                let now = start.elapsed();
+                if now < due {
+                    std::thread::sleep(due - now);
+                } else if n % 10 != 0 && now - due > Duration::from_millis(100) {
+                    continue;
+                }
                 let image = Image {
                     width: w,
                     height: h,
@@ -198,14 +213,23 @@ impl Player {
     /// The newest picture since the last call. Notices the end of the file.
     pub fn poll(&mut self) -> Option<Image> {
         let running = self.running.as_mut()?;
-        let image = running.pictures.as_ref().and_then(|(_, rx)| rx.try_iter().last());
+        let mut image = None;
+        let mut over = false;
+        if let Some((_, rx)) = &running.pictures {
+            loop {
+                match rx.try_recv() {
+                    Ok(newer) => image = Some(newer),
+                    Err(e) => {
+                        over = e == TryRecvError::Disconnected;
+                        break;
+                    }
+                }
+            }
+        }
         let ended = |c: &mut Child| matches!(c.try_wait(), Ok(Some(_)));
         let quiet = running.sound.as_mut().is_none_or(ended);
         // A video may have no sound: then the pictures say when it is over.
-        let done = match running.pictures.as_mut() {
-            Some((child, rx)) => ended(child) && rx.is_empty(),
-            None => quiet,
-        };
+        let done = if running.pictures.is_some() { over } else { quiet };
         if done && image.is_none() {
             self.running = None;
             self.from = self.duration.unwrap_or(0.0);
@@ -217,7 +241,6 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn sizes() {
@@ -230,6 +253,36 @@ mod tests {
         assert_eq!(parse_size("width=640\nheight=480\n"), Some((640, 480)));
         assert_eq!(parse_size(""), None);
         assert!(can_play(Path::new("a.txt")).is_err());
+    }
+
+    /// A video whose light grows with the time says which moment each picture is of.
+    #[test]
+    fn the_picture_goes_with_the_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mp4");
+        if can_play(&file).is_err() {
+            return;
+        }
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "color=black:s=160x120:d=6:r=10"])
+            .args(["-vf", "geq=lum='30+T*30':cb=128:cr=128", "-pix_fmt", "yuv420p"])
+            .arg(&file)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let mut p = Player::open(&file, 0, crate::worker::noop_waker()).unwrap();
+        p.play().unwrap();
+        let mut behind = f64::MAX;
+        while p.is_playing() && p.position() < 4.0 {
+            if let Some(i) = p.poll() {
+                // Limited range: 16 to 235 are black to white.
+                let light = f64::from(i.rgba[0]) * 219.0 / 255.0 + 16.0;
+                behind = p.position() - (light - 30.0) / 30.0;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(behind.abs() < 0.4, "{behind} s behind");
     }
 
     #[test]

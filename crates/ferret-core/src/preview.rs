@@ -230,7 +230,8 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
     if crate::media::is_audio(path) {
         return Ok(Preview::Audio);
     }
-    if crate::media::is_video(path) || crate::media::is_ffmpeg_image(path) {
+    let video = crate::media::is_video(path) && !crate::media::is_typescript(path);
+    if video || crate::media::is_ffmpeg_image(path) {
         return crate::media::ffmpeg_frame(path, max_image)
             .map(Preview::Image)
             .map_err(Error::Invalid);
@@ -246,6 +247,10 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
         return Err(Error::Cancelled);
     }
     let truncated = meta.len() as usize > bytes.len();
+    // Windows writes some texts with two bytes a letter, such as `desktop.ini`.
+    if let Some(text) = utf16(&bytes) {
+        bytes = text.into_bytes();
+    }
     if looks_binary(&bytes) {
         return Ok(Preview::Binary {
             head: hex_dump(bytes.get(..256).unwrap_or(&bytes)),
@@ -261,6 +266,17 @@ pub fn load_with(path: &Path, dark: bool, max_image: u32, opts: LoadOptions, can
     }
     let line_limit = LINE_LIMIT.saturating_mul(limit / TEXT_LIMIT).max(LINE_LIMIT);
     plain_text(&text, dark, truncated, line_limit, cancel)
+}
+
+/// The text of a file that starts with the mark of UTF-16.
+fn utf16(bytes: &[u8]) -> Option<String> {
+    let unit: fn([u8; 2]) -> u16 = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return None,
+    };
+    let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+    Some(String::from_utf16_lossy(&units))
 }
 
 fn looks_binary(bytes: &[u8]) -> bool {
@@ -400,6 +416,23 @@ mod tests {
         let t = thumbnail(&p, 100).unwrap();
         assert_eq!((t.width, t.height, t.source_width), (100, 50, 400));
         assert_eq!(t.rgba.len(), 100 * 50 * 4);
+    }
+
+    #[test]
+    fn texts_of_windows_and_typescript_are_read_as_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let ini = dir.path().join("desktop.ini");
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend("[.Shell]\r\nName=Año\r\n".encode_utf16().flat_map(u16::to_le_bytes));
+        fs::write(&ini, bytes).unwrap();
+        let source = dir.path().join("main.ts");
+        fs::write(&source, "let a = 1;\n").unwrap();
+        for (file, line, last) in [(ini, 1, "Name=Año"), (source, 0, "let a = 1;")] {
+            match load(&file, true, 64, &Cancel::new()).unwrap() {
+                Preview::Text { lines, .. } => assert_eq!(lines[line][0].text, last),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[test]

@@ -50,6 +50,7 @@ pub const CAPABILITIES: &[&str] = &[
     "choices",
     "changes",
     "data",
+    "scene",
 ];
 /// A whole second manifest, for Ferrets that speak API 3. An older one reads
 /// `plugin.toml` and refuses keys it does not know, so a plugin that wants to work on
@@ -75,6 +76,8 @@ const MAX_MARKS: usize = 20_000;
 const MAX_CHOICES: usize = 200;
 const MAX_CHANGES: usize = 1000;
 const MAX_FRAME_BYTES: u64 = 20 * 1024 * 1024;
+/// Of a 3D model.
+const MAX_SCENE_BYTES: u64 = 512 * 1024 * 1024;
 
 fn no_window(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
@@ -750,6 +753,7 @@ impl Plugin {
             })
             .collect();
         response.frames = validate_frames(response.frames, &self.dir);
+        response.scene = response.scene.and_then(|p| own_file(&p, &self.dir, MAX_SCENE_BYTES));
         Ok(response)
     }
 
@@ -981,23 +985,23 @@ fn is_plain_name(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
 }
 
+/// The whole path of a file the plugin wrote, in the temporary folder or in its own, when it
+/// is not too large.
+fn own_file(path: &Path, plugin_dir: &Path, most: u64) -> Option<PathBuf> {
+    let canon = path.canonicalize().ok()?;
+    let inside = |root: &Path| root.canonicalize().is_ok_and(|r| canon.starts_with(r));
+    if !inside(&std::env::temp_dir()) && !inside(plugin_dir) {
+        return None;
+    }
+    let meta = std::fs::metadata(&canon).ok()?;
+    (meta.is_file() && meta.len() <= most).then_some(canon)
+}
+
 fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
-    let temp_root = std::env::temp_dir().canonicalize().ok();
-    let plugin_root = plugin_dir.canonicalize().ok();
     frames
         .into_iter()
         .filter_map(|mut frame| {
-            let canon = frame.path.canonicalize().ok()?;
-            let in_temp = temp_root.as_ref().is_some_and(|r| canon.starts_with(r));
-            let in_plugin = plugin_root.as_ref().is_some_and(|r| canon.starts_with(r));
-            if !in_temp && !in_plugin {
-                return None;
-            }
-            let meta = std::fs::metadata(&canon).ok()?;
-            if !meta.is_file() || meta.len() > MAX_FRAME_BYTES {
-                return None;
-            }
-            frame.path = canon;
+            frame.path = own_file(&frame.path, plugin_dir, MAX_FRAME_BYTES)?;
             frame.label = frame.label.map(|l| sanitize_text(l, MAX_MESSAGE_BYTES));
             Some(frame)
         })
@@ -1168,6 +1172,9 @@ pub struct Response {
     pub blocks: Vec<PreviewBlock>,
     /// Rendered image frames (static, animated, or multi-page).
     pub frames: Vec<ImageFrame>,
+    /// A 3D model to look at from every side, as the `scene` of `ferret-core` reads it (capability
+    /// `scene`).
+    pub scene: Option<PathBuf>,
     /// Total pages when the plugin returns a paginated preview.
     pub total_pages: Option<u32>,
     /// Marks by file name (`folder/marks`).

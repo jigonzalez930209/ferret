@@ -6,6 +6,46 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-25
+
+### Added
+
+- **Hide files in Ferret**, from their menu. The files are not touched: it is a list of Ferret's
+  own, and <kbd>Ctrl</kbd>+<kbd>H</kbd> shows them. On Windows, what the system marks as hidden is
+  hidden too.
+- **Sound, video and pictures open in Ferret** with a double click, in the whole window.
+  <kbd>Space</kbd> pauses and <kbd>Esc</kbd> goes back. Settings › Behavior turns it off, and
+  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> still opens the application.
+- The previewer says where a Windows shortcut goes.
+- **3D models are turned with the mouse**, in the previewer and in the whole window: drag to turn
+  them any way, the wheel zooms and the right button moves them. They stand on a floor with a grid,
+  which can be hidden. It needs the 3D Models plugin 0.7.1.
+- For plugins: the capability `scene`, a 3D model that Ferret draws.
+
+### Changed
+
+- The player has a line for the position and another for the volume, with a button to turn the
+  sound off. <kbd>Esc</kbd> pauses it, and the still picture goes away while the video plays.
+- The previewer speaks plainly: "MKV video" instead of `video/x-matroska`, the size once, no
+  permissions, and no bytes of a file that has no preview unless you ask for them. Checksums are in
+  the details, with what they are for.
+- The hint to install a plugin has a button that goes to it.
+- **Clean Up is off** until it is turned on in Settings › General (All settings), and it chooses
+  nothing by itself. The trash stays where it was.
+- A new icon, a folder with the face of a ferret, that is understood in the taskbar. **New** has an
+  icon too.
+
+### Fixed
+
+- The preview of a film that starts in black shows a later moment.
+- Ferret closed when the picture of a video was larger than what the graphics card takes.
+- Texts that Windows writes with two bytes a letter, such as `desktop.ini`, are read as text, and
+  TypeScript files are no longer taken for video.
+- The picture of a video goes with its sound: in computers with many cores it was up to two seconds
+  behind.
+- The buttons over a picture in the whole window can be read with light themes.
+- Long details no longer push the previewer out of the window.
+
 ## [0.28.2] - 2026-12-24
 
 ### Fixed

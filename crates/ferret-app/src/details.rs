@@ -36,6 +36,8 @@ pub struct Details {
     chmod_job: Option<Job<Result<u32, String>>>,
     pub chmod_error: Option<String>,
     pub hashes: Vec<HashRun>,
+    /// A checksum to compare with those of the file.
+    pub verify: String,
 }
 
 impl Details {
@@ -55,6 +57,7 @@ impl Details {
             chmod_job: None,
             chmod_error: None,
             hashes: Vec::new(),
+            verify: String::new(),
         }
     }
 
@@ -181,7 +184,7 @@ impl App {
                         let summary = if props.is_dir {
                             tr("Folder").to_owned()
                         } else {
-                            format!("{} · {}", props.mime, format::size(props.size))
+                            format!("{} · {}", props.kind, format::size(props.size))
                         };
                         ui.label(
                             RichText::new(summary)
@@ -214,7 +217,7 @@ impl App {
                         );
                         ui.end_row();
                         key(ui, tr("Type"));
-                        ui.label(mono(props.mime.clone()));
+                        ui.label(mono(format!("{} · {}", props.kind, props.mime)));
                         ui.end_row();
                         if let Some(target) = &props.link_target {
                             key(ui, tr("Link target"));
@@ -270,7 +273,17 @@ impl App {
                     });
                 ui.add_space(8.0);
                 Label::new(tr("Permissions")).strong().show(ui);
-                let before = details.mode;
+                if !ferret_core::platform::FULL_PERMISSIONS {
+                    // All there is on Windows is whether it can be written.
+                    let mut read_only = details.mode & 0o222 == 0;
+                    if ui.checkbox(&mut read_only, tr("Read only")).changed() {
+                        details.mode = if read_only {
+                            details.mode & !0o222
+                        } else {
+                            details.mode | 0o222
+                        };
+                    }
+                } else {
                 egui::Grid::new("perm-grid")
                     .num_columns(4)
                     .spacing([18.0, 4.0])
@@ -296,12 +309,15 @@ impl App {
                             ui.end_row();
                         }
                     });
+                }
                 ui.horizontal(|ui| {
-                    ui.label(mono(format!(
-                        "{} ({:04o})",
-                        format::mode_string(details.mode, props.is_dir, props.is_symlink),
-                        details.mode
-                    )));
+                    if ferret_core::platform::FULL_PERMISSIONS {
+                        ui.label(mono(format!(
+                            "{} ({:04o})",
+                            format::mode_string(details.mode, props.is_dir, props.is_symlink),
+                            details.mode
+                        )));
+                    }
                     let dirty = details.mode != props.mode;
                     if Button::new(tr("Apply"))
                         .variant(ButtonVariant::Primary)
@@ -320,13 +336,15 @@ impl App {
                         details.mode = props.mode;
                     }
                 });
-                let _ = before;
                 if let Some(e) = &details.chmod_error {
                     ui.label(RichText::new(e).color(t.danger));
                 }
                 if !props.is_dir {
                     ui.add_space(8.0);
                     Label::new(tr("Checksums")).strong().show(ui);
+                    let about = tr("They tell whether a download arrived whole: compare them with the ones on the page it came from.");
+                    let about = RichText::new(about).color(t.text_muted).size(crate::fonts::size(ui.ctx(), 12.0));
+                    ui.add(egui::Label::new(about).wrap());
                     for run in &details.hashes {
                         ui.horizontal(|ui| {
                             ui.label(
@@ -371,6 +389,27 @@ impl App {
                             }
                         }
                     });
+                    let known: Vec<String> = details
+                        .hashes
+                        .iter()
+                        .filter_map(|h| h.result.as_ref()?.as_ref().ok().cloned())
+                        .collect();
+                    if !known.is_empty() {
+                        ui.add(
+                            crate::fonts::field(&mut details.verify)
+                                .hint_text(tr("Paste a checksum to verify"))
+                                .desired_width(ui.available_width().min(440.0)),
+                        );
+                        let wanted = details.verify.trim().to_ascii_lowercase();
+                        if !wanted.is_empty() {
+                            let (text, color) = if known.contains(&wanted) {
+                                (tr("Match"), t.success)
+                            } else {
+                                (tr("No match"), t.danger)
+                            };
+                            ui.label(RichText::new(text).color(color));
+                        }
+                    }
                 }
             });
         if !open {

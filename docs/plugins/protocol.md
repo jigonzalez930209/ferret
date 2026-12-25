@@ -191,6 +191,7 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `refresh` | bool, default `false` | Reload the current folder after the action |
 | `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph` and `choices`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
+| `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs) |
 | `actions` | array of strings, optional | Ids of the actions to show as buttons above the answer (API 3) |
 | `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |

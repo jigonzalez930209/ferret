@@ -53,6 +53,8 @@ impl Entry {
     pub fn from_path(path: &Path, count_items: bool) -> Result<Self> {
         let link_meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
         let is_symlink = link_meta.file_type().is_symlink();
+        // A link is hidden or not by itself, whatever it goes to.
+        let own_meta = Some(link_meta.clone());
         let meta = if is_symlink {
             fs::metadata(path).ok()
         } else {
@@ -73,7 +75,7 @@ impl Entry {
             None
         };
         Ok(Self {
-            hidden: name.starts_with('.'),
+            hidden: crate::hidden::by_system(&name, own_meta.as_ref()) || crate::hidden::by_user(path),
             cloud: meta.as_ref().and_then(|m| crate::cloud::state(path, m)),
             name,
             path: path.to_path_buf(),
@@ -105,7 +107,12 @@ pub fn list_dir_telling(dir: &Path, show_hidden: bool, mut so_far: impl FnMut(us
     for item in read {
         let Ok(item) = item else { continue };
         let path = item.path();
-        if !show_hidden && item.file_name().to_string_lossy().starts_with('.') {
+        // Only Windows has attributes to look at, and there they came with the name.
+        let by_system = || {
+            let meta = if cfg!(windows) { item.metadata().ok() } else { None };
+            crate::hidden::by_system(&item.file_name().to_string_lossy(), meta.as_ref())
+        };
+        if !show_hidden && (crate::hidden::by_user(&path) || by_system()) {
             continue;
         }
         match Entry::from_path(&path, count) {

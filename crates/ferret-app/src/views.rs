@@ -718,10 +718,32 @@ impl App {
                 self.filter_field(ui, in_folder);
             }
             "new" => {
+                let enabled = in_folder || self.tab().location.server().is_some();
+                let style = crisol::style::get(ui.ctx());
+                let t = theme::current(ui.ctx());
+                let text = ui
+                    .painter()
+                    .layout_no_wrap(tr("New").to_owned(), style.font(Size::Md.text()), t.text);
+                // The name stays in the middle, between a plus and the arrow of a menu.
                 let new_button = Button::new(tr("New"))
                     .variant(ButtonVariant::Secondary)
-                    .enabled(in_folder || self.tab().location.server().is_some())
+                    .enabled(enabled)
+                    .width(text.size().x + 72.0)
                     .show(ui);
+                let rect = new_button.rect;
+                let (color, muted) = if enabled {
+                    (t.accent, t.text_muted)
+                } else {
+                    (t.text_muted.gamma_multiply(0.5), t.text_muted.gamma_multiply(0.5))
+                };
+                let (plus, arrow) = if rtl {
+                    (rect.right() - 19.0, rect.left() + 17.0)
+                } else {
+                    (rect.left() + 19.0, rect.right() - 17.0)
+                };
+                let y = rect.center().y;
+                self.icons.paint(ui, "circle-plus", pos2(plus, y), 17.0, color);
+                self.icons.paint(ui, "chevron-down", pos2(arrow, y), 13.0, muted);
                 egui::Popup::menu(&new_button).show(|ui| {
                     ui.set_min_width(150.0);
                     if ui.button(tr("New Folder…")).clicked() {
@@ -1589,6 +1611,20 @@ impl App {
                     "",
                     Command::OpenInTerminal(Some(entry.path.clone())),
                 )
+        } else if single && self.opens_here(&entry.path) {
+            let (icon, label) = if ferret_core::preview::is_image(&entry.path) {
+                ("image", tr("View in Ferret"))
+            } else {
+                ("play", tr("Play in Ferret"))
+            };
+            Menu::new()
+                .item(icon, label, "Enter", Command::Open(entry.path.clone()))
+                .item(
+                    "external-link",
+                    tr("Open with Default App"),
+                    "Ctrl+Enter",
+                    Command::OpenWithDefault,
+                )
         } else {
             Menu::new().item(
                 "external-link",
@@ -1664,6 +1700,19 @@ impl App {
             );
         }
         m = m.item("link", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
+        let chosen = self.tab().selected_paths();
+        m = if ferret_core::hidden::by_user(&entry.path) {
+            m.item("eye", tr("Stop Hiding"), "", Command::SetHidden(chosen, false))
+        } else {
+            // What the system hides already is hidden.
+            m.item_if(
+                !entry.hidden,
+                "eye-off",
+                tr("Hide in Ferret"),
+                "",
+                Command::SetHidden(chosen, true),
+            )
+        };
         m = m.separator();
         if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
             m = m

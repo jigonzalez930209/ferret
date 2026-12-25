@@ -1,5 +1,6 @@
 //! Properties: metadata, recursive size, permissions and hashes.
 use crate::i18n::tr;
+use crate::trf;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,11 @@ pub struct Properties {
     pub is_dir: bool,
     pub is_symlink: bool,
     pub link_target: Option<PathBuf>,
+    /// What it is, for people.
+    pub kind: String,
     pub mime: String,
+    /// The user cannot change it.
+    pub read_only: bool,
     pub size: u64,
     /// Permission bits (`0o7777`).
     pub mode: u32,
@@ -39,10 +44,62 @@ pub fn mime_of(path: &Path, is_dir: bool) -> String {
         .to_owned()
 }
 
+/// Whether the user can only read it, by its permissions.
+fn read_only(meta: &fs::Metadata) -> bool {
+    let mode = crate::platform::mode(meta);
+    // Who the user is: the owner of the home folder.
+    let user = dirs::home_dir()
+        .and_then(|h| fs::metadata(h).ok())
+        .and_then(|m| crate::platform::owner(&m));
+    let write = match (crate::platform::owner(meta), user) {
+        (Some(_), Some((0, _))) => return false,
+        (Some((uid, _)), Some((me, _))) if uid == me => 0o200,
+        (Some((_, gid)), Some((_, mine))) if gid == mine => 0o020,
+        (Some(_), Some(_)) => 0o002,
+        _ => 0o222,
+    };
+    mode & write == 0
+}
+
+/// What a file is, for people: "PNG picture", "Shortcut", "Text".
+pub fn kind_of(path: &Path) -> String {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let up = ext.to_uppercase();
+    match ext.as_str() {
+        "" => tr("File").into(),
+        "lnk" => tr("Shortcut").into(),
+        "url" | "webloc" => tr("Link to a web page").into(),
+        "txt" | "log" => tr("Text").into(),
+        "ini" | "cfg" | "conf" => tr("Settings file").into(),
+        "exe" | "msi" | "appimage" => tr("Program").into(),
+        "dll" | "so" | "sys" | "dylib" => tr("Part of a program").into(),
+        "ttf" | "otf" | "woff" | "woff2" => trf!("{up} font", up = up),
+        "xls" | "xlsx" | "xlsm" | "ods" | "csv" | "tsv" => trf!("{up} spreadsheet", up = up),
+        "ppt" | "pptx" | "odp" => trf!("{up} presentation", up = up),
+        "pdf" | "doc" | "docx" | "odt" | "rtf" | "epub" => trf!("{up} document", up = up),
+        "ts" | "mts" if crate::media::is_typescript(path) => "TypeScript".into(),
+        _ if crate::media::is_video(path) => trf!("{up} video", up = up),
+        _ if crate::media::is_audio(path) => trf!("{up} sound", up = up),
+        _ if crate::preview::is_image(path) || crate::media::is_ffmpeg_image(path) || ext == "svg" => {
+            trf!("{up} picture", up = up)
+        }
+        _ if crate::archive::detect(path).is_some() => trf!("{up} archive", up = up),
+        _ => trf!("{up} file", up = up),
+    }
+}
+
 pub fn properties(path: &Path) -> Result<Properties> {
     let lmeta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
     let is_symlink = lmeta.file_type().is_symlink();
-    let link_target = if is_symlink { fs::read_link(path).ok() } else { None };
+    let link_target = if is_symlink {
+        fs::read_link(path).ok()
+    } else {
+        crate::shortcut::target(path)
+    };
     let meta = if is_symlink {
         fs::metadata(path).unwrap_or(lmeta)
     } else {
@@ -58,7 +115,9 @@ pub fn properties(path: &Path) -> Result<Properties> {
         is_dir,
         is_symlink,
         link_target,
+        kind: if is_dir { tr("Folder").into() } else { kind_of(path) },
         mime: mime_of(path, is_dir),
+        read_only: read_only(&meta),
         size: if is_dir { 0 } else { meta.len() },
         mode: crate::platform::mode(&meta),
         uid: crate::platform::owner(&meta).map_or(0, |o| o.0),

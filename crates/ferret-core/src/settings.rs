@@ -378,6 +378,12 @@ pub struct Settings {
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
     pub show_hidden: bool,
+    /// What the user hid in Ferret. The files are not touched.
+    pub hidden_items: BTreeSet<PathBuf>,
+    /// A double click on sound, video or a picture opens it in Ferret.
+    pub open_media_here: bool,
+    /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
+    pub cleanup_tools: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
     pub browse_archives: bool,
     /// Large thumbnails in Grid view (a photo gallery).
@@ -670,6 +676,9 @@ impl Default for Settings {
             list_columns: DEFAULT_LIST_COLUMNS,
             ui_scale: 100,
             show_hidden: false,
+            hidden_items: BTreeSet::new(),
+            open_media_here: true,
+            cleanup_tools: false,
             browse_archives: true,
             gallery: false,
             thumb_cache_mb: 512,
@@ -755,6 +764,7 @@ impl Settings {
         let blank = Self::default();
         Self {
             file_labels: blank.file_labels,
+            hidden_items: blank.hidden_items,
             folder_views: blank.folder_views,
             folder_view_inherit: blank.folder_view_inherit,
             folder_sorts: blank.folder_sorts,
@@ -821,6 +831,7 @@ impl Settings {
         *self = Self {
             schema: SCHEMA,
             file_labels: mine.file_labels,
+            hidden_items: mine.hidden_items,
             folder_views: mine.folder_views,
             folder_view_inherit: mine.folder_view_inherit,
             folder_sorts: mine.folder_sorts,
