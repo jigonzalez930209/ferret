@@ -6,6 +6,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-25
+
 ### Added
 
 - **Hide files in Ferret**, from their menu. The files are not touched: it is a list of Ferret's
