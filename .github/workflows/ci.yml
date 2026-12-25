@@ -81,6 +81,15 @@ jobs:
       - name: System packages (software Vulkan for the headless UI tests)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers
+      # Without it, the tests of the player and of the previews of video skip themselves.
+      - name: FFmpeg
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install ffmpeg --no-progress -y
+          # These computers have no sound card.
+          echo "SDL_AUDIODRIVER=dummy" >> "$GITHUB_ENV"
+          ffplay -version | head -1
       - name: Core, copier, plugins, examples
         run: cargo test --workspace --exclude ferret-app --no-fail-fast
       - name: App unit tests
