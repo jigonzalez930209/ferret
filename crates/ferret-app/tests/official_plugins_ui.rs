@@ -23,8 +23,16 @@ fn preview(h: &mut Harness<'_, App>, name: &str) -> (String, String, usize) {
         {
             return match &loaded.body {
                 Ok(Body::Plugin {
-                    name, blocks, frames, ..
-                }) => (name.clone(), format!("{blocks:?}"), frames.len()),
+                    name,
+                    blocks,
+                    frames,
+                    scene,
+                    ..
+                }) => {
+                    // A 3D model is one picture, which the hand turns.
+                    let pictures = frames.len() + usize::from(scene.is_some());
+                    (name.clone(), format!("{blocks:?}"), pictures)
+                }
                 Ok(Body::Core(_)) => panic!("{name}: no plugin answered"),
                 Err(e) => panic!("{name}: {e}"),
             };
@@ -97,7 +105,7 @@ fn ui_previews_every_format() {
         ("page.html", "HTML Preview", "Welcome", 0),
         ("bill.xsig", "Electronic Invoices", "Total", 0),
         ("other.xml", "Code Syntax Highlighting", "8080", 0),
-        ("cube.obj", "3D Models", "Closed surface", 48),
+        ("cube.obj", "3D Models", "Closed surface", 1),
         ("main.rs", "Code Syntax Highlighting", "main", 0),
         ("repo", "Git", "Branch", 0),
     ] {

@@ -46,7 +46,6 @@ fn every_official_plugin_answers() {
         ("official-comic", "c.cbr", 2),
         ("official-raw", "shot.dng", 1),
         ("official-psd", "a.psd", 1),
-        ("official-model", "cube.obj", 48),
         ("official-docs", "sample.docx", 2),
     ] {
         let resp = preview(id, &fixtures.join(file));
@@ -62,6 +61,13 @@ fn every_official_plugin_answers() {
             std::fs::remove_file(frame.path).unwrap();
         }
     }
+    // The solid itself, to be turned by hand.
+    let path = preview("official-model", &fixtures.join("cube.obj"))
+        .scene
+        .expect("a 3D model");
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.starts_with(b"FERRET3D") && bytes.len() > 16);
+    std::fs::remove_file(path).unwrap();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
