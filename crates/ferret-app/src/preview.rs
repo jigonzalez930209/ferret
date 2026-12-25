@@ -3,6 +3,7 @@
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::button::Button;
@@ -12,6 +13,7 @@ use crisol::theme;
 use ferret_core::format;
 use ferret_core::preview::{self, Preview};
 use ferret_core::props::{self, Properties};
+use ferret_core::scene::Scene;
 use ferret_core::settings::DEFAULT_PREVIEW_WIDTH;
 use ferret_core::worker::{self, Job};
 use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
@@ -55,6 +57,8 @@ pub enum Body {
         text: String,
         blocks: Vec<PreviewBlock>,
         frames: Vec<DecodedFrame>,
+        /// A 3D model.
+        scene: Option<Arc<Scene>>,
         total_pages: Option<u32>,
     },
 }
@@ -88,6 +92,8 @@ pub struct PreviewState {
     clear: bool,
     /// The pictures of a plugin, and how they are being looked at.
     pub shown: crate::picture::Shown,
+    /// 3D models are shown without the floor under them.
+    pub no_floor: bool,
     pub lightbox_open: bool,
     cache: Vec<CachedPreview>,
     /// Text read so far and source / rendered view of the current file.
@@ -210,6 +216,16 @@ fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
         .collect()
 }
 
+/// A 3D model, read once as the frames are.
+fn read_scene(path: &Path) -> Option<Arc<Scene>> {
+    let scene = Scene::open(path);
+    let shared = ferret_plugins::sandbox::frames_dir().canonicalize().ok();
+    if shared.is_some_and(|dir| path.starts_with(dir)) {
+        let _ = std::fs::remove_file(path);
+    }
+    scene.map(Arc::new)
+}
+
 fn load(
     path: PathBuf,
     dark: bool,
@@ -230,6 +246,7 @@ fn load(
         text: r.text.unwrap_or_default(),
         blocks: r.blocks,
         frames: decode_frames(r.frames),
+        scene: r.scene.and_then(|p| read_scene(&p)),
         total_pages: r.total_pages,
     };
     // The first with something to show; when there is none, Ferret's own preview. One that
@@ -247,6 +264,7 @@ fn load(
             Ok(r)
                 if !r.blocks.is_empty()
                     || !r.frames.is_empty()
+                    || r.scene.is_some()
                     || !r.text.as_deref().unwrap_or("").trim().is_empty() =>
             {
                 found = Some(Ok(shown_by(p, r)));
@@ -269,6 +287,7 @@ fn load(
                 text: String::new(),
                 blocks: Vec::new(),
                 frames,
+                scene: None,
                 total_pages: None,
             }),
             None => body,
@@ -451,6 +470,9 @@ impl App {
                 let now = ctx.input(|i| i.time);
                 self.preview.shown.start(pictures, *total_pages, now);
             }
+            Ok(Body::Plugin { scene: Some(scene), .. }) if self.preview.shown.solid.is_none() => {
+                self.preview.shown.solid = Some(crate::solid::Solid::new(scene.clone()));
+            }
             _ => {}
         }
     }
@@ -495,6 +517,8 @@ impl App {
             && self.preview.opts == preview::LoadOptions::default()
             // The date of a folder does not say that its repository has changed.
             && !(loaded.props.is_dir && matches!(loaded.body, Ok(Body::Plugin { .. })))
+            // Several large models would fill the memory.
+            && !matches!(&loaded.body, Ok(Body::Plugin { scene: Some(s), .. }) if s.triangles() > 100_000)
         {
             let modified = loaded.props.modified;
             self.preview
@@ -626,7 +650,7 @@ impl App {
                         });
                     }
                 }
-                if has_image && self.preview.shown.pages() == 0 {
+                if has_image && self.preview.shown.pages() == 0 && self.preview.shown.solid.is_none() {
                     self.preview.shown.ui_zoom(ui);
                 }
                 if is_animated {
@@ -770,7 +794,16 @@ impl App {
                             let still = self.settings.reduced_motion;
                             // At full window, the pages are read there.
                             if !self.preview.lightbox_open {
-                                expand |= self.preview.shown.ui_frames(ui, more, still);
+                                let mut floor = !self.preview.no_floor;
+                                let around = crate::solid::Around {
+                                    icons: &mut self.icons,
+                                    waker: &self.waker,
+                                    floor: &mut floor,
+                                    still,
+                                    dark: !light,
+                                };
+                                expand |= self.preview.shown.ui_frames(ui, more, still, around);
+                                self.preview.no_floor = !floor;
                             }
                             let tools = &mut self.preview_tools;
                             let query = tools.search.as_deref().unwrap_or("");
@@ -1591,7 +1624,16 @@ impl App {
                             ui.add_space(4.0);
                             let more = !blocks.is_empty();
                             let still = self.settings.reduced_motion;
-                            self.preview.shown.ui_frames(ui, more, still);
+                            let mut floor = !self.preview.no_floor;
+                            let around = crate::solid::Around {
+                                icons: &mut self.icons,
+                                waker: &self.waker,
+                                floor: &mut floor,
+                                still,
+                                dark: !light,
+                            };
+                            self.preview.shown.ui_frames(ui, more, still, around);
+                            self.preview.no_floor = !floor;
                             if !blocks.is_empty() {
                                 let mut graph = GraphUi {
                                     icons: &mut self.icons,

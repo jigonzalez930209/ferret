@@ -279,6 +279,7 @@ impl App {
         let full = self.lightbox.texture.clone().filter(|_| !moving);
         let texture = full.or_else(|| self.preview_texture());
         let pages = self.preview.shown.pages() > 0;
+        let is_solid = self.preview.shown.solid.is_some();
         let plays = playable(&path);
         if plays {
             self.playback.follow(ctx);
@@ -324,6 +325,21 @@ impl App {
                             .auto_shrink([false, false])
                             .show(ui, |ui| self.preview.shown.ui_pages(ui));
                     });
+                } else if let Some(solid) = &mut self.preview.shown.solid {
+                    let area = rect.shrink2(vec2(60.0, 52.0));
+                    let mut floor = !self.preview.no_floor;
+                    let around = crate::solid::Around {
+                        icons: &mut self.icons,
+                        waker: &self.waker,
+                        floor: &mut floor,
+                        still,
+                        dark: true,
+                    };
+                    let zoom = &mut self.preview.shown.zoom;
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                        solid.show(ui, area.size(), zoom, around)
+                    });
+                    self.preview.no_floor = !floor;
                 } else if let Some(tex) = &texture {
                     let size = tex.size_vec2();
                     let mut area = rect.shrink2(vec2(24.0, 56.0));
@@ -420,7 +436,7 @@ impl App {
                                 );
                                 return;
                             }
-                            if plays {
+                            if plays || is_solid {
                                 return;
                             }
                             let show = if lb.slideshow {
@@ -498,6 +514,8 @@ impl App {
                 }
                 let hint = if plays {
                     tr("Space pause · Left / Right other files · Esc close")
+                } else if is_solid {
+                    tr("Drag to turn · wheel to zoom · right button to move · Left / Right other files · Esc close")
                 } else if pages {
                     tr("Up / Down pages · Left / Right other documents · Ctrl+wheel zoom · Esc close")
                 } else {

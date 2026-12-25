@@ -36,6 +36,7 @@ pub mod query;
 pub mod remote;
 pub mod rename;
 pub mod rules;
+pub mod scene;
 pub mod search;
 pub mod secrets;
 pub mod settings;

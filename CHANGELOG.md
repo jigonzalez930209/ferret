@@ -17,6 +17,10 @@ All notable changes to Ferret are listed here. The format follows
   <kbd>Space</kbd> pauses and <kbd>Esc</kbd> goes back. Settings › Behavior turns it off, and
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd> still opens the application.
 - The previewer says where a Windows shortcut goes.
+- **3D models are turned with the mouse**, in the previewer and in the whole window: drag to turn
+  them any way, the wheel zooms and the right button moves them. They stand on a floor with a grid,
+  which can be hidden. It needs the 3D Models plugin 0.7.1.
+- For plugins: the capability `scene`, a 3D model that Ferret draws.
 
 ### Changed
 

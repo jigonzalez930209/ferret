@@ -26,6 +26,12 @@ Todos se mueven igual:
   <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>↑</kbd> y
   <kbd>↓</kbd> a las otras páginas.
 
+## Modelos 3D
+
+Con el complemento **3D Models**, arrastra para girar el modelo hacia donde quieras, usa la rueda
+para acercarlo y arrastra con el botón derecho para moverlo. Está sobre un suelo cuadriculado; los
+botones de debajo ocultan el suelo, vuelven a la primera vista y hacen que gire solo.
+
 ## Elegir con qué se muestra
 
 Cuando un complemento puede mostrar el elemento, un botón bajo su nombre dice cuál lo hace:

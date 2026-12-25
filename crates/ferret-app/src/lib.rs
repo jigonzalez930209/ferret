@@ -44,6 +44,7 @@ pub mod server_ui;
 pub mod settings_ui;
 mod sheet;
 pub mod sizes;
+pub mod solid;
 pub mod states;
 pub mod tab;
 pub mod tabbar;

@@ -167,6 +167,8 @@ pub type Frame = (TextureHandle, u32, Option<String>);
 /// What the previewer shows as pictures and how it is being looked at.
 pub struct Shown {
     pub pictures: Vec<Frame>,
+    /// A 3D model, instead of pictures.
+    pub solid: Option<crate::solid::Solid>,
     /// The picture on screen: the page being read, or that of this moment.
     pub current: usize,
     /// The page to go to.
@@ -182,6 +184,7 @@ impl Default for Shown {
     fn default() -> Self {
         Self {
             pictures: Vec::new(),
+            solid: None,
             current: 0,
             go: None,
             total: 0,
@@ -210,7 +213,7 @@ impl Shown {
     }
 
     pub(crate) fn has_frames(&self) -> bool {
-        !self.pictures.is_empty()
+        !self.pictures.is_empty() || self.solid.is_some()
     }
 
     pub(crate) fn is_animated(&self) -> bool {
@@ -286,7 +289,28 @@ impl Shown {
 
     /// The picture or pages of a plugin; true when double-clicked. With text under it, it
     /// leaves room for the text.
-    pub(crate) fn ui_frames(&mut self, ui: &mut egui::Ui, more: bool, still: bool) -> bool {
+    pub(crate) fn ui_frames(
+        &mut self,
+        ui: &mut egui::Ui,
+        more: bool,
+        still: bool,
+        around: crate::solid::Around<'_>,
+    ) -> bool {
+        if let Some(solid) = &mut self.solid {
+            let mut room = ui.available_size();
+            if more {
+                room.y = (room.y * 0.6).max(160.0).min(room.x);
+            } else {
+                room.y -= 24.0;
+            }
+            let opened = solid.show(ui, room, &mut self.zoom, around);
+            let hint = tr("Drag to turn · wheel to zoom · right button to move");
+            let size = crate::fonts::size(ui.ctx(), 11.0);
+            ui.add_space(2.0);
+            ui.vertical_centered(|ui| ui.weak(egui::RichText::new(hint).size(size)));
+            ui.add_space(6.0);
+            return opened;
+        }
         if self.pages() > 0 {
             return self.ui_pages(ui);
         }

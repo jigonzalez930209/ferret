@@ -25,6 +25,12 @@ They all move in the same way:
   <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>↑</kbd> and
   <kbd>↓</kbd> to the other pages.
 
+## 3D models
+
+With the **3D Models** plugin, drag to turn the model any way, use the wheel to zoom and drag with
+the right button to move it. It stands on a floor with a grid; the buttons under it hide the
+floor, go back to the first view, and make it turn by itself.
+
 ## Choosing what shows it
 
 When a plugin can show the item, a button under its name says which one does: **Shown with
