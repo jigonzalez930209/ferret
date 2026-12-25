@@ -169,18 +169,21 @@ impl App {
     }
 
     fn move_labels(&mut self, step: &Step, redo: bool) {
-        let labels = &mut self.settings.file_labels;
         match step {
             Step::Rename { pairs } | Step::Move { pairs } => {
                 for (from, to) in pairs {
                     let (a, b) = if redo { (from, to) } else { (to, from) };
-                    ferret_core::labels::follow_move(labels, a, b);
+                    self.follow_move(a, b);
                 }
             }
             Step::Label { before, after } => {
                 for (path, old) in before {
                     let label = if redo { after } else { old };
-                    ferret_core::labels::set(labels, std::slice::from_ref(path), label.as_deref());
+                    ferret_core::labels::set(
+                        &mut self.settings.file_labels,
+                        std::slice::from_ref(path),
+                        label.as_deref(),
+                    );
                 }
             }
             _ => return,

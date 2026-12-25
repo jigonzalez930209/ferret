@@ -175,7 +175,7 @@ fn hint_to_install_then_to_enable() {
     add_plugin(&mut h, tmp.path(), "official-pdf", "PDF", previewer);
     h.state_mut().settings.enabled_plugins.clear();
     settle(&mut h);
-    assert!(h.query_by_label_contains("Enable PDF").is_some());
+    assert!(h.query_by_label_contains("Turn on PDF").is_some());
 }
 
 fn shot(h: &mut Harness<'_, App>, name: &str) {

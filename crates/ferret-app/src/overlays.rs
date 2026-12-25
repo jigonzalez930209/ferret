@@ -265,6 +265,7 @@ impl App {
             (tr("Split into Two Folders"), "F3", Command::ToggleSplit),
             (tr("Use the Other Folder"), "F8", Command::FocusOtherPane),
             (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
+            (tr("Hide the Selection in Ferret"), "", Command::HideSelection),
             (tr("Search in Folder"), "Ctrl+F", Command::Find),
             (tr("Edit Path"), "Ctrl+L", Command::EditPath),
             (tr("Refresh"), "Ctrl+R", Command::Refresh),
@@ -324,11 +325,14 @@ impl App {
             (tr("Test Archive"), "", Command::TestArchive),
             (tr("Compare Two Files"), "Alt+D", Command::CompareFiles),
         ];
+        let tools = self.settings.cleanup_tools;
+        let offered = |c: &Command| tools || !matches!(c, Command::Cleanup(tab) if *tab != CleanupTab::Trash);
         // Show the keys the user actually has, not the defaults.
         let overrides = self.settings.keybindings.clone();
         let table = crate::commands::bindings();
         let entries: Vec<(&str, String, Command)> = entries
             .into_iter()
+            .filter(|(_, _, c)| offered(c))
             .map(|(label, default, cmd)| {
                 let keys = table
                     .iter()

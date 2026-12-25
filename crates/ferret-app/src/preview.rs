@@ -19,6 +19,7 @@ use ferret_plugins::{Plugin, PreviewBlock, StyledSpan};
 use crate::app::App;
 use crate::commands::Command;
 use crate::plugin_graph::GraphUi;
+use crate::plugins::PluginTab;
 
 /// The copy of the last file of a server that was previewed.
 static SERVER_COPY: std::sync::Mutex<Option<tempfile::TempDir>> = std::sync::Mutex::new(None);
@@ -289,10 +290,10 @@ fn load(
 impl App {
     /// Starts a preview job when the single selected path changed.
     pub fn preview_follow_selection(&mut self) {
-        self.follow_preview(self.settings.show_preview);
+        self.follow_preview(self.settings.show_preview || self.preview.lightbox_open);
         if self.other.is_some() {
             self.swap_panes();
-            self.follow_preview(self.settings.show_preview);
+            self.follow_preview(self.settings.show_preview || self.preview.lightbox_open);
             self.swap_panes();
         }
     }
@@ -343,7 +344,7 @@ impl App {
         }
         if target != self.preview.path && !std::mem::take(&mut self.preview.keep_opts) {
             self.preview.opts = preview::LoadOptions::default();
-            self.preview_tools.reset_for(target.as_deref());
+            self.preview_tools.reset_for_new();
             if self.preview.graph_of != target {
                 self.preview.graph = Default::default();
                 self.preview.graph_of.clone_from(&target);
@@ -407,21 +408,22 @@ impl App {
         }
     }
 
-    /// How to get a rendered preview of the file shown, when an official plugin has one.
-    fn plugin_hint(&self) -> Option<String> {
+    /// How to get a rendered preview of the file shown, when an official plugin has one,
+    /// and the tab of Settings › Plugins to go to.
+    fn plugin_hint(&self) -> Option<(String, PluginTab)> {
         if self.preview.opts.source {
             return None;
         }
         let name = preview::official_preview_plugin(self.preview.path.as_deref()?)?;
         match self.plugins.iter().find(|p| p.manifest.name == name) {
             Some(p) if self.settings.enabled_plugins.contains(&p.manifest.id) => None,
-            Some(_) => Some(trf!(
-                "Enable {name} in Settings › Plugins for the rendered preview.",
-                name = name
+            Some(_) => Some((
+                trf!("Turn on {name} to see this file with its format.", name = name),
+                PluginTab::Installed,
             )),
-            None => Some(trf!(
-                "Install {name} from Settings › Plugins for the rendered preview.",
-                name = name
+            None => Some((
+                trf!("Install {name} to see this file with its format.", name = name),
+                PluginTab::Marketplace,
             )),
         }
     }
@@ -672,9 +674,11 @@ impl App {
         let kind = if p.is_dir {
             tr("Folder").to_owned()
         } else {
-            let kind = format!("{} · {}", format::size(p.size), p.mime);
-            match &loaded.body {
-                Ok(Body::Core(Preview::Image(img))) => {
+            let kind = format!("{} · {}", p.kind, format::size(p.size));
+            let length = loaded.media.as_ref().and_then(|m| m.duration);
+            match (&loaded.body, length) {
+                (_, Some(length)) => format!("{kind} · {}", ferret_core::media::format_duration(length)),
+                (Ok(Body::Core(Preview::Image(img))), _) => {
                     format!("{kind} · {} × {} px", img.source_width, img.source_height)
                 }
                 _ => kind,
@@ -725,13 +729,13 @@ impl App {
                 self.preview.shown.turn_to(page.count());
             }
         }
-        let hashable = !p.is_dir && self.tab().location.archive().is_none();
-        let checksum_rows = match (&self.preview_tools.hash_path, self.preview_tools.hashes.len()) {
-            (Some(h), n) if *h == p.path && n >= 2 => 3.0,
-            _ if hashable => 1.0,
-            _ => 0.0,
-        };
-        let body_height = (ui.available_height() - 150.0 - checksum_rows * 26.0).max(120.0);
+        let rows = 1.0 + f32::from(u8::from(p.read_only)) + 2.0 * f32::from(u8::from(p.link_target.is_some()));
+        // In a narrow panel the buttons take two lines.
+        let buttons = if ui.available_width() < 250.0 { 100.0 } else { 68.0 };
+        let body_height = (ui.available_height() - buttons - rows * 26.0).max(120.0);
+        // The video itself is over this: a still of it would only be in the way.
+        let in_player = self.playback.picture_of(&p.path).is_some();
+        let mut to_plugins = None;
         let mut action: Option<PreviewAction> = None;
         let mut expand = false;
         let graph_menu = self.preview_graph_menu(loaded);
@@ -749,6 +753,7 @@ impl App {
                 } else {
                     egui::ScrollArea::both()
                 };
+                let width = ui.available_width();
                 scroll.auto_shrink([false, false]).show(ui, |ui| {
                     match &loaded.body {
                         Err(e) => {
@@ -810,7 +815,7 @@ impl App {
                             lines,
                             truncated,
                         })) => {
-                            plugin_hint_label(ui, plugin_hint.as_deref(), t.text_muted);
+                            to_plugins = plugin_hint_card(ui, plugin_hint.as_ref(), width);
                             let tools = &mut self.preview_tools;
                             let found = tools
                                 .search
@@ -837,18 +842,43 @@ impl App {
                             }
                         }
                         Ok(Body::Core(Preview::Binary { size, .. })) => {
-                            plugin_hint_label(ui, plugin_hint.as_deref(), t.text_muted);
-                            crate::preview_tools::hex_view(
-                                ui,
-                                &mut self.icons,
-                                &mut self.preview_tools,
-                                &loaded.props.path,
-                                *size,
-                            );
+                            to_plugins = plugin_hint_card(ui, plugin_hint.as_ref(), width);
+                            let bytes = self.preview_tools.show_bytes;
+                            if !bytes {
+                                nothing_to_see(ui, &mut self.icons, &loaded.props, light, width);
+                            }
+                            let label = if bytes {
+                                tr("Hide its bytes")
+                            } else {
+                                tr("Show its bytes")
+                            };
+                            ui.allocate_ui(egui::vec2(width, 28.0), |ui| {
+                                ui.vertical_centered(|ui| {
+                                    let button = Button::new(label).size(Size::Sm).variant(ButtonVariant::Ghost);
+                                    if button.show(ui).clicked() {
+                                        self.preview_tools.show_bytes = !bytes;
+                                    }
+                                });
+                            });
+                            if bytes {
+                                crate::preview_tools::hex_view(
+                                    ui,
+                                    &mut self.icons,
+                                    &mut self.preview_tools,
+                                    &loaded.props.path,
+                                    *size,
+                                );
+                            }
                         }
+                        Ok(Body::Core(Preview::Image(_))) if in_player => {}
                         Ok(Body::Core(Preview::Image(_))) => {
                             if let Some(tex) = &self.preview.texture {
-                                let room = ui.available_size();
+                                let mut room = ui.available_size();
+                                if loaded.media.is_some() {
+                                    // Its details go right under it.
+                                    let size = tex.size_vec2();
+                                    room.y = room.y.min(size.y * crate::picture::fit(size, room));
+                                }
                                 let zoom = &mut self.preview.shown.zoom;
                                 let shown =
                                     crate::picture::show(ui, tex, tr("Picture"), room, zoom, self.preview.clear);
@@ -858,12 +888,21 @@ impl App {
                         Ok(Body::Core(body)) => show_body(ui, body, t.text_muted),
                     }
                     if let Some(info) = &loaded.media {
-                        media_details(ui, &mut self.icons, info);
+                        media_details(ui, &mut self.icons, info, width);
                     }
                 });
             });
         if expand {
             commands.push(Command::TogglePreviewLightbox);
+        }
+        if let Some(tab) = to_plugins {
+            if tab == PluginTab::Marketplace {
+                commands.push(Command::OpenMarketplace);
+            } else {
+                self.settings_open = true;
+                self.settings_page = crate::app::SettingsPage::Plugins;
+                self.plugin_catalog.tab = tab;
+            }
         }
         match action {
             Some(PreviewAction::OpenFile(target)) => commands.push(Command::Open(target)),
@@ -885,21 +924,16 @@ impl App {
                             .color(t.text_muted)
                             .size(crate::fonts::size(ui.ctx(), 12.0)),
                     );
-                    ui.label(RichText::new(v).font(crate::fonts::monospace(ui.ctx(), 12.0)));
+                    let text = RichText::new(v).size(crate::fonts::size(ui.ctx(), 12.0));
+                    ui.scope(|ui| {
+                        ui.set_max_width((panel_rect.width() - 110.0).max(80.0));
+                        ui.add(egui::Label::new(text).wrap());
+                    });
                     ui.end_row();
                 };
-                if !p.is_dir {
-                    row(ui, tr("Size"), format::size(p.size));
+                if p.read_only {
+                    row(ui, tr("Changes"), tr("Read only").into());
                 }
-                row(
-                    ui,
-                    tr("Permissions"),
-                    format!(
-                        "{} ({:04o})",
-                        format::mode_string(p.mode, p.is_dir, p.is_symlink),
-                        p.mode
-                    ),
-                );
                 if let Some(m) = p.modified {
                     row(ui, tr("Modified"), format::absolute(m));
                 }
@@ -909,13 +943,10 @@ impl App {
             });
         let path = p.path.clone();
         let copy_target = path.clone();
-        ui.add_space(4.0);
-        if hashable {
-            self.ui_checksums(ui, &path);
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
             if Button::new(tr("Details"))
+                .size(Size::Sm)
                 .variant(ButtonVariant::Secondary)
                 .show(ui)
                 .clicked()
@@ -923,6 +954,7 @@ impl App {
                 commands.push(Command::Details);
             }
             if Button::new(tr("Copy path"))
+                .size(Size::Sm)
                 .variant(ButtonVariant::Secondary)
                 .show(ui)
                 .clicked()
@@ -931,6 +963,7 @@ impl App {
                 self.toasts.add(Toast::new(ToastKind::Success, tr("Path copied")));
             }
             if Button::new(tr("Open"))
+                .size(Size::Sm)
                 .variant(ButtonVariant::Primary)
                 .show(ui)
                 .clicked()
@@ -990,9 +1023,8 @@ fn show_body(ui: &mut egui::Ui, body: &Preview, muted: Color32) {
         }
         // Drawn by `picture::show`.
         Preview::Image(_) => {}
-        Preview::Binary { head, .. } => {
-            ui.label(RichText::new(tr("Binary file")).color(muted));
-            ui.label(RichText::new(head).font(crate::fonts::monospace(ui.ctx(), 11.0)));
+        Preview::Binary { .. } => {
+            ui.label(RichText::new(tr("There is no preview for this kind of file.")).color(muted));
         }
         Preview::Folder { .. } | Preview::Audio => {}
     }
@@ -1443,15 +1475,46 @@ impl PluginFind<'_> {
     }
 }
 
-fn plugin_hint_label(ui: &mut egui::Ui, hint: Option<&str>, color: Color32) {
-    if let Some(hint) = hint {
-        ui.label(
-            RichText::new(hint)
-                .color(color)
-                .size(crate::fonts::size(ui.ctx(), 11.0)),
-        );
-        ui.add_space(4.0);
-    }
+/// The plugin that would show it better, with a button to the place where it is. Gives
+/// the tab to open when it is pressed.
+fn plugin_hint_card(ui: &mut egui::Ui, hint: Option<&(String, PluginTab)>, width: f32) -> Option<PluginTab> {
+    let (hint, tab) = hint?;
+    let t = theme::current(ui.ctx());
+    let mut pressed = false;
+    egui::Frame::new()
+        .fill(t.surface)
+        .stroke(egui::Stroke::new(1.0, t.border))
+        .corner_radius(crisol::style::get(ui.ctx()).control())
+        .inner_margin(8)
+        .show(ui, |ui| {
+            ui.set_width((width - 20.0).max(80.0));
+            let text = RichText::new(hint).size(crate::fonts::size(ui.ctx(), 12.0));
+            ui.add(egui::Label::new(text).wrap());
+            pressed = Button::new(tr("Settings › Plugins"))
+                .size(Size::Sm)
+                .variant(ButtonVariant::Outline)
+                .show(ui)
+                .clicked();
+        });
+    ui.add_space(6.0);
+    pressed.then_some(*tab)
+}
+
+/// The icon of a file that only its program understands.
+fn nothing_to_see(ui: &mut egui::Ui, icons: &mut crisol::Icons, props: &Properties, light: bool, width: f32) {
+    let t = theme::current(ui.ctx());
+    ui.allocate_ui(egui::vec2(width, 150.0), |ui| {
+        ui.vertical_centered(|ui| {
+            ui.add_space(20.0);
+            let id = icons.material.file_icon(&props.path, light);
+            if let Some(tex) = icons.material.texture_sized(ui.ctx(), &id, light, 64.0) {
+                ui.image((tex.id(), egui::vec2(64.0, 64.0)));
+            }
+            ui.add_space(8.0);
+            let text = RichText::new(tr("There is no preview for this kind of file.")).color(t.text_muted);
+            ui.add(egui::Label::new(text).wrap());
+        });
+    });
 }
 
 fn extract_copyable_text(body: &Body) -> Option<String> {
@@ -1574,7 +1637,7 @@ impl App {
 }
 
 /// EXIF or stream details under the preview, with Copy all and a map link for GPS.
-fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_core::media::MediaInfo) {
+fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_core::media::MediaInfo, width: f32) {
     let t = theme::current(ui.ctx());
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -1617,7 +1680,12 @@ fn media_details(ui: &mut egui::Ui, icons: &mut crisol::Icons, info: &ferret_cor
                         .color(t.text_muted)
                         .size(crate::fonts::size(ui.ctx(), 11.0)),
                 );
-                ui.label(RichText::new(v).size(crate::fonts::size(ui.ctx(), 11.5)));
+                let text = RichText::new(v).size(crate::fonts::size(ui.ctx(), 11.5));
+                ui.scope(|ui| {
+                    // Long values go on under themselves, not out of the panel.
+                    ui.set_max_width((width - 130.0).max(80.0));
+                    ui.add(egui::Label::new(text).wrap());
+                });
                 ui.end_row();
             }
         });

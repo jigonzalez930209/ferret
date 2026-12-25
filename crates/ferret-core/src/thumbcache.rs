@@ -54,6 +54,10 @@ impl ThumbCache {
         h.update(&mtime.to_le_bytes());
         h.update(&meta.len().to_le_bytes());
         h.update(&max.to_le_bytes());
+        // Those of videos made before Ferret skipped the black starts are not used.
+        if crate::media::is_video(path) {
+            h.update(b"2");
+        }
         Some(h.finalize().to_hex()[..32].to_owned())
     }
 

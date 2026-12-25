@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 58] = {
+pub const INDEX: [(SettingsPage, &str, bool); 59] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -42,6 +42,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 58] = {
         (G, later("Instant search"), true),
         (B, later("Open with one click"), false),
         (B, later("Folders before files"), false),
+        (B, later("Open sound, video and pictures in Ferret"), false),
         (B, later("Typing on the list"), false),
         (B, later("Backspace goes back"), true),
         (B, later("Remember recent files and folders"), false),
@@ -232,6 +233,10 @@ impl App {
             &mut [
                 (&mut self.settings.single_click, tr("Open with one click")),
                 (&mut self.settings.folders_first, tr("Folders before files")),
+                (
+                    &mut self.settings.open_media_here,
+                    tr("Open sound, video and pictures in Ferret"),
+                ),
             ],
         );
         if first != self.settings.folders_first {
@@ -753,6 +758,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         ],
         SettingsPage::Behavior => &[
             "single_click",
+            "open_media_here",
             "folders_first",
             "typing",
             "backspace_back",
@@ -788,6 +794,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "old_files_months",
             "old_files_min_mb",
             "cleanup_reminder_days",
+            "cleanup_tools",
             "discover_servers",
             "remote_timeout_secs",
             "updates",

@@ -12,9 +12,10 @@ the previewer).
 - **Owner**: user and group ids (Linux and macOS).
 - **Permissions**: read, write and execute for owner, group and others, as checkboxes
   and as an octal number. Changing them applies `chmod` immediately. On Windows the
-  only permission is *read-only*: clearing every write box sets it.
+  only permission is **Read only**.
 - **Checksums**: compute **SHA-256** or **BLAKE3** on demand, with progress, for files
-  of any size. Copy the result with one click.
+  of any size. Copy the result with one click, or paste the one of the page you downloaded
+  the file from to know whether it arrived whole.
 
 ## Many files at once
 

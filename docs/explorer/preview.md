@@ -7,7 +7,8 @@ toolbar button or **View › Previewer**.
 |---|---|
 | Text | Plain source, up to 2,000 lines (256 KB). **Load more** reads further |
 | Images | The picture, centered, and its original size (files up to 80 MB) |
-| Binary files | A hex and ASCII dump of the first bytes |
+| Windows shortcuts | Where they go |
+| Other files | Their icon. **Show its bytes** opens them in hexadecimal and ASCII |
 | Folders | Structured list of folders and files with icons and sizes (or item counts); double-click to open |
 | Plugin formats | Whatever an enabled [previewer plugin](/plugins/) renders: Markdown, HTML, highlighted code, PDF, Office, SVG, CSV tables |
 
@@ -36,11 +37,18 @@ each kind**; **Automatic** goes back to letting Ferret decide.
 
 ## Sound and video
 
-Songs and videos play right there, with pause, position and volume. It uses `ffmpeg` and
-`ffplay`; without them, the file opens in your usual player.
+Songs and videos play right there, with pause, position and volume. A double click, or
+<kbd>Enter</kbd>, plays them in the whole window: <kbd>Space</kbd> pauses, <kbd>←</kbd> and
+<kbd>→</kbd> go to the other files, and <kbd>Esc</kbd> pauses and goes back. In the previewer,
+<kbd>Esc</kbd> pauses too. It uses `ffmpeg` and `ffplay`; without them, the file opens in your
+usual player.
 
-Below the preview: size, permissions and modification time, plus **Details** and
-**Open**.
+Pictures open in Ferret in the same way. To open all of them in their applications, turn off
+**Open sound, video and pictures in Ferret** in **Settings › Behavior**; for just one,
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+
+Below the preview: the modification time, whether the file is read only, plus **Details** and
+**Open**. Permissions and checksums are in the [details](./details).
 
 Previews load on a background worker. Moving the selection quickly cancels the
 previews you skipped, so a huge file never holds up the next one.

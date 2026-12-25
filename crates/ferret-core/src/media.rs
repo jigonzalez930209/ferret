@@ -35,6 +35,14 @@ pub fn is_video(path: &Path) -> bool {
     VIDEO_EXT.contains(&ext_of(path).as_str())
 }
 
+/// TypeScript has the extensions of a kind of video, whose files start with a `G`.
+pub fn is_typescript(path: &Path) -> bool {
+    use std::io::Read;
+    let mut first = [0u8];
+    matches!(ext_of(path).as_str(), "ts" | "mts")
+        && File::open(path).is_ok_and(|mut f| f.read_exact(&mut first).is_err() || !matches!(first[0], b'G' | 0))
+}
+
 pub fn is_audio(path: &Path) -> bool {
     AUDIO_EXT.contains(&ext_of(path).as_str())
 }
@@ -85,8 +93,30 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     })
 }
 
+/// Whether a frame says nothing of its video: almost black, or all of one color.
+fn is_dull(image: &Image) -> bool {
+    let light = |p: &[u8]| (f64::from(p[0]) * 0.3) + (f64::from(p[1]) * 0.59) + (f64::from(p[2]) * 0.11);
+    let (mut sum, mut squares, mut n) = (0.0, 0.0, 0.0f64);
+    for p in image.rgba.chunks_exact(4) {
+        let l = light(p);
+        sum += l;
+        squares += l * l;
+        n += 1.0;
+    }
+    let mean = sum / n.max(1.0);
+    let spread = (squares / n.max(1.0) - mean * mean).max(0.0).sqrt();
+    mean < 14.0 || spread < 5.0
+}
+
 /// One frame of a video (or a HEIC / AVIF image) as an image no larger than `max`.
 pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
+    frame_of(path, max, None)
+}
+
+/// [`ffmpeg_frame`] of a file whose length may be known. Films start in black and with
+/// titles: of a video, the first frame with something to see.
+fn frame_of(path: &Path, max: u32, length: Option<f64>) -> Result<Image, String> {
+    let mut dull = None;
     if is_video(path) && has_tool("ffmpegthumbnailer") {
         let mut cmd = Command::new("ffmpegthumbnailer");
         cmd.arg("-i")
@@ -94,18 +124,33 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
             .args(["-o", "-", "-c", "png", "-t", "10%", "-s", &max.to_string()])
             .stderr(Stdio::null());
         let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
-        if out.status.success() && !out.stdout.is_empty() {
-            return decode_png(&out.stdout);
+        if out.status.success()
+            && let Ok(image) = decode_png(&out.stdout)
+        {
+            if !is_dull(&image) {
+                return Ok(image);
+            }
+            dull = Some(image);
         }
     }
     if !has_tool("ffmpeg") {
+        if let Some(image) = dull {
+            return Ok(image);
+        }
         return Err(tr("install ffmpeg to see video thumbnails").into());
     }
-    let scale = format!("scale=w={max}:h={max}:force_original_aspect_ratio=decrease");
-    // A second in skips black intros; very short clips fall back to the first frame.
-    for seek in if is_video(path) { &["1", "0"][..] } else { &["0"][..] } {
+    let scale = format!("scale=w='min({max},iw)':h='min({max},ih)':force_original_aspect_ratio=decrease");
+    let places = if is_video(path) {
+        match length.or_else(|| duration(path)).filter(|d| *d > 0.0) {
+            Some(d) => vec![d * 0.1, d * 0.3, d * 0.5, d * 0.75, 0.0],
+            None => vec![1.0, 30.0, 0.0],
+        }
+    } else {
+        vec![0.0]
+    };
+    for seek in places {
         let mut cmd = Command::new("ffmpeg");
-        cmd.args(["-v", "error", "-nostdin", "-ss", seek, "-i"])
+        cmd.args(["-v", "error", "-nostdin", "-ss", &format!("{seek:.3}"), "-i"])
             .arg(path)
             .args([
                 "-frames:v",
@@ -120,11 +165,16 @@ pub fn ffmpeg_frame(path: &Path, max: u32) -> Result<Image, String> {
             ])
             .stderr(Stdio::null());
         let out = no_window(&mut cmd).output().map_err(|e| e.to_string())?;
-        if out.status.success() && !out.stdout.is_empty() {
-            return decode_png(&out.stdout);
+        if out.status.success()
+            && let Ok(image) = decode_png(&out.stdout)
+        {
+            if !is_video(path) || !is_dull(&image) {
+                return Ok(image);
+            }
+            dull.get_or_insert(image);
         }
     }
-    Err(tr("no frame could be decoded").into())
+    dull.ok_or_else(|| tr("no frame could be decoded").into())
 }
 
 /// Whether a thumbnail can be made: images, videos, and HEIC / AVIF through ffmpeg.
@@ -135,8 +185,8 @@ pub fn has_thumbnail(path: &Path) -> bool {
 /// A thumbnail of any supported file, with the length of a video.
 pub fn thumbnail_any(path: &Path, max: u32) -> Result<(Image, Option<f64>), String> {
     if is_video(path) {
-        let frame = ffmpeg_frame(path, max)?;
-        return Ok((frame, duration(path)));
+        let length = duration(path);
+        return Ok((frame_of(path, max, length)?, length));
     }
     match crate::preview::thumbnail(path, max) {
         Ok(img) => Ok((img, None)),
@@ -254,7 +304,12 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
                     .position(|p| p.eq_ignore_ascii_case(k))
                     .unwrap_or(99)
             });
-            for k in keys {
+            // About how the file was made, not about what is in it.
+            let of_the_file = ["major_brand", "minor_version", "compatible_brands", "encoder"];
+            for k in keys
+                .into_iter()
+                .filter(|k| !of_the_file.contains(&k.to_lowercase().as_str()))
+            {
                 if let Some(val) = tags.get(k) {
                     let mut key = k.replace('_', " ");
                     if let Some(first) = key.get(..1) {
@@ -299,7 +354,11 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
             push(tr("Channels"), s(c));
         }
         if let Some(lang) = stream.get("tags").and_then(|t| t.get("language")) {
-            push(tr("Language"), s(lang));
+            let lang = s(lang);
+            // "Undetermined".
+            if lang != "und" {
+                push(tr("Language"), lang);
+            }
         }
     }
     Ok(info)
@@ -398,6 +457,25 @@ mod tests {
             text.find("Title").unwrap_or(0) < text.find("Genre").unwrap_or(0),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_video_that_starts_in_black_shows_something() {
+        if !has_tool("ffmpeg") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("film.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "color=black:s=160x120:d=4:r=10"])
+            .args(["-f", "lavfi", "-i", "testsrc=s=160x120:d=6:r=10"])
+            .args(["-filter_complex", "[0][1]concat=n=2:v=1", "-pix_fmt", "yuv420p"])
+            .arg(&file)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        assert!(!is_dull(&ffmpeg_frame(&file, 160).unwrap()));
     }
 
     #[test]

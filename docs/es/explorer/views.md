@@ -87,4 +87,10 @@ disco: Ferret no entra en tu cuenta.
 ## Archivos ocultos
 
 <kbd>Ctrl</kbd>+<kbd>H</kbd> muestra u oculta los archivos ocultos en todas las vistas y
-pestañas.
+pestañas: los que empiezan por un punto, los que Windows marca como ocultos y los que ocultas
+tú.
+
+Para ocultar algo, haz clic derecho sobre ello y elige **Ocultar en Ferret**. El archivo no
+cambia y los demás programas lo siguen viendo: es una lista propia de Ferret, que sigue lo que
+renombras o mueves. Con los ocultos a la vista, **Dejar de ocultar** en el mismo menú lo
+devuelve; **Ajustes › General** lo hace con todos a la vez.

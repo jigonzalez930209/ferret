@@ -318,7 +318,8 @@ impl App {
                 }
                 CleanMsg::Suggestions(s) => {
                     finished = true;
-                    c.checked = s.iter().map(|x| x.path.clone()).collect();
+                    // Nothing goes to the trash that was not chosen one by one.
+                    c.checked.clear();
                     c.suggestions = Some(s);
                 }
                 CleanMsg::Leftovers(l) => {
@@ -356,7 +357,7 @@ impl App {
     /// A reminder toast when cleanups are due (Settings: every N days, 0 = off).
     pub fn cleanup_reminder(&mut self) {
         let days = u64::from(self.settings.cleanup_reminder_days);
-        if days == 0 || self.suppress_window_spawn {
+        if days == 0 || !self.settings.cleanup_tools || self.suppress_window_spawn {
             return;
         }
         let now = now_secs().max(0) as u64;
@@ -379,34 +380,39 @@ impl App {
             return commands;
         }
         let mut open = true;
+        // Without the tools, the window is only the trash.
+        let tools = self.settings.cleanup_tools || self.cleanup.tab != CleanupTab::Trash;
         crate::floating::show(
             ctx,
             egui::Id::unique("ferret-cleanup"),
-            tr("Clean Up"),
+            if tools { tr("Clean Up") } else { tr("Trash") },
             &mut open,
             |w| w.default_size([820.0, 560.0]).resizable(true),
             |ui| {
                 let t = theme::current(ui.ctx());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr("In")).color(t.text_muted));
-                    ui.label(RichText::new(self.cleanup.root.display().to_string()).strong());
-                });
-                ui.horizontal(|ui| {
-                    let tabs = [
-                        (CleanupTab::Duplicates, tr("Duplicates")),
-                        (CleanupTab::Similar, tr("Similar pictures")),
-                        (CleanupTab::Suggestions, tr("Build files & caches")),
-                        (CleanupTab::Leftovers, tr("Empty & broken")),
-                        (CleanupTab::Trash, tr("Trash")),
-                    ];
-                    for (tab, label) in tabs {
-                        if ui.selectable_value(&mut self.cleanup.tab, tab, label).clicked() && tab == CleanupTab::Trash
-                        {
-                            self.load_trash();
+                if tools {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(tr("In")).color(t.text_muted));
+                        ui.label(RichText::new(self.cleanup.root.display().to_string()).strong());
+                    });
+                    ui.horizontal(|ui| {
+                        let tabs = [
+                            (CleanupTab::Duplicates, tr("Duplicates")),
+                            (CleanupTab::Similar, tr("Similar pictures")),
+                            (CleanupTab::Suggestions, tr("Build files & caches")),
+                            (CleanupTab::Leftovers, tr("Empty & broken")),
+                            (CleanupTab::Trash, tr("Trash")),
+                        ];
+                        for (tab, label) in tabs {
+                            if ui.selectable_value(&mut self.cleanup.tab, tab, label).clicked()
+                                && tab == CleanupTab::Trash
+                            {
+                                self.load_trash();
+                            }
                         }
-                    }
-                });
-                ui.separator();
+                    });
+                    ui.separator();
+                }
                 if let Some(job) = &self.cleanup.job {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -738,6 +744,7 @@ impl App {
         ui.add_space(6.0);
         if Button::new(&trf!("Move {size} to the trash", size = format::size(picked)))
             .variant(ButtonVariant::Primary)
+            .enabled(!self.cleanup.checked.is_empty())
             .show(ui)
             .clicked()
         {

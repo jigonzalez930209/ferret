@@ -214,7 +214,7 @@ impl App {
                 self.batch_rename = None;
                 self.reload_current();
                 for (from, to) in &applied {
-                    ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
+                    self.follow_move(from, to);
                 }
                 self.record_step(Step::Rename { pairs: applied }, Some(trf!("Renamed {n} files", n = n)));
             }

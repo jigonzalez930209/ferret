@@ -1,8 +1,7 @@
 //! Previewer tools: line numbers and in-preview search for text, a hex viewer with
-//! jump-to-offset, checksums with verification, "copy as Markdown", and the diff
+//! jump-to-offset, "copy as Markdown", and the diff
 //! window for two selected files (Alt+D).
 use ferret_core::i18n::tr;
-use ferret_core::trf;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -12,8 +11,6 @@ use crisol::egui::{self, Color32, RichText};
 use crisol::theme;
 use ferret_core::diff::{self, Diff, LineKind};
 use ferret_core::preview::Span;
-use ferret_core::props::{self, HashAlgo};
-use ferret_core::worker::{self, Job};
 
 use crate::app::App;
 
@@ -32,15 +29,12 @@ pub struct PreviewTools {
     last_query: String,
     /// Scroll the text so this line is visible (set when moving between matches).
     pub scroll_to_line: Option<usize>,
+    /// The bytes of a file without preview, for who asks for them.
+    pub show_bytes: bool,
     pub hex_offset: u64,
     pub hex_input: String,
     /// Bytes of the hex page and where they were read from.
     hex_cache: Option<(PathBuf, u64, Vec<u8>)>,
-    pub hash_job: Option<Job<(HashAlgo, Result<String, String>)>>,
-    /// Computed checksums for `hash_path`.
-    pub hashes: Vec<(HashAlgo, String)>,
-    pub hash_path: Option<PathBuf>,
-    pub verify: String,
     pub diff: Option<DiffWindow>,
 }
 
@@ -53,18 +47,13 @@ pub struct DiffWindow {
 
 impl PreviewTools {
     /// A new file is shown: tools that belong to the old one are reset.
-    pub fn reset_for(&mut self, path: Option<&Path>) {
+    pub fn reset_for_new(&mut self) {
         self.search_index = 0;
         self.scroll_to_line = None;
         self.hex_offset = 0;
         self.hex_input.clear();
         self.hex_cache = None;
-        if self.hash_path.as_deref() != path {
-            self.hashes.clear();
-            self.hash_job = None;
-            self.hash_path = None;
-            self.verify.clear();
-        }
+        self.show_bytes = false;
     }
 }
 
@@ -239,7 +228,7 @@ pub fn hex_view(ui: &mut egui::Ui, icons: &mut crisol::Icons, tools: &mut Previe
     let t = theme::current(ui.ctx());
     let last_page = size.saturating_sub(1) / HEX_PAGE * HEX_PAGE;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(trf!("Binary · {size}", size = ferret_core::format::size(size))).color(t.text_muted));
+        ui.label(RichText::new(tr("Bytes")).color(t.text_muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if IconButton::new("chevron-right", tr("Next page"))
@@ -333,104 +322,6 @@ pub fn as_markdown(language: &str, text: &str) -> String {
 }
 
 impl App {
-    /// Checksums row for the previewed file: compute, copy, verify against a pasted hash.
-    pub fn ui_checksums(&mut self, ui: &mut egui::Ui, path: &Path) {
-        let t = theme::current(ui.ctx());
-        let tools = &mut self.preview_tools;
-        if let Some(job) = &tools.hash_job {
-            for (algo, r) in job.drain() {
-                match r {
-                    Ok(h) => tools.hashes.push((algo, h)),
-                    Err(e) => {
-                        // An empty hash marks a failure, so the row stops waiting.
-                        tools.hashes.push((algo, String::new()));
-                        self.toasts.error(format!("{}: {e}", algo.label()));
-                    }
-                }
-            }
-            if tools.hashes.len() >= 2 {
-                tools.hash_job = None;
-            }
-        }
-        if tools.hash_path.as_deref() != Some(path) {
-            ui.horizontal(|ui| {
-                if Button::new(tr("Checksums"))
-                    .size(Size::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
-                    .clicked()
-                {
-                    tools.hash_path = Some(path.to_path_buf());
-                    tools.hashes.clear();
-                    let p = path.to_path_buf();
-                    tools.hash_job = Some(worker::spawn("hash", self.waker.clone(), move |out, cancel| {
-                        for algo in [HashAlgo::Sha256, HashAlgo::Blake3] {
-                            out.send((
-                                algo,
-                                props::hash_file(&p, algo, cancel, |_| {}).map_err(|e| e.to_string()),
-                            ));
-                        }
-                    }));
-                }
-            });
-            return;
-        }
-        if tools.hashes.len() < 2 {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new(tr("Computing checksums…")).color(t.text_muted));
-            });
-            return;
-        }
-        let verify = tools.verify.trim().to_ascii_lowercase();
-        for (algo, hash) in tools.hashes.iter().filter(|(_, h)| h.is_ascii() && h.len() > 20) {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(algo.label())
-                        .color(t.text_muted)
-                        .size(crate::fonts::size(ui.ctx(), 11.0)),
-                );
-                let short = format!(
-                    "{}…{}",
-                    &hash[..12.min(hash.len())],
-                    &hash[hash.len().saturating_sub(8)..]
-                );
-                let matched = !verify.is_empty() && verify == *hash;
-                let color = if matched { t.success } else { t.text };
-                ui.label(
-                    RichText::new(short)
-                        .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                        .color(color),
-                )
-                .on_hover_text(hash);
-                if IconButton::new("copy", tr("Copy checksum"))
-                    .size(IconButtonSize::Small)
-                    .show(ui, &mut self.icons)
-                    .clicked()
-                {
-                    ui.ctx().copy_text(hash.clone());
-                }
-            });
-        }
-        ui.horizontal(|ui| {
-            ui.add(
-                crate::fonts::field(&mut tools.verify)
-                    .hint_text(tr("Paste a checksum to verify"))
-                    .desired_width(ui.available_width() - 70.0),
-            );
-            if !verify.is_empty() {
-                let ok = tools.hashes.iter().any(|(_, h)| *h == verify);
-                ui.label(
-                    RichText::new(if ok { tr("Match") } else { tr("No match") }).color(if ok {
-                        t.success
-                    } else {
-                        t.danger
-                    }),
-                );
-            }
-        });
-    }
-
     /// Opens the diff of the two selected files.
     pub fn open_diff(&mut self) {
         let paths = self.tab().selected_paths();

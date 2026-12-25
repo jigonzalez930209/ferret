@@ -1,6 +1,6 @@
 //! Full-window picture viewer (Shift+Space on an image or video): the full-size
 //! picture, arrow keys through the folder's pictures, wheel zoom and drag to pan,
-//! fit / fill, and a slideshow.
+//! fit / fill, and a slideshow. Sound and video are played here too.
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,11 @@ pub fn viewable(path: &Path) -> bool {
     media::has_thumbnail(path)
 }
 
+/// Sound and video that can be played here.
+fn playable(path: &Path) -> bool {
+    ferret_core::player::can_play(path).is_ok()
+}
+
 fn same_kind(a: &Path, b: &Path) -> bool {
     let kind = |p: &Path| p.extension().map(|e| e.to_ascii_lowercase());
     kind(a).is_some() && kind(a) == kind(b)
@@ -48,7 +53,7 @@ impl App {
         };
         // On the way to another file of the same kind, what there is to see is not known yet.
         let next = || self.preview.loading() && self.lightbox.path.as_deref().is_some_and(|p| same_kind(p, path));
-        viewable(path) || self.preview.shown.has_frames() || next()
+        viewable(path) || playable(path) || self.preview.shown.has_frames() || next()
     }
 
     /// Pictures of the current folder in view order; for a document, those of its kind.
@@ -56,7 +61,9 @@ impl App {
         let tab = self.tab();
         let current = self.preview.path.as_deref().unwrap_or(Path::new(""));
         let wanted = |p: &Path| {
-            if viewable(current) {
+            if media::is_audio(current) {
+                media::is_audio(p)
+            } else if viewable(current) {
                 viewable(p)
             } else {
                 same_kind(p, current)
@@ -81,9 +88,53 @@ impl App {
         let i = items.iter().position(|p| *p == current).unwrap_or(0) as isize;
         let n = items.len() as isize;
         let next = items[((i + step).rem_euclid(n)) as usize].clone();
+        let playing = self.playback.is_playing();
         self.select_only(&next);
         self.lightbox.zoom = 1.0;
         self.lightbox.pan = Vec2::ZERO;
+        // One song after another; a picture in between stays quiet.
+        if playing && next != current && playable(&next) {
+            self.preview_follow_selection();
+            self.toggle_play(&next);
+        }
+    }
+
+    /// A double click on sound, video or a picture: opened here, in the whole window. False
+    /// when it is not for Ferret and its application has to open it.
+    pub(crate) fn open_here(&mut self, path: &Path) -> bool {
+        if !self.opens_here(path) {
+            return false;
+        }
+        let tab = self.tab();
+        let listed = tab.shown().iter().any(|e| e.path == path);
+        if !listed && tab.selected_paths() != [path] {
+            return false;
+        }
+        self.select_only(path);
+        self.preview.lightbox_open = true;
+        self.lightbox.zoom = 1.0;
+        self.lightbox.pan = Vec2::ZERO;
+        self.preview_follow_selection();
+        if self.preview.path.as_deref() != Some(path) {
+            self.preview.lightbox_open = false;
+            return false;
+        }
+        if playable(path) && !self.playback.is_playing() {
+            self.toggle_play(path);
+        }
+        true
+    }
+
+    /// Whether opening the file shows it in Ferret instead of in its application.
+    pub fn opens_here(&self, path: &Path) -> bool {
+        self.settings.open_media_here && (ferret_core::preview::is_image(path) || playable(path))
+    }
+
+    /// Back to the files; what was playing is paused.
+    pub(crate) fn close_lightbox(&mut self) {
+        self.preview.lightbox_open = false;
+        self.lightbox.slideshow = false;
+        self.pause_player();
     }
 
     fn select_only(&mut self, path: &Path) {
@@ -105,9 +156,14 @@ impl App {
             return false;
         }
         let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
-        if pressed(Key::Escape) || pressed(Key::Space) {
-            self.preview.lightbox_open = false;
-            self.lightbox.slideshow = false;
+        let plays = self.preview.path.clone().filter(|p| playable(p));
+        if pressed(Key::Escape) {
+            self.close_lightbox();
+        } else if pressed(Key::Space) {
+            match plays {
+                Some(path) => self.toggle_play(&path),
+                None => self.close_lightbox(),
+            }
         } else if self.preview.shown.pages() > 0 && self.page_keys(ctx) {
             // Within the document.
         } else if pressed(Key::ArrowRight) || pressed(Key::ArrowDown) || pressed(Key::PageDown) {
@@ -185,10 +241,11 @@ impl App {
                 lb.zoom = 1.0;
             }
             let p = path.clone();
+            let side = FULL_SIZE.min(ctx.input(|i| i.max_texture_side) as u32);
             // What a plugin draws comes only in the size it gives.
             lb.job = viewable(&p).then(|| {
                 worker::spawn("lightbox", self.waker.clone(), move |out, _| {
-                    if let Ok((img, _)) = media::thumbnail_any(&p, FULL_SIZE) {
+                    if let Ok((img, _)) = media::thumbnail_any(&p, side) {
                         out.send(img);
                     }
                 })
@@ -222,9 +279,34 @@ impl App {
         let full = self.lightbox.texture.clone().filter(|_| !moving);
         let texture = full.or_else(|| self.preview_texture());
         let pages = self.preview.shown.pages() > 0;
+        let plays = playable(&path);
+        if plays {
+            self.playback.follow(ctx);
+        }
+        let video = self.playback.picture_of(&path).cloned();
+        let in_video = video.is_some();
+        let sound = media::is_audio(&path);
+        let texture = video.or(texture).filter(|_| !sound);
         let screen = ctx.content_rect();
         let mut close = false;
+        let mut toggle = false;
         let mut step = 0isize;
+        let song = self
+            .preview
+            .loaded
+            .as_ref()
+            .and_then(|l| l.media.as_ref())
+            .and_then(|m| {
+                let tag = |name: &str| {
+                    let row = m.rows.iter().find(|(_, k, _)| k.eq_ignore_ascii_case(name));
+                    row.map(|(_, _, v)| v.clone())
+                };
+                let title = tag("title")?;
+                Some(match tag("artist") {
+                    Some(artist) => format!("{title} · {artist}"),
+                    None => title,
+                })
+            });
         egui::Area::new(egui::Id::unique("ferret-image-lightbox"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
@@ -244,10 +326,18 @@ impl App {
                     });
                 } else if let Some(tex) = &texture {
                     let size = tex.size_vec2();
-                    let area = rect.shrink2(vec2(24.0, 56.0));
+                    let mut area = rect.shrink2(vec2(24.0, 56.0));
+                    if plays {
+                        area.max.y -= 60.0;
+                    }
                     let fit = (area.width() / size.x).min(area.height() / size.y);
                     let cover = (area.width() / size.x).max(area.height() / size.y);
-                    let base = if lb.fill { cover } else { fit.min(1.0) };
+                    let base = match (lb.fill, in_video) {
+                        (true, false) => cover,
+                        // A video is as large as it fits, not as its frames were read.
+                        (_, true) => fit,
+                        _ => fit.min(1.0),
+                    };
                     // Scroll zooms; dragging pans.
                     let scroll = ui.input(|i| i.smooth_scroll_delta.y);
                     if resp.hovered() && scroll != 0.0 {
@@ -256,7 +346,10 @@ impl App {
                     if resp.dragged() {
                         lb.pan += resp.drag_delta();
                     }
-                    if resp.double_clicked() {
+                    if plays && resp.clicked() {
+                        toggle = true;
+                    }
+                    if resp.double_clicked() && !plays {
                         lb.zoom = if (lb.zoom - 1.0).abs() < 0.01 {
                             (1.0 / base).max(1.0)
                         } else {
@@ -268,6 +361,23 @@ impl App {
                     ui.painter()
                         .with_clip_rect(rect)
                         .image(tex.id(), shown, crisol::FULL_UV, Color32::WHITE);
+                } else if sound {
+                    self.icons.paint(
+                        ui,
+                        "music",
+                        rect.center() - vec2(0.0, 40.0),
+                        120.0,
+                        Color32::from_gray(150),
+                    );
+                    if let Some(title) = &song {
+                        ui.painter().text(
+                            rect.center() + vec2(0.0, 60.0),
+                            egui::Align2::CENTER_CENTER,
+                            title,
+                            crate::fonts::proportional(ui.ctx(), 17.0),
+                            Color32::WHITE,
+                        );
+                    }
                 } else {
                     ui.put(
                         Rect::from_center_size(rect.center(), vec2(40.0, 40.0)),
@@ -292,6 +402,7 @@ impl App {
                             if Button::new(tr("Close"))
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
+                                .text_color(Color32::WHITE)
                                 .show(ui)
                                 .clicked()
                             {
@@ -309,6 +420,9 @@ impl App {
                                 );
                                 return;
                             }
+                            if plays {
+                                return;
+                            }
                             let show = if lb.slideshow {
                                 tr("Pause slideshow")
                             } else {
@@ -317,6 +431,7 @@ impl App {
                             if Button::new(show)
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
+                                .text_color(Color32::WHITE)
                                 .show(ui)
                                 .clicked()
                             {
@@ -327,6 +442,7 @@ impl App {
                             if Button::new(mode)
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
+                                .text_color(Color32::WHITE)
                                 .show(ui)
                                 .clicked()
                             {
@@ -341,6 +457,18 @@ impl App {
                         });
                     });
                 });
+                if plays {
+                    let width = (rect.width() - 140.0).clamp(200.0, 760.0);
+                    let at = pos2(rect.center().x, rect.bottom() - 74.0);
+                    let area = Rect::from_center_size(at, vec2(width, 72.0));
+                    // Clicks on the controls are not for the picture behind.
+                    ui.interact(area, ui.scope_id().with("lb-player"), Sense::click_and_drag());
+                    let t = crisol::theme::current(ui.ctx());
+                    ui.painter().rect_filled(area, 10, t.surface);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area.shrink2(vec2(14.0, 8.0))), |ui| {
+                        self.player_controls(ui, &path);
+                    });
+                }
                 // Side arrows.
                 for (dir, x) in [(-1isize, rect.left() + 28.0), (1, rect.right() - 28.0)] {
                     let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(40.0, 64.0));
@@ -368,7 +496,9 @@ impl App {
                         step = dir;
                     }
                 }
-                let hint = if pages {
+                let hint = if plays {
+                    tr("Space pause · Left / Right other files · Esc close")
+                } else if pages {
                     tr("Up / Down pages · Left / Right other documents · Ctrl+wheel zoom · Esc close")
                 } else {
                     tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close")
@@ -384,9 +514,11 @@ impl App {
         if step != 0 {
             self.lightbox_step(step);
         }
+        if toggle {
+            self.toggle_play(&path);
+        }
         if close {
-            self.preview.lightbox_open = false;
-            self.lightbox.slideshow = false;
+            self.close_lightbox();
         }
         true
     }

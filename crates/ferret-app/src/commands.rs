@@ -139,6 +139,9 @@ pub enum Command {
     ApplyViewToSubfolders,
     SortBy(SortKey),
     ToggleHidden,
+    /// Hides these files in Ferret (true), or stops hiding them.
+    SetHidden(Vec<PathBuf>, bool),
+    HideSelection,
     TogglePreview,
     TogglePreviewLightbox,
     ToggleSidebar,

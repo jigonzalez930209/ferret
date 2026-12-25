@@ -112,6 +112,8 @@ fn cleanup_window_private() {
     let s = h.state().cleanup.suggestions.clone().unwrap();
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].path, root.join("proj/target"));
+    assert!(h.state().cleanup.checked.is_empty(), "nothing is chosen beforehand");
+    h.state_mut().cleanup.checked.insert(root.join("proj/target"));
     settle(&mut h);
     h.get_by_label_contains(&format!("Move {} to the trash", ferret_core::format::size(70_000)))
         .click();

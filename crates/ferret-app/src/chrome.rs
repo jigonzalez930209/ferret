@@ -165,7 +165,8 @@ impl App {
             .enabled(self.current_dir().is_some())
             .item("server", tr("Connect to Server…"), "", Command::ConnectServer(None))
             .item("wand-sparkles", tr("Automation Rules…"), "", Command::AutomationRules)
-            .item(
+            .item_if(
+                self.settings.cleanup_tools,
                 "sparkles",
                 tr("Clean Up…"),
                 "",

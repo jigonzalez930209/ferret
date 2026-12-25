@@ -154,7 +154,8 @@ impl Finder<'_> {
             return;
         }
         if let Ok(entry) = Entry::from_path(&path, false)
-            && (self.request.show_hidden || !entry.hidden)
+            && (self.request.show_hidden
+                || !entry.hidden && !crate::hidden::by_user_below(&entry.path, self.request.root))
             && self.query.matches(&entry, self.now, &*self.request.label_of)
             && self.query.matches_content(&entry)
         {

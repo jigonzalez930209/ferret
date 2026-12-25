@@ -122,13 +122,26 @@ fn html_renders_and_toggles_to_source() {
 fn hex_viewer_jumps_to_an_offset_and_checksums_verify() {
     let (_tmp, root, mut h) = setup();
     select(&mut h, "data.bin");
+    assert!(
+        h.query_by_label_contains("00000000  00").is_none(),
+        "bytes are for who asks for them"
+    );
+    h.get_by_label("Show its bytes").click();
     h.state_mut().preview_tools.hex_offset = 0x1f00;
     settle(&mut h);
     assert!(
         h.query_by_label_contains("00001f00  ab 00").is_some(),
         "the page at 0x1f00 is shown"
     );
-    h.get_by_label("Checksums").click();
+    h.get_by_label("Hide its bytes").click();
+    settle(&mut h);
+    assert!(h.query_by_label_contains("ab 00").is_none());
+    // Checksums are in the details, away from the previewer.
+    assert!(h.query_by_label("Checksums").is_none());
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, ferret_app::commands::Command::Details);
+    settle(&mut h);
+    h.get_by_label("Compute SHA-256").click();
     for _ in 0..10 {
         settle(&mut h);
     }
@@ -139,10 +152,12 @@ fn hex_viewer_jumps_to_an_offset_and_checksums_verify() {
         |_| {},
     )
     .unwrap();
-    assert!(h.state().preview_tools.hashes.iter().any(|(_, x)| *x == sha));
-    h.state_mut().preview_tools.verify = sha.to_uppercase();
+    h.state_mut().details.as_mut().unwrap().verify = sha.to_uppercase();
     settle(&mut h);
     assert!(h.query_by_label("Match").is_some());
+    h.state_mut().details.as_mut().unwrap().verify = "bmnb".into();
+    settle(&mut h);
+    assert!(h.query_by_label("No match").is_some());
 }
 
 #[test]
@@ -209,7 +224,7 @@ fn preview_tool_screens() {
     settle(&mut h);
     h.render().unwrap().save(out.join("pv-search.png")).unwrap();
     select(&mut h, "data.bin");
-    h.get_by_label("Checksums").click();
+    h.get_by_label("Show its bytes").click();
     for _ in 0..6 {
         settle(&mut h);
     }

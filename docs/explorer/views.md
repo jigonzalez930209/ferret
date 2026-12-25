@@ -90,4 +90,10 @@ sign in to your account.
 
 ## Hidden files
 
-<kbd>Ctrl</kbd>+<kbd>H</kbd> shows or hides dotfiles, in every view and tab.
+<kbd>Ctrl</kbd>+<kbd>H</kbd> shows or hides hidden files, in every view and tab:
+those whose name starts with a dot, those that Windows marks as hidden, and the ones you hide.
+
+To hide something, right-click it and choose **Hide in Ferret**. The file does not change and
+other programs still see it: it is a list of Ferret's own, which follows what you rename or
+move. With hidden files in sight, **Stop Hiding** in the same menu shows it again;
+**Settings › General** does it for all of them at once.
