@@ -6,6 +6,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Linux, a plugin could fail to start if Docker started or stopped a container at that moment.
+  Ferret tries again.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added
