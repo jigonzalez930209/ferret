@@ -1,5 +1,6 @@
 //! End-to-end auto-update verification: stages a previous version, serves a newly built
-//! release archive over localhost HTTP, downloads + SHA-256-verifies it, and installs it.
+//! release archive over localhost HTTP with a signed manifest, downloads + SHA-256-verifies
+//! it, and installs it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::fs;
 use std::io::{Read, Write};
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ferret_app::updater::{self, UpdateEvent};
+use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use sha2::{Digest, Sha256};
 use std::sync::mpsc::Receiver;
 
@@ -18,6 +20,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The releases of these tests are signed with a key of their own.
+fn signer() -> Ed25519KeyPair {
+    Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap()
+}
+
+fn test_key() -> Option<Vec<u8>> {
+    Some(signer().public_key().as_ref().to_vec())
+}
+
+/// What `latest.json.sig` holds for this manifest.
+fn sign(manifest: &str) -> String {
+    let signature = signer().sign(manifest.as_bytes());
+    signature.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn os_arch_ext() -> (&'static str, &'static str, &'static str) {
@@ -87,7 +104,13 @@ fn package_release_archive(stage: &Path, bin_bytes: &[u8], asset_name: &str) -> 
     archive_path
 }
 
-fn spawn_test_server(manifest_json: String, asset_name: String, asset_bytes: Vec<u8>) -> (String, Arc<AtomicBool>) {
+/// `signature` is served as `latest.json.sig`; without one it is not found.
+fn spawn_test_server(
+    manifest_json: String,
+    signature: Option<String>,
+    asset_name: String,
+    asset_bytes: Vec<u8>,
+) -> (String, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
@@ -111,8 +134,13 @@ fn spawn_test_server(manifest_json: String, asset_name: String, asset_bytes: Vec
                         .next()
                         .and_then(|l| l.split_whitespace().nth(1))
                         .unwrap_or("/");
-                    if path == "/latest.json" {
-                        let body = manifest_json.as_bytes();
+                    let text = match path {
+                        "/latest.json" => Some(&manifest_json),
+                        "/latest.json.sig" => signature.as_ref(),
+                        _ => None,
+                    };
+                    if let Some(body) = text {
+                        let body = body.as_bytes();
                         let header = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             body.len()
@@ -188,11 +216,17 @@ fn downloads_verifies_and_upgrades_previous_version_to_new_binary() {
     })
     .to_string();
 
-    let (base_url, stop) = spawn_test_server(manifest, asset_name.clone(), archive_bytes);
+    let (base_url, stop) = spawn_test_server(
+        manifest.clone(),
+        Some(sign(&manifest)),
+        asset_name.clone(),
+        archive_bytes,
+    );
     let manifest_url = format!("{base_url}/latest.json");
     let waker: ferret_core::worker::Waker = Arc::new(|| {});
 
-    let check_rx = updater::start_check(manifest_url.clone(), "0.1.0".to_owned(), Arc::clone(&waker));
+    let check_rx =
+        updater::start_check_signed_by(test_key(), manifest_url.clone(), "0.1.0".to_owned(), Arc::clone(&waker));
     let asset = match recv_final(&check_rx) {
         UpdateEvent::Available(manifest) => {
             assert_eq!(manifest.version, "9.9.9");
@@ -239,11 +273,12 @@ fn rejects_corrupted_sha256_archive() {
     })
     .to_string();
 
-    let (base_url, stop) = spawn_test_server(manifest, asset_name, archive_bytes);
+    let (base_url, stop) = spawn_test_server(manifest.clone(), Some(sign(&manifest)), asset_name, archive_bytes);
     let manifest_url = format!("{base_url}/latest.json");
     let waker: ferret_core::worker::Waker = Arc::new(|| {});
 
-    let check_rx = updater::start_check(manifest_url.clone(), "0.1.0".to_owned(), Arc::clone(&waker));
+    let check_rx =
+        updater::start_check_signed_by(test_key(), manifest_url.clone(), "0.1.0".to_owned(), Arc::clone(&waker));
     let asset = match recv_final(&check_rx) {
         UpdateEvent::Available(manifest) => updater::select_asset(&manifest)
             .expect("matching platform asset")
@@ -258,4 +293,22 @@ fn rejects_corrupted_sha256_archive() {
     }
 
     stop.store(true, Ordering::Relaxed);
+}
+
+/// With a key, a manifest without a signature, or with that of another one, is not used.
+#[test]
+fn rejects_manifests_that_are_not_signed() {
+    let manifest = r#"{"version":"9.9.9","assets":[]}"#.to_owned();
+    for signature in [None, Some(sign("{}"))] {
+        let (base_url, stop) = spawn_test_server(manifest.clone(), signature.clone(), String::new(), Vec::new());
+        let rx = updater::start_check_signed_by(
+            test_key(),
+            format!("{base_url}/latest.json"),
+            "0.1.0".to_owned(),
+            Arc::new(|| {}),
+        );
+        let event = recv_final(&rx);
+        assert!(matches!(event, UpdateEvent::Failed(_)), "{signature:?}: {event:?}");
+        stop.store(true, Ordering::Relaxed);
+    }
 }

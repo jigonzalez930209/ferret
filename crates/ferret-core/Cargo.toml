@@ -40,7 +40,7 @@ rayon.workspace = true
 serde_json.workspace = true
 fluent-bundle = "0.16"
 sys-locale = "0.3"
-russh = { version = "0.66", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption"] }
 russh-sftp = "4"
 suppaftp = { version = "13", features = ["rustls-ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util"] }

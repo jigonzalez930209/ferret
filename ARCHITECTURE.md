@@ -1,12 +1,12 @@
 # Ferret — Architecture
 
-Ferret is a native desktop file explorer built on **crisol 1.18** (egui 0.37 workbench).
+Ferret is a native desktop file explorer built on **crisol 1.18.2** (egui 0.37 workbench, from crates.io).
 
 ## 1. What is reused from `~/github`
 
 | Source | Reused pattern |
 |---|---|
-| `crisol` (1.18.0, local path dep) | `WorkbenchApp` + `show_workbench`, `TitleBar`/`title_menu`, `TabStrip`, `Tree`, `split_panes`, `StatusBar`, `Dialog`/`ConfirmDialog`/`NameDialog`, `Toasts`, `Icons` + `MaterialIcons` (file icons), `ThemeState` (9 themes, follow system, accent, `set_custom` for hot-loaded themes), `WorkbenchStyle` (density/corners), `Keymap<Command>` |
+| `crisol` (1.18.2, crates.io) | `WorkbenchApp` + `show_workbench`, `TitleBar`/`title_menu`, `TabStrip`, `Tree`, `split_panes`, `StatusBar`, `Dialog`/`ConfirmDialog`/`NameDialog`, `Toasts`, `Icons` + `MaterialIcons` (file icons), `ThemeState` (9 themes, follow system, accent, `set_custom` for hot-loaded themes), `WorkbenchStyle` (density/corners), `Keymap<Command>` |
 | `crisol/templates/app` | One `Command` enum handled in one `App::handle`; `logic` before `ui`; settings saved atomically (tmp + rename) in the XDG config dir; `Appearance` → `style::set` + `set_accent` |
 | `md-view-rs` | Workspace layout `crates/*`, `[workspace.lints]` (`unsafe_code = forbid`, `unwrap/expect/panic = deny`, allowed in tests via `clippy.toml`), `rust-toolchain.toml`, `rustfmt.toml max_width = 120`, worker modules (`search_worker.rs`, `load_job.rs`) that post results through channels and call `ctx.request_repaint()`, `env_logger` logging, `dirs` + `open` crates, dual MIT/Apache-2.0 licence |
 | `git-herder/crates/plugin-host` | Plugin model: folder with a `plugin.toml` manifest + a program speaking **JSON-RPC 2.0 over stdio**, permissions declared in the manifest, consent before activation, timeouts. Chosen over WASM because it needs no runtime, plugins can be written in any language (shell, Python, Rust) and the host stays small. |
@@ -22,7 +22,10 @@ crates/
   ferret-copy     # TeraCopy-style transfer engine: job queue, workers, pause/resume/
                   # cancel, metrics (speed/avg/ETA), verification, conflicts, error log
   ferret-plugins  # manifest discovery, enable/disable, JSON-RPC process host
+                  # (manifest.rs, protocol.rs, runner.rs, sandbox.rs)
   ferret-app      # binary `ferret-rs`: crisol UI only; owns state + Command enum
+                  # big screens are split as `foo.rs` + `foo/*.rs` (app/, views/,
+                  # preview/, help/, settings_ui/)
 plugins/          # example plugins (shipped, installable)
 themes/           # bundled custom theme TOMLs (Ferret design tokens)
 ```
@@ -99,7 +102,7 @@ id = "word-count"
 name = "Word count"
 version = "0.1.0"
 description = "Counts lines and words of text files."
-api = 1
+api = 3                              # 1 and 2 still load
 command = ["sh", "main.sh"]          # run with the plugin folder as cwd
 [[actions]]                          # context-menu entries
 id = "count"

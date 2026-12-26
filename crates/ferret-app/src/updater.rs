@@ -139,9 +139,20 @@ pub enum UpdateEvent {
 }
 
 pub fn start_check(manifest_url: String, current_version: String, waker: Waker) -> Receiver<UpdateEvent> {
+    start_check_signed_by(safety::release_key(), manifest_url, current_version, waker)
+}
+
+/// [`start_check`] for releases signed with `key` (`None`: not signed). The application
+/// always uses the project's key; tests sign with one of their own.
+pub fn start_check_signed_by(
+    key: Option<Vec<u8>>,
+    manifest_url: String,
+    current_version: String,
+    waker: Waker,
+) -> Receiver<UpdateEvent> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let event = match fetch_manifest_for(&manifest_url, &current_version) {
+        let event = match fetch_manifest_for(&manifest_url, &current_version, key.as_deref()) {
             Ok(manifest) => {
                 if update_is_offered(&manifest.version, &current_version) {
                     UpdateEvent::Available(manifest)

@@ -64,7 +64,7 @@ jobs:
         include:
           - { os: ubuntu-latest, name: linux }
           - { os: windows-latest, name: windows }
-          # macOS is paused for now.
+          # macOS is deferred until after v0.50.0 (see ROADMAP.md).
           # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -75,7 +75,7 @@ jobs:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
       # The example plugins are Python scripts; their test is skipped without Python.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: System packages (software Vulkan for the headless UI tests)
