@@ -384,7 +384,10 @@ async fn open_sftp(login: &Login) -> Result<Client> {
     channel.request_subsystem(true, "sftp").await.map_err(other)?;
     let sftp = SftpSession::new(channel.into_stream()).await.map_err(other)?;
     sftp.set_timeout(30);
-    Ok(Client::Sftp { _ssh: Box::new(ssh), sftp })
+    Ok(Client::Sftp {
+        _ssh: Box::new(ssh),
+        sftp,
+    })
 }
 
 fn ftp_error(e: FtpError) -> NetError {

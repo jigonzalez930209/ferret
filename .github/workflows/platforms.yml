@@ -34,7 +34,7 @@ jobs:
         include:
           - os: windows-latest
             name: windows
-          # macOS is paused for now.
+          # macOS is deferred until after v0.50.0 (see ROADMAP.md).
           # - os: macos-latest
           #   name: macos
     runs-on: ${{ matrix.os }}

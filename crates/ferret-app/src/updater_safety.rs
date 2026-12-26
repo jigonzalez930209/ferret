@@ -200,7 +200,10 @@ mod tests {
             .collect();
         let key = pair.public_key().as_ref();
         assert!(verify_signature(body, &format!("{signature}\n"), key).is_ok());
-        assert!(verify_signature(&format!("{body} "), &signature, key).is_err(), "tampered body");
+        assert!(
+            verify_signature(&format!("{body} "), &signature, key).is_err(),
+            "tampered body"
+        );
         let mut flipped = signature.clone().into_bytes();
         flipped[0] = if flipped[0] == b'0' { b'1' } else { b'0' };
         assert!(verify_signature(body, &String::from_utf8(flipped).unwrap(), key).is_err());
