@@ -217,8 +217,9 @@ fn update_dialog_shows_cached_download_and_retry_on_failure() {
     for _ in 0..5 {
         h.step();
     }
+    // With its brackets: a disk of the computer can be "50% used".
     assert!(
-        h.query_by_label_contains("50%").is_some(),
+        h.query_by_label_contains("(50%)").is_some(),
         "downloading state must show real percentage progress"
     );
 }

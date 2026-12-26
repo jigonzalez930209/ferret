@@ -5,6 +5,12 @@ updates:
     schedule: { interval: weekly }
     groups:
       cargo: { patterns: ["*"] }
+    # They go with the egui of crisol: two of them do not compile together.
+    # Update them by hand when crisol moves to the next one.
+    ignore:
+      - { dependency-name: egui }
+      - { dependency-name: eframe }
+      - { dependency-name: egui_kittest }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
