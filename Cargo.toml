@@ -58,7 +58,7 @@ flate2 = "1"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder", "xz"] }
 ruzstd = "0.9"
-sevenz-rust2 = { version = "0.29", default-features = false, features = ["aes256", "bzip2", "util"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "util"] }
 kamadak-exif = "0.6"
 rayon = "1"
 ignore = "0.4"
