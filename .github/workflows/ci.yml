@@ -75,7 +75,7 @@ jobs:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
       # The example plugins are Python scripts; their test is skipped without Python.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: System packages (software Vulkan for the headless UI tests)
