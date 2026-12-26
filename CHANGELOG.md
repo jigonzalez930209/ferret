@@ -6,6 +6,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Updates and the plugin catalog are signed.** Ferret only accepts an update or a plugin
+  catalog signed with the project's Ed25519 keys; one that does not match is refused.
+
 ### Changed
 
 - The biggest source files are split into smaller modules, with no change in behavior.
