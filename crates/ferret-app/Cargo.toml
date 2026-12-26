@@ -42,7 +42,7 @@ serde.workspace = true
 
 # Direct3D fallback for Windows machines without OpenGL 2 (see `src/renderer.rs`).
 [target.'cfg(all(windows, not(target_vendor = "win7")))'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu"] }
 
 # Native OS outbound drag-and-drop (Windows OLE / macOS Cocoa).
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
@@ -54,7 +54,7 @@ winit = { version = "0.30", default-features = false, features = ["wayland"] }
 
 [dev-dependencies]
 regex.workspace = true
-egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 
 [lints]
 workspace = true
