@@ -1,0 +1,418 @@
+//! File operations, drag-and-drop execution, clipboard, prompts and copier jobs.
+use std::path::{Path, PathBuf};
+
+use crisol::components::prelude::*;
+use crisol::egui;
+use ferret_core::i18n::tr;
+use ferret_core::undo::Step;
+use ferret_core::{format, ops, settings, trf, worker};
+
+use crate::commands::Command;
+use crate::copier::CopyUi;
+use crate::tab::Location;
+
+use super::{App, Clip, OpDone, Prompt, PromptKind};
+
+impl App {
+    pub fn toast_result(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(message) if !message.is_empty() => {
+                self.toasts.success(message);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                self.toasts.add(
+                    Toast::new(ToastKind::Error, tr("Operation failed"))
+                        .description(error)
+                        .duration(8.0),
+                );
+            }
+        }
+    }
+
+    /// Runs a blocking file operation on a worker.
+    pub(crate) fn run_op(&mut self, f: impl FnOnce() -> OpDone + Send + 'static) {
+        self.op_jobs
+            .push(worker::spawn("op", self.waker.clone(), move |out, _| {
+                out.send(f());
+            }));
+    }
+
+    /// Reloads the folder in front (and measures its sizes again, reusing the
+    /// unchanged subfolders) when another program changed it.
+    pub(super) fn watch_current_dir(&mut self) {
+        let Some(dir) = self.current_dir() else {
+            self.dir_stamp = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        if let Some((d, _, at)) = &self.dir_stamp
+            && *d == dir
+            && now.duration_since(*at) < std::time::Duration::from_millis(1500)
+        {
+            return;
+        }
+        let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        let changed = matches!(&self.dir_stamp, Some((d, m, _)) if *d == dir && *m != mtime);
+        self.dir_stamp = Some((dir, mtime, now));
+        if changed && self.tab().loading.is_none() && self.tab().rename.is_none() {
+            self.sizes.forget();
+            self.reload_all();
+        }
+    }
+
+    pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {
+        if sources.is_empty() {
+            return;
+        }
+        let conflict = self.settings.copy.conflict;
+        self.start_copy_with(op, sources, dest, conflict);
+    }
+
+    pub(crate) fn start_copy_with(
+        &mut self,
+        op: ferret_copy::Op,
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        conflict: settings::ConflictPolicy,
+    ) {
+        if self.server_transfer(&sources, &dest) {
+            return;
+        }
+        let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
+        let c = &self.settings.copy;
+        spec.verify = c.verify.then_some(c.hash);
+        spec.conflict = conflict;
+        spec.buffer_size = (c.buffer_kib.clamp(64, 64 * 1024) as usize) * 1024;
+        spec.resume = c.resume;
+        spec.retries = c.retries.min(10);
+        spec.limit = (c.limit_mb > 0).then(|| u64::from(c.limit_mb) * 1_000_000);
+        self.copies
+            .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
+    }
+
+    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path) {
+        if self.tab().rename.is_some() {
+            return;
+        }
+        let paths = if self.tab().selected.contains(entry_path) {
+            self.tab().selected_paths()
+        } else {
+            let tab = self.tab_mut();
+            tab.selected.clear();
+            tab.selected.insert(entry_path.to_path_buf());
+            vec![entry_path.to_path_buf()]
+        };
+        self.dnd.start_local(ctx, paths);
+    }
+
+    pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
+        use crate::dnd::DropAction;
+        match drop.action {
+            DropAction::AddToArchive(archive, inner) => {
+                let sources = drop.paths.into_iter().filter(|p| *p != archive && p.exists()).collect();
+                self.run_archive(crate::archive_ui::ArchiveAction::Add {
+                    archive,
+                    inner,
+                    sources,
+                });
+            }
+            DropAction::MoveInto(dest) if self.server_transfer(&drop.paths, &dest) => {}
+            DropAction::MoveInto(dest) if self.take_from_archive(&drop.paths, &dest) => {}
+            DropAction::MoveInto(dest) => {
+                let plan = crate::dnd::plan_move(&drop.paths, &dest);
+                if plan.accepted.is_empty() {
+                    if plan.into_self {
+                        self.toasts.warning(tr("Cannot move a folder into itself"));
+                    }
+                    return;
+                }
+                let op = if drop.copy {
+                    ferret_copy::Op::Copy
+                } else {
+                    ferret_copy::Op::Move
+                };
+                self.start_copy(op, plan.accepted, dest);
+            }
+            DropAction::Favorite => {
+                let valid: Vec<PathBuf> = drop
+                    .paths
+                    .into_iter()
+                    .filter(|p| std::fs::symlink_metadata(p).is_ok())
+                    .collect();
+                if valid.is_empty() {
+                    return;
+                }
+                let mut added = Vec::new();
+                for path in &valid {
+                    if !self.settings.is_favorite(path) {
+                        self.settings.favorites.push(path.clone());
+                        added.push(path.clone());
+                    }
+                }
+                if !added.is_empty() {
+                    self.save_settings();
+                    if self.tab().location == Location::Starred {
+                        self.reload_current();
+                    }
+                    let msg = if let [one] = added.as_slice() {
+                        let name = one
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| one.display().to_string());
+                        trf!("Added {name} to Starred", name = name)
+                    } else {
+                        trf!("Added {x} to Starred", x = format::items(added.len() as u64))
+                    };
+                    self.toasts.info(msg);
+                } else {
+                    self.toasts.info(tr("Already in Starred"));
+                }
+            }
+            DropAction::PinPlace => {
+                let dirs: Vec<PathBuf> = drop.paths.into_iter().filter(|p| crate::dnd::is_real_dir(p)).collect();
+                if dirs.is_empty() {
+                    self.toasts.warning(tr("Only folders can be pinned to the sidebar"));
+                    return;
+                }
+                let mut added = Vec::new();
+                for dir in dirs {
+                    let already_user = self.user_places.iter().any(|pl| pl.path == dir);
+                    if !already_user && !self.settings.is_pinned_place(&dir) {
+                        self.settings.pinned_places.push(dir.clone());
+                        if !self.settings.places_order.is_empty()
+                            && !self.settings.places_order.iter().any(|p| p == &dir)
+                        {
+                            self.settings.places_order.push(dir.clone());
+                        }
+                        added.push(dir);
+                    }
+                }
+                if !added.is_empty() {
+                    self.save_settings();
+                    let msg = if let [one] = added.as_slice() {
+                        let name = one
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| one.display().to_string());
+                        trf!("Pinned {name} to Sidebar", name = name)
+                    } else {
+                        trf!("Pinned {x} to Sidebar", x = format::items(added.len() as u64))
+                    };
+                    self.toasts.info(msg);
+                } else {
+                    self.toasts.info(tr("Already pinned in Sidebar"));
+                }
+            }
+            DropAction::Trash => {
+                let valid: Vec<PathBuf> = drop
+                    .paths
+                    .into_iter()
+                    .filter(|p| std::fs::symlink_metadata(p).is_ok())
+                    .collect();
+                if !valid.is_empty() {
+                    let count = valid.len() as u64;
+                    self.run_op(move || OpDone {
+                        undo: Some(trash_step(&valid)),
+                        result: ops::trash(&valid)
+                            .map(|()| trf!("Moved {items} to the trash", items = format::items(count)))
+                            .map_err(|e| e.to_string()),
+                        select: None,
+                        rename: false,
+                    });
+                }
+            }
+            DropAction::ReorderPinned { target, after } => {
+                let defaults = self.default_place_paths();
+                if let Some(src) = drop.paths.first()
+                    && self.settings.reorder_place(&defaults, src, &target, after)
+                {
+                    self.save_settings();
+                }
+            }
+            DropAction::ReorderFavorite { target, after } => {
+                if let Some(src) = drop.paths.first()
+                    && self.settings.reorder_favorite(src, &target, after)
+                {
+                    self.save_settings();
+                    if self.tab().location == Location::Starred {
+                        self.reload_current();
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn submit_prompt(&mut self) {
+        let Some(prompt) = self.prompt.take() else { return };
+        match prompt.kind {
+            PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
+            PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
+            PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
+            PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
+            PromptKind::SaveWorkspace
+            | PromptKind::ExportSettings
+            | PromptKind::ImportSettings
+            | PromptKind::ExportKeys
+            | PromptKind::ImportKeys => return self.submit_preferences(prompt),
+            _ => {}
+        }
+        let text = prompt.text.trim().to_owned();
+        let Some(dir) = self.current_dir().or_else(|| self.server_folder()) else {
+            return;
+        };
+        match prompt.kind {
+            PromptKind::NewFolder | PromptKind::NewFile if self.tab().location.server().is_some() => {
+                self.make_on_server(text, prompt.kind == PromptKind::NewFolder);
+            }
+            PromptKind::NewFolder | PromptKind::NewFile => {
+                let folder = prompt.kind == PromptKind::NewFolder;
+                self.run_op(move || {
+                    let made = if folder {
+                        ops::create_dir(&dir, &text)
+                    } else {
+                        ops::create_file(&dir, &text)
+                    };
+                    match made {
+                        Ok(path) => OpDone {
+                            result: Ok(String::new()),
+                            undo: Some(Step::Create {
+                                paths: vec![path.clone()],
+                            }),
+                            select: Some(path),
+                            rename: false,
+                        },
+                        Err(e) => OpDone {
+                            result: Err(e.to_string()),
+                            select: None,
+                            rename: false,
+                            undo: None,
+                        },
+                    }
+                });
+            }
+            _ => {
+                let dest = PathBuf::from(&text);
+                let server = ferret_core::net_client::split(&dest)
+                    .is_some_and(|(base, _)| ferret_core::net_client::connected().contains(&base));
+                if !dest.is_dir() && !server {
+                    self.prompt = Some(Prompt {
+                        error: Some(tr("Not a folder").into()),
+                        ..prompt
+                    });
+                    return;
+                }
+                let op = if prompt.kind == PromptKind::CopyTo {
+                    ferret_copy::Op::Copy
+                } else {
+                    ferret_copy::Op::Move
+                };
+                let sources = self.tab().selected_paths();
+                self.start_copy(op, sources, dest);
+            }
+        }
+    }
+
+    pub fn commit_rename(&mut self) {
+        let Some(rename) = self.tab_mut().rename.take() else {
+            return;
+        };
+        let current = rename
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if rename.text.trim() == current || rename.text.trim().is_empty() {
+            return;
+        }
+        if self.rename_on_server(&rename.path, &rename.text) {
+            return;
+        }
+        // A rename is one metadata call: done here so it can be recorded for undo.
+        match ops::rename(&rename.path, &rename.text) {
+            Ok(path) => {
+                self.follow_move(&rename.path, &path);
+                self.record_step(
+                    Step::Rename {
+                        pairs: vec![(rename.path.clone(), path.clone())],
+                    },
+                    None,
+                );
+                self.tab_mut().select_after_load = Some(path);
+                self.reload_current();
+            }
+            Err(e) => {
+                self.toasts.error(e.to_string());
+            }
+        }
+    }
+
+    pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
+        if self.delete_on_server(&paths) {
+            return;
+        }
+        self.run_op(move || OpDone {
+            result: ops::delete_permanently(&paths)
+                .map(|()| trf!("Deleted {x}", x = format::items(paths.len() as u64)))
+                .map_err(|e| e.to_string()),
+            select: None,
+            rename: false,
+            undo: None,
+        });
+    }
+
+    /// Ctrl+V: our own clipboard when the system text is what we put there; otherwise
+    /// paths copied by another file manager (`x-special/gnome-copied-files`, `file://`
+    /// URIs, or plain absolute paths, one per line).
+    pub fn paste_text(&mut self, ctx: &egui::Context, text: &str) {
+        let ours = self.clipboard.as_ref().map(|c| {
+            c.paths
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        if self.clipboard.is_some() && (ours.as_deref() == Some(text.trim()) || text.trim().is_empty()) {
+            self.handle(ctx, Command::Paste);
+            return;
+        }
+        if let Some(clip) = parse_clipboard_paths(text) {
+            self.clipboard = Some(clip);
+            self.handle(ctx, Command::Paste);
+        } else if self.clipboard.is_some() {
+            self.handle(ctx, Command::Paste);
+        }
+    }
+}
+
+/// Parses file paths from clipboard text. `None` when it holds no absolute path.
+pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
+    let mut cut = false;
+    let mut paths = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        match line {
+            "x-special/gnome-copied-files" | "copy" => {}
+            "cut" => cut = true,
+            _ => {
+                let raw = match line.strip_prefix("file://") {
+                    Some(rest) => ferret_core::places::percent_decode(rest),
+                    None => line.to_owned(),
+                };
+                let path = PathBuf::from(raw);
+                if !path.is_absolute() {
+                    return None;
+                }
+                paths.push(path);
+            }
+        }
+    }
+    (!paths.is_empty()).then_some(Clip { paths, cut })
+}
+
+/// The journal entry of moving `paths` to the trash now.
+pub(super) fn trash_step(paths: &[PathBuf]) -> Step {
+    Step::Trash {
+        paths: paths.to_vec(),
+        at: crate::undo_ui::unix_now() as i64,
+    }
+}

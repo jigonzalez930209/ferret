@@ -23,11 +23,7 @@ fn texts() -> BTreeMap<u32, Text> {
     let joined = Regex::new(r"\\\n\s*").unwrap();
     let mut all: BTreeMap<u32, Text> = BTreeMap::new();
     for name in ["ferret-app", "ferret-core", "ferret-copy"] {
-        for file in fs::read_dir(repo().join("crates").join(name).join("src"))
-            .unwrap()
-            .flatten()
-        {
-            let path = file.path();
+        for path in sources(&repo().join("crates").join(name).join("src")) {
             if path.extension().is_none_or(|e| e != "rs") || path.ends_with("i18n.rs") {
                 continue;
             }
@@ -46,6 +42,20 @@ fn texts() -> BTreeMap<u32, Text> {
         }
     }
     all
+}
+
+/// Every file under `dir`, submodules included (`app/ops.rs`, `views/list.rs`…).
+fn sources(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(sources(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// The words that start a name, readable in the file: `copied-n-files-1a2b3c4d`.
