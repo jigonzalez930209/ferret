@@ -9,21 +9,25 @@
 //! API 2 adds capability negotiation (`requires` in the manifest, `params.ferret` in
 //! every request), permissions, toolbar and batch actions, My PC widgets and the
 //! [`sandbox`]. API 3 adds text asked before an action, actions for Git repositories,
-//! marks on the files of a folder and results with blocks. Older plugins keep working.
+//! marks on the files of a folder and results with blocks. API 4 adds programs that stay
+//! ready between requests ([`sessions`]), documents read page by page and controls in the
+//! header of a preview. Older plugins keep working.
 mod manifest;
 mod protocol;
 mod runner;
 pub mod sandbox;
+mod session;
 
 pub use manifest::{
     API_VERSION, Action, CAPABILITIES, MIN_API_VERSION, Manifest, Permission, Place, PluginError, Previewer, Side,
     When, Widget, repository_of,
 };
 pub use protocol::{
-    BadgeKind, Change, Choice, GraphBadge, GraphRow, ImageFrame, MAX_RESPONSE, Mark, MarkKind, PreviewBlock, Progress,
-    Response, StyledSpan,
+    BadgeKind, Change, Choice, Control, ControlKind, ControlOption, GraphBadge, GraphRow, ImageFrame, MAX_OPTION_TEXT,
+    MAX_RESPONSE, Mark, MarkKind, OptionValue, Options, Part, PreviewBlock, Progress, Response, StyledSpan,
 };
-pub use runner::{Plugin, discover};
+pub use runner::{MAX_PAGES, Plugin, discover};
+pub use session::sessions;
 
 #[cfg(test)]
 mod tests {
@@ -161,6 +165,7 @@ mod tests {
                     width: 10,
                     height: 10,
                     label: Some("Page 1\x07".into()),
+                    ..Default::default()
                 },
                 ImageFrame {
                     path: temp_file.path().to_path_buf(),
@@ -168,6 +173,7 @@ mod tests {
                     width: 20,
                     height: 20,
                     label: None,
+                    ..Default::default()
                 },
                 ImageFrame {
                     path: PathBuf::from("/etc/passwd"),
@@ -175,6 +181,7 @@ mod tests {
                     width: 0,
                     height: 0,
                     label: None,
+                    ..Default::default()
                 },
             ],
             plugin_dir.path(),

@@ -143,6 +143,7 @@ impl App {
                                     {
                                         if on {
                                             self.settings.enabled_plugins.retain(|id| id != &m.id);
+                                            ferret_plugins::sessions::close(&m.id);
                                         } else {
                                             self.settings.enabled_plugins.push(m.id.clone());
                                         }

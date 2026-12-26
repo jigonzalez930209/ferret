@@ -15,6 +15,13 @@ All notable changes to Ferret are listed here. The format follows
 - What is left out of usage reports can be left out of folder sizes and the disk usage map too
   (Settings › General › Disk usage).
 
+- **Plugin API 4**, for plugins that adopt it. The ones there are keep working as they are.
+  - A plugin can stay ready between requests: it answers in less than a millisecond instead of
+    starting again each time. It is closed after 90 seconds without work.
+  - Documents of thousands of pages: each page is drawn when it is looked at, sharp when it is
+    enlarged, and a search goes through all of them.
+  - Lists, switches, chips and short texts in the header of a preview, to choose what it shows.
+
 ### Security
 
 - **Updates and the plugin catalog are signed.** Ferret only accepts an update or a plugin

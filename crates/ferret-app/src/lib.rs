@@ -22,6 +22,7 @@ pub mod fonts;
 mod guide_text;
 pub mod help;
 pub mod index_ui;
+pub mod lazy_pages;
 pub mod lightbox;
 pub mod look;
 pub mod map;

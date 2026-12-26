@@ -1,14 +1,14 @@
-//! Plugin manifests (`plugin.toml` / `plugin.api3.toml`), actions, permissions and widgets.
+//! Plugin manifests (`plugin.toml` / `plugin.api3.toml` / `plugin.api4.toml`), actions, permissions and widgets.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::BadgeKind;
+use crate::protocol::{BadgeKind, Control, ControlKind};
 
 /// Protocol version spoken by this build.
-pub const API_VERSION: u32 = 3;
+pub const API_VERSION: u32 = 4;
 /// Oldest protocol version still accepted.
 pub const MIN_API_VERSION: u32 = 1;
 /// What this build can do for a plugin; a manifest may `require` any of them.
@@ -38,11 +38,17 @@ pub const CAPABILITIES: &[&str] = &[
     "changes",
     "data",
     "scene",
+    "session",
+    "lazy-pages",
+    "controls",
 ];
-/// A whole second manifest, for Ferrets that speak API 3. An older one reads
-/// `plugin.toml` and refuses keys it does not know, so a plugin that wants to work on
-/// both leaves the new keys here.
-pub(crate) const NEWER_MANIFEST: &str = "plugin.api3.toml";
+/// The manifests of a plugin, the newest first. An older Ferret reads `plugin.toml` and
+/// refuses keys it does not know, so a plugin that wants to work on several leaves the new
+/// keys in a whole second manifest.
+pub(crate) const MANIFESTS: [&str; 3] = [API_4_MANIFEST, "plugin.api3.toml", "plugin.toml"];
+pub(crate) const API_4_MANIFEST: &str = "plugin.api4.toml";
+/// The most controls in the header of a preview.
+pub(crate) const MAX_CONTROLS: usize = 8;
 /// The longest an action may ask to run.
 pub(crate) const MAX_ACTION_SECS: u64 = 600;
 /// Maximum `plugin.toml` manifest size.
@@ -264,6 +270,12 @@ pub struct Previewer {
     /// Preview folders (Git repositories and similar). API 2.
     #[serde(default)]
     pub directories: bool,
+    /// It gives the pages of a document when they are looked at (`preview/page`, API 4).
+    #[serde(default)]
+    pub lazy_pages: bool,
+    /// What the user can choose in the header of the preview, sent as `options` (API 4).
+    #[serde(default)]
+    pub controls: Vec<Control>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,9 +303,41 @@ pub struct Manifest {
     /// Marks the files of the folders inside a Git repository (`folder/marks`, API 3).
     #[serde(default)]
     pub marks: bool,
+    /// The program answers one request after another until its input ends, so it is kept
+    /// ready between them (API 4).
+    #[serde(default)]
+    pub session: bool,
 }
 
 impl Manifest {
+    /// What is wrong in the parts of API 4, if anything.
+    pub(crate) fn check_api_4(&self) -> Result<(), String> {
+        if self.api < 4 {
+            let used = [
+                ("session", self.session),
+                ("lazy_pages", self.previewers.iter().any(|p| p.lazy_pages)),
+                ("controls", self.previewers.iter().any(|p| !p.controls.is_empty())),
+            ];
+            if let Some((key, _)) = used.iter().find(|(_, used)| *used) {
+                return Err(format!("\"{key}\" needs api = 4"));
+            }
+        }
+        for previewer in &self.previewers {
+            if previewer.controls.len() > MAX_CONTROLS {
+                return Err(format!("a previewer has at most {MAX_CONTROLS} controls"));
+            }
+            for (i, control) in previewer.controls.iter().enumerate() {
+                if !is_valid_id(&control.id) || previewer.controls[..i].iter().any(|c| c.id == control.id) {
+                    return Err("control ids must be different and [A-Za-z0-9_-]+".into());
+                }
+                if control.options.is_empty() && matches!(control.kind, ControlKind::Choice | ControlKind::Chips) {
+                    return Err(format!("control \"{}\" has no options", control.id));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Permissions to ask the user for.
     pub fn consent_needed(&self) -> Vec<Permission> {
         let mut p: Vec<Permission> = self.permissions.iter().copied().filter(|p| p.needs_consent()).collect();

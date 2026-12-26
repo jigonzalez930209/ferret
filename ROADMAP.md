@@ -467,10 +467,10 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Inline duplicate comparison**: side-by-side preview (thumbnail, text snippet, metadata) directly inside Clean Up's duplicate review view.
 
 #### `v0.32.0` — Plugin API 4 (Sessions, Lazy Pages & Controls)
-- [ ] **`API_VERSION = 4` & `plugin.api4.toml`**: full backwards compatibility with API 1–3 plugins.
-- [ ] **Persistent `session` worker pool**: keep warm JSON-RPC stdio workers alive per plugin with request `id` correlation, 90 s idle reaper, memory cap, and crash recovery (< 2 ms warm round-trip).
-- [ ] **Lazy page streaming (`preview/page`, `lazy-pages`)**: fetch page ranges on scroll/search and re-render crisp tiles on deep zoom without 20–30 page limits.
-- [ ] **Declarative viewer `controls`**: dropdowns, toggles, chips, and short inputs in the preview header passed back via `params.options`.
+- [x] **`API_VERSION = 4` & `plugin.api4.toml`**: full backwards compatibility with API 1–3 plugins.
+- [x] **Persistent `session` worker pool**: keep warm JSON-RPC stdio workers alive per plugin with request `id` correlation, 90 s idle reaper, memory cap, and crash recovery (< 2 ms warm round-trip).
+- [x] **Lazy page streaming (`preview/page`, `lazy-pages`)**: fetch page ranges on scroll/search and re-render crisp tiles on deep zoom without 20–30 page limits.
+- [x] **Declarative viewer `controls`**: dropdowns, toggles, chips, and short inputs in the preview header passed back via `params.options`.
 
 #### `v0.33.0` — Plugin API 4 (Typed Forms, Virtualized DataGrid & Listeners)
 - [ ] **Multi-field typed action `forms`**: validated `text`, `password`, `number`, `select`, `checkbox`, and `page_range` fields with localized labels (`en`/`es`).

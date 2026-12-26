@@ -71,6 +71,7 @@ impl App {
     pub fn apply_plugin_policies(&mut self) {
         let confine = self.settings.plugin_sandbox && sandbox::available();
         let language = ferret_core::i18n::current().code();
+        let mut changed = false;
         for p in &mut self.plugins {
             p.language = language.to_owned();
             let granted = self
@@ -90,11 +91,16 @@ impl App {
             p.data = keeps
                 .then(|| crate::plugins::plugin_data_dir(&p.manifest.id, self.config_dir.as_deref()))
                 .flatten();
-            p.policy = sandbox::Policy {
+            let policy = sandbox::Policy {
                 sandbox: confine,
                 granted,
                 memory_mb: self.settings.plugin_memory_mb,
             };
+            changed |= p.policy != policy;
+            p.policy = policy;
+        }
+        if changed {
+            ferret_plugins::sessions::renew();
         }
     }
 

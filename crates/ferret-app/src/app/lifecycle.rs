@@ -377,6 +377,7 @@ fn pointing_hand_on_clickables(ctx: &egui::Context) {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         crate::preview::forget_server_copy();
+        ferret_plugins::sessions::close_all();
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

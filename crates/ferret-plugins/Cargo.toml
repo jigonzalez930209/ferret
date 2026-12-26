@@ -16,6 +16,7 @@ toml.workspace = true
 thiserror.workspace = true
 log.workspace = true
 crossbeam-channel.workspace = true
+sysinfo = { workspace = true, features = ["system"] }
 
 [dev-dependencies]
 tempfile.workspace = true

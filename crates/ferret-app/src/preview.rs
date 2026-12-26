@@ -1,10 +1,12 @@
 //! The right-hand previewer. Loading runs on a worker per selection; changing the
 //! selection drops (and so cancels) the previous job.
 mod blocks;
+mod controls;
 mod folder;
 mod panel;
 
 pub(crate) use self::blocks::show_plugin_blocks;
+pub use self::controls::Chosen;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,9 +19,10 @@ use ferret_core::props::{self, Properties};
 use ferret_core::scene::Scene;
 use ferret_core::trf;
 use ferret_core::worker::{self, Job};
-use ferret_plugins::{Plugin, PreviewBlock};
+use ferret_plugins::{Control, OptionValue, Plugin, PreviewBlock};
 
 use crate::app::App;
+use crate::lazy_pages::{LazyPages, LazySource};
 use crate::plugins::PluginTab;
 
 /// The copy of the last file of a server that was previewed.
@@ -59,6 +62,10 @@ pub enum Body {
         /// A 3D model.
         scene: Option<Arc<Scene>>,
         total_pages: Option<u32>,
+        /// What can be chosen in the header.
+        controls: Vec<Control>,
+        /// The document is read page by page; `frames` has only the first ones.
+        lazy: Option<Arc<LazySource>>,
     },
 }
 
@@ -103,6 +110,15 @@ pub struct PreviewState {
     graph_of: Option<PathBuf>,
     /// Reload with `opts` kept (Load more, source toggle).
     keep_opts: bool,
+    /// What was chosen in the controls of the plugin.
+    pub chosen: Chosen,
+    /// The controls of the item shown. They stay when what was chosen has nothing to show.
+    controls: Vec<Control>,
+    controls_of: String,
+    /// The texts being written in them.
+    drafts: std::collections::BTreeMap<String, String>,
+    /// A control has changed: what there is on screen stays until the new one comes.
+    changing: bool,
     /// The plugins that can show the item.
     pub viewers: crate::viewers::Viewers,
 }
@@ -117,6 +133,20 @@ impl PreviewState {
     pub(crate) fn start_again(&mut self) {
         self.cache.clear();
         self.path = None;
+    }
+
+    fn take_controls(&mut self, loaded: &Loaded) {
+        match &loaded.body {
+            Ok(Body::Plugin { plugin, controls, .. }) if !controls.is_empty() => {
+                self.controls.clone_from(controls);
+                self.controls_of.clone_from(plugin);
+            }
+            // It failed, or found nothing, with what was chosen: it can be chosen again.
+            _ if !self.chosen.values.is_empty()
+                && (loaded.nothing.contains(&self.chosen.plugin)
+                    || (loaded.body.is_err() && loaded.asked == self.chosen.plugin)) => {}
+            _ => self.controls.clear(),
+        }
     }
 
     pub fn clear_cache(&mut self) {
@@ -191,37 +221,52 @@ fn animated_frames(path: &Path) -> Option<Vec<DecodedFrame>> {
     (out.len() > 1).then_some(out)
 }
 
-fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
+/// Reads a picture that a plugin has drawn. A `page` is never larger than a texture can be.
+pub(crate) fn decode_frame(frame: ferret_plugins::ImageFrame, page: bool) -> Option<DecodedFrame> {
+    const MAX_SIDE: u32 = 4096;
+    let mut img = image::open(&frame.path);
+    forget_frame(&frame.path);
+    if let Ok(large) = &img
+        && page
+        && large.width().max(large.height()) > MAX_SIDE
+    {
+        img = Ok(large.thumbnail(MAX_SIDE, MAX_SIDE));
+    }
+    let img = img.ok()?.to_rgba8();
+    let (width, height) = img.dimensions();
+    Some(DecodedFrame {
+        rgba: img.into_raw(),
+        width,
+        height,
+        delay_ms: frame.delay_ms,
+        label: frame.label,
+    })
+}
+
+/// Written for one preview: once read, it would only fill the disk.
+fn forget_frame(path: &Path) {
     let shared = ferret_plugins::sandbox::frames_dir().canonicalize().ok();
-    frames
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, frame)| {
-            let img = (i < MAX_PLUGIN_FRAMES).then(|| image::open(&frame.path));
-            // Written for this one preview: once read, it would only fill the disk.
-            if shared.as_ref().is_some_and(|dir| frame.path.starts_with(dir)) {
-                let _ = std::fs::remove_file(&frame.path);
-            }
-            let img = img?.ok()?.to_rgba8();
-            let (width, height) = img.dimensions();
-            Some(DecodedFrame {
-                rgba: img.into_raw(),
-                width,
-                height,
-                delay_ms: frame.delay_ms,
-                label: frame.label,
-            })
-        })
-        .collect()
+    if shared.is_some_and(|dir| path.starts_with(dir)) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
+    let read = |(i, frame): (usize, ferret_plugins::ImageFrame)| {
+        if i < MAX_PLUGIN_FRAMES {
+            decode_frame(frame, false)
+        } else {
+            forget_frame(&frame.path);
+            None
+        }
+    };
+    frames.into_iter().enumerate().filter_map(read).collect()
 }
 
 /// A 3D model, read once as the frames are.
 fn read_scene(path: &Path) -> Option<Arc<Scene>> {
     let scene = Scene::open(path);
-    let shared = ferret_plugins::sandbox::frames_dir().canonicalize().ok();
-    if shared.is_some_and(|dir| path.starts_with(dir)) {
-        let _ = std::fs::remove_file(path);
-    }
+    forget_frame(path);
     scene.map(Arc::new)
 }
 
@@ -230,6 +275,7 @@ fn load(
     dark: bool,
     plugins: &[Plugin],
     opts: preview::LoadOptions,
+    chosen: &Chosen,
     cancel: &worker::Cancel,
 ) -> Option<Loaded> {
     let props = props::properties(&path).ok()?;
@@ -238,15 +284,52 @@ fn load(
             .map(Body::Core)
             .map_err(|e| e.to_string())
     };
-    let shown_by = |p: &Plugin, r: ferret_plugins::Response| Body::Plugin {
-        plugin: p.manifest.id.clone(),
-        actions: r.actions,
-        name: p.manifest.name.clone(),
-        text: r.text.unwrap_or_default(),
-        blocks: r.blocks,
-        frames: decode_frames(r.frames),
-        scene: r.scene.and_then(|p| read_scene(&p)),
-        total_pages: r.total_pages,
+    // Each plugin has its own controls.
+    let none = ferret_plugins::Options::new();
+    let options_of = |p: &Plugin| {
+        if p.manifest.id == chosen.plugin {
+            &chosen.values
+        } else {
+            &none
+        }
+    };
+    let previewer = |p: &Plugin| p.previewer_of(&path, props.is_dir).cloned();
+    let is_lazy = |p: &Plugin, r: &ferret_plugins::Response| {
+        r.total_pages.is_some_and(|n| n > 0)
+            && r.scene.is_none()
+            && r.frames.iter().all(|f| f.delay_ms == 0)
+            && previewer(p).is_some_and(|v| v.lazy_pages)
+    };
+    let shown_by = |p: &Plugin, r: ferret_plugins::Response| {
+        let is_lazy = is_lazy(p, &r);
+        let frames = decode_frames(r.frames);
+        let lazy = r.total_pages.filter(|_| is_lazy).map(|total| {
+            let first = frames.first().map(|f| [f.width, f.height]);
+            Arc::new(LazySource {
+                plugin: p.clone(),
+                path: path.clone(),
+                dark,
+                options: options_of(p).clone(),
+                sizes: LazySource::sizes(total, r.page_sizes, first),
+            })
+        });
+        let controls = if r.controls.is_empty() {
+            previewer(p).map(|v| v.controls).unwrap_or_default()
+        } else {
+            r.controls
+        };
+        Body::Plugin {
+            plugin: p.manifest.id.clone(),
+            actions: r.actions,
+            name: p.manifest.name.clone(),
+            text: r.text.unwrap_or_default(),
+            blocks: r.blocks,
+            frames,
+            scene: r.scene.and_then(|p| read_scene(&p)),
+            total_pages: r.total_pages,
+            controls,
+            lazy,
+        }
     };
     // The first with something to show; when there is none, Ferret's own preview. One that
     // fails with a folder has nothing to say about it, but with a file it says why.
@@ -258,12 +341,16 @@ fn load(
         if cancel.is_cancelled() {
             return None;
         }
-        match p.render_preview(&path, dark, Duration::from_secs(15)) {
+        // A program of its own goes on to the end, so that its pictures are deleted.
+        let mut watch = |_| !p.manifest.session || !cancel.is_cancelled();
+        match p.render_preview_with(&path, dark, options_of(p), Duration::from_secs(15), &mut watch) {
+            Err(ferret_plugins::PluginError::Cancelled) if cancel.is_cancelled() => return None,
             Err(e) if !props.is_dir => found = Some(Err(e.to_string())),
             Ok(r)
                 if !r.blocks.is_empty()
                     || !r.frames.is_empty()
                     || r.scene.is_some()
+                    || is_lazy(p, &r)
                     || !r.text.as_deref().unwrap_or("").trim().is_empty() =>
             {
                 found = Some(Ok(shown_by(p, r)));
@@ -288,6 +375,8 @@ fn load(
                 frames,
                 scene: None,
                 total_pages: None,
+                controls: Vec::new(),
+                lazy: None,
             }),
             None => body,
         },
@@ -360,8 +449,12 @@ impl App {
         if target == self.preview.path && dark == self.preview.dark {
             return;
         }
+        let changing = std::mem::take(&mut self.preview.changing);
         if target != self.preview.path && !std::mem::take(&mut self.preview.keep_opts) {
             self.preview.opts = preview::LoadOptions::default();
+            self.preview.chosen = Chosen::default();
+            self.preview.drafts.clear();
+            self.preview.controls.clear();
             self.preview_tools.reset_for_new();
             if self.preview.graph_of != target {
                 self.preview.graph = Default::default();
@@ -370,18 +463,23 @@ impl App {
         }
         self.preview.path = target.clone();
         self.preview.dark = dark;
-        self.preview.loaded = None;
-        self.preview.texture = None;
-        self.preview.shown = Default::default();
         self.preview.job = None;
+        if !changing {
+            self.preview.loaded = None;
+            self.preview.texture = None;
+            self.preview.shown = Default::default();
+        }
         if let Some(path) = target {
             self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, path.is_dir()));
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             let opts = self.preview.opts;
-            if opts == preview::LoadOptions::default()
+            let chosen = self.preview.chosen.clone();
+            if chosen == Chosen::default()
+                && opts == preview::LoadOptions::default()
                 && from_server.is_none()
                 && let Some(cached) = self.preview.take_cached(&path, dark, modified)
             {
+                self.preview.take_controls(&cached);
                 self.preview.loaded = Some(cached);
                 return;
             }
@@ -417,7 +515,7 @@ impl App {
                     }
                     None => path,
                 };
-                if let Some(loaded) = load(path, dark, &plugins, opts, cancel)
+                if let Some(loaded) = load(path, dark, &plugins, opts, &chosen, cancel)
                     && !cancel.is_cancelled()
                 {
                     out.send(loaded);
@@ -457,7 +555,20 @@ impl App {
                 self.preview.texture = Some(ctx.load_texture("ferret-preview", color, TextureOptions::LINEAR));
             }
             Ok(Body::Plugin {
-                frames, total_pages, ..
+                lazy: Some(source),
+                text,
+                frames,
+                ..
+            }) if self.preview.shown.lazy.is_none() => {
+                let mut pages = LazyPages::new(source.clone(), text, self.waker.clone());
+                pages.begin_with(ctx, frames);
+                self.preview.shown.start_lazy(pages);
+            }
+            Ok(Body::Plugin {
+                lazy: None,
+                frames,
+                total_pages,
+                ..
             }) if !self.preview.shown.has_frames() && !frames.is_empty() => {
                 let load = |(i, frame): (usize, &DecodedFrame)| {
                     let size = [frame.width as usize, frame.height as usize];
@@ -493,6 +604,22 @@ impl App {
         self.preview_follow_selection();
     }
 
+    /// A control of the plugin has another value: the preview is made again, and the one there
+    /// is stays on screen meanwhile.
+    pub fn choose_in_preview(&mut self, control: String, value: OptionValue) {
+        if self.preview.chosen.plugin != self.preview.controls_of {
+            self.preview.chosen = Chosen {
+                plugin: self.preview.controls_of.clone(),
+                values: Default::default(),
+            };
+        }
+        self.preview.chosen.values.insert(control, value);
+        self.preview.changing = true;
+        self.preview.keep_opts = true;
+        self.preview.path = None;
+        self.preview_follow_selection();
+    }
+
     pub fn preview_poll(&mut self, ctx: &egui::Context) {
         self.poll_one_preview(ctx);
         if self.other.is_some() {
@@ -504,16 +631,17 @@ impl App {
 
     fn poll_one_preview(&mut self, ctx: &egui::Context) {
         self.poll_preview_graph();
-        if self.preview.loaded.is_some() {
+        let Some(loaded) = self.preview.job.as_ref().and_then(|job| job.drain().pop()) else {
             self.upload_preview_textures(ctx);
             return;
-        }
-        let Some(job) = &self.preview.job else { return };
-        let Some(loaded) = job.drain().pop() else { return };
+        };
         self.preview.job = None;
-        self.preview.shown = Default::default();
+        self.preview.texture = None;
+        let before = std::mem::take(&mut self.preview.shown);
+        let changed = self.preview.loaded.is_some();
         if let Some(path) = self.preview.path.clone()
             && self.preview.opts == preview::LoadOptions::default()
+            && self.preview.chosen == Chosen::default()
             // The date of a folder does not say that its repository has changed.
             && !(loaded.props.is_dir && matches!(loaded.body, Ok(Body::Plugin { .. })))
             // Several large models would fill the memory.
@@ -523,8 +651,12 @@ impl App {
             self.preview
                 .insert_cache(path, self.preview.dark, modified, loaded.clone());
         }
+        self.preview.take_controls(&loaded);
         self.preview.loaded = Some(loaded);
         self.upload_preview_textures(ctx);
+        if changed {
+            self.preview.shown.go_on_from(&before);
+        }
     }
 }
 

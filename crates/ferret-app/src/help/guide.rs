@@ -391,6 +391,7 @@ impl App {
             if switch.show(ui).clicked() {
                 if on {
                     self.settings.enabled_plugins.retain(|id| *id != manifest.id);
+                    ferret_plugins::sessions::close(&manifest.id);
                 } else {
                     self.settings.enabled_plugins.push(manifest.id.clone());
                 }

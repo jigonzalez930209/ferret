@@ -66,6 +66,8 @@ pub(crate) fn progress_of(line: &str) -> Option<Progress> {
 
 #[derive(Deserialize)]
 pub(crate) struct RpcReply {
+    #[serde(default)]
+    pub id: serde_json::Value,
     pub jsonrpc: Option<String>,
     pub result: Option<Response>,
     pub error: Option<RpcError>,
@@ -212,6 +214,141 @@ pub struct ImageFrame {
     pub width: u32,
     pub height: u32,
     pub label: Option<String>,
+    /// Its place in the answer, which stays when others are refused.
+    #[serde(skip)]
+    pub(crate) place: usize,
+}
+
+/// A page of a document, or a piece of it, to draw (`preview/page`, API 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Part {
+    /// From 1.
+    pub page: u32,
+    /// How wide the whole page would be, in pixels.
+    pub width: u32,
+    /// Only this piece of a page of that size: left, top, width and height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<[u32; 4]>,
+}
+
+/// What a control of the header of a preview has, by the id of the control.
+pub type Options = BTreeMap<String, OptionValue>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OptionValue {
+    Flag(bool),
+    Text(String),
+    Many(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlKind {
+    /// One of a list.
+    Choice,
+    /// On or off.
+    Toggle,
+    /// Any number of a few.
+    Chips,
+    /// A short text.
+    Text,
+}
+
+/// Something the user can choose in the header of a preview (API 4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Control {
+    /// Its name in `options`.
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: ControlKind,
+    pub label: String,
+    /// The label in other languages, by code: `{ es = "…" }`.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    #[serde(default)]
+    pub options: Vec<ControlOption>,
+    /// What it has until the user changes it. Without one: the first option, off, none or
+    /// an empty text.
+    #[serde(default)]
+    pub value: Option<OptionValue>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+}
+
+/// Longest text in a control, in characters.
+pub const MAX_OPTION_TEXT: usize = 200;
+const MAX_OPTIONS: usize = 2000;
+
+impl ControlOption {
+    pub fn label_in(&self, language: &str) -> &str {
+        self.labels.get(language).unwrap_or(&self.label)
+    }
+}
+
+impl Control {
+    pub fn label_in(&self, language: &str) -> &str {
+        self.labels.get(language).unwrap_or(&self.label)
+    }
+
+    /// The value as this control can have it, when it is one of its own.
+    fn fitting(&self, value: &OptionValue) -> Option<OptionValue> {
+        let known = |id: &String| self.options.iter().any(|o| o.id == *id);
+        match (self.kind, value) {
+            (ControlKind::Toggle, OptionValue::Flag(_)) => Some(value.clone()),
+            (ControlKind::Choice, OptionValue::Text(id)) => known(id).then(|| value.clone()),
+            (ControlKind::Chips, OptionValue::Many(ids)) => {
+                Some(OptionValue::Many(ids.iter().filter(|id| known(id)).cloned().collect()))
+            }
+            (ControlKind::Text, OptionValue::Text(text)) => {
+                let text = text.chars().filter(|c| !c.is_control()).take(MAX_OPTION_TEXT);
+                Some(OptionValue::Text(text.collect()))
+            }
+            _ => None,
+        }
+    }
+
+    /// What it has: what was chosen, or what it begins with.
+    pub fn value_in(&self, chosen: &Options) -> OptionValue {
+        let given = [chosen.get(&self.id), self.value.as_ref()];
+        let fitting = given.into_iter().flatten().find_map(|v| self.fitting(v));
+        fitting.unwrap_or_else(|| match self.kind {
+            ControlKind::Toggle => OptionValue::Flag(false),
+            ControlKind::Chips => OptionValue::Many(Vec::new()),
+            ControlKind::Text => OptionValue::Text(String::new()),
+            ControlKind::Choice => OptionValue::Text(self.options.first().map(|o| o.id.clone()).unwrap_or_default()),
+        })
+    }
+}
+
+/// The controls of an answer that can be shown.
+pub(crate) fn sanitize_controls(controls: Vec<Control>) -> Vec<Control> {
+    let mut seen = BTreeSet::new();
+    let short = |s: &mut String| *s = sanitize_text(std::mem::take(s), 200);
+    controls
+        .into_iter()
+        .filter(|c| crate::manifest::is_valid_id(&c.id) && seen.insert(c.id.clone()))
+        .filter(|c| !c.options.is_empty() || matches!(c.kind, ControlKind::Toggle | ControlKind::Text))
+        .take(crate::manifest::MAX_CONTROLS)
+        .map(|mut control| {
+            short(&mut control.label);
+            control.labels.values_mut().for_each(short);
+            control.options.truncate(MAX_OPTIONS);
+            for option in &mut control.options {
+                short(&mut option.label);
+                option.labels.values_mut().for_each(short);
+            }
+            control
+        })
+        .collect()
 }
 
 /// What a plugin returns.
@@ -233,6 +370,11 @@ pub struct Response {
     pub scene: Option<PathBuf>,
     /// Total pages when the plugin returns a paginated preview.
     pub total_pages: Option<u32>,
+    /// Width and height of each page, in any unit, for a previewer with `lazy_pages`. The
+    /// ones missing are as the first (API 4).
+    pub page_sizes: Vec<[u32; 2]>,
+    /// Controls for the header of the preview, in place of those in the manifest (API 4).
+    pub controls: Vec<Control>,
     /// Marks by file name (`folder/marks`).
     pub marks: BTreeMap<String, Mark>,
     /// Ids of the actions to offer as buttons above the result (API 3).
@@ -414,7 +556,9 @@ pub(crate) fn own_file(path: &Path, plugin_dir: &Path, most: u64) -> Option<Path
 pub(crate) fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
     frames
         .into_iter()
-        .filter_map(|mut frame| {
+        .enumerate()
+        .filter_map(|(place, mut frame)| {
+            frame.place = place;
             frame.path = own_file(&frame.path, plugin_dir, MAX_FRAME_BYTES)?;
             frame.label = frame.label.map(|l| sanitize_text(l, MAX_MESSAGE_BYTES));
             Some(frame)

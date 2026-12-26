@@ -28,7 +28,7 @@ id = "line-count"            # unique, lower case
 name = "Line count"
 version = "0.1.0"
 description = "Counts the lines of the selected files."
-api = 1                      # protocol version (1 is enough here; the last one is 3)
+api = 1                      # protocol version (1 is enough here; the last one is 4)
 command = ["python3", "main.py"]   # run inside the plugin folder
 
 [[actions]]
@@ -93,6 +93,10 @@ if request["method"] == "preview/render":
 ```
 
 The `text` is shown in the previewer in a monospace font.
+
+A heavy previewer, or one of long documents, can use API 4: a program that
+[stays ready](protocol.md#sessions-api-4), [pages on demand](protocol.md#preview-page-api-4) and
+[controls](protocol.md#controls-api-4) in the header.
 
 ## Its help
 
