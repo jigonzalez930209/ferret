@@ -96,7 +96,46 @@ The `text` is shown in the previewer in a monospace font.
 
 A heavy previewer, or one of long documents, can use API 4: a program that
 [stays ready](protocol.md#sessions-api-4), [pages on demand](protocol.md#preview-page-api-4) and
-[controls](protocol.md#controls-api-4) in the header.
+[controls](protocol.md#controls-api-4) in the header. A table of any number of rows is a
+[`datagrid`](protocol.md#the-datagrid-block-api-4): this one shows a text file line by line.
+
+```python
+#!/usr/bin/env python3
+import json, sys
+
+starts = {}  # where each line begins, by file
+
+def lines_of(path):
+    if path not in starts:
+        at, found = 0, []
+        with open(path, "rb") as f:
+            for line in f:
+                found.append(at)
+                at += len(line)
+        starts[path] = found
+    return starts[path]
+
+for request in sys.stdin:
+    request = json.loads(request)
+    params = request["params"]
+    path = params["path"]
+    begins = lines_of(path)
+    if request["method"] == "data/query":
+        query = params["query"]
+        wanted = begins[query["first"]:query["first"] + query["count"]]
+        with open(path, "rb") as f:
+            f.seek(wanted[0] if wanted else 0)
+            rows = [[f.readline().decode(errors="replace").rstrip()] for _ in wanted]
+        result = {"data": {"rows": rows, "total": len(begins)}}
+    else:
+        grid = {"type": "datagrid", "id": "lines", "columns": [{"title": "Line"}], "rows": len(begins)}
+        result = {"blocks": [grid]}
+    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+```
+
+Its manifest has `api = 4`, `session = true` and `requires = ["datagrid"]`. An action can also ask
+for [a form](protocol.md#forms-api-4), and a plugin can [wait in the
+background](protocol.md#listeners-api-4).
 
 ## Its help
 

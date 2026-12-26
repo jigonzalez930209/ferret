@@ -12,6 +12,7 @@ const MAX_BLOCK_BYTES: usize = 64 * 1024;
 const MAX_GRAPH_ROWS: usize = 5000;
 const MAX_LANES: u16 = 200;
 const MAX_COLUMNS: usize = 6;
+const MAX_GRID_COLUMNS: usize = 2000;
 pub(crate) const MAX_MARKS: usize = 20_000;
 const MAX_CHOICES: usize = 200;
 const MAX_CHANGES: usize = 1000;
@@ -137,10 +138,85 @@ pub enum PreviewBlock {
         headers: Vec<String>,
         rows: Vec<GraphRow>,
     },
+    /// A table of any number of rows, which are asked for when they are looked at
+    /// (`data/query`, API 4).
+    Datagrid {
+        /// Sent back in every question.
+        id: String,
+        columns: Vec<GridColumn>,
+        /// How many there are in all.
+        rows: u64,
+        /// It can be sorted by a column.
+        #[serde(default)]
+        sort: bool,
+        /// It can look for a text.
+        #[serde(default)]
+        filter: bool,
+    },
     /// Things to choose from, each with its button (capability `choices`).
     Choices {
         items: Vec<Choice>,
     },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GridColumn {
+    pub title: String,
+    /// Its values go to the right.
+    pub number: bool,
+}
+
+/// Rows of a `datagrid` to ask for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GridQuery {
+    pub grid: String,
+    /// The first one, from 0, once they are filtered and sorted.
+    pub first: u64,
+    pub count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<GridSort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter: Option<GridFilter>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct GridSort {
+    /// From 0.
+    pub column: usize,
+    pub descending: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GridFilter {
+    pub text: String,
+    /// Only in this column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<usize>,
+}
+
+/// A value of a `datagrid`. None is no value at all, which is not an empty text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "serde_json::Value")]
+pub struct Cell(pub Option<String>);
+
+impl From<serde_json::Value> for Cell {
+    fn from(value: serde_json::Value) -> Self {
+        Self(match value {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(text) => Some(text),
+            other => Some(other.to_string()),
+        })
+    }
+}
+
+/// The answer to `data/query`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct GridData {
+    pub rows: Vec<Vec<Cell>>,
+    /// How many rows there are with this filter.
+    pub total: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,7 +428,7 @@ pub(crate) fn sanitize_controls(controls: Vec<Control>) -> Vec<Control> {
 }
 
 /// What a plugin returns.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Response {
     /// Short message for a toast.
@@ -375,6 +451,8 @@ pub struct Response {
     pub page_sizes: Vec<[u32; 2]>,
     /// Controls for the header of the preview, in place of those in the manifest (API 4).
     pub controls: Vec<Control>,
+    /// Rows of a `datagrid` (`data/query`, API 4).
+    pub data: Option<GridData>,
     /// Marks by file name (`folder/marks`).
     pub marks: BTreeMap<String, Mark>,
     /// Ids of the actions to offer as buttons above the result (API 3).
@@ -481,6 +559,13 @@ pub(crate) fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
                 }
                 rows.truncate(MAX_GRAPH_ROWS);
                 rows.iter_mut().for_each(sanitize_row);
+            }
+            PreviewBlock::Datagrid { id, columns, .. } => {
+                *id = sanitize_text(std::mem::take(id), 1024);
+                columns.truncate(MAX_GRID_COLUMNS);
+                for column in columns {
+                    column.title = sanitize_text(std::mem::take(&mut column.title), 1024);
+                }
             }
             PreviewBlock::Choices { items } => {
                 items.truncate(MAX_CHOICES);

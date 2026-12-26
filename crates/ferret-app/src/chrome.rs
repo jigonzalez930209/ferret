@@ -1441,8 +1441,11 @@ impl App {
         let menu = self.status_menu();
         ui.interact(area, ui.scope_id().with("ferret-status-menu"), Sense::click())
             .context_menu(|ui| commands.extend(menu.show(ui, &mut self.icons)));
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            StatusBar::new().left_items(left).right_items(right).show(ui);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            commands.extend(self.ui_listener_pills(ui));
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                StatusBar::new().left_items(left).right_items(right).show(ui);
+            });
         });
         // Clicking the transfers item brings hidden copy windows back.
         if running > 0 && ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.pointer.primary_clicked()) {

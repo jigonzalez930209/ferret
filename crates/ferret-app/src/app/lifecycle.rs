@@ -182,6 +182,8 @@ impl App {
         }
         self.thumbs.poll(ctx);
         self.poll_plugins();
+        self.poll_grid_exports();
+        self.poll_listeners(ctx);
         self.poll_marks(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
@@ -229,6 +231,7 @@ impl App {
         }
         let modal =
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
+        let modal = modal || self.plugin_form.is_some();
         if modal {
             return;
         }
@@ -378,6 +381,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         crate::preview::forget_server_copy();
         ferret_plugins::sessions::close_all();
+        self.listeners.end();
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

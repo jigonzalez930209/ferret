@@ -21,6 +21,13 @@ All notable changes to Ferret are listed here. The format follows
   - Documents of thousands of pages: each page is drawn when it is looked at, sharp when it is
     enlarged, and a search goes through all of them.
   - Lists, switches, chips and short texts in the header of a preview, to choose what it shows.
+  - Forms: an action can ask for texts, passwords, numbers, options and pages before it runs, and
+    Ferret says what is wrong next to each field.
+  - Tables of millions of rows that scroll like small ones. They can be sorted, filtered, copied
+    cell by cell, and exported as CSV to Downloads.
+  - Things that go on in the background, like receiving files from another device: off until you
+    turn them on, always in the status bar with a button that stops them, and asking before
+    anything comes in.
 
 ### Security
 
@@ -37,6 +44,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- A plugin action that asks for a text and runs on several files at once got none of it.
 - On Linux, a plugin could fail to start if Docker started or stopped a container at that moment.
   Ferret tries again.
 

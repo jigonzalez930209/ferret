@@ -637,6 +637,7 @@ impl App {
         };
         self.preview.job = None;
         self.preview.texture = None;
+        self.preview.graph.renew_grids();
         let before = std::mem::take(&mut self.preview.shown);
         let changed = self.preview.loaded.is_some();
         if let Some(path) = self.preview.path.clone()

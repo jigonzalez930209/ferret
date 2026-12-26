@@ -209,6 +209,14 @@ pub enum Command {
         action: String,
     },
     /// An action on something a plugin shows: a commit or a branch of its graph.
+    StartListener {
+        plugin: String,
+        listener: String,
+    },
+    StopListener {
+        plugin: String,
+        listener: String,
+    },
     RunPluginOn(Box<crate::plugin_v3::Pending>),
     Quit,
 }

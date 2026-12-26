@@ -666,6 +666,8 @@ impl App {
                 }
                 let prev_len = self.settings.enabled_plugins.len();
                 self.settings.enabled_plugins.retain(|p| p != id);
+                let own = crate::listeners::saved_as(id, "");
+                self.settings.plugin_listeners.retain(|l| !l.starts_with(&own));
                 if self.settings.enabled_plugins.len() != prev_len {
                     self.save_settings();
                 }

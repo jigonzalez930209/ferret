@@ -11,20 +11,26 @@
 //! [`sandbox`]. API 3 adds text asked before an action, actions for Git repositories,
 //! marks on the files of a folder and results with blocks. API 4 adds programs that stay
 //! ready between requests ([`sessions`]), documents read page by page and controls in the
-//! header of a preview. Older plugins keep working.
+//! header of a preview, forms, tables of any size and [`Listener`]s. Older plugins keep
+//! working.
+mod form;
+mod listener;
 mod manifest;
 mod protocol;
 mod runner;
 pub mod sandbox;
 mod session;
 
+pub use form::{Field, FieldError, FieldKind, FieldStart, Form, FormValue, MAX_FIELD_TEXT, Number};
+pub use listener::{Event, Happened, Listener, Listening};
 pub use manifest::{
     API_VERSION, Action, CAPABILITIES, MIN_API_VERSION, Manifest, Permission, Place, PluginError, Previewer, Side,
     When, Widget, repository_of,
 };
 pub use protocol::{
-    BadgeKind, Change, Choice, Control, ControlKind, ControlOption, GraphBadge, GraphRow, ImageFrame, MAX_OPTION_TEXT,
-    MAX_RESPONSE, Mark, MarkKind, OptionValue, Options, Part, PreviewBlock, Progress, Response, StyledSpan,
+    BadgeKind, Cell, Change, Choice, Control, ControlKind, ControlOption, GraphBadge, GraphRow, GridColumn, GridData,
+    GridFilter, GridQuery, GridSort, ImageFrame, MAX_OPTION_TEXT, MAX_RESPONSE, Mark, MarkKind, OptionValue, Options,
+    Part, PreviewBlock, Progress, Response, StyledSpan,
 };
 pub use runner::{MAX_PAGES, Plugin, discover};
 pub use session::sessions;

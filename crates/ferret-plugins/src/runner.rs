@@ -5,17 +5,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::form::Form;
 use crate::manifest::{
     API_4_MANIFEST, API_VERSION, Action, CAPABILITIES, MANIFESTS, MAX_HELP_BYTES, MAX_MANIFEST_BYTES, MIN_API_VERSION,
     Manifest, Permission, PluginError, Previewer, Side, When, is_valid_id, repository_folders, repository_of,
 };
 use crate::protocol::{
-    ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES, Mark, Options, Part,
-    PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, progress_of, sanitize_blocks,
-    sanitize_controls, sanitize_text, validate_frames,
+    GridData, GridQuery, ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES,
+    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, progress_of,
+    sanitize_blocks, sanitize_controls, sanitize_text, validate_frames,
 };
 use crate::{sandbox, session};
 
+const MAX_CELL_BYTES: usize = 64 * 1024;
 /// The longest an action may run while it tells how far it is: a long recording, a big download.
 pub(crate) const MAX_WORKING: Duration = Duration::from_secs(12 * 3600);
 
@@ -265,23 +267,13 @@ impl Plugin {
     fn call_once(
         &self,
         method: &str,
-        mut params: serde_json::Value,
+        params: serde_json::Value,
         read: &[PathBuf],
         write: &[PathBuf],
         timeout: Duration,
         watch: &mut dyn FnMut(Option<Progress>) -> bool,
     ) -> Result<Response, PluginError> {
-        // Capability negotiation: every request says what this Ferret offers.
-        if let Some(obj) = params.as_object_mut() {
-            obj.insert(
-                "ferret".into(),
-                serde_json::json!({
-                    "api": API_VERSION,
-                    "capabilities": CAPABILITIES,
-                    "language": self.language,
-                }),
-            );
-        }
+        let params = self.with_ferret(params);
         let launch = self.launch(read, write)?;
         // An action is always a process of its own: it may change files, and is stopped by
         // ending it.
@@ -358,8 +350,23 @@ impl Plugin {
         self.accept(reply)
     }
 
+    /// Capability negotiation: every request says what this Ferret offers.
+    pub(crate) fn with_ferret(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert(
+                "ferret".into(),
+                serde_json::json!({
+                    "api": API_VERSION,
+                    "capabilities": CAPABILITIES,
+                    "language": self.language,
+                }),
+            );
+        }
+        params
+    }
+
     /// How its program is started for a call about `read` that may change `write`.
-    fn launch(&self, read: &[PathBuf], write: &[PathBuf]) -> Result<Launch, PluginError> {
+    pub(crate) fn launch(&self, read: &[PathBuf], write: &[PathBuf]) -> Result<Launch, PluginError> {
         let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
         let data = self.data.clone().filter(|d| match std::fs::create_dir_all(d) {
             Ok(()) => true,
@@ -440,8 +447,26 @@ impl Plugin {
         timeout: Duration,
         watch: &mut dyn FnMut(Option<Progress>) -> bool,
     ) -> Result<Response, PluginError> {
+        self.run_action_filled(action, paths, target, input, None, timeout, watch)
+    }
+
+    /// The same, with the form that the user has filled in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_action_filled(
+        &self,
+        action: &str,
+        paths: &[PathBuf],
+        target: Option<&str>,
+        input: Option<&str>,
+        form: Option<&Form>,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Response, PluginError> {
         let mut params = serde_json::json!({"action": action, "paths": paths});
         if let Some(obj) = params.as_object_mut() {
+            if let Some(form) = form {
+                obj.insert("form".into(), serde_json::json!(form));
+            }
             for (key, value) in [("target", target), ("input", input)] {
                 if let Some(value) = value {
                     obj.insert(key.into(), value.into());
@@ -568,6 +593,31 @@ impl Plugin {
         let mut pages: Vec<String> = text.split('\u{c}').map(str::to_owned).collect();
         pages.resize(count as usize, String::new());
         Ok(pages)
+    }
+
+    /// `data/query`: rows of a `datagrid` of a preview, or of what an action has answered.
+    pub fn query_data(
+        &self,
+        path: &Path,
+        chosen: &Options,
+        query: &GridQuery,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<GridData, PluginError> {
+        let mut params = self.about(path, false, chosen);
+        params["query"] = serde_json::json!(query);
+        let response = self.call_watched("data/query", params, &[path.to_path_buf()], &[], timeout, watch)?;
+        let missing = || PluginError::Protocol("the answer has no data".into());
+        let mut data = response.data.ok_or_else(missing)?;
+        data.rows.truncate(query.count as usize);
+        for cell in data.rows.iter_mut().flatten() {
+            if let Some(text) = &mut cell.0
+                && (text.len() > MAX_CELL_BYTES || text.contains(char::is_control))
+            {
+                *text = sanitize_text(std::mem::take(text), MAX_CELL_BYTES);
+            }
+        }
+        Ok(data)
     }
 }
 

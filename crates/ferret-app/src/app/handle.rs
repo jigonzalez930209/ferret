@@ -863,6 +863,8 @@ impl App {
             Command::CheatSheet => self.cheat_sheet_open = true,
             Command::About => self.about_open = true,
             Command::RunPluginAction { plugin, action } => self.run_plugin_action(&plugin, &action),
+            Command::StartListener { plugin, listener } => self.start_listener(&plugin, &listener),
+            Command::StopListener { plugin, listener } => self.stop_listener(&plugin, &listener),
             Command::RunPluginOn(pending) => self.start_plugin(*pending),
             Command::Quit => {
                 self.sync_session_state();

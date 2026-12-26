@@ -473,9 +473,9 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Declarative viewer `controls`**: dropdowns, toggles, chips, and short inputs in the preview header passed back via `params.options`.
 
 #### `v0.33.0` — Plugin API 4 (Typed Forms, Virtualized DataGrid & Listeners)
-- [ ] **Multi-field typed action `forms`**: validated `text`, `password`, `number`, `select`, `checkbox`, and `page_range` fields with localized labels (`en`/`es`).
-- [ ] **Virtualized `DataGrid` block (`data/query`)**: 60 FPS scrolling, sorting, filtering, cell copy, and export across million-row tables.
-- [ ] **Controlled background `listeners`**: opt-in listener lifecycle (`[[listeners]]`) with a live status-bar pill, 1-click stop, and `listener/event` approval prompts.
+- [x] **Multi-field typed action `forms`**: validated `text`, `password`, `number`, `select`, `checkbox`, and `page_range` fields with localized labels (`en`/`es`).
+- [x] **Virtualized `DataGrid` block (`data/query`)**: 60 FPS scrolling, sorting, filtering, cell copy, and export across million-row tables.
+- [x] **Controlled background `listeners`**: opt-in listener lifecycle (`[[listeners]]`) with a live status-bar pill, 1-click stop, and `listener/event` approval prompts.
 
 #### `v0.34.0` — Viewer 2.0 (2D Overlays, Visual Diff & `FERRET3D` `scene-v2`)
 - [ ] **Interactive 2D `overlays`**: selectable OCR text boxes, calibrated point-to-point distance & area ruler, and visual image-diff slider/mask.

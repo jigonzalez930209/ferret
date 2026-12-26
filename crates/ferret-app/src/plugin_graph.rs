@@ -1,6 +1,8 @@
 //! The `graph` block of a plugin: a history with its branches as colored lanes, in the
 //! way of Git Herder. Clicking a row unfolds its details under it; rows and badges have
 //! a menu with the actions of the plugin.
+use std::collections::BTreeMap;
+
 use crisol::components::prelude::*;
 use crisol::egui::epaint::CubicBezierShape;
 use crisol::egui::{self, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -11,6 +13,7 @@ use ferret_core::worker::Job;
 use ferret_plugins::{BadgeKind, Choice, GraphBadge, GraphRow, PreviewBlock};
 
 use crate::button::Button;
+use crate::data_grid::{self, Export, Grid, GridSource, GridState};
 
 const LANE: f32 = 14.0;
 const LEFT: f32 = 12.0;
@@ -38,6 +41,8 @@ pub enum GraphEvent {
     Run(String, Option<(String, String)>),
     /// Get the details of this row.
     Open(String),
+    /// Save a table to a file.
+    Export(Box<Export>),
 }
 
 #[derive(Default)]
@@ -48,9 +53,16 @@ pub struct GraphState {
     pub query: String,
     /// What was chosen in the previewer: plugin, folder and event, done at the next frame.
     pub chosen: Option<(String, std::path::PathBuf, GraphEvent)>,
+    /// The tables of rows that are asked for, by their id.
+    pub grids: BTreeMap<String, GridState>,
 }
 
 impl GraphState {
+    /// The data may be different now.
+    pub fn renew_grids(&mut self) {
+        self.grids.values_mut().for_each(GridState::renew);
+    }
+
     pub fn poll(&mut self) {
         if let Some(job) = &self.job
             && let Some(done) = job.drain().pop()
@@ -66,6 +78,8 @@ pub struct GraphUi<'a> {
     pub state: &'a mut GraphState,
     pub menu: &'a [GraphAction],
     pub event: Option<GraphEvent>,
+    /// Who has the rows of the tables.
+    pub source: Option<GridSource<'a>>,
 }
 
 /// Readable on light and on dark backgrounds; the palettes of Git Herder.
@@ -162,6 +176,14 @@ impl GraphUi<'_> {
                         });
                     });
                 });
+        }
+    }
+
+    pub fn grid(&mut self, ui: &mut Ui, grid: &Grid<'_>, t: &Theme) {
+        let Some(source) = &self.source else { return };
+        let state = self.state.grids.entry(grid.id.to_owned()).or_default();
+        if let Some(export) = data_grid::show(ui, self.icons, grid, state, source, t) {
+            self.event = Some(GraphEvent::Export(Box::new(export)));
         }
     }
 

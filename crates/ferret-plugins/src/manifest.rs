@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::form::{self, Field};
+use crate::listener::Listener;
 use crate::protocol::{BadgeKind, Control, ControlKind};
 
 /// Protocol version spoken by this build.
@@ -41,6 +43,9 @@ pub const CAPABILITIES: &[&str] = &[
     "session",
     "lazy-pages",
     "controls",
+    "forms",
+    "datagrid",
+    "listeners",
 ];
 /// The manifests of a plugin, the newest first. An older Ferret reads `plugin.toml` and
 /// refuses keys it does not know, so a plugin that wants to work on several leaves the new
@@ -132,6 +137,9 @@ pub struct Action {
     pub inputs: BTreeMap<String, String>,
     #[serde(default)]
     pub confirms: BTreeMap<String, String>,
+    /// A form to fill in first; sent as `form` (API 4).
+    #[serde(default)]
+    pub fields: Vec<Field>,
 }
 
 impl Action {
@@ -307,6 +315,9 @@ pub struct Manifest {
     /// ready between them (API 4).
     #[serde(default)]
     pub session: bool,
+    /// What it can do in the background, when the user turns it on (API 4).
+    #[serde(default)]
+    pub listeners: Vec<Listener>,
 }
 
 impl Manifest {
@@ -316,10 +327,23 @@ impl Manifest {
             let used = [
                 ("session", self.session),
                 ("lazy_pages", self.previewers.iter().any(|p| p.lazy_pages)),
+                ("fields", self.actions.iter().any(|a| !a.fields.is_empty())),
+                ("listeners", !self.listeners.is_empty()),
                 ("controls", self.previewers.iter().any(|p| !p.controls.is_empty())),
             ];
             if let Some((key, _)) = used.iter().find(|(_, used)| *used) {
                 return Err(format!("\"{key}\" needs api = 4"));
+            }
+        }
+        for action in &self.actions {
+            form::check(&action.fields).map_err(|e| format!("action \"{}\": {e}", action.id))?;
+            if action.input.is_some() && !action.fields.is_empty() {
+                return Err(format!("action \"{}\" has both input and fields", action.id));
+            }
+        }
+        for (i, listener) in self.listeners.iter().enumerate() {
+            if !is_valid_id(&listener.id) || self.listeners[..i].iter().any(|l| l.id == listener.id) {
+                return Err("listener ids must be different and [A-Za-z0-9_-]+".into());
             }
         }
         for previewer in &self.previewers {

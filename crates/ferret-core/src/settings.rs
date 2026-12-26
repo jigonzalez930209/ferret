@@ -427,6 +427,8 @@ pub struct Settings {
     pub plugin_memory_mb: u64,
     /// Permissions answered per plugin id (present = the user was asked).
     pub plugin_grants: BTreeMap<String, Vec<String>>,
+    /// What plugins do in the background from the beginning, as `plugin/listener`.
+    pub plugin_listeners: Vec<String>,
     /// What previews each kind when several plugins can: a plugin id, or nothing for
     /// Ferret's own preview, by extension, `/folder` or `/repository`.
     pub preview_with: BTreeMap<String, String>,
@@ -594,6 +596,7 @@ impl Default for Settings {
             plugin_sandbox: true,
             plugin_memory_mb: 4096,
             plugin_grants: Default::default(),
+            plugin_listeners: Vec::new(),
             preview_with: BTreeMap::new(),
             rules: Vec::new(),
             notify_devices: true,

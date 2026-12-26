@@ -352,6 +352,13 @@ impl App {
                                     state: &mut self.preview.graph,
                                     menu: &graph_menu,
                                     event: None,
+                                    source: grid_source(
+                                        &self.plugins,
+                                        plugin,
+                                        &self.preview.chosen,
+                                        &loaded.props.path,
+                                        &self.waker,
+                                    ),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, find.as_mut(), Some(&mut graph));
@@ -606,6 +613,13 @@ impl App {
                                     state: &mut self.preview.graph,
                                     menu: &graph_menu,
                                     event: None,
+                                    source: grid_source(
+                                        &self.plugins,
+                                        plugin,
+                                        &self.preview.chosen,
+                                        &loaded.props.path,
+                                        &self.waker,
+                                    ),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, None, Some(&mut graph));
@@ -642,6 +656,23 @@ impl App {
         }
         commands
     }
+}
+
+/// Who has the rows of the tables of a preview.
+fn grid_source<'a>(
+    plugins: &'a [ferret_plugins::Plugin],
+    plugin: &str,
+    chosen: &'a super::Chosen,
+    path: &'a std::path::Path,
+    waker: &'a ferret_core::worker::Waker,
+) -> Option<crate::data_grid::GridSource<'a>> {
+    static NONE: ferret_plugins::Options = ferret_plugins::Options::new();
+    Some(crate::data_grid::GridSource {
+        plugin: plugins.iter().find(|p| p.manifest.id == plugin)?,
+        path,
+        options: if chosen.plugin == plugin { &chosen.values } else { &NONE },
+        waker,
+    })
 }
 
 fn show_body(ui: &mut egui::Ui, body: &Preview, muted: Color32) {
