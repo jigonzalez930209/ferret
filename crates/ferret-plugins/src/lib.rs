@@ -590,6 +590,32 @@ impl Plugin {
     pub fn call_watched(
         &self,
         method: &str,
+        params: serde_json::Value,
+        read: &[PathBuf],
+        write: &[PathBuf],
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Response, PluginError> {
+        let mut attempt = 0;
+        loop {
+            match self.call_once(method, params.clone(), read, write, timeout, watch) {
+                // The plugin has not started, so nothing is done twice.
+                Err(PluginError::Spawn(e)) if sandbox::lost_a_mount(&e.to_string()) && attempt < sandbox::RETRIES => {
+                    attempt += 1;
+                    log::debug!("starting {} again: {e}", self.manifest.id);
+                    if !watch(None) {
+                        return Err(PluginError::Cancelled);
+                    }
+                    std::thread::sleep(sandbox::RETRY_AFTER);
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn call_once(
+        &self,
+        method: &str,
         mut params: serde_json::Value,
         read: &[PathBuf],
         write: &[PathBuf],
@@ -724,6 +750,8 @@ impl Plugin {
             let err = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
             return Err(if err.trim().is_empty() {
                 PluginError::NoResponse
+            } else if heard == started && !wrapper.is_empty() && sandbox::lost_a_mount(&err) {
+                PluginError::Spawn(std::io::Error::other(err.trim().to_owned()))
             } else {
                 PluginError::Remote(err.trim().into())
             });

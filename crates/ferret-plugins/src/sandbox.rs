@@ -35,21 +35,41 @@ impl Default for Policy {
     }
 }
 
+/// How many times to start a sandbox again that [`lost_a_mount`], and how long to wait.
+pub(crate) const RETRIES: u32 = 10;
+pub(crate) const RETRY_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Whether this is bubblewrap saying that it could not put the file system in place. It goes
+/// through everything mounted, one by one, and fails if something is unmounted meanwhile, as
+/// Docker does with its temporary folders. The plugin has not started then.
+pub(crate) fn lost_a_mount(error: &str) -> bool {
+    error.trim_start().starts_with("bwrap: Can't bind mount ")
+}
+
 /// Whether confinement works here: bubblewrap is installed and allowed to run (some
 /// systems forbid the user namespaces it needs). Checked once.
 pub fn available() -> bool {
     static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WORKS.get_or_init(|| {
-        cfg!(target_os = "linux")
-            && which("bwrap").is_some_and(|bwrap| {
-                std::process::Command::new(bwrap)
-                    .args(["--ro-bind", "/", "/", "--unshare-net", "--die-with-parent", "true"])
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            })
-    })
+    *WORKS.get_or_init(|| cfg!(target_os = "linux") && which("bwrap").is_some_and(|bwrap| works(&bwrap)))
+}
+
+fn works(bwrap: &Path) -> bool {
+    // A moment of bad luck here would leave every plugin unconfined until Ferret is closed.
+    for attempt in 0..=RETRIES {
+        if attempt > 0 {
+            std::thread::sleep(RETRY_AFTER);
+        }
+        let run = std::process::Command::new(bwrap)
+            .args(["--ro-bind", "/", "/", "--unshare-net", "--die-with-parent", "true"])
+            .stdin(std::process::Stdio::null())
+            .output();
+        match run {
+            Ok(out) if out.status.success() => return true,
+            Ok(out) if lost_a_mount(&String::from_utf8_lossy(&out.stderr)) => {}
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn which(tool: &str) -> Option<PathBuf> {
