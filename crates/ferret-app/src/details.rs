@@ -2,6 +2,7 @@
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::button::Button;
 use crisol::components::prelude::*;
@@ -38,7 +39,14 @@ pub struct Details {
     pub hashes: Vec<HashRun>,
     /// A checksum to compare with those of the file.
     pub verify: String,
+    /// When the clipboard was asked for, until it answers.
+    clipboard_asked: Option<Instant>,
+    /// The clipboard had no checksum to compare with.
+    clipboard_empty: bool,
 }
+
+/// How long the clipboard may take to answer.
+const CLIPBOARD_WAIT: Duration = Duration::from_secs(2);
 
 impl Details {
     pub fn open(path: PathBuf, waker: Waker) -> Self {
@@ -58,6 +66,52 @@ impl Details {
             chmod_error: None,
             hashes: Vec::new(),
             verify: String::new(),
+            clipboard_asked: None,
+            clipboard_empty: false,
+        }
+    }
+
+    fn ask_clipboard(&mut self, ctx: &egui::Context) {
+        self.clipboard_asked = Some(Instant::now());
+        self.clipboard_empty = false;
+        self.verify.clear();
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        ctx.request_repaint_after(CLIPBOARD_WAIT);
+    }
+
+    /// Takes the answer of the clipboard, and starts what is needed to compare with it.
+    fn poll_clipboard(&mut self, ctx: &egui::Context) {
+        let Some(asked) = self.clipboard_asked else { return };
+        let mut pasted = None;
+        ctx.input_mut(|i| {
+            i.events.retain(|e| match e {
+                egui::Event::Paste(text) => {
+                    pasted = Some(text.clone());
+                    false
+                }
+                _ => true,
+            });
+        });
+        if pasted.is_none() && asked.elapsed() < CLIPBOARD_WAIT {
+            return;
+        }
+        self.clipboard_asked = None;
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let Some(sum) = pasted.and_then(|text| props::checksum_in(&text, &name)) else {
+            self.clipboard_empty = true;
+            return;
+        };
+        self.verify = sum;
+        // Both kinds look the same: the file is read for each one not known yet.
+        for algo in [HashAlgo::Sha256, HashAlgo::Blake3] {
+            let known = |h: &HashRun| h.algo == algo && (h.job.is_some() || matches!(h.result, Some(Ok(_))));
+            if !self.hashes.iter().any(known) {
+                self.start_hash(algo);
+            }
         }
     }
 
@@ -147,6 +201,7 @@ impl Details {
 impl App {
     pub fn ui_details(&mut self, ctx: &egui::Context) {
         let Some(details) = &mut self.details else { return };
+        details.poll_clipboard(ctx);
         let mut open = true;
         let title = tr("Properties and Details");
         let light = !self.theme.is_dark();
@@ -389,12 +444,25 @@ impl App {
                             }
                         }
                     });
+                    if Button::new(tr("Compare with the copied one"))
+                        .enabled(details.clipboard_asked.is_none())
+                        .show(ui)
+                        .on_hover_text(tr("Copy the checksum on the page of the download, then press this."))
+                        .clicked()
+                    {
+                        details.ask_clipboard(ui.ctx());
+                    }
+                    if details.clipboard_empty {
+                        let text = tr("What you copied has no SHA-256 or BLAKE3 checksum for this file.");
+                        ui.add(egui::Label::new(RichText::new(text).color(t.warning)).wrap());
+                    }
                     let known: Vec<String> = details
                         .hashes
                         .iter()
                         .filter_map(|h| h.result.as_ref()?.as_ref().ok().cloned())
                         .collect();
-                    if !known.is_empty() {
+                    let running = details.hashes.iter().any(|h| h.job.is_some());
+                    if !known.is_empty() || !details.verify.is_empty() {
                         ui.add(
                             crate::fonts::field(&mut details.verify)
                                 .hint_text(tr("Paste a checksum to verify"))
@@ -404,10 +472,16 @@ impl App {
                         if !wanted.is_empty() {
                             let (text, color) = if known.contains(&wanted) {
                                 (tr("Match"), t.success)
+                            } else if running || known.is_empty() {
+                                (tr("Comparing…"), t.text_muted)
                             } else {
                                 (tr("No match"), t.danger)
                             };
-                            ui.label(RichText::new(text).color(color));
+                            egui::Frame::new()
+                                .fill(color.gamma_multiply(0.15))
+                                .corner_radius(crisol::style::get(ui.ctx()).control())
+                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                .show(ui, |ui| ui.label(RichText::new(text).strong().color(color)));
                         }
                     }
                 }

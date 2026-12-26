@@ -6,6 +6,15 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Compare copies** in Clean Up: the duplicates of a file side by side, with their picture or
+  first lines, folder and dates, to choose which one stays.
+- **Compare with the copied one** in Details: copy a checksum, or a whole `SHA256SUMS` list, and
+  one click says whether the file matches.
+- What is left out of usage reports can be left out of folder sizes and the disk usage map too
+  (Settings › General › Disk usage).
+
 ### Security
 
 - **Updates and the plugin catalog are signed.** Ferret only accepts an update or a plugin
@@ -13,6 +22,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Changed
 
+- **Folder sizes are measured on several threads**: about seven times faster on a computer with 16
+  threads and an SSD, the first time and the next ones.
 - The biggest source files are split into smaller modules, with no change in behavior.
 - SFTP uses russh 0.67 and 7z archives sevenz-rust2 0.30.
 - macOS builds stay paused until after 0.50.0; 0.30 to 0.40 focus on Linux and Windows.

@@ -153,8 +153,14 @@ impl App {
         // What the folder holds, biggest first.
         let mut items = Vec::new();
         let mut waiting = 0usize;
+        let mut left_out = 0usize;
+        let rules = self.sizes.rules_inside(&dir);
         let tab = self.tab();
         for (row, entry) in (0..tab.visible.len()).filter_map(|r| tab.visible_entry(r).map(|e| (r, e))) {
+            if rules.skips(&entry.path, &entry.name) {
+                left_out += 1;
+                continue;
+            }
             let bytes = if entry.is_dir() { entry.total } else { Some(entry.size) };
             match bytes {
                 Some(bytes) => items.push(Item {
@@ -197,13 +203,23 @@ impl App {
         let compact = bar_width < 600.0;
         let folder_label = self.tab().location.label();
         let stats_text = totals.map(|tot| {
-            trf!(
+            let mut stats = trf!(
                 "{size} · {files} files · {dirs} folders",
                 size = format::size(tot.bytes),
                 files = tot.files,
                 dirs = tot.dirs
-            )
+            );
+            if left_out > 0 {
+                stats += " · ";
+                stats += &trf!("{n} left out", n = left_out);
+            }
+            stats
         });
+        let stats_hint = |r: egui::Response| {
+            if left_out > 0 {
+                r.on_hover_text(tr("Settings › General › Disk usage says what is left out."));
+            }
+        };
         let unreadable = totals.map_or(0, |tot| tot.errors);
         let persistent = self.sizes.is_persistent();
 
@@ -295,7 +311,9 @@ impl App {
                                     t.text_muted,
                                     stats_max,
                                 );
-                                let (srect, _) = ui.allocate_exact_size(sg.size(), Sense::hover());
+                                let (srect, r) = ui.allocate_exact_size(sg.size(), Sense::hover());
+                                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, stats));
+                                stats_hint(r);
                                 ui.painter().galley(srect.min, sg, t.text_muted);
                             }
                         }
@@ -312,10 +330,12 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if let Some(stats) = &stats_text {
-                    ui.label(
-                        egui::RichText::new(stats)
-                            .size(crate::fonts::size(ui.ctx(), 12.0))
-                            .color(t.text_muted),
+                    stats_hint(
+                        ui.label(
+                            egui::RichText::new(stats)
+                                .size(crate::fonts::size(ui.ctx(), 12.0))
+                                .color(t.text_muted),
+                        ),
                     );
                 }
                 if unreadable > 0 {

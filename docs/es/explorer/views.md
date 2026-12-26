@@ -34,6 +34,9 @@ correctos:
 - <kbd>Ctrl</kbd>+<kbd>R</kbd> (Actualizar) y cualquier cambio hecho con Ferret miden otra
   vez; **Analizar de nuevo**, en el mapa de uso del disco, lo lee todo.
 
+En **Ajustes › General › Uso del disco** puedes dejar nombres, patrones o carpetas fuera de
+los tamaños y del mapa, igual que de los informes.
+
 La medida no sale del disco de la carpeta (no cuenta otros sistemas de archivos montados) ni
 sigue enlaces simbólicos.
 

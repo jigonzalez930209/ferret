@@ -231,6 +231,29 @@ impl Hasher {
     }
 }
 
+/// The checksum in a text copied from a page, for the file called `name`: alone, after its
+/// algorithm (`sha256:…`), or in a list like `SHA256SUMS`, where the line of the file
+/// counts. `None` without one that [`HashAlgo`] can make, or when it is not clear which.
+pub fn checksum_in(text: &str, name: &str) -> Option<String> {
+    let sums = |line: &str| -> Vec<String> {
+        line.split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| w.len() == 64 && w.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_ascii_lowercase)
+            .collect()
+    };
+    let only = |mut found: Vec<String>| {
+        found.sort_unstable();
+        found.dedup();
+        if found.len() == 1 { found.pop() } else { None }
+    };
+    let names_it = |line: &&str| {
+        line.split(|c: char| c.is_whitespace() || matches!(c, '*' | '(' | ')' | '/' | '\\'))
+            .any(|w| w == name)
+            || (name.contains(' ') && line.contains(name))
+    };
+    only(text.lines().filter(names_it).flat_map(sums).collect()).or_else(|| only(sums(text)))
+}
+
 /// Hashes a file; `progress(bytes_read)` is called per 1 MiB block. Checks `cancel`.
 pub fn hash_file(path: &Path, algo: HashAlgo, cancel: &Cancel, mut progress: impl FnMut(u64)) -> Result<String> {
     let file = fs::File::open(path).map_err(|e| Error::io(path, e))?;
@@ -261,6 +284,24 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::worker;
+
+    #[test]
+    fn finds_the_checksum_in_what_was_copied() {
+        let (a, b) = ("a1".repeat(32), "b2".repeat(32));
+        let find = |text: &str| checksum_in(text, "ferret.iso");
+        assert_eq!(find(&format!("  {}\n", a.to_uppercase())), Some(a.clone()));
+        assert_eq!(find(&format!("sha256:{a}")), Some(a.clone()));
+        assert_eq!(find(&format!("SHA256 (ferret.iso) = {a}")), Some(a.clone()));
+        let list = format!("{b}  ferret.iso.sig\n{a} *ferret.iso\n");
+        assert_eq!(find(&list), Some(a.clone()));
+        assert_eq!(find(&format!("{a}  one\n{b}  two\n")), None, "which one?");
+        assert_eq!(
+            checksum_in(&format!("{b}  x\n{a}  my file.txt"), "my file.txt"),
+            Some(a)
+        );
+        assert_eq!(find("d41d8cd98f00b204e9800998ecf8427e"), None, "MD5");
+        assert_eq!(find("hello"), None);
+    }
 
     #[test]
     fn hashes_match_known_vectors() {

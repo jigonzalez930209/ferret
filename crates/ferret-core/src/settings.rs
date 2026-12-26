@@ -401,6 +401,8 @@ pub struct Settings {
     pub slideshow_secs: u8,
     /// Left out of usage reports: names (`node_modules`), patterns (`*.iso`) or paths.
     pub scan_exclude: Vec<String>,
+    /// Folder sizes and the disk usage map leave the same out.
+    pub scan_exclude_sizes: bool,
     /// Usage reports stay on the drive they start on.
     pub scan_one_filesystem: bool,
     /// Of the player in the previewer, 0 to 100.
@@ -579,6 +581,7 @@ impl Default for Settings {
             thumb_cache_mb: 512,
             slideshow_secs: 4,
             scan_exclude: Vec::new(),
+            scan_exclude_sizes: false,
             scan_one_filesystem: true,
             volume: 80,
             indexed_folders: Vec::new(),

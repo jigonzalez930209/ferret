@@ -62,6 +62,8 @@ pub struct CleanupState {
     pub groups: Option<Vec<Group>>,
     /// Kept copy per group (index into its files).
     pub keep: Vec<usize>,
+    /// The group whose copies are shown side by side.
+    pub compare: Option<crate::cleanup_compare::Compare>,
     pub rule: RuleChoice,
     pub keep_folder: String,
     pub resolve: Resolve,
@@ -85,6 +87,7 @@ impl Default for CleanupState {
             stage: None,
             groups: None,
             keep: Vec::new(),
+            compare: None,
             rule: RuleChoice::Newest,
             keep_folder: String::new(),
             resolve: Resolve::Trash,
@@ -167,6 +170,7 @@ impl App {
             },
         };
         self.cleanup.groups = None;
+        self.cleanup.compare = None;
         self.spawn_clean(move |out, cancel| {
             let progress = |s: Stage| {
                 out.send(CleanMsg::Stage(s));
@@ -298,9 +302,13 @@ impl App {
             });
         }
         self.cleanup.groups = None;
+        self.cleanup.compare = None;
     }
 
     pub fn poll_cleanup(&mut self) {
+        if let Some(compare) = &mut self.cleanup.compare {
+            compare.poll();
+        }
         let Some(job) = &self.cleanup.job else { return };
         let mut finished = false;
         for msg in job.drain() {
@@ -562,14 +570,21 @@ impl App {
                 .inner_margin(6)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(trf!(
-                            "{size} × {n} copies",
-                            size = format::size(g.size),
-                            n = g.files.len()
-                        ))
-                        .color(t.text_muted),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(trf!(
+                                "{size} × {n} copies",
+                                size = format::size(g.size),
+                                n = g.files.len()
+                            ))
+                            .color(t.text_muted),
+                        );
+                        self.compare_button(ui, g);
+                    });
+                    if self.cleanup.compare.as_ref().is_some_and(|c| c.is_of(g)) {
+                        self.compare_copies(ui, gi, g, &mut show);
+                        return;
+                    }
                     for (fi, f) in g.files.iter().enumerate() {
                         ui.horizontal(|ui| {
                             let kept = self.cleanup.keep.get(gi) == Some(&fi);

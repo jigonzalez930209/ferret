@@ -282,7 +282,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Security hardening**: zip-slip and zip-bomb protection (ratio/size limits), parser fuzzing.
 
 ### `v0.12.0` — Rich Document Previews
-> Shipped; still open: verifying a checksum reads it from a paste field, not straight from the clipboard; SVG, PDF and Office previews come from the official plugin catalog (ferret-official-plugin), not the core.
+> Shipped; checksums are compared with the clipboard since 0.31; SVG, PDF and Office previews come from the official plugin catalog (ferret-official-plugin), not the core.
 - [x] **Syntax highlighting**: official `official-code` plugin (`syntect` grammars, theme-matched colors, line numbers).
 - [x] **In-preview search**: `Ctrl+F` with match navigation.
 - [x] **Markdown & HTML**: rendered view with toggle to source (official `official-markdown` / `official-html` plugins).
@@ -310,7 +310,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Animated GIF/WebP preview**.
 
 ### `v0.14.0` — Disk Usage Analyzer 2.0
-> Shipped; still open: exclusions apply to usage reports, not yet to the folder-size column and map (those already stay on one drive); the folder-size index itself still walks on one thread (it reuses `folder-sizes.redb` and stops when cancelled).
+> Shipped; completed in 0.31 (exclusions in the folder-size column and map, folder sizes on several threads).
 - [x] **Treemap drill-down**: click to zoom, breadcrumb, animated transitions, back/up within the map.
 - [x] **File-type breakdown**: Code, Media, Archives, Binaries, Other with legend toggles.
 - [x] **Largest files table**: top-20 with reveal / trash actions.
@@ -323,7 +323,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Performance**: parallel scanning with `folder-sizes.redb` cache reuse; cancel anytime.
 
 ### `v0.15.0` — Duplicates & Storage Cleanup
-> Shipped; still open: listing and restoring the trash is not available on macOS (the system offers no API for it); duplicates are previewed by revealing them in their folder rather than in the window itself.
+> Shipped; still open: listing and restoring the trash is not available on macOS (the system offers no API for it).
 - [x] **Duplicate engine**: size → partial hash → full BLAKE3, hardlink-aware, cancelable.
 - [x] **Duplicate review UI**: grouped results, preview, keep rules (newest, oldest, shortest path, in folder X).
 - [x] **Replace with hardlinks/reflinks** option where supported.
@@ -461,10 +461,10 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
   - [ ] Align `ARCHITECTURE.md`, `README.md`, and `CHANGELOG.md` links with API 3/4 and `crisol 1.18+`
 
 #### `v0.31.0` — Parallel Folder Sizes & Core Workflow Polish
-- [ ] **Parallel `dirsize` 2.0**: multi-threaded cold walks (`rayon`) with batched `folder-sizes.redb` commits and instant cancellation.
-- [ ] **Unified scan exclusions**: optionally apply `scan_exclude` rules to the folder-size column and all four Disk Usage Map modes.
-- [ ] **One-click clipboard checksum verification** in Details with instant match/mismatch badge.
-- [ ] **Inline duplicate comparison**: side-by-side preview (thumbnail, text snippet, metadata) directly inside Clean Up's duplicate review view.
+- [x] **Parallel `dirsize` 2.0**: multi-threaded cold walks (`rayon`) with batched `folder-sizes.redb` commits and instant cancellation.
+- [x] **Unified scan exclusions**: optionally apply `scan_exclude` rules to the folder-size column and all four Disk Usage Map modes.
+- [x] **One-click clipboard checksum verification** in Details with instant match/mismatch badge.
+- [x] **Inline duplicate comparison**: side-by-side preview (thumbnail, text snippet, metadata) directly inside Clean Up's duplicate review view.
 
 #### `v0.32.0` — Plugin API 4 (Sessions, Lazy Pages & Controls)
 - [ ] **`API_VERSION = 4` & `plugin.api4.toml`**: full backwards compatibility with API 1–3 plugins.

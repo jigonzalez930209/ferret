@@ -16,8 +16,37 @@ use crate::themes;
 use super::App;
 
 impl App {
+    /// Folder sizes leave out what the settings say. Not while it is being typed: every
+    /// letter would measure again.
+    fn sync_exclusions(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let patterns: &[String] = if self.settings.scan_exclude_sizes {
+            &self.settings.scan_exclude
+        } else {
+            &[]
+        };
+        if !self.sizes.set_exclusions(patterns) {
+            return;
+        }
+        let other = self.other.iter_mut().flat_map(|side| side.tabs.iter_mut());
+        for tab in self.tabs.iter_mut().chain(other) {
+            tab.sized = false;
+            for entry in &mut tab.entries {
+                entry.total = None;
+            }
+        }
+        if self.tab().location == Location::MyPc
+            && let Some(mount) = self.selected_device.clone()
+        {
+            self.sizes.measure(&mount, 1, false);
+        }
+    }
+
     /// Drains every worker. Called once per frame from `logic`.
     fn poll_workers(&mut self, ctx: &egui::Context) {
+        self.sync_exclusions(ctx);
         let (sizes_changed, measured) = self.sizes.poll();
         poll_listings(&mut self.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         if let Some(side) = &mut self.other {
