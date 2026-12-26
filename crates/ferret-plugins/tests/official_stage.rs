@@ -36,7 +36,6 @@ fn every_official_plugin_answers() {
         ("official-html", "page.html", "Welcome"),
         ("official-code", "main.rs", "main"),
         ("official-bills", "bill.xsig", "Total"),
-        ("official-office", "sample.xlsx", "iwi"),
     ] {
         let blocks = format!("{:?}", preview(id, &fixtures.join(file)).blocks);
         assert!(blocks.contains(text), "{id}: {blocks}");
@@ -61,6 +60,13 @@ fn every_official_plugin_answers() {
             std::fs::remove_file(frame.path).unwrap();
         }
     }
+    // A sheet is a table up to 0.7 and a drawn page from 0.8 on.
+    let sheet = preview("official-office", &fixtures.join("sample.xlsx"));
+    let shown = format!("{:?} {:?}", sheet.text, sheet.blocks);
+    assert!(shown.contains("iwi"), "{shown}");
+    for frame in sheet.frames {
+        std::fs::remove_file(frame.path).unwrap();
+    }
     // The solid itself, to be turned by hand.
     let path = preview("official-model", &fixtures.join("cube.obj"))
         .scene
@@ -84,7 +90,8 @@ fn manifests_agree() {
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
         versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
     }
-    assert_eq!(versions.len(), 32);
+    // 32 up to 0.7, and two more from 0.8 on.
+    assert!([32, 34].contains(&versions.len()), "{}", versions.len());
     versions.dedup();
     assert_eq!(versions.len(), 1, "{versions:?}");
 }
