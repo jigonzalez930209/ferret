@@ -13,6 +13,7 @@ use ferret_core::diff::{self, Diff, LineKind};
 use ferret_core::preview::Span;
 
 use crate::app::App;
+use crate::compare_ui::{Documents, Other, Pictures};
 
 /// Bytes shown by the hex viewer at a time.
 pub const HEX_PAGE: u64 = 4096;
@@ -43,6 +44,10 @@ pub struct DiffWindow {
     pub new: PathBuf,
     pub result: Result<Diff, String>,
     pub side_by_side: bool,
+    /// Pictures or documents, instead of lines of text.
+    pub other: Option<Other>,
+    /// There are plugins that read both as documents.
+    readable: bool,
 }
 
 impl PreviewTools {
@@ -343,15 +348,52 @@ impl App {
         self.preview_tools.diff = Some(DiffWindow {
             old: a.clone(),
             new: b.clone(),
-            result: diff::files(a, b, 3),
+            result: Ok(Diff::default()),
             side_by_side: false,
+            other: None,
+            readable: false,
         });
+        let (a, b) = (a.clone(), b.clone());
+        if ferret_core::preview::is_image(&a) && ferret_core::preview::is_image(&b) {
+            self.show_diff_as(Other::Pictures(Pictures::new(&a, &b, self.waker.clone())));
+            return;
+        }
+        let result = diff::files(&a, &b, 3);
+        let readable = self.readers(&a, &b).iter().all(|p| !p.is_empty());
+        let failed = result.is_err();
+        if let Some(w) = &mut self.preview_tools.diff {
+            (w.result, w.readable) = (result, readable);
+        }
+        // It is not text, or it is too large: what the plugins read in it.
+        if failed && readable {
+            self.compare_as_documents();
+        }
+    }
+
+    /// The plugins that can say what is in each file.
+    fn readers(&self, a: &Path, b: &Path) -> [Vec<ferret_plugins::Plugin>; 2] {
+        [a, b].map(|p| self.viewers_in_order(&crate::viewers::kind_of(p, false)))
+    }
+
+    fn show_diff_as(&mut self, other: Other) {
+        if let Some(w) = &mut self.preview_tools.diff {
+            w.other = Some(other);
+        }
+    }
+
+    fn compare_as_documents(&mut self) {
+        let Some((a, b)) = self.preview_tools.diff.as_ref().map(|w| (w.old.clone(), w.new.clone())) else {
+            return;
+        };
+        let documents = Documents::new(&a, &b, self.readers(&a, &b), self.waker.clone());
+        self.show_diff_as(Other::Documents(documents));
     }
 
     pub fn ui_diff(&mut self, ctx: &egui::Context) {
         let Some(w) = &mut self.preview_tools.diff else { return };
         let t = theme::current(ctx);
         let mut open = true;
+        let mut documents = false;
         let name = |p: &Path| {
             p.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -365,6 +407,17 @@ impl App {
             &mut open,
             |w| w.default_size([880.0, 560.0]).resizable(true),
             |ui| {
+                match &mut w.other {
+                    Some(Other::Pictures(pictures)) => {
+                        pictures.show(ui, [&name(&w.old), &name(&w.new)]);
+                        return;
+                    }
+                    Some(Other::Documents(documents)) => {
+                        documents.show(ui);
+                        return;
+                    }
+                    None => {}
+                }
                 let mono = crate::fonts::monospace(ui.ctx(), 12.0);
                 match &w.result {
                     Err(e) => {
@@ -380,6 +433,9 @@ impl App {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.selectable_value(&mut w.side_by_side, true, tr("Side by side"));
                                 ui.selectable_value(&mut w.side_by_side, false, tr("Unified"));
+                                if w.readable && ui.button(tr("As documents")).clicked() {
+                                    documents = true;
+                                }
                             });
                         });
                         ui.separator();
@@ -433,6 +489,9 @@ impl App {
                 }
             },
         );
+        if documents {
+            self.compare_as_documents();
+        }
         if !open {
             self.preview_tools.diff = None;
         }

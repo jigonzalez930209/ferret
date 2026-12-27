@@ -295,6 +295,60 @@ pub struct ImageFrame {
     pub(crate) place: usize,
 }
 
+/// What goes over the picture of a file: how large it really is, and the texts in it
+/// (capability `overlay`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Overlay {
+    pub scale: Option<Scale>,
+    /// In the order they are read.
+    pub boxes: Vec<TextBox>,
+}
+
+/// How wide the whole picture is, whatever its size in pixels.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Scale {
+    pub width: f64,
+    /// As `mm` or `µm`.
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TextBox {
+    /// Left, top, width and height, as parts of the picture: from 0 to 1.
+    pub area: [f32; 4],
+    pub text: String,
+}
+
+const MAX_BOXES: usize = 20_000;
+
+pub(crate) fn sanitize_overlay(overlay: Overlay) -> Option<Overlay> {
+    let scale = overlay
+        .scale
+        .filter(|s| s.width.is_finite() && s.width > 0.0)
+        .map(|s| Scale {
+            unit: s.unit.chars().filter(|c| !c.is_control()).take(12).collect(),
+            ..s
+        });
+    let inside = |b: &TextBox| {
+        let [x, y, w, h] = b.area;
+        let good = b.area.iter().all(|n| (0.0..=1.0).contains(n));
+        good && w > 0.0 && h > 0.0 && x + w <= 1.001 && y + h <= 1.001 && !b.text.trim().is_empty()
+    };
+    let boxes: Vec<TextBox> = overlay
+        .boxes
+        .into_iter()
+        .filter(inside)
+        .take(MAX_BOXES)
+        .map(|b| TextBox {
+            text: sanitize_text(b.text, 4096),
+            ..b
+        })
+        .collect();
+    (scale.is_some() || !boxes.is_empty()).then_some(Overlay { scale, boxes })
+}
+
 /// A page of a document, or a piece of it, to draw (`preview/page`, API 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Part {
@@ -428,7 +482,7 @@ pub(crate) fn sanitize_controls(controls: Vec<Control>) -> Vec<Control> {
 }
 
 /// What a plugin returns.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Response {
     /// Short message for a toast.
@@ -444,6 +498,9 @@ pub struct Response {
     /// A 3D model to look at from every side, as the `scene` of `ferret-core` reads it (capability
     /// `scene`).
     pub scene: Option<PathBuf>,
+    /// What goes over the picture of the file (capability `overlay`). In the answer of an
+    /// action, Ferret opens the picture with it.
+    pub overlay: Option<Overlay>,
     /// Total pages when the plugin returns a paginated preview.
     pub total_pages: Option<u32>,
     /// Width and height of each page, in any unit, for a previewer with `lazy_pages`. The

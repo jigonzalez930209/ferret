@@ -169,6 +169,101 @@ fn turned_zoomed_and_moved_with_the_mouse() {
     assert!(!h.state().preview.lightbox_open);
 }
 
+/// Two boxes in a group: the second format, with the parts at the end.
+const PARTS: &str = r#"
+import itertools, json, os, struct, sys, tempfile
+params = json.loads(sys.stdin.readline())["params"]
+assert "scene-v2" in params["ferret"]["capabilities"]
+d = os.path.join(tempfile.gettempdir(), "ferret-plugin-frames")
+os.makedirs(d, exist_ok=True)
+file = os.path.join(d, "parts-test-%d.scene" % os.getpid())
+def box(x, half, color):
+    out = b""
+    for axis, s in itertools.product(range(3), (-1, 1)):
+        def at(u, v):
+            p = [0.0] * 3
+            p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3] = s * half, u * s * half, v * half
+            return (p[0] + x, p[1], p[2])
+        c = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)]
+        n = [0] * 3
+        n[axis] = 127 * s
+        for t in ((0, 1, 2), (0, 2, 3)):
+            out += struct.pack("<9f", *[v for i in t for v in c[i]]) + struct.pack("<9b", *n * 3)
+            out += bytes(color * 3) + struct.pack("<6fI", *[0.0] * 6, 0xFFFFFFFF)
+    return out
+def part(parent, count, name):
+    return struct.pack("<IIH", parent, count, len(name.encode())) + name.encode()
+with open(file, "wb") as f:
+    f.write(b"FERRET3D" + struct.pack("<II", 24, 0))
+    f.write(box(0, 10, [70, 120, 210]) + box(30, 5, [220, 120, 50]))
+    f.write(b"PARTS-V2\x02mm" + struct.pack("<I", 3))
+    f.write(part(0xFFFFFFFF, 0, "Machine") + part(0, 12, "Frame") + part(0, 12, "Wheel"))
+print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"scene": file}}))
+"#;
+
+#[test]
+fn parts_are_hidden_and_the_model_is_cut() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (files, dir) = (tmp.path().join("files"), tmp.path().join("solids"));
+    fs::create_dir_all(&files).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(files.join("machine.stl"), "x").unwrap();
+    fs::write(dir.join("main.py"), PARTS).unwrap();
+    fs::write(
+        dir.join("plugin.toml"),
+        "api = 2\nid = \"solids\"\nname = \"Solids\"\nversion = \"1.0.0\"\ndescription = \"x\"\n\
+         command = [\"python3\", \"main.py\"]\nrequires = [\"previewers\", \"scene-v2\"]\n\
+         [[previewers]]\nextensions = [\"stl\"]\n",
+    )
+    .unwrap();
+    let mut h = open(&files, Plugin::load(&dir).unwrap(), &tmp.path().join("cfg"));
+    let shot = |h: &mut Harness<'_, App>, name: &str| {
+        if let Some(out) = std::env::var_os("SHOT_OUT") {
+            steps(h, 30);
+            h.render().unwrap().save(Path::new(&out).join(name)).unwrap();
+        }
+    };
+    select(&mut h, &files.join("machine.stl"));
+    wait(&mut h, "no model", drawn);
+    let view = |h: &Harness<'_, App>| h.state().preview.shown.solid.as_ref().unwrap().view.clone();
+    let click = |h: &mut Harness<'_, App>, name: &str| {
+        h.get_by_label(name).click();
+        steps(h, 5);
+    };
+    click(&mut h, "Stop turning");
+    click(&mut h, "Parts");
+    shot(&mut h, "parts.png");
+    click(&mut h, "Hide Wheel");
+    assert_eq!(view(&h).hidden, [false, false, true]);
+    // The group takes all those in it, and its name leaves one alone.
+    click(&mut h, "Hide Machine");
+    assert_eq!(view(&h).hidden, [true; 3]);
+    click(&mut h, "Wheel");
+    assert_eq!(view(&h).hidden, [true, true, false]);
+    shot(&mut h, "wheel.png");
+    click(&mut h, "Show all the parts");
+    assert!(!view(&h).hidden.contains(&true));
+
+    click(&mut h, "Cut it with a plane");
+    assert_eq!(view(&h).cut.unwrap().axis, 1);
+    shot(&mut h, "section.png");
+    click(&mut h, "Cut across X");
+    click(&mut h, "Take the other side away");
+    let cut = view(&h).cut.unwrap();
+    assert_eq!((cut.axis, cut.flip), (0, false));
+    click(&mut h, "Edges of the triangles");
+    assert!(view(&h).wires);
+    shot(&mut h, "cut.png");
+    // It is the same model in the whole window.
+    toggle_whole_window(&mut h);
+    steps(&mut h, 5);
+    shot(&mut h, "cut-full.png");
+    toggle_whole_window(&mut h);
+    steps(&mut h, 5);
+    click(&mut h, "Cut it with a plane");
+    assert!(view(&h).cut.is_none());
+}
+
 /// Pictures of the real plugin: `MODEL_PLUGIN` is its folder, `MODELS` some files and
 /// `SHOT_OUT` where they go.
 #[test]

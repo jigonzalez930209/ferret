@@ -26,11 +26,46 @@ Todos se mueven igual:
   <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>↑</kbd> y
   <kbd>↓</kbd> a las otras páginas.
 
+### Medir una imagen
+
+En toda la ventana, pulsa <kbd>M</kbd> o **Medir**:
+
+- Marca dos puntos para una distancia, o varios para seguir una línea. Un doble clic la termina.
+- Vuelve a hacer clic en el primer punto para rodear algo y saber su área.
+- Se mide en píxeles hasta que hay una escala. Dibuja una línea sobre algo que conozcas, pulsa
+  **Fijar la escala…** y escribe cuánto mide, como `25 mm`. Algunos complementos ya dan la escala.
+
+<kbd>Esc</kbd> quita la línea y después la regla.
+
+### Textos en una imagen
+
+Cuando un complemento encuentra textos en una imagen, quedan marcados encima. Haz clic en uno, o
+arrastra sobre varios, y <kbd>Ctrl</kbd>+<kbd>C</kbd> los copia. <kbd>Ctrl</kbd>+<kbd>A</kbd> los
+selecciona todos.
+
+## Comparar dos archivos
+
+Selecciona dos archivos y pulsa <kbd>Alt</kbd>+<kbd>D</kbd>:
+
+- **Los textos** van línea a línea, seguidos o lado a lado.
+- **Las imágenes** tienen entre ellas una cortina que se arrastra. **Diferencias** muestra en rojo
+  lo que cambia, y **Lado a lado** mueve las dos a la vez. La rueda acerca y el botón derecho mueve.
+- **Los documentos y las tablas** que un complemento sabe leer van lado a lado, por párrafos y
+  filas, con las palabras que cambian. Si el archivo también es texto, pulsa **Como documentos**.
+
 ## Modelos 3D
 
 Con el complemento **3D Models**, arrastra para girar el modelo hacia donde quieras, usa la rueda
 para acercarlo y arrastra con el botón derecho para moverlo. Está sobre un suelo cuadriculado; los
-botones de debajo ocultan el suelo, vuelven a la primera vista y hacen que gire solo.
+botones de debajo ocultan el suelo, vuelven a la primera vista y hacen que gire solo. Hay más:
+
+- **Cortar con un plano** enseña lo que hay dentro. Elige el eje (X, Y o Z), arrastra la barra para
+  mover el plano y quita un lado o el otro. Lo macizo se ve rayado.
+- **Bordes de los triángulos** dibuja la malla sobre el modelo.
+- **Piezas**, cuando el modelo las tiene: el ojo oculta una, y su nombre la deja sola.
+
+Una esquina dice cuánto mide el modelo y su volumen. No hay volumen si la superficie tiene
+agujeros, porque entonces no tiene interior.
 
 ## Elegir con qué se muestra
 

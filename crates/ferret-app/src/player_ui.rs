@@ -52,7 +52,7 @@ impl PlayerState {
 }
 
 /// A slider whose way can be seen, filled up to where it is.
-fn track(ui: &mut egui::Ui, value: &mut f64, to: f64, width: f32, name: &str) -> egui::Response {
+pub(crate) fn track(ui: &mut egui::Ui, value: &mut f64, to: f64, width: f32, name: &str) -> egui::Response {
     let t = theme::current(ui.ctx());
     let slider = ui
         .scope(|ui| {

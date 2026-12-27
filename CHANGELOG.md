@@ -14,7 +14,16 @@ All notable changes to Ferret are listed here. The format follows
   one click says whether the file matches.
 - What is left out of usage reports can be left out of folder sizes and the disk usage map too
   (Settings › General › Disk usage).
-
+- **Measure on a picture** in the whole window (<kbd>M</kbd>): distances and areas, in pixels or
+  with the scale of a line you know.
+- **Compare two pictures** (<kbd>Alt</kbd>+<kbd>D</kbd>) with a curtain between them, side by side,
+  or with what changes in red.
+- **Compare two documents or tables** side by side, by paragraphs and rows, with the words that
+  change. It needs a plugin that reads them.
+- **3D models can be cut** with a plane across X, Y or Z to see inside, and show the edges of their
+  triangles, their size and their volume. The parts of a model can be hidden or left alone.
+- For plugins: `overlay`, the scale of a picture and the texts in it, which can be selected and
+  copied, and `scene-v2`, 3D models with named parts.
 - **Plugin API 4**, for plugins that adopt it. The ones there are keep working as they are.
   - A plugin can stay ready between requests: it answers in less than a millisecond instead of
     starting again each time. It is closed after 90 seconds without work.

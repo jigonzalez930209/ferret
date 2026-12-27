@@ -91,9 +91,138 @@ pub fn texts(old: &str, new: &str, context: usize) -> Diff {
     out
 }
 
+/// What a piece of a document is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Style {
+    Heading,
+    Text,
+    Code,
+    /// The titles of a table.
+    Titles,
+    /// A row of a table.
+    Row,
+}
+
+/// A paragraph, a line of code or a row of a table.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Piece {
+    pub style: Style,
+    /// One, but in a row.
+    pub cells: Vec<String>,
+}
+
+/// A piece of each document that go side by side, by its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub old: Option<usize>,
+    pub new: Option<usize>,
+    pub same: bool,
+}
+
+/// Puts the pieces of two documents side by side.
+pub fn pair(old: &[Piece], new: &[Piece]) -> Vec<Pair> {
+    use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
+    // Two that have nothing to do with each other would take minutes.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut out = Vec::new();
+    for op in capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(deadline)) {
+        let (a, b) = (op.old_range(), op.new_range());
+        let same = matches!(op, DiffOp::Equal { .. });
+        for i in 0..a.len().max(b.len()) {
+            let (old_at, new_at) = (a.clone().nth(i), b.clone().nth(i));
+            match (old_at, new_at) {
+                // A row and a paragraph are not two versions of the same.
+                (Some(x), Some(y)) if !same && old[x].style != new[y].style => {
+                    out.push(Pair {
+                        old: Some(x),
+                        new: None,
+                        same,
+                    });
+                    out.push(Pair {
+                        old: None,
+                        new: Some(y),
+                        same,
+                    });
+                }
+                (old, new) => out.push(Pair { old, new, same }),
+            }
+        }
+    }
+    out
+}
+
+/// A text in runs; those that are only in it are marked.
+pub type Runs = Vec<(bool, String)>;
+
+/// The words that change between two texts.
+pub fn words(old: &str, new: &str) -> (Runs, Runs) {
+    let (mut a, mut b) = (Runs::new(), Runs::new());
+    let add = |to: &mut Runs, changed: bool, text: &str| match to.last_mut() {
+        Some((last, t)) if *last == changed => t.push_str(text),
+        _ => to.push((changed, text.to_owned())),
+    };
+    for change in TextDiff::from_words(old, new).iter_all_changes() {
+        match change.tag() {
+            ChangeTag::Equal => {
+                add(&mut a, false, change.value());
+                add(&mut b, false, change.value());
+            }
+            ChangeTag::Delete => add(&mut a, true, change.value()),
+            ChangeTag::Insert => add(&mut b, true, change.value()),
+        }
+    }
+    (a, b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn piece(style: Style, cells: &[&str]) -> Piece {
+        Piece {
+            style,
+            cells: cells.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn pieces_go_side_by_side() {
+        let old = [
+            piece(Style::Heading, &["Prices"]),
+            piece(Style::Row, &["Apple", "1"]),
+            piece(Style::Row, &["Pear", "2"]),
+            piece(Style::Text, &["The end"]),
+        ];
+        let new = [
+            piece(Style::Heading, &["Prices"]),
+            piece(Style::Row, &["Apple", "3"]),
+            piece(Style::Row, &["Pear", "2"]),
+            piece(Style::Row, &["Kiwi", "9"]),
+            piece(Style::Text, &["The end"]),
+        ];
+        let told: Vec<_> = pair(&old, &new).iter().map(|p| (p.old, p.new, p.same)).collect();
+        assert_eq!(
+            told,
+            [
+                (Some(0), Some(0), true),
+                (Some(1), Some(1), false),
+                (Some(2), Some(2), true),
+                (None, Some(3), false),
+                (Some(3), Some(4), true)
+            ]
+        );
+        // Different things are never the two sides of a change.
+        let mixed = pair(&old[3..], &new[3..4]);
+        assert_eq!(mixed.len(), 2);
+        assert!(pair(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn words_that_change() {
+        let (a, b) = words("a red car", "a blue car");
+        assert_eq!(a, [(false, "a ".into()), (true, "red".into()), (false, " car".into())]);
+        assert_eq!(b[1], (true, "blue".into()));
+    }
 
     #[test]
     fn lines_words_and_numbers() {

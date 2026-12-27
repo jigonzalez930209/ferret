@@ -27,6 +27,10 @@ Ferret 0.32. What needs 0.33 says so.
 - **Listeners** (`[[listeners]]`, capability `listeners`, Ferret 0.33): programs that
   [wait for something in the background](#listeners-api-4), when the user turns them on.
 
+- **Over a picture** (`overlay`, Ferret 0.34): its [real size and the texts in
+  it](#over-a-picture-ferret-0-34), to measure it and to select them.
+- **Models in parts** (`scene-v2`, Ferret 0.34): the `scene` can end with a tree of named parts.
+
 Ferret 0.32 does not know the keys `fields` and `listeners`, and refuses a manifest with them. A
 plugin that has to work there too keeps them in `plugin.api4.toml`, with
 `requires = ["forms"]` or `["listeners"]`, and a `plugin.api3.toml` without them next to it.
@@ -358,7 +362,8 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `refresh` | bool, default `false` | Reload the current folder after the action |
 | `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph`, `choices` and `datagrid`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
-| `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs) |
+| `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs). With the capability `scene-v2` (Ferret 0.34) it can have named parts and a unit |
+| `overlay` | object, optional | What goes [over the picture](#over-a-picture-ferret-0-34) of the file (capability `overlay`) |
 | `actions` | array of strings, optional | Ids of the actions to show as buttons above the answer (API 3) |
 | `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
 | `total_pages` | integer, optional | The pages of the document, when `frames` has only some |
@@ -391,6 +396,22 @@ answer. When the user cancels, the program is killed.
 
 Each one has a button with the title of its `action`, which is one with `when = "result"`. The
 action is run on the same files, with the `id` in `target`.
+
+### Over a picture (Ferret 0.34)
+
+```json
+{"overlay":{"scale":{"width":80,"unit":"mm"},
+  "boxes":[{"area":[0.1,0.1,0.2,0.05],"text":"Hello"}]}}
+```
+
+- `scale` is how wide the whole picture is. The ruler of Ferret measures with it.
+- `boxes` are texts, in the order they are read. `area` is the left, top, width and height as
+  parts of the picture, from 0 to 1, so the size in pixels does not matter. One that goes out of
+  the picture is left out. There can be 20,000.
+
+A previewer sends it with its `frames`, and it is for a single picture. An action on one picture
+can send it too: Ferret opens the picture with the texts marked. Send it only when
+`params.ferret.capabilities` has `overlay`, and the text in `text` when it does not.
 
 ### The `datagrid` block (API 4)
 

@@ -30,7 +30,7 @@ pub use manifest::{
 pub use protocol::{
     BadgeKind, Cell, Change, Choice, Control, ControlKind, ControlOption, GraphBadge, GraphRow, GridColumn, GridData,
     GridFilter, GridQuery, GridSort, ImageFrame, MAX_OPTION_TEXT, MAX_RESPONSE, Mark, MarkKind, OptionValue, Options,
-    Part, PreviewBlock, Progress, Response, StyledSpan,
+    Overlay, Part, PreviewBlock, Progress, Response, Scale, StyledSpan, TextBox,
 };
 pub use runner::{MAX_PAGES, Plugin, discover};
 pub use session::sessions;

@@ -442,6 +442,14 @@ impl App {
         if r.refresh {
             self.after_plugin_change();
         }
+        let (mut r, paths) = (r, done.call.paths.clone());
+        if let (Some(overlay), [path]) = (r.overlay.take(), paths.as_slice())
+            && crate::lightbox::viewable(path)
+            && self.tab().selected_paths() == paths
+        {
+            self.show_found(path, overlay);
+            return;
+        }
         self.open_plugin_window(name, done.call, r);
     }
 

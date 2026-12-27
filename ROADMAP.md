@@ -478,9 +478,9 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Controlled background `listeners`**: opt-in listener lifecycle (`[[listeners]]`) with a live status-bar pill, 1-click stop, and `listener/event` approval prompts.
 
 #### `v0.34.0` — Viewer 2.0 (2D Overlays, Visual Diff & `FERRET3D` `scene-v2`)
-- [ ] **Interactive 2D `overlays`**: selectable OCR text boxes, calibrated point-to-point distance & area ruler, and visual image-diff slider/mask.
-- [ ] **Synchronized side-by-side block diff** for document and table comparisons.
-- [ ] **`FERRET3D` `scene-v2`**: named sub-mesh/part hierarchy (hide/isolate part), interactive X/Y/Z cross-section cut plane, wireframe overlay, and dimensions/volume HUD.
+- [x] **Interactive 2D `overlays`**: selectable OCR text boxes, calibrated point-to-point distance & area ruler, and visual image-diff slider/mask.
+- [x] **Synchronized side-by-side block diff** for document and table comparisons.
+- [x] **`FERRET3D` `scene-v2`**: named sub-mesh/part hierarchy (hide/isolate part), interactive X/Y/Z cross-section cut plane, wireframe overlay, and dimensions/volume HUD.
 
 #### `v0.35.0` — Cross-Platform Sandbox (Windows + Linux) & Permission Audit
 - [ ] **Windows plugin confinement**: Job Objects (`JobMemoryLimit`, active process limits, `KILL_ON_JOB_CLOSE`, UI restrictions) and restricted tokens when sandboxing is enabled.

@@ -61,6 +61,8 @@ pub enum Body {
         frames: Vec<DecodedFrame>,
         /// A 3D model.
         scene: Option<Arc<Scene>>,
+        /// What goes over its picture.
+        overlay: Option<ferret_plugins::Overlay>,
         total_pages: Option<u32>,
         /// What can be chosen in the header.
         controls: Vec<Control>,
@@ -244,7 +246,7 @@ pub(crate) fn decode_frame(frame: ferret_plugins::ImageFrame, page: bool) -> Opt
 }
 
 /// Written for one preview: once read, it would only fill the disk.
-fn forget_frame(path: &Path) {
+pub(crate) fn forget_frame(path: &Path) {
     let shared = ferret_plugins::sandbox::frames_dir().canonicalize().ok();
     if shared.is_some_and(|dir| path.starts_with(dir)) {
         let _ = std::fs::remove_file(path);
@@ -326,6 +328,7 @@ fn load(
             blocks: r.blocks,
             frames,
             scene: r.scene.and_then(|p| read_scene(&p)),
+            overlay: r.overlay,
             total_pages: r.total_pages,
             controls,
             lazy,
@@ -374,6 +377,7 @@ fn load(
                 blocks: Vec::new(),
                 frames,
                 scene: None,
+                overlay: None,
                 total_pages: None,
                 controls: Vec::new(),
                 lazy: None,
