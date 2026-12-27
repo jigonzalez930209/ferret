@@ -62,7 +62,15 @@ impl App {
     }
 
     fn ui_prompt(&mut self, ctx: &egui::Context) {
-        let Some(prompt) = &mut self.prompt else { return };
+        let Some(prompt) = &mut self.prompt else {
+            self.prompt_shown = None;
+            return;
+        };
+        let opens = self.prompt_shown.replace(prompt.kind) != Some(prompt.kind);
+        if opens {
+            // The dialog takes the keyboard only when nobody has it.
+            ctx.memory_mut(|m| m.stop_text_input());
+        }
         let (title, label, confirm, description) = match prompt.kind {
             PromptKind::NewFolder => (tr("New Folder"), tr("Name"), tr("Create"), ""),
             PromptKind::NewFile => (tr("New File"), tr("Name"), tr("Create"), ""),
@@ -139,6 +147,18 @@ impl App {
             .confirm(confirm)
             .error(error.as_deref())
             .show(ctx);
+        // The field remembers the cursor of the last time, which was for another text.
+        if opens && let Some(field) = ctx.memory(|m| m.focused()) {
+            let end = match prompt.kind {
+                PromptKind::NewFile => prompt.text.rfind('.').unwrap_or(prompt.text.len()),
+                _ => prompt.text.len(),
+            };
+            let end = prompt.text[..end].chars().count();
+            let mut state = egui::TextEdit::load_state(ctx, field).unwrap_or_default();
+            let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(end));
+            state.cursor.set_char_range(Some(range));
+            state.store(ctx, field);
+        }
         match action {
             Some(PromptAction::Submit) => self.submit_prompt(),
             Some(_) => self.prompt = None,
