@@ -331,6 +331,26 @@ fn plain_text(text: &str, dark: bool, truncated: bool, line_limit: usize, cancel
     })
 }
 
+/// Decodes a picture as it is meant to be seen: phones save the photos as the sensor took
+/// them, and say beside them how they have to be turned.
+pub(crate) fn upright<'a, R: std::io::BufRead + std::io::Seek + 'a>(
+    mut reader: image::ImageReader<R>,
+    mut limits: image::Limits,
+) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder;
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder()?;
+    // Not all the formats look at how much the whole picture takes.
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
+    let turn = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(turn);
+    Ok(img)
+}
+
 /// Decodes and downsizes an image to fit `max` × `max`.
 pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
     let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
@@ -341,15 +361,12 @@ pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
         return Err(Error::Invalid(tr("image too large to preview").into()));
     }
     let reader = image::ImageReader::open(path).map_err(|e| Error::io(path, e))?;
-    let mut reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;
+    let reader = reader.with_guessed_format().map_err(|e| Error::io(path, e))?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);
     limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    let img = reader
-        .decode()
-        .map_err(|e| Error::Invalid(format!("{}: {e}", path.display())))?;
+    let img = upright(reader, limits).map_err(|e| Error::Invalid(format!("{}: {e}", path.display())))?;
     let (sw, sh) = (img.width(), img.height());
     let img = if sw > max || sh > max {
         img.thumbnail(max, max)
@@ -369,6 +386,24 @@ pub fn thumbnail(path: &Path, max: u32) -> Result<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_that_takes_too_much_is_not_opened() {
+        for format in [image::ImageFormat::Jpeg, image::ImageFormat::Png] {
+            let mut file = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(200, 200)
+                .write_to(&mut file, format)
+                .expect("writes");
+            let open = |most: u64| {
+                let mut limits = image::Limits::default();
+                limits.max_alloc = Some(most);
+                let file = std::io::Cursor::new(file.get_ref().clone());
+                upright(image::ImageReader::with_format(file, format), limits)
+            };
+            assert!(open(1 << 20).is_ok(), "{format:?}");
+            assert!(open(60_000).is_err(), "{format:?}");
+        }
+    }
 
     #[test]
     fn text_and_binary_are_generic_fallbacks() {

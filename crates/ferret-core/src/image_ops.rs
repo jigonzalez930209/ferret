@@ -118,14 +118,14 @@ fn save(img: &DynamicImage, path: &Path) -> Result<(), String> {
 
 /// Applies `op` to `path`; returns the file written.
 pub fn apply(path: &Path, op: &ImageOp) -> Result<PathBuf, String> {
-    let mut reader = image::ImageReader::open(path)
+    let reader = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(1 << 30);
-    reader.limits(limits);
-    let img = reader.decode().map_err(|e| e.to_string())?;
+    // The file written says nothing of how to turn it, so its pixels have to be right.
+    let img = crate::preview::upright(reader, limits).map_err(|e| e.to_string())?;
     let (out, target) = match op {
         ImageOp::RotateLeft => (img.rotate270(), path.to_path_buf()),
         ImageOp::RotateRight => (img.rotate90(), path.to_path_buf()),
@@ -222,6 +222,49 @@ mod tests {
         let jpg2 = apply(&p, &ImageOp::Convert { ext: "jpg".into() })?;
         assert!(jpg2.ends_with("pic (2).jpg"));
         assert!(apply(&tmp.path().join("missing.png"), &ImageOp::FlipVertical).is_err());
+        Ok(())
+    }
+
+    /// A photo of 40 × 20, red at the left, that a phone took on its side.
+    fn phone_photo(path: &Path) -> Result<(), String> {
+        let mut img = image::RgbImage::from_pixel(40, 20, image::Rgb([0, 0, 255]));
+        for (x, _, px) in img.enumerate_pixels_mut() {
+            if x < 20 {
+                *px = image::Rgb([255, 0, 0]);
+            }
+        }
+        let mut plain = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut plain, ImageFormat::Jpeg).map_err(|e| e.to_string())?;
+        let plain = plain.into_inner();
+        // The tag 0x0112 with a 6: a quarter of a turn to the right.
+        let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01".to_vec();
+        exif.extend(b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0");
+        let mut out = plain[..2].to_vec();
+        out.extend([0xff, 0xe1]);
+        out.extend((exif.len() as u16 + 2).to_be_bytes());
+        out.extend(exif);
+        out.extend(&plain[2..]);
+        std::fs::write(path, out).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_photo_taken_on_its_side_is_upright() -> Result<(), String> {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let p = tmp.path().join("photo.jpg");
+        phone_photo(&p)?;
+        let seen = crate::preview::thumbnail(&p, 100).map_err(|e| e.to_string())?;
+        assert_eq!((seen.width, seen.height), (20, 40));
+        assert_eq!((seen.source_width, seen.source_height), (20, 40));
+        assert!(seen.rgba[0] > 200, "the red goes above");
+        // What is made from it has no tag, so its pixels have to be upright.
+        let png = apply(&p, &ImageOp::Convert { ext: "png".into() })?;
+        let made = image::open(&png).map_err(|e| e.to_string())?.into_rgba8();
+        assert_eq!(made.dimensions(), (20, 40));
+        assert!(made.get_pixel(10, 2).0[0] > 200);
+        apply(&p, &ImageOp::RotateRight)?;
+        let turned = crate::preview::thumbnail(&p, 100).map_err(|e| e.to_string())?;
+        assert_eq!((turned.width, turned.height), (40, 20));
+        assert!(turned.rgba[0] < 60, "the blue goes to the left");
         Ok(())
     }
 }

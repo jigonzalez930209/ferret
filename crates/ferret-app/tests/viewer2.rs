@@ -303,3 +303,32 @@ fn two_documents_go_side_by_side() {
     c.run(Command::CompareFiles);
     assert!(c.h.state().preview_tools.diff.as_ref().unwrap().other.is_none());
 }
+
+/// The official plugin in the app, to look at it: `OCR_PLUGIN` is its folder, `PICTURE` what
+/// it reads and `SHOT_OUT` where the pictures go.
+#[test]
+#[ignore = "needs the official plugin"]
+fn the_official_plugin_marks_a_picture() {
+    let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap());
+    let from = var("PICTURE");
+    let name = from.file_name().unwrap().to_str().unwrap().to_owned();
+    let mut c = open(|d| {
+        fs::copy(&from, d.join(&name)).unwrap();
+    });
+    let app = c.h.state_mut();
+    app.plugins = vec![Plugin::load(&var("OCR_PLUGIN")).unwrap()];
+    app.settings.enabled_plugins = vec!["official-ocr".into()];
+    c.select(&[&name]);
+    wait(&mut c.h, "no preview", |a| a.preview.loaded.is_some());
+    c.shot("ocr-pane.png");
+    c.run(Command::RunPluginAction {
+        plugin: "official-ocr".into(),
+        action: "show".into(),
+    });
+    // To read it needs no permission to write.
+    c.h.get_by_label("Don't allow").click();
+    wait(&mut c.h, "no texts", |a| a.lightbox.texts.has_boxes());
+    steps(&mut c.h, 30);
+    c.shot("ocr-texts.png");
+    println!("{}", c.h.state().lightbox.texts.text());
+}

@@ -298,6 +298,11 @@ fn screens() {
         );
         steps(&mut h, 40);
         h.render().unwrap().save(out.join(format!("{name}-full.png"))).unwrap();
+        if let Some(parts) = h.query_by_label("Parts") {
+            parts.click();
+            steps(&mut h, 10);
+            h.render().unwrap().save(out.join(format!("{name}-parts.png"))).unwrap();
+        }
         toggle_whole_window(&mut h);
         steps(&mut h, 5);
     }

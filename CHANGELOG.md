@@ -46,6 +46,9 @@ All notable changes to Ferret are listed here. The format follows
 ### Fixed
 
 - A plugin action that asks for a text and runs on several files at once got none of it.
+- **Photos taken with the phone on its side are upright** in thumbnails, previews and the whole
+  window. Converting, resizing or cleaning one keeps it upright too.
+- The details of the camera have plain names, also in Spanish.
 
 ## [0.30.1] - 2026-12-27
 
