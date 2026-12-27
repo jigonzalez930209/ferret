@@ -3,6 +3,11 @@
 yanked = "warn"
 # Only our own choices: packages deep in the tree are for their users to replace.
 unmaintained = "workspace"
+ignore = [
+    # Another program of the session can cut Ferret off from D-Bus, on Linux. The passwords
+    # already use zbus 6; the screen reader does not: remove this once accesskit_unix does.
+    { id = "RUSTSEC-2026-0724", reason = "accesskit_unix 0.24 and atspi 0.29 need zbus 5" },
+]
 
 [licenses]
 # Every one lets Ferret be shared under MIT or Apache-2.0.

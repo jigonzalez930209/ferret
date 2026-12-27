@@ -29,6 +29,24 @@ All notable changes to Ferret are listed here. The format follows
     turn them on, always in the status bar with a button that stops them, and asking before
     anything comes in.
 
+### Changed
+
+- **Folder sizes are measured on several threads**: about seven times faster on a computer with 16
+  threads and an SSD, the first time and the next ones.
+
+### Fixed
+
+- A plugin action that asks for a text and runs on several files at once got none of it.
+
+## [0.30.1] - 2026-12-27
+
+### Fixed
+
+- The window for a new folder or file opens with its name selected, ready to be typed over. The
+  cursor was where it had been the last time (#43).
+
+## [0.30.0] - 2026-12-26
+
 ### Security
 
 - **Updates and the plugin catalog are signed.** Ferret only accepts an update or a plugin
@@ -36,17 +54,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Changed
 
-- **Folder sizes are measured on several threads**: about seven times faster on a computer with 16
-  threads and an SSD, the first time and the next ones.
 - The biggest source files are split into smaller modules, with no change in behavior.
 - SFTP uses russh 0.67 and 7z archives sevenz-rust2 0.30.
 - macOS builds stay paused until after 0.50.0; 0.30 to 0.40 focus on Linux and Windows.
 
 ### Fixed
 
-- The window for a new folder or file opens with its name selected, ready to be typed over. The
-  cursor was where it had been the last time (#43).
-- A plugin action that asks for a text and runs on several files at once got none of it.
 - On Linux, a plugin could fail to start if Docker started or stopped a container at that moment.
   Ferret tries again.
 
@@ -751,7 +764,7 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...HEAD
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
 [0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3
