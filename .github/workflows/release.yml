@@ -273,6 +273,9 @@ jobs:
     name: Post-install E2E (Windows)
     needs: [preflight, windows]
     runs-on: windows-2022
+    permissions:
+      contents: read
+      statuses: write
     timeout-minutes: 30
     defaults:
       run:
@@ -299,6 +302,14 @@ jobs:
           $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
           7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+      - name: Tell how far the check gets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $trace = "$env:RUNNER_TEMP\trace.txt"
+          Set-Content $trace 'before the check'
+          "FERRET_TRACE=$trace" | Add-Content $env:GITHUB_ENV
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD\scripts\platform\heartbeat.ps1", '-Trace', $trace, '-Name', 'release-installers'
       - name: Run Windows post-install E2E checks
         env:
           GALLIUM_DRIVER: llvmpipe

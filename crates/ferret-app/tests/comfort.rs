@@ -241,3 +241,31 @@ fn undo_history_window_and_go_menu() {
     settle(&mut h);
     assert!(h.query_by_label("FREQUENT").is_some());
 }
+
+/// The cursor was left where it had been the last time, in any place of the new name.
+#[test]
+fn a_new_name_is_ready_to_be_typed_over_every_time() {
+    let (_tmp, _root, mut h) = setup();
+    let text = |h: &Harness<'_, App>| h.state().prompt.as_ref().unwrap().text.clone();
+    for (command, typed) in [
+        (Command::NewFolder, "kiwi"),
+        (Command::NewFolder, "kiwi"),
+        (Command::NewFile, "kiwi.txt"),
+        (Command::NewFolder, "kiwi"),
+    ] {
+        run(&mut h, command);
+        h.event(egui::Event::Text("kiwi".into()));
+        settle(&mut h);
+        assert_eq!(text(&h), typed);
+        // It goes on from there, and the cursor stays in the middle of the name.
+        h.key_press(Key::ArrowLeft);
+        h.key_press(Key::ArrowLeft);
+        settle(&mut h);
+        h.event(egui::Event::Text("-".into()));
+        settle(&mut h);
+        assert_eq!(text(&h), typed.replace("kiwi", "ki-wi"));
+        h.key_press(Key::Escape);
+        settle(&mut h);
+        assert!(h.state().prompt.is_none());
+    }
+}

@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-27
+
+### Fixed
+
+- The window for a new folder or file opens with its name selected, ready to be typed over. The
+  cursor was where it had been the last time (#43).
+
 ## [0.30.0] - 2026-12-26
 
 ### Security
@@ -725,7 +732,7 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...HEAD
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
 [0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3
