@@ -56,7 +56,7 @@ scripts/package.sh                           # dist/ferret-rs-<ver>-linux-<arch>
 PREFIX=~/.local scripts/package.sh install
 ```
 
-crisol is a path dependency: clone it next to this repository (`../crisol`).
+crisol comes from crates.io; no extra checkout is needed.
 Runnable command-line examples of the crates are in [`examples/`](examples).
 
 ## Files
@@ -73,7 +73,7 @@ Runnable command-line examples of the crates are in [`examples/`](examples).
 id = "hello"
 name = "Hello"
 version = "0.1.0"
-api = 1
+api = 3
 command = ["python3", "main.py"]   # run inside the plugin folder
 
 [[actions]]                        # when = file | dir | any | background

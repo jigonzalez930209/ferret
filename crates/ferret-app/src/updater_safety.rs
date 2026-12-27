@@ -166,6 +166,49 @@ mod tests {
         assert!(from_hex("zz").is_none() && from_hex("añb").is_none());
     }
 
+    /// A typo in `packaging/*.pub` would turn signing off without a word: the files
+    /// hold either `unsigned` or a valid 32-byte Ed25519 key, nothing else.
+    #[test]
+    fn shipped_keys_are_unsigned_or_valid() {
+        for (name, text, key) in [
+            ("update-key.pub", RELEASE_KEY, release_key()),
+            ("plugin-key.pub", PLUGIN_KEY, plugin_key()),
+        ] {
+            let text = text.trim();
+            assert!(
+                text == "unsigned" || key.is_some(),
+                "packaging/{name} is neither `unsigned` nor a 64-digit hexadecimal key"
+            );
+            if text == "unsigned" {
+                assert!(key.is_none());
+            }
+        }
+        assert!(from_hex("unsigned").is_none());
+        assert_eq!(from_hex(" 0aff\n"), Some(vec![0x0a, 0xff]));
+    }
+
+    /// The `.sig` files come from the release workflow with a final newline.
+    #[test]
+    fn signatures_with_spaces_around_still_verify() {
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[9; 32]).unwrap();
+        let body = "{\"plugins\":[]}";
+        let signature: String = pair
+            .sign(body.as_bytes())
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let key = pair.public_key().as_ref();
+        assert!(verify_signature(body, &format!("{signature}\n"), key).is_ok());
+        assert!(
+            verify_signature(&format!("{body} "), &signature, key).is_err(),
+            "tampered body"
+        );
+        let mut flipped = signature.clone().into_bytes();
+        flipped[0] = if flipped[0] == b'0' { b'1' } else { b'0' };
+        assert!(verify_signature(body, &String::from_utf8(flipped).unwrap(), key).is_err());
+    }
+
     #[test]
     fn goes_back_after_failed_starts() {
         let dir = tempfile::tempdir().unwrap();

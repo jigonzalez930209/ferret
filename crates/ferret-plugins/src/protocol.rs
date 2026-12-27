@@ -1,0 +1,423 @@
+//! JSON-RPC 2.0 response payloads, rich preview blocks and output sanitization.
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Longest response line accepted.
+pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_MESSAGE_BYTES: usize = 4 * 1024;
+pub(crate) const MAX_TEXT_BYTES: usize = 256 * 1024;
+const MAX_BLOCK_BYTES: usize = 64 * 1024;
+const MAX_GRAPH_ROWS: usize = 5000;
+const MAX_LANES: u16 = 200;
+const MAX_COLUMNS: usize = 6;
+pub(crate) const MAX_MARKS: usize = 20_000;
+const MAX_CHOICES: usize = 200;
+const MAX_CHANGES: usize = 1000;
+const MAX_FRAME_BYTES: u64 = 20 * 1024 * 1024;
+/// Of a 3D model.
+pub(crate) const MAX_SCENE_BYTES: u64 = 512 * 1024 * 1024;
+
+pub(crate) fn sanitize_text(s: String, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(s.len().min(max_bytes));
+    for c in s.chars() {
+        // The form feed begins another page in the text of a document.
+        if c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\u{c}') {
+            continue;
+        }
+        if out.len() + c.len_utf8() > max_bytes {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// How far a plugin is with what it was asked.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    /// From 0 to 1, when it is known.
+    pub done: Option<f32>,
+    pub text: String,
+}
+
+/// What comes out of a plugin: how far it is, any number of times, and then the answer.
+pub(crate) enum Line {
+    Progress(Progress),
+    Answer(String),
+}
+
+pub(crate) fn progress_of(line: &str) -> Option<Progress> {
+    #[derive(Deserialize)]
+    struct Told {
+        method: String,
+        params: Progress,
+    }
+    let told: Told = serde_json::from_str(line)
+        .ok()
+        .filter(|t: &Told| t.method == "progress")?;
+    Some(Progress {
+        done: told.params.done.filter(|d| d.is_finite()).map(|d| d.clamp(0.0, 1.0)),
+        text: sanitize_text(told.params.text, 512),
+    })
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RpcReply {
+    pub jsonrpc: Option<String>,
+    pub result: Option<Response>,
+    pub error: Option<RpcError>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RpcError {
+    pub message: String,
+}
+
+/// One styled text run inside a rich preview block.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StyledSpan {
+    pub text: String,
+    /// Optional `#RRGGBB` color override.
+    pub color: Option<String>,
+    pub bold: bool,
+    pub italic: bool,
+    pub highlight: bool,
+    pub url: Option<String>,
+}
+
+/// A structured content block returned by a rich preview plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PreviewBlock {
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        spans: Vec<StyledSpan>,
+    },
+    Code {
+        language: Option<String>,
+        lines: Vec<Vec<StyledSpan>>,
+    },
+    Table {
+        title: Option<String>,
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Slide {
+        number: u32,
+        title: Option<String>,
+        lines: Vec<String>,
+        notes: Option<String>,
+    },
+    Quote {
+        text: String,
+    },
+    Item {
+        ordered: bool,
+        index: Option<u32>,
+        checked: Option<bool>,
+        spans: Vec<StyledSpan>,
+        /// Nesting level of a list inside a list (0 = top).
+        #[serde(default)]
+        depth: u8,
+    },
+    Rule,
+    /// A history with branches: rows with lanes drawn on their left (API 3).
+    Graph {
+        /// Titles of the columns on the right of each row.
+        #[serde(default)]
+        headers: Vec<String>,
+        rows: Vec<GraphRow>,
+    },
+    /// Things to choose from, each with its button (capability `choices`).
+    Choices {
+        items: Vec<Choice>,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// Sent back as `target`.
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    /// The action to run, whose icon and title are those of the button.
+    pub action: String,
+}
+
+/// A new place or name for a file, which Ferret does when the user accepts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
+
+/// A row of a graph. The lines are drawn in two halves: from the top of the row to its
+/// centre, and from there to the bottom.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GraphRow {
+    /// Sent back as `target`; a row without one cannot be clicked.
+    pub id: String,
+    pub text: String,
+    pub lane: u16,
+    /// Position in the palette of the graph.
+    pub color: u16,
+    /// Lines as `[from lane, to lane, color]`.
+    pub top: Vec<[u16; 3]>,
+    pub bottom: Vec<[u16; 3]>,
+    /// Draw a ring in place of a dot.
+    pub hollow: bool,
+    /// Not a real entry of the history (changes without a commit): no menu, in italics.
+    pub pending: bool,
+    pub badges: Vec<GraphBadge>,
+    pub columns: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GraphBadge {
+    pub id: String,
+    pub text: String,
+    pub kind: BadgeKind,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BadgeKind {
+    /// The branch in use.
+    Current,
+    Branch,
+    Remote,
+    Tag,
+    Stash,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// An image frame (static, animated, or paginated) rendered by a plugin.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageFrame {
+    pub path: PathBuf,
+    pub delay_ms: u32,
+    pub width: u32,
+    pub height: u32,
+    pub label: Option<String>,
+}
+
+/// What a plugin returns.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Response {
+    /// Short message for a toast.
+    pub message: Option<String>,
+    /// Monospace text for the previewer or a result window.
+    pub text: Option<String>,
+    /// The folder changed: reload it.
+    pub refresh: bool,
+    /// Rich structured document blocks for the previewer.
+    pub blocks: Vec<PreviewBlock>,
+    /// Rendered image frames (static, animated, or multi-page).
+    pub frames: Vec<ImageFrame>,
+    /// A 3D model to look at from every side, as the `scene` of `ferret-core` reads it (capability
+    /// `scene`).
+    pub scene: Option<PathBuf>,
+    /// Total pages when the plugin returns a paginated preview.
+    pub total_pages: Option<u32>,
+    /// Marks by file name (`folder/marks`).
+    pub marks: BTreeMap<String, Mark>,
+    /// Ids of the actions to offer as buttons above the result (API 3).
+    pub actions: Vec<String>,
+    /// Files to rename or move, once the user agrees (capability `changes`).
+    pub changes: Vec<Change>,
+}
+
+/// A short text next to the name of a file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mark {
+    pub text: String,
+    pub kind: MarkKind,
+    /// Shown with the pointer over it.
+    pub tip: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkKind {
+    Success,
+    Warning,
+    Danger,
+    #[default]
+    #[serde(other)]
+    Muted,
+}
+
+fn sanitize_url(url: String) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.len() <= 2048
+        && (trimmed.starts_with("https://") || trimmed.starts_with("http://") || trimmed.starts_with("mailto:"))
+    {
+        Some(sanitize_text(trimmed.to_owned(), 2048))
+    } else {
+        None
+    }
+}
+
+fn sanitize_spans(spans: &mut [StyledSpan]) {
+    for span in spans {
+        span.text = sanitize_text(std::mem::take(&mut span.text), MAX_BLOCK_BYTES);
+        span.color = span.color.take().map(|c| sanitize_text(c, 32));
+        span.url = span.url.take().and_then(sanitize_url);
+    }
+}
+
+fn sanitize_row(row: &mut GraphRow) {
+    let short = |s: &mut String| *s = sanitize_text(std::mem::take(s), 1024);
+    short(&mut row.text);
+    row.columns.truncate(MAX_COLUMNS);
+    row.columns.iter_mut().for_each(short);
+    row.badges.truncate(MAX_COLUMNS * 4);
+    for badge in &mut row.badges {
+        short(&mut badge.text);
+    }
+    row.lane = row.lane.min(MAX_LANES);
+    for half in [&mut row.top, &mut row.bottom] {
+        half.retain(|[from, to, _]| *from <= MAX_LANES && *to <= MAX_LANES);
+        half.truncate(usize::from(MAX_LANES) * 2);
+    }
+}
+
+pub(crate) fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
+    for block in blocks {
+        match block {
+            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => {
+                *text = sanitize_text(std::mem::take(text), MAX_BLOCK_BYTES);
+            }
+            PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => {
+                sanitize_spans(spans);
+            }
+            PreviewBlock::Code { language, lines } => {
+                *language = language.take().map(|l| sanitize_text(l, 64));
+                for line in lines {
+                    sanitize_spans(line);
+                }
+            }
+            PreviewBlock::Table { title, headers, rows } => {
+                *title = title.take().map(|t| sanitize_text(t, MAX_MESSAGE_BYTES));
+                for h in headers {
+                    *h = sanitize_text(std::mem::take(h), MAX_MESSAGE_BYTES);
+                }
+                for row in rows {
+                    for cell in row {
+                        *cell = sanitize_text(std::mem::take(cell), MAX_BLOCK_BYTES);
+                    }
+                }
+            }
+            PreviewBlock::Slide {
+                title, lines, notes, ..
+            } => {
+                *title = title.take().map(|t| sanitize_text(t, MAX_MESSAGE_BYTES));
+                for l in lines {
+                    *l = sanitize_text(std::mem::take(l), MAX_BLOCK_BYTES);
+                }
+                *notes = notes.take().map(|n| sanitize_text(n, MAX_BLOCK_BYTES));
+            }
+            PreviewBlock::Graph { headers, rows } => {
+                headers.truncate(MAX_COLUMNS);
+                for h in headers {
+                    *h = sanitize_text(std::mem::take(h), 64);
+                }
+                rows.truncate(MAX_GRAPH_ROWS);
+                rows.iter_mut().for_each(sanitize_row);
+            }
+            PreviewBlock::Choices { items } => {
+                items.truncate(MAX_CHOICES);
+                for item in items {
+                    for text in [&mut item.id, &mut item.title, &mut item.detail] {
+                        *text = sanitize_text(std::mem::take(text), 1024);
+                    }
+                }
+            }
+            PreviewBlock::Rule => {}
+        }
+    }
+}
+
+/// The changes that a plugin may propose about `paths`: what is inside a chosen folder goes
+/// to another place inside of it, and a chosen file gets another name in its folder.
+pub(crate) fn allowed_changes(changes: Vec<Change>, paths: &[PathBuf]) -> Vec<Change> {
+    let direct = |p: &Path| p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    // What there is may have any name, and what is new, one that every system takes.
+    let plain = |c: &Change| {
+        let kept = |name: &std::ffi::OsStr| c.from.iter().any(|n| n == name);
+        let mut names = c.to.components().filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        });
+        names.all(|name| kept(name) || name.to_str().is_some_and(is_plain_name))
+    };
+    // Through a link it would be somewhere else.
+    let really_in = |path: &Path, folder: &Path| {
+        let existing = path.ancestors().skip(1).find(|p| p.exists());
+        let real = existing.and_then(|p| p.canonicalize().ok());
+        real.zip(folder.canonicalize().ok())
+            .is_some_and(|(p, folder)| p.starts_with(folder))
+    };
+    let mut taken = BTreeSet::new();
+    let mut moved = BTreeSet::new();
+    changes
+        .into_iter()
+        .filter(|c| c.from != c.to && direct(&c.from) && direct(&c.to) && plain(c) && c.from.symlink_metadata().is_ok())
+        .filter(|c| {
+            paths.iter().any(|p| {
+                let inside = |x: &Path| x.starts_with(p) && x != p && really_in(x, p);
+                (p.is_dir() && inside(&c.from) && inside(&c.to)) || (c.from == *p && c.to.parent() == p.parent())
+            })
+        })
+        .filter(|c| !c.to.starts_with(&c.from) && moved.insert(c.from.clone()) && taken.insert(c.to.clone()))
+        .take(MAX_CHANGES)
+        .collect()
+}
+
+/// A name that every system takes.
+fn is_plain_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= 255
+        && !name.ends_with(['.', ' '])
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
+/// The whole path of a file the plugin wrote, in the temporary folder or in its own, when it
+/// is not too large.
+pub(crate) fn own_file(path: &Path, plugin_dir: &Path, most: u64) -> Option<PathBuf> {
+    let canon = path.canonicalize().ok()?;
+    let inside = |root: &Path| root.canonicalize().is_ok_and(|r| canon.starts_with(r));
+    if !inside(&std::env::temp_dir()) && !inside(plugin_dir) {
+        return None;
+    }
+    let meta = std::fs::metadata(&canon).ok()?;
+    (meta.is_file() && meta.len() <= most).then_some(canon)
+}
+
+pub(crate) fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
+    frames
+        .into_iter()
+        .filter_map(|mut frame| {
+            frame.path = own_file(&frame.path, plugin_dir, MAX_FRAME_BYTES)?;
+            frame.label = frame.label.map(|l| sanitize_text(l, MAX_MESSAGE_BYTES));
+            Some(frame)
+        })
+        .collect()
+}

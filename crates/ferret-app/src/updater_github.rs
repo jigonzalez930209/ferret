@@ -29,17 +29,18 @@ struct GithubAsset {
 }
 
 /// Fetch the manifest for this build. A GitHub releases API URL resolves to `latest.json`
-/// of the newest eligible release; any other URL is read as a manifest directly.
-pub fn fetch_manifest_for(url: &str, current_version: &str) -> Result<UpdateManifest, String> {
+/// of the newest eligible release; any other URL is read as a manifest directly. With a
+/// `key`, only a manifest signed with it is accepted.
+pub fn fetch_manifest_for(url: &str, current_version: &str, key: Option<&[u8]>) -> Result<UpdateManifest, String> {
     validate_url(url)?;
     if !is_github_releases_api(url) {
-        return fetch_manifest(url);
+        return fetch_manifest(url, key);
     }
     let text = match fetch_text(url, 4 * 1024 * 1024) {
         Ok(text) => text,
         Err(error) => {
             log::warn!("update: GitHub API failed ({error}); trying the release feed");
-            return fetch_manifest_from_feed(url, current_version).map_err(|feed_error| {
+            return fetch_manifest_from_feed(url, current_version, key).map_err(|feed_error| {
                 trf!(
                     "{error}; release feed: {feed_error}",
                     error = error,
@@ -53,21 +54,25 @@ pub fn fetch_manifest_for(url: &str, current_version: &str) -> Result<UpdateMani
     let manifest_url = pick_release_manifest(&releases, current_version)
         .ok_or_else(|| tr("No published release has an update manifest.").to_owned())?;
     validate_url(&manifest_url)?;
-    fetch_manifest(&manifest_url)
+    fetch_manifest(&manifest_url, key)
 }
 
 /// Reads a manifest, and its signature once releases are signed.
-fn fetch_manifest(url: &str) -> Result<UpdateManifest, String> {
+fn fetch_manifest(url: &str, key: Option<&[u8]>) -> Result<UpdateManifest, String> {
     let text = fetch_text(url, 1024 * 1024)?;
-    if let Some(key) = super::safety::release_key() {
+    if let Some(key) = key {
         let signature = fetch_text(&format!("{url}.sig"), 4096)?;
-        super::safety::verify_signature(&text, &signature, &key)?;
+        super::safety::verify_signature(&text, &signature, key)?;
     }
     parse_manifest(&text)
 }
 
 /// Resolve the manifest through `github.com/<owner>/<repo>/releases.atom`.
-fn fetch_manifest_from_feed(api_url: &str, current_version: &str) -> Result<UpdateManifest, String> {
+fn fetch_manifest_from_feed(
+    api_url: &str,
+    current_version: &str,
+    key: Option<&[u8]>,
+) -> Result<UpdateManifest, String> {
     let repository = api_url
         .split('?')
         .next()
@@ -82,7 +87,7 @@ fn fetch_manifest_from_feed(api_url: &str, current_version: &str) -> Result<Upda
     let mut last_error = tr("The release feed lists no release.").to_owned();
     for tag in tags.iter().take(3) {
         let url = format!("https://github.com/{repository}/releases/download/{tag}/latest.json");
-        match fetch_manifest(&url) {
+        match fetch_manifest(&url, key) {
             Ok(manifest) => return Ok(manifest),
             Err(error) => last_error = error,
         }

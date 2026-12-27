@@ -24,12 +24,11 @@ It can also be run by hand from the Actions tab to rebuild an existing tag.
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux and Windows (macOS is paused); screenshots as artifacts |
+| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux and Windows (macOS is deferred until after 0.50.0); screenshots as artifacts |
 | `release.yml` | Tags `v*` | Release and packages |
 | `docs.yml` | Changes in `docs/` on `main` | Builds this site and publishes it to GitHub Pages |
 
-crisol is checked out next to Ferret in every workflow. The repository variable
-`CRISOL_REF` picks its branch or tag (default `main`).
+crisol comes from crates.io, so the workflows need no extra checkout.
 
 ## Signing updates
 
@@ -37,3 +36,11 @@ crisol is checked out next to Ferret in every workflow. The repository variable
 (`packaging/update-key.pub`) and keep the private one as the secret `FERRET_UPDATE_KEY`:
 the workflow then signs what it publishes, and Ferret refuses an update whose signature
 does not match. Without a key, updates are checked by their SHA-256 and shown as unsigned.
+
+## Signing the plugin catalog
+
+`scripts/plugin-key.sh <folder> <path of ferret-official-plugin>` does the same for the
+plugin catalog: the public key goes to `packaging/plugin-key.pub` of both repositories and
+the private one is the secret `FERRET_PLUGIN_KEY` of the plugin repository, whose release
+workflow publishes `plugins.json.sig`. Ferret then refuses a catalog whose signature does
+not match, so **publish a signed plugin release before a Ferret release with the key**.

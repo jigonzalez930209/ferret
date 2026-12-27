@@ -4,8 +4,8 @@
 
 - **Rust**: the toolchain pinned in `rust-toolchain.toml` (rustup installs it on the
   first build).
-- **crisol**: Ferret depends on [crisol](https://github.com/jigonzalez930209/crisol) as a
-  path dependency, so clone it **next to** Ferret.
+- **crisol**: Ferret depends on [crisol](https://github.com/jigonzalez930209/crisol) from
+  crates.io; Cargo downloads it.
 - **A C compiler**, used by the BLAKE3 crate's optimized code: GCC or Clang on Linux,
   Xcode command-line tools on macOS, Visual Studio Build Tools on Windows.
 - **Linux only**: the development files of `libxkbcommon` and Wayland:

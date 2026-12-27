@@ -209,7 +209,7 @@ pub struct Item {
 enum Client {
     Sftp {
         // Closes the connection when it is dropped.
-        _ssh: client::Handle<Checker>,
+        _ssh: Box<client::Handle<Checker>>,
         sftp: SftpSession,
     },
     Ftp(Box<RustlsFtpStream>),
@@ -348,11 +348,10 @@ async fn enter_with_agent(ssh: &mut client::Handle<Checker>, user: &str, rsa: Op
 }
 
 async fn open_sftp(login: &Login) -> Result<Client> {
-    let mut config = client::Config {
-        keepalive_interval: Some(Duration::from_secs(30)),
-        nodelay: true,
-        ..client::Config::default()
-    };
+    // `client::Config` is `#[non_exhaustive]` since russh 0.67.
+    let mut config = client::Config::default();
+    config.keepalive_interval = Some(Duration::from_secs(30));
+    config.nodelay = true;
     // Ask for the kind of key that is already known, so another kind is not taken for a
     // new server.
     if login.known_hosts.is_file()
@@ -385,7 +384,10 @@ async fn open_sftp(login: &Login) -> Result<Client> {
     channel.request_subsystem(true, "sftp").await.map_err(other)?;
     let sftp = SftpSession::new(channel.into_stream()).await.map_err(other)?;
     sftp.set_timeout(30);
-    Ok(Client::Sftp { _ssh: ssh, sftp })
+    Ok(Client::Sftp {
+        _ssh: Box::new(ssh),
+        sftp,
+    })
 }
 
 fn ftp_error(e: FtpError) -> NetError {
