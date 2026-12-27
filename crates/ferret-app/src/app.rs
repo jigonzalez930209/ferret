@@ -145,6 +145,8 @@ pub struct App {
     pub details: Option<Details>,
     pub copies: Vec<CopyUi>,
     pub prompt: Option<Prompt>,
+    /// The prompt on screen, whose text was already selected.
+    pub(crate) prompt_shown: Option<PromptKind>,
     pub batch_rename: Option<crate::batch_rename::BatchRename>,
     /// Finished operations that can be taken back (`Ctrl+Z`), kept across restarts.
     pub journal: ferret_core::undo::Journal,
@@ -397,6 +399,7 @@ impl App {
             details: None,
             copies: Vec::new(),
             prompt: None,
+            prompt_shown: None,
             batch_rename: None,
             journal: config_dir
                 .as_ref()

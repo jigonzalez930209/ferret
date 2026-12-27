@@ -44,6 +44,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- The window for a new folder or file opens with its name selected, ready to be typed over. The
+  cursor was where it had been the last time (#43).
 - A plugin action that asks for a text and runs on several files at once got none of it.
 - On Linux, a plugin could fail to start if Docker started or stopped a container at that moment.
   Ferret tries again.
