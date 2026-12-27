@@ -101,12 +101,18 @@ public static class W {
 [W]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $Out | Out-Null
 $results = [System.Collections.Generic.List[object]]::new()
+# Temporary: where the check is, for heartbeat.ps1.
+function Mark([string] $Text) {
+  if ($env:FERRET_TRACE) { try { [System.IO.File]::AppendAllText($env:FERRET_TRACE, "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $Text`n") } catch {} }
+}
 function Record([string] $Name, [bool] $Ok, [string] $Detail = '', [switch] $Soft) {
   $status = if ($Ok) { 'PASS' } elseif ($Soft) { 'WARN' } else { 'FAIL' }
   $results.Add([pscustomobject]@{ Check = $Name; Status = $status; Detail = $Detail })
   Write-Host "[$status] $Name $Detail"
+  Mark "[$status] $Name"
 }
 function Shot([string] $Name) {
+  Mark "shot $Name"
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -117,6 +123,7 @@ function Shot([string] $Name) {
 # Runs an installer with a time limit: one that waits for an answer nobody can give would
 # take the whole job. Returns its exit code, or nothing when the time is over.
 function RunInstaller([string] $File, [string[]] $Arguments, [int] $Seconds = 300) {
+  Mark "run $(Split-Path $File -Leaf) $($Arguments[0])"
   $p = Start-Process $File -ArgumentList $Arguments -PassThru
   # Without this, PowerShell loses the exit code.
   $null = $p.Handle
@@ -132,6 +139,7 @@ function RunInstaller([string] $File, [string[]] $Arguments, [int] $Seconds = 30
 
 # Stopping a program returns before it is gone, and Windows keeps its files until then.
 function WaitFerretGone([string] $Kind) {
+  Mark "$Kind wait gone"
   Get-Process ferret-rs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   for ($i = 0; $i -lt 60 -and (Get-Process ferret-rs -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
   $left = @(Get-Process ferret-rs -ErrorAction SilentlyContinue)
@@ -178,6 +186,7 @@ function Inspect([string] $Kind) {
   $control = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Probe Notepad.lnk"
   $ws = New-Object -ComObject WScript.Shell
   $lnk = $ws.CreateShortcut($control); $lnk.TargetPath = "$env:WINDIR\System32\notepad.exe"; $lnk.Save()
+  Mark "$Kind inspect: Get-StartApps"
   $start = $null; $probe = $null
   for ($t = 0; $t -lt 12 -and -not $start; $t++) {
     Start-Sleep 5
@@ -196,6 +205,7 @@ function Inspect([string] $Kind) {
           'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
           'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
   $arp = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object DisplayName -like '*Ferret*'
+  Mark "$Kind inspect: products"
   $installer = New-Object -ComObject WindowsInstaller.Installer
   $prop = { param($product, $name) try { $product.InstallProperty($name) } catch { '' } }
   $msi = @($installer.ProductsEx('', '', 7)) | Where-Object { (& $prop $_ 'ProductName') -like '*Ferret*' } |
@@ -205,6 +215,7 @@ function Inspect([string] $Kind) {
 
 function TitleBarDrag([string] $Kind, [string] $Exe) {
   if ($GlDir) { Get-ChildItem $GlDir -Filter *.dll | Copy-Item -Destination (Split-Path $Exe) -ErrorAction SilentlyContinue }
+  Mark "$Kind drag: start"
   $p = Start-Process $Exe -PassThru
   $hwnd = [IntPtr]::Zero
   for ($i = 0; $i -lt 60 -and $hwnd -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $hwnd = [W]::Find($p.Id) }
@@ -213,8 +224,10 @@ function TitleBarDrag([string] $Kind, [string] $Exe) {
   [W]::MoveWindow($hwnd, 100, 100, 1000, 700, $true) | Out-Null
   [W]::SetForegroundWindow($hwnd) | Out-Null
   Start-Sleep 3
+  Mark "$Kind drag: window ready"
   # Press on the empty title bar at 50 % and 35 % of its width.
   foreach ($fx in @(0.5, 0.35)) {
+    Mark "$Kind drag: press at $fx"
     $before = New-Object W+RECT; [W]::GetWindowRect($hwnd, [ref]$before) | Out-Null
     $x = $before.L + [int](($before.R - $before.L) * $fx); $y = $before.T + 14
     [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
@@ -227,6 +240,7 @@ function TitleBarDrag([string] $Kind, [string] $Exe) {
     Shot "$Kind-drag-$([int]($fx * 100))"
     Record "$Kind`: title bar drag at $([int]($fx * 100)) % moves the window" (($dx -ge 60) -and ($dy -ge 40)) "moved dx=$dx dy=$dy (expected ~120,80)" -Soft
   }
+  Mark "$Kind drag: stop"
   Stop-Process $p -Force -ErrorAction SilentlyContinue
   Start-Sleep 1
 }
@@ -312,6 +326,7 @@ This is ==highlighted text==.
   $hasFfmpeg = [bool](Get-Command ffmpeg -ErrorAction SilentlyContinue)
   if ($hasFfmpeg) {
     $videoPath = Join-Path $fixtureDir 'qa-video.mp4'
+    Mark "$Kind e2e: ffmpeg"
     & ffmpeg -y -loglevel error -f lavfi -i 'color=c=blue:s=64x64:d=1' -c:v libx264 -pix_fmt yuv420p $videoPath 2>$null
     Record "$Kind E2E: ffmpeg video fixture generated" (Test-Path $videoPath) $videoPath -Soft
   } else {
@@ -368,6 +383,7 @@ show_preview = true
     $baseExplorer = [W]::ExplorerHandles()
     $monitor = StartConsoleMonitor $baseConsoles
 
+    Mark "$Kind e2e: start"
     $proc = Start-Process $Exe -ArgumentList "`"$fixtureDir`"" -PassThru
     $hwnd = [IntPtr]::Zero
     for ($i = 0; $i -lt 60 -and $hwnd -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $hwnd = [W]::Find($proc.Id) }
@@ -389,7 +405,7 @@ show_preview = true
     Start-Sleep -Milliseconds 1500
     Shot "$Kind-e2e-markdown"
 
-    # Copy Path via Ctrl+Shift+C.
+    Mark "$Kind e2e: clipboard"
     try { Set-Clipboard -Value '' -ErrorAction SilentlyContinue } catch {}
     [System.Windows.Forms.SendKeys]::SendWait('^+c')
     Start-Sleep -Milliseconds 600
@@ -400,6 +416,7 @@ show_preview = true
     Record "$Kind E2E: Copy Path copies fixture path" $copyOk "clipboard='$clip'" -Soft
 
     # Click Recycle Bin in sidebar and verify Explorer Recycle Bin does NOT open.
+    Mark "$Kind e2e: click recycle bin"
     $clickHow = ClickSidebarRecycleBin $hwnd
     Start-Sleep -Milliseconds 1500
     $explorerTrash = [W]::FindExplorerRecycleBinWindows($baseExplorer)
@@ -408,11 +425,13 @@ show_preview = true
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Milliseconds 400
 
+    Mark "$Kind e2e: stop console monitor"
     $flashed = StopConsoleMonitor $monitor
     $monitor = $null
     $flashDetail = if ($flashed.Count -gt 0) { $flashed -join '; ' } else { "0 console windows (ffmpeg=$hasFfmpeg, md_plugin=$hasPython)" }
     Record "$Kind E2E: no console windows on video/Markdown" ($flashed.Count -eq 0) $flashDetail
 
+    Mark "$Kind e2e: stop"
     Stop-Process $proc -Force -ErrorAction SilentlyContinue
     $proc = $null
     Start-Sleep -Milliseconds 800
@@ -443,6 +462,7 @@ show_preview = true
     $srvAsync = $srvPs.BeginInvoke()
 
     $env:FERRET_UPDATE_MANIFEST = "${prefix}latest.json"
+    Mark "$Kind update: start"
     $updProc = Start-Process $Exe -ArgumentList "`"$fixtureDir`"" -PassThru
     $updHwnd = [IntPtr]::Zero
     for ($i = 0; $i -lt 60 -and $updHwnd -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $updHwnd = [W]::Find($updProc.Id) }
@@ -451,6 +471,7 @@ show_preview = true
       [W]::MoveWindow($updHwnd, 100, 100, 1100, 720, $true) | Out-Null
       [W]::SetForegroundWindow($updHwnd) | Out-Null
       Start-Sleep -Milliseconds 1500
+      Mark "$Kind update: keys"
       [System.Windows.Forms.SendKeys]::SendWait('^k')
       Start-Sleep -Milliseconds 500
       [System.Windows.Forms.SendKeys]::SendWait('Check for Updates')
@@ -463,9 +484,11 @@ show_preview = true
     } else {
       Record "$Kind E2E: Software Update dialog against mock manifest" $false 'window did not appear'
     }
+    Mark "$Kind update: stop server"
     try { $listener.Stop(); $srvPs.Dispose(); $srvJob.Dispose() } catch {}
     $listener = $null
   } finally {
+    Mark "$Kind e2e: clean"
     if ($monitor) { [void](StopConsoleMonitor $monitor) }
     if ($proc) { Stop-Process $proc -Force -ErrorAction SilentlyContinue }
     if ($updProc) { Stop-Process $updProc -Force -ErrorAction SilentlyContinue }
@@ -522,6 +545,7 @@ if ($uninstaller) {
   Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$code"
 }
 
+Mark 'script done'
 $table = "| Check | Result | Detail |`n|---|---|---|`n" +
   (($results | ForEach-Object { "| $($_.Check) | $($_.Status) | $($_.Detail -replace '\|', '/') |" }) -join "`n")
 $table | Set-Content "$Out\summary.md" -Encoding utf8

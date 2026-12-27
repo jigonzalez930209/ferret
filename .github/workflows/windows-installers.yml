@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  statuses: write
 
 # A newer push to the same PR stops the run still going.
 concurrency:
@@ -38,7 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        # Temporary: three machines of the system that stops; one takes the released installers.
+        include:
+          - { os: windows-2022, name: built-1, tag: '' }
+          - { os: windows-2022, name: built-2, tag: '' }
+          - { os: windows-2022, name: released, tag: v0.29.0 }
+    name: hang ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -47,21 +53,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Download release installers
-        if: inputs.tag != ''
+        if: matrix.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = '${{ inputs.tag }}'
+          $tag = '${{ matrix.tag }}'
           gh release download $tag --pattern '*windows-x86_64.msi' --pattern '*windows-x86_64-setup.exe' --dir "$env:RUNNER_TEMP\dist"
           Get-ChildItem "$env:RUNNER_TEMP\dist"
       - uses: dtolnay/rust-toolchain@master
-        if: inputs.tag == ''
+        if: matrix.tag == ''
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
-        if: inputs.tag == ''
+        if: matrix.tag == ''
       - name: Build installers from branch (cargo-packager)
-        if: inputs.tag == ''
+        if: matrix.tag == ''
         run: |
           choco install wixtoolset -y --no-progress
           cargo install cargo-packager --version 0.11.8 --locked
@@ -85,6 +91,14 @@ jobs:
           $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
           7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+      - name: Heartbeat
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $trace = "$env:RUNNER_TEMP\trace.txt"
+          Set-Content $trace 'before the check'
+          "FERRET_TRACE=$trace" | Add-Content $env:GITHUB_ENV
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD\scripts\platform\heartbeat.ps1", '-Trace', $trace, '-Name', 'hang-${{ matrix.name }}'
       - name: Check the installers
         # It takes about five; stuck, it would hold the machine until the end.
         timeout-minutes: 20
@@ -98,5 +112,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: installers-${{ matrix.os }}
+          name: installers-${{ matrix.name }}
           path: ${{ runner.temp }}/installers
