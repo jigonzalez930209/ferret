@@ -163,7 +163,7 @@ impl Pictures {
         }
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
         ui.set_clip_rect(area.intersect(ui.clip_rect()));
-        let size = one.size_vec2();
+        let size = one.resolution_vec2();
         let place = |area: Rect, zoom: f32, pan: Vec2| {
             let whole = crate::picture::fit(size, area.size());
             Rect::from_center_size(area.center() + pan, size * whole * zoom)

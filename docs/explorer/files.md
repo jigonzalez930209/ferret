@@ -6,7 +6,9 @@
 |---|---|
 | Select one | Click |
 | Add or remove one | <kbd>Ctrl</kbd>+click |
-| Select a range | <kbd>Shift</kbd>+click, or <kbd>Shift</kbd>+arrows |
+| Select a range | <kbd>Shift</kbd>+click or <kbd>Alt</kbd>+click, or <kbd>Shift</kbd>+arrows |
+| Select with a box | Drag from the empty space, or from a row away from its icon and name |
+| Add a box to the selection | <kbd>Shift</kbd>+drag or <kbd>Alt</kbd>+drag; <kbd>Ctrl</kbd>+drag swaps what it touches |
 | Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> |
 | Move the cursor | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Page Up</kbd>, <kbd>Page Down</kbd> |
 | Clear | Click the empty space |

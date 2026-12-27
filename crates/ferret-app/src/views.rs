@@ -2,6 +2,7 @@
 //! list, grid and column views. Painting reads only the listing already in memory.
 mod grid;
 mod list;
+mod marquee;
 mod menus;
 mod toolbar;
 
@@ -19,6 +20,8 @@ use crate::app::App;
 use crate::commands::Command;
 use crate::dnd::{DropAction, PRIORITY_BACKGROUND};
 use crate::tab::Location;
+
+pub use marquee::Marquee;
 
 const LIST_ROW: f32 = 28.0;
 const TILE: Vec2 = Vec2::new(112.0, 118.0);
@@ -508,11 +511,15 @@ impl App {
     /// The click/right-click target behind a view's rows: the whole remaining area.
     fn background_area(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> egui::Response {
         let rect = ui.available_rect_before_wrap();
-        let bg = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        let bg = ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag());
         crate::app::suppress_pointing_hand(ui.ctx(), bg.id);
         bg.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-        if bg.clicked() {
+        // One more click that misses does not lose what was being gathered.
+        if bg.clicked() && ui.input(|i| i.modifiers.is_none()) {
             self.tab_mut().selected.clear();
+        }
+        if bg.drag_started_by(egui::PointerButton::Primary) {
+            self.start_marquee(ui);
         }
         bg
     }
@@ -617,7 +624,7 @@ impl App {
     ) {
         let mods = ui.input(|i| i.modifiers);
         if response.clicked() {
-            self.tab_mut().click(row, mods.command, mods.shift);
+            self.tab_mut().click(row, mods.command, mods.shift || mods.alt);
         }
         if response.secondary_clicked() && !self.tab().selected.contains(&entry.path) {
             self.tab_mut().click(row, false, false);
@@ -633,7 +640,7 @@ impl App {
         if response.middle_clicked() && entry.is_dir() {
             commands.push(Command::OpenInNewTab(entry.path.clone()));
         }
-        if response.drag_started_by(egui::PointerButton::Primary) {
+        if response.drag_started_by(egui::PointerButton::Primary) && self.marquee.is_none() {
             self.start_item_drag(ui.ctx(), &entry.path);
         }
         self.item_menu(response, entry, commands);

@@ -75,7 +75,7 @@ pub fn show(
     zoom: &mut f32,
     clear: bool,
 ) -> egui::Response {
-    let size = tex.size_vec2() * fit(tex.size_vec2(), room) * *zoom;
+    let size = tex.resolution_vec2() * fit(tex.resolution_vec2(), room) * *zoom;
     let (area, resp) = ui.allocate_exact_size(size.max(room), Sense::click_and_drag());
     let rect = Rect::from_center_size(area.center(), size);
     if clear {
@@ -114,7 +114,7 @@ pub fn show_pages(ui: &mut egui::Ui, pages: &[Frame], at: Pages<'_>) -> bool {
     let whole = ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, (tex, _, label)) in pages.iter().enumerate() {
-            let size = tex.size_vec2() * (room / tex.size_vec2().x.max(1.0)).min(1.0) * *zoom;
+            let size = tex.resolution_vec2() * (room / tex.resolution_vec2().x.max(1.0)).min(1.0) * *zoom;
             let (area, resp) = ui.allocate_exact_size(vec2(size.x.max(room), size.y), Sense::click_and_drag());
             let rect = Rect::from_center_size(area.center(), size);
             if ui.is_rect_visible(rect) {
@@ -347,7 +347,7 @@ impl Shown {
         let caption = label.as_deref().filter(|l| !l.is_empty());
         if more {
             room.y = (room.y * 0.6).max(160.0);
-            let whole = tex.size_vec2() * fit(tex.size_vec2(), room);
+            let whole = tex.resolution_vec2() * fit(tex.resolution_vec2(), room);
             room.y = room.y.min(whole.y);
         } else if caption.is_some() {
             room.y -= 24.0;

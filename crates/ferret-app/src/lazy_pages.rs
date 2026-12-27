@@ -367,7 +367,7 @@ impl LazyPages {
 
     /// Forgets the pages that are farther from `current`, and the tiles not in use.
     fn forget(&mut self, current: usize, seen: std::ops::Range<usize>, used: &[Tile]) {
-        let pixels = |t: &TextureHandle| t.size()[0] * t.size()[1];
+        let pixels = |t: &TextureHandle| t.resolution()[0] * t.resolution()[1];
         let mut all: usize = self.whole.values().map(|w| pixels(&w.picture)).sum();
         while all > MAX_PIXELS {
             let far = self.whole.keys().filter(|p| !seen.contains(p));
@@ -550,7 +550,7 @@ impl LazyPages {
         });
         wanted.extend(tiles);
         // Not when they would be forgotten at once for lack of room.
-        let pixels = |w: &Whole| w.picture.size()[0] * w.picture.size()[1];
+        let pixels = |w: &Whole| w.picture.resolution()[0] * w.picture.resolution()[1];
         let room = self.whole.values().map(pixels).sum::<usize>() < MAX_PIXELS / 2;
         if wanted.is_empty() && self.job.is_none() && room {
             let around = [seen.end, seen.end + 1, seen.start.wrapping_sub(1)];
@@ -623,8 +623,8 @@ mod tests {
             delay_ms: 0,
             label: None,
         };
-        assert_eq!(picture_of(&frame, 150).size, [150, 50]);
-        assert_eq!(picture_of(&frame, 300).size, [300, 100]);
+        assert_eq!(picture_of(&frame, 150).resolution(), [150, 50]);
+        assert_eq!(picture_of(&frame, 300).resolution(), [300, 100]);
     }
 
     #[test]

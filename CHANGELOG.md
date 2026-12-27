@@ -8,6 +8,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Added
 
+- **Select files with a box**: drag from any empty space, also beside a name, and all that the
+  box touches is selected, in the list, the grid and the columns. At the edge the files move on.
+  <kbd>Shift</kbd> or <kbd>Alt</kbd> adds to what was selected and <kbd>Ctrl</kbd> swaps it.
+- <kbd>Alt</kbd>+click selects from the last one clicked to this one, like
+  <kbd>Shift</kbd>+click.
 - **Compare copies** in Clean Up: the duplicates of a file side by side, with their picture or
   first lines, folder and dates, to choose which one stays.
 - **Compare with the copied one** in Details: copy a checksum, or a whole `SHA256SUMS` list, and
@@ -42,6 +47,8 @@ All notable changes to Ferret are listed here. The format follows
 
 - **Folder sizes are measured on several threads**: about seven times faster on a computer with 16
   threads and an SSD, the first time and the next ones.
+- `crisol` is 1.21.0, with egui 0.38: text fields no longer keep the window repainting without
+  pause on Linux with Wayland.
 
 ### Fixed
 

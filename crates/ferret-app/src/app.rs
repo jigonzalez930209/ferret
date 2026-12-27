@@ -180,6 +180,9 @@ pub struct App {
     pub plugin_working: Vec<crate::plugin_v3::Working>,
     /// What plugins answered, the last one in front.
     pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
+    /// The box that is being drawn to select files.
+    pub marquee: Option<crate::views::Marquee>,
+    pub marquee_scroll: Option<f32>,
     /// A plugin action waiting for the user to answer its permission request.
     pub plugin_consent: Option<crate::plugin_v3::Pending>,
     /// One waiting for a text or for a "yes".
@@ -429,6 +432,8 @@ impl App {
             plugin_jobs: Vec::new(),
             plugin_working: Vec::new(),
             plugin_windows: Vec::new(),
+            marquee: None,
+            marquee_scroll: None,
             plugin_consent: None,
             plugin_ask: None,
             plugin_form: None,

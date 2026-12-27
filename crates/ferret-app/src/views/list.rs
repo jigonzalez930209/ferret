@@ -14,6 +14,7 @@ use crate::commands::Command;
 use crate::dnd::{PRIORITY_BACKGROUND, PRIORITY_ITEM};
 use crate::menu::Menu;
 
+use super::marquee::Layout;
 use super::{
     CELL_PAD, LOADING_DOTS_WIDTH, ListColumns, file_area, file_icon, list_row, loading_dots, size_text, touch_scroll,
 };
@@ -213,6 +214,8 @@ impl App {
         if self.settings.sync_panes && self.other.is_some() && self.drawing_other {
             scroll = scroll.vertical_scroll_offset(self.sync_scroll);
         }
+        let side = ui.scope_id();
+        let scroll = self.marquee_scrolled(side, scroll);
         let output = scroll.show_rows(ui, list_row(ui.ctx()), rows, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for row in range {
@@ -222,6 +225,8 @@ impl App {
                 self.list_row(ui, row, &entry, cols, now, light, commands);
             }
         });
+        let rows = Layout::rows(output.inner_rect.width(), list_row(ui.ctx()));
+        self.follow_marquee(ui, side, rows, &output);
         ui.ctx().memory_mut(|m| {
             m.data.insert_temp(
                 ui.scope_id().with("ferret-list-offset"),
@@ -299,6 +304,7 @@ impl App {
         }
         let text_color = if entry.hidden || cut { t.text_muted } else { t.text };
         let name_rect = cols.name(rect);
+        let mut name_end = name_rect.right();
         let renaming = self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path);
         if renaming {
             self.inline_rename(ui, name_rect.shrink2(vec2(0.0, 3.0)));
@@ -352,6 +358,7 @@ impl App {
                 galley,
                 text_color,
             );
+            name_end = name_rect.left() + text_width + 6.0;
             let mut after = text_width;
             if let Some(cloud) = entry.cloud {
                 let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
@@ -459,6 +466,8 @@ impl App {
             response
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        let solid = Rect::from_x_y_ranges(rect.left() + 4.0..=name_end, rect.y_range());
+        self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
     }
 

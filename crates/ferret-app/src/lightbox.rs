@@ -412,7 +412,7 @@ impl App {
                     });
                     self.preview.no_floor = !floor;
                 } else if let Some(tex) = &texture {
-                    let size = tex.size_vec2();
+                    let size = tex.resolution_vec2();
                     let mut area = rect.shrink2(vec2(24.0, 56.0));
                     if plays {
                         area.max.y -= 60.0;

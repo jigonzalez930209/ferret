@@ -443,7 +443,7 @@ impl App {
                                 let mut room = ui.available_size();
                                 if loaded.media.is_some() {
                                     // Its details go right under it.
-                                    let size = tex.size_vec2();
+                                    let size = tex.resolution_vec2();
                                     room.y = room.y.min(size.y * crate::picture::fit(size, room));
                                 }
                                 let zoom = &mut self.preview.shown.zoom;

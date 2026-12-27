@@ -653,7 +653,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.set_width(140.0);
                                 if let Some(tex) = self.thumbs.get(p) {
-                                    let size = tex.size_vec2();
+                                    let size = tex.resolution_vec2();
                                     let scale = (130.0 / size.x).min(90.0 / size.y);
                                     ui.image((tex.id(), size * scale));
                                 } else {

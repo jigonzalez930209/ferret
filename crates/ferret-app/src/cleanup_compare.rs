@@ -200,7 +200,7 @@ impl App {
                     }
                 });
             } else if let Some(tex) = has_picture(path).then(|| self.thumbs.get(path)).flatten() {
-                let size = tex.size_vec2();
+                let size = tex.resolution_vec2();
                 let scale = (PICTURE.x / size.x).min(PICTURE.y / size.y).min(1.0);
                 ui.image((tex.id(), size * scale));
             } else {
