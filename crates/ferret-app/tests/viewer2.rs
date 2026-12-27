@@ -23,8 +23,11 @@ overlay = {"scale": {"width": 80, "unit": "mm"}, "boxes": [
     {"area": [0.4, 0.1, 0.2, 0.1], "text": "world"},
     {"area": [0.1, 0.5, 0.3, 0.1], "text": "Total 12"},
     {"area": [0.9, 0.9, 0.5, 0.5], "text": "outside"}]}
-if call["method"] == "action/run":
-    out = {"overlay": overlay}
+if call["method"] == "action/run" and params["action"] == "keep":
+    open(params["paths"][0] + ".txt", "w").write("kept")
+    out = {"message": "Kept"}
+elif call["method"] == "action/run":
+    out = {"overlay": overlay, "actions": ["keep"]}
 else:
     words = open(params["path"], "rb").read()[1:].decode().split()
     out = {"blocks": [
@@ -67,9 +70,10 @@ fn open(write: impl Fn(&Path)) -> Case {
     fs::write(
         dir.join("plugin.toml"),
         "api = 2\nid = \"reader\"\nname = \"Reader\"\nversion = \"1.0.0\"\ndescription = \"x\"\n\
-         command = [\"python3\", \"main.py\"]\nrequires = [\"blocks\", \"actions\", \"overlay\"]\n\
+         command = [\"python3\", \"main.py\"]\nrequires = [\"blocks\", \"actions\", \"overlay\"]\npermissions = [\"write\"]\n\
          [[previewers]]\nextensions = [\"doc9\"]\n\
-         [[actions]]\nid = \"read\"\ntitle = \"Read the Text\"\nwhen = \"file\"\nextensions = [\"png\"]\n",
+         [[actions]]\nid = \"read\"\ntitle = \"Read the Text\"\nwhen = \"file\"\nextensions = [\"png\"]\n\
+         [[actions]]\nid = \"keep\"\ntitle = \"Keep It\"\nwhen = \"result\"\n",
     )
     .unwrap();
     let plugin = Plugin::load(&dir).unwrap();
@@ -214,6 +218,8 @@ fn the_texts_of_a_picture_are_selected() {
         plugin: "reader".into(),
         action: "read".into(),
     });
+    steps(&mut c.h, 5);
+    c.h.get_by_label("Allow").click();
     wait(&mut c.h, "no texts", |a| a.lightbox.texts.has_boxes());
     steps(&mut c.h, 30);
     assert!(c.h.state().preview.lightbox_open);
@@ -248,6 +254,10 @@ fn the_texts_of_a_picture_are_selected() {
     // From anywhere else the hand moves the picture.
     c.drag(on(0.7, 0.8), on(0.8, 0.8));
     assert!(c.h.state().lightbox.pan.x > 40.0);
+    // What else the plugin does with them.
+    c.h.get_by_label("Keep It").click();
+    let kept = c.files.join("note.png.txt");
+    wait(&mut c.h, "nothing was kept", |_| kept.is_file());
 }
 
 #[test]

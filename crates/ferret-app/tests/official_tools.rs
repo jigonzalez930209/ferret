@@ -117,17 +117,20 @@ fn from_the_menu_to_the_new_file() {
     h.run_steps(20);
     let ctx = h.ctx.clone();
 
-    // The text of a picture, and a file with it.
+    // The text of a picture, marked on it, and a file with it.
     choose(&mut h, &["ticket.png"], "Read the Text");
     wait(&mut h, "the text", |a| {
-        a.plugin_windows.last().is_some_and(|w| w.text.contains("TOTAL"))
+        a.preview.lightbox_open && a.lightbox.texts.text().contains("TOTAL")
     });
     shot(&mut h, "ocr");
     h.get_by_label("Save as a Text File").click();
     let text = root.join("ticket.txt");
     wait(&mut h, "the text file", |_| text.is_file());
     assert!(fs::read_to_string(&text).unwrap().contains("TOTAL"));
-    close(&mut h);
+    shot(&mut h, "ocr-saved");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(30);
+    assert!(!h.state().preview.lightbox_open);
 
     // A PDF with the picture, twice, and one with both.
     for name in ["ticket.pdf", "ticket (2).pdf"] {

@@ -447,7 +447,16 @@ impl App {
             && crate::lightbox::viewable(path)
             && self.tab().selected_paths() == paths
         {
-            self.show_found(path, overlay);
+            let mut texts = crate::ruler::Texts::new(Some(overlay));
+            let plugin = self.plugins.iter().find(|p| p.manifest.id == done.call.plugin);
+            texts.offers = plugin
+                .map(graph_menu)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|a| a.button && r.actions.contains(&a.id))
+                .map(|a| (a.title, Pending::new(&done.call.plugin, &a.id, paths.clone())))
+                .collect();
+            self.show_found(path, texts);
             return;
         }
         self.open_plugin_window(name, done.call, r);

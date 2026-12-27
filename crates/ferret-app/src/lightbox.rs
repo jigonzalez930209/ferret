@@ -33,7 +33,7 @@ pub struct Lightbox {
     /// The texts found in it.
     pub texts: crate::ruler::Texts,
     /// What an action has found in a picture, until the picture is on screen.
-    pub(crate) found: Option<(PathBuf, ferret_plugins::Overlay)>,
+    pub(crate) found: Option<(PathBuf, crate::ruler::Texts)>,
     /// The width and height of the file.
     pixels: Option<[f64; 2]>,
 }
@@ -240,9 +240,9 @@ impl App {
     }
 
     /// Opens a picture with what an action has found in it.
-    pub(crate) fn show_found(&mut self, path: &Path, overlay: ferret_plugins::Overlay) {
+    pub(crate) fn show_found(&mut self, path: &Path, texts: crate::ruler::Texts) {
         self.select_only(path);
-        self.lightbox.found = Some((path.to_path_buf(), overlay));
+        self.lightbox.found = Some((path.to_path_buf(), texts));
         self.lightbox.path = None;
         self.lightbox.zoom = 1.0;
         self.lightbox.pan = Vec2::ZERO;
@@ -313,9 +313,8 @@ impl App {
         }
         // What the action found, or what the previewer of the plugin says.
         if lb.texts.overlay.is_none() {
-            if lb.found.as_ref().is_some_and(|(p, _)| *p == path) {
-                let found = lb.found.take().map(|(_, overlay)| overlay);
-                lb.texts = crate::ruler::Texts::new(found);
+            if let Some((_, texts)) = lb.found.take_if(|(p, _)| *p == path) {
+                lb.texts = texts;
             } else if let Some(loaded) = self.preview.loaded.as_ref().filter(|l| l.props.path == path)
                 && let Ok(crate::preview::Body::Plugin {
                     overlay: Some(overlay), ..
@@ -361,7 +360,7 @@ impl App {
         let screen = ctx.content_rect();
         let mut close = false;
         let mut toggle = false;
-        let mut copy = false;
+        let mut asked = None;
         let mut step = 0isize;
         let song = self
             .preview
@@ -463,7 +462,7 @@ impl App {
                         lb.ruler.bar(ui, middle, &mut self.icons, over);
                     } else if lb.texts.has_boxes() {
                         lb.texts.show(ui, &resp, shown);
-                        copy = lb.texts.bar(ui, pos2(rect.center().x, rect.bottom() - 52.0));
+                        asked = lb.texts.bar(ui, pos2(rect.center().x, rect.bottom() - 52.0));
                     }
                 } else if sound {
                     self.icons.paint(
@@ -637,8 +636,10 @@ impl App {
         if toggle {
             self.toggle_play(&path);
         }
-        if copy {
-            self.copy_texts(ctx);
+        match asked {
+            Some(crate::ruler::Asked::Copy) => self.copy_texts(ctx),
+            Some(crate::ruler::Asked::Run(call)) => self.handle(ctx, crate::commands::Command::RunPluginOn(call)),
+            None => {}
         }
         if close {
             self.close_lightbox();

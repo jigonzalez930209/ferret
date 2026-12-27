@@ -293,6 +293,8 @@ fn told(n: f64, unit: &str) -> String {
 pub struct Texts {
     pub overlay: Option<Overlay>,
     pub selected: Vec<bool>,
+    /// What the plugin that found them offers to do: a title and the call.
+    pub offers: Vec<(String, crate::plugin_v3::Pending)>,
     /// Where the hand began to select.
     from: Option<Pos2>,
 }
@@ -329,6 +331,7 @@ impl Texts {
         Self {
             selected: vec![false; overlay.as_ref().map_or(0, |o| o.boxes.len())],
             overlay,
+            offers: Vec::new(),
             from: None,
         }
     }
@@ -421,27 +424,49 @@ impl Texts {
         }
     }
 
-    /// How many are selected and the button to copy them. True when it is clicked.
-    pub fn bar(&self, ui: &mut egui::Ui, middle: Pos2) -> bool {
+    /// How many are selected and the button to copy them, beside what the plugin offers.
+    pub fn bar(&self, ui: &mut egui::Ui, middle: Pos2) -> Option<Asked> {
         let count = self.selected.iter().filter(|s| **s).count();
         let text = if count == 0 {
             tr("Copy all the text").to_owned()
         } else {
             trf!("Copy {n} texts", n = count)
         };
-        let area = Rect::from_center_size(middle, vec2(190.0, 34.0));
+        const WIDTH: f32 = 190.0;
+        let count = 1 + self.offers.len();
+        let area = Rect::from_center_size(middle, vec2(WIDTH * count as f32, 34.0));
         ui.interact(area, ui.scope_id().with("texts-bar"), Sense::click_and_drag());
         ui.painter()
             .rect_filled(area, 8, crisol::theme::current(ui.ctx()).surface);
-        let button = crate::button::Button::new(&text)
-            .size(Size::Sm)
-            .variant(ButtonVariant::Ghost);
         let layout = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(area.shrink(3.0)).layout(layout), |ui| {
-            button.show(ui).clicked()
-        })
-        .inner
+        let mut asked = None;
+        let titles = std::iter::once(&text).chain(self.offers.iter().map(|(title, _)| title));
+        for (i, title) in titles.enumerate() {
+            let left = area.left_top() + vec2(WIDTH * i as f32, 0.0);
+            let place = Rect::from_min_size(left, vec2(WIDTH, area.height())).shrink(3.0);
+            let button = crate::button::Button::new(title)
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost);
+            let clicked = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(place).layout(layout), |ui| {
+                    button.show(ui).clicked()
+                })
+                .inner;
+            if clicked {
+                asked = Some(match i.checked_sub(1).and_then(|i| self.offers.get(i)) {
+                    Some((_, call)) => Asked::Run(Box::new(call.clone())),
+                    None => Asked::Copy,
+                });
+            }
+        }
+        asked
     }
+}
+
+/// A button of the texts of a picture.
+pub enum Asked {
+    Copy,
+    Run(Box<crate::plugin_v3::Pending>),
 }
 
 /// Two pictures of the same place, with a curtain between them.

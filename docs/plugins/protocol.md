@@ -410,7 +410,8 @@ action is run on the same files, with the `id` in `target`.
   the picture is left out. There can be 20,000.
 
 A previewer sends it with its `frames`, and it is for a single picture. An action on one picture
-can send it too: Ferret opens the picture with the texts marked. Send it only when
+can send it too: Ferret opens the picture with the texts marked, and the `actions` of the answer
+as buttons beside the one that copies them. Send it only when
 `params.ferret.capabilities` has `overlay`, and the text in `text` when it does not.
 
 ### The `datagrid` block (API 4)
