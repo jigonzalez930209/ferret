@@ -361,6 +361,24 @@ pub(crate) fn show_plugin_blocks(
                     graph.show(ui, headers, rows, t);
                 }
             }
+            PreviewBlock::Datagrid {
+                id,
+                columns,
+                rows,
+                sort,
+                filter,
+            } => {
+                if let Some(graph) = &mut graph {
+                    let grid = crate::data_grid::Grid {
+                        id,
+                        columns,
+                        rows: *rows,
+                        sort: *sort,
+                        filter: *filter,
+                    };
+                    graph.grid(ui, &grid, t);
+                }
+            }
         }
         if let Some(find) = &mut find {
             let bottom = ui.cursor().top() - ui.spacing().item_spacing.y;
@@ -395,6 +413,9 @@ pub(super) fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, S
             }
             PreviewBlock::Choices { items } => items.iter().for_each(|i| push(format!("{}\t{}", i.title, i.detail))),
             PreviewBlock::Rule => push("---".into()),
+            PreviewBlock::Datagrid { columns, .. } => {
+                push(columns.iter().map(|c| c.title.as_str()).collect::<Vec<_>>().join("\t"));
+            }
             PreviewBlock::Graph { rows, .. } => rows.iter().for_each(|r| {
                 let names = r.badges.iter().map(|b| b.text.as_str());
                 let cells = r.columns.iter().map(String::as_str);

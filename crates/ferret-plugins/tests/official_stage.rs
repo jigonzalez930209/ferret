@@ -36,7 +36,6 @@ fn every_official_plugin_answers() {
         ("official-html", "page.html", "Welcome"),
         ("official-code", "main.rs", "main"),
         ("official-bills", "bill.xsig", "Total"),
-        ("official-office", "sample.xlsx", "iwi"),
     ] {
         let blocks = format!("{:?}", preview(id, &fixtures.join(file)).blocks);
         assert!(blocks.contains(text), "{id}: {blocks}");
@@ -61,6 +60,13 @@ fn every_official_plugin_answers() {
             std::fs::remove_file(frame.path).unwrap();
         }
     }
+    // A sheet is a table up to 0.7 and a drawn page from 0.8 on.
+    let sheet = preview("official-office", &fixtures.join("sample.xlsx"));
+    let shown = format!("{:?} {:?}", sheet.text, sheet.blocks);
+    assert!(shown.contains("iwi"), "{shown}");
+    for frame in sheet.frames {
+        std::fs::remove_file(frame.path).unwrap();
+    }
     // The solid itself, to be turned by hand.
     let path = preview("official-model", &fixtures.join("cube.obj"))
         .scene
@@ -76,15 +82,20 @@ fn every_official_plugin_answers() {
     assert!(blocks.contains("Branch"), "{blocks}");
 }
 
-/// Every manifest loads here and carries the same version as its release.
+/// Every manifest loads here, and the older one beside it says the same version: Ferret
+/// compares it with the catalog. Each plugin has its own.
 #[test]
 #[ignore = "needs the official plugins: scripts/test-official-plugins.sh"]
 fn manifests_agree() {
-    let mut versions = Vec::new();
+    let mut plugins = 0;
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
-        versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
+        let dir = dir.unwrap().path();
+        let manifest = Plugin::load(&dir).unwrap().manifest;
+        let version = format!("version = \"{}\"", manifest.version);
+        let older = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+        assert!(older.contains(&version), "{} {version}", manifest.id);
+        plugins += 1;
     }
-    assert_eq!(versions.len(), 32);
-    versions.dedup();
-    assert_eq!(versions.len(), 1, "{versions:?}");
+    // 32 up to 0.7; later releases bring more.
+    assert!(plugins >= 32, "{plugins}");
 }

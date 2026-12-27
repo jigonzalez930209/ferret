@@ -52,7 +52,7 @@ impl PlayerState {
 }
 
 /// A slider whose way can be seen, filled up to where it is.
-fn track(ui: &mut egui::Ui, value: &mut f64, to: f64, width: f32, name: &str) -> egui::Response {
+pub(crate) fn track(ui: &mut egui::Ui, value: &mut f64, to: f64, width: f32, name: &str) -> egui::Response {
     let t = theme::current(ui.ctx());
     let slider = ui
         .scope(|ui| {
@@ -138,7 +138,7 @@ impl App {
             self.playback.follow(ui.ctx());
         }
         if let Some(tex) = self.playback.picture_of(path) {
-            let size = tex.size_vec2();
+            let size = tex.resolution_vec2();
             let room = egui::vec2(ui.available_width(), (ui.available_height() * 0.5).max(120.0));
             let size = size * (room.x / size.x).min(room.y / size.y);
             ui.vertical_centered(|ui| ui.add(egui::Image::new(tex).fit_to_exact_size(size)));

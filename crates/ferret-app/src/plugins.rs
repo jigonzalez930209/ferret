@@ -311,6 +311,8 @@ fn install_from_asset(id: &str, asset: &CatalogAsset, dest_root: &Path) -> Resul
         copy_dir_recursive(&source_dir, &ready)?;
         ensure_executable(&ready);
         let old = stage_dir.join("old");
+        // One that is ready has its files in use, and would go on being the old one.
+        ferret_plugins::sessions::close(id);
         if target_dir.exists() {
             std::fs::rename(&target_dir, &old).map_err(|e| trf!("Cannot replace existing plugin: {e}", e = e))?;
         }
@@ -653,6 +655,7 @@ impl App {
             self.plugin_catalog.error = Some(tr("No local data directory available").to_owned());
             return;
         };
+        ferret_plugins::sessions::close(id);
         match remove_plugin_dir(id, &root) {
             Ok(()) => {
                 // A model may take hundreds of megabytes.
@@ -663,6 +666,8 @@ impl App {
                 }
                 let prev_len = self.settings.enabled_plugins.len();
                 self.settings.enabled_plugins.retain(|p| p != id);
+                let own = crate::listeners::saved_as(id, "");
+                self.settings.plugin_listeners.retain(|l| !l.starts_with(&own));
                 if self.settings.enabled_plugins.len() != prev_len {
                     self.save_settings();
                 }

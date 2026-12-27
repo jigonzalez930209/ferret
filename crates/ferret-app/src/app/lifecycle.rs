@@ -16,8 +16,37 @@ use crate::themes;
 use super::App;
 
 impl App {
+    /// Folder sizes leave out what the settings say. Not while it is being typed: every
+    /// letter would measure again.
+    fn sync_exclusions(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let patterns: &[String] = if self.settings.scan_exclude_sizes {
+            &self.settings.scan_exclude
+        } else {
+            &[]
+        };
+        if !self.sizes.set_exclusions(patterns) {
+            return;
+        }
+        let other = self.other.iter_mut().flat_map(|side| side.tabs.iter_mut());
+        for tab in self.tabs.iter_mut().chain(other) {
+            tab.sized = false;
+            for entry in &mut tab.entries {
+                entry.total = None;
+            }
+        }
+        if self.tab().location == Location::MyPc
+            && let Some(mount) = self.selected_device.clone()
+        {
+            self.sizes.measure(&mount, 1, false);
+        }
+    }
+
     /// Drains every worker. Called once per frame from `logic`.
     fn poll_workers(&mut self, ctx: &egui::Context) {
+        self.sync_exclusions(ctx);
         let (sizes_changed, measured) = self.sizes.poll();
         poll_listings(&mut self.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         if let Some(side) = &mut self.other {
@@ -153,6 +182,8 @@ impl App {
         }
         self.thumbs.poll(ctx);
         self.poll_plugins();
+        self.poll_grid_exports();
+        self.poll_listeners(ctx);
         self.poll_marks(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
@@ -200,6 +231,7 @@ impl App {
         }
         let modal =
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
+        let modal = modal || self.plugin_form.is_some();
         if modal {
             return;
         }
@@ -348,6 +380,8 @@ fn pointing_hand_on_clickables(ctx: &egui::Context) {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         crate::preview::forget_server_copy();
+        ferret_plugins::sessions::close_all();
+        self.listeners.end();
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

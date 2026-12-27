@@ -161,6 +161,42 @@ fn hex_viewer_jumps_to_an_offset_and_checksums_verify() {
 }
 
 #[test]
+fn a_copied_checksum_is_compared_with_one_click() {
+    let (_tmp, root, mut h) = setup();
+    select(&mut h, "data.bin");
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, ferret_app::commands::Command::Details);
+    settle(&mut h);
+    let blake = ferret_core::props::hash_file(
+        &root.join("data.bin"),
+        ferret_core::props::HashAlgo::Blake3,
+        &ferret_core::worker::Cancel::new(),
+        |_| {},
+    )
+    .unwrap();
+    for (copied, answer) in [
+        (format!("{}  other\n{blake}  data.bin\n", "0".repeat(64)), "Match"),
+        ("a".repeat(64), "No match"),
+        (
+            "hello".to_owned(),
+            "What you copied has no SHA-256 or BLAKE3 checksum for this file.",
+        ),
+    ] {
+        h.get_by_label("Compare with the copied one").click();
+        h.step();
+        h.event(egui::Event::Paste(copied));
+        for _ in 0..100 {
+            settle(&mut h);
+            if h.query_by_label(answer).is_some() {
+                break;
+            }
+        }
+        assert!(h.query_by_label(answer).is_some(), "{answer}");
+    }
+    assert!(root.join("data.bin").is_file(), "the paste did not reach the folder");
+}
+
+#[test]
 fn alt_d_compares_two_selected_files() {
     let (_tmp, _root, mut h) = setup();
     select(&mut h, "a.txt");

@@ -1,8 +1,39 @@
 # Protocol reference
 
-Protocol version **3** (`api = 3` in the manifest). Ferret still loads `api = 1` and
-`api = 2` plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
+Protocol version **4** (`api = 4` in the manifest). Ferret still loads `api = 1`, `2` and
+`3` plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
 spoken by the running Ferret.
+
+## What is new in API 4
+
+Ferret 0.32. What needs 0.33 says so.
+
+- **Programs that stay ready** (`session = true`, capability `session`). Ferret keeps the
+  program running and sends it [one request after another](#sessions-api-4), so the next answer
+  does not wait for it to start.
+- **Documents without a limit of pages** (`lazy_pages = true` in the previewer, capability
+  `lazy-pages`). Ferret asks for [each page](#preview-page-api-4) when it is looked at, sharper
+  when it is enlarged, and for the text when the user searches.
+- **Controls in the header of a preview** (`[[previewers.controls]]`, capability `controls`):
+  [lists, switches, chips and short texts](#controls-api-4) whose values come in `options`.
+- **A manifest of its own**, `plugin.api4.toml`, read before `plugin.api3.toml` and
+  `plugin.toml`. When it `requires` something this Ferret does not have, the next one is used:
+  a plugin can go on working on every version.
+- **Forms** (`[[actions.fields]]`, capability `forms`, Ferret 0.33): an action can ask for
+  [several values of different types](#forms-api-4), which Ferret checks.
+- **Tables of any size** (the block [`datagrid`](#the-datagrid-block-api-4), capability
+  `datagrid`, Ferret 0.33): Ferret asks for the rows in sight, and the user sorts, filters,
+  copies and exports them.
+- **Listeners** (`[[listeners]]`, capability `listeners`, Ferret 0.33): programs that
+  [wait for something in the background](#listeners-api-4), when the user turns them on.
+
+- **Over a picture** (`overlay`, Ferret 0.34): its [real size and the texts in
+  it](#over-a-picture-ferret-0-34), to measure it and to select them.
+- **Models in parts** (`scene-v2`, Ferret 0.34): the `scene` can end with a tree of named parts.
+
+Ferret 0.32 does not know the keys `fields` and `listeners`, and refuses a manifest with them. A
+plugin that has to work there too keeps them in `plugin.api4.toml`, with
+`requires = ["forms"]` or `["listeners"]`, and a `plugin.api3.toml` without them next to it.
 
 ## What is new in API 3
 
@@ -91,7 +122,7 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `name` | string | yes | Shown in Settings |
 | `version` | string | yes | Shown in Settings |
 | `description` | string | no | Shown in Settings |
-| `api` | integer | yes | `3`, `2`, or `1` for the original protocol |
+| `api` | integer | yes | `4`, `3`, `2`, or `1` for the original protocol |
 | `command` | array of strings | yes | Program and arguments, run with the plugin folder as working directory |
 | `actions` | array of tables | no | Context-menu actions (below) |
 | `previewers` | array of tables | no | Previewers (below) |
@@ -99,6 +130,8 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `permissions` | array of `read` \| `write` \| `network` \| `exec` | no | What it asks to do (API 2) |
 | `widgets` | array of tables | no | My PC cards: `id`, `title`, optional `icon`; `place = "sidebar"` shows it in the sidebar instead (Ferret 0.21) (API 2) |
 | `marks` | bool | no | Marks the files of folders in a Git repository (API 3) |
+| `session` | bool | no | The program answers requests until its input ends, and is kept ready (API 4) |
+| `listeners` | array of tables | no | What it can do [in the background](#listeners-api-4) (API 4) |
 
 Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
@@ -121,7 +154,47 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 | `badges` | array of badge kinds | `[]` | For `when = "badge"`: only for these (API 3) |
 | `reads` | bool | `false` | It only shows something: its window can be brought up to date (API 3) |
 | `timeout_secs` | integer | `30` | Time limit, up to 600 (API 3). It starts again with each line of progress |
+| `fields` | array of tables | `[]` | A [form](#forms-api-4) to fill in first, sent as `form`; not with `input` (API 4) |
 | `titles`, `inputs`, `confirms` | table | none | The texts by language: `{ es = "…" }` (API 3) |
+
+### Forms (API 4)
+
+```toml
+[[actions.fields]]
+id = "copies"
+type = "number"
+label = "Copies"
+labels = { es = "Copias" }
+help = "Of each page."
+helps = { es = "De cada página." }
+min = 1
+max = 99
+whole = true
+value = 1
+```
+
+| `type` | Shown as | In `form` | Its own keys |
+|---|---|---|---|
+| `text` | A line | A string, without spaces around it | |
+| `password` | A line that is not shown | A string, as it was typed | It cannot have a `value` |
+| `number` | A line | A number; `null` when it is empty | `min`, `max`, `whole` (without decimals) |
+| `select` | A list | The id of the option; `null` for none | `options`, as those of a [control](#controls-api-4). It begins with the first one |
+| `checkbox` | A box | `true` or `false` | |
+| `page_range` | A line: `1-3, 5, 8-` | `[[1,3],[5,5],[8,null]]`; `[]` for all the pages | |
+
+At most 20 fields. `value` is what a field has when the form opens. One cannot be left empty
+unless it has `required = false`. Ferret says what is wrong next to each field, and the action
+only runs with everything right:
+
+```json
+{"method":"action/run","params":{"action":"print","paths":["/home/me/a.pdf"],
+ "form":{"copies":2,"pages":[[1,3]]}}}
+```
+
+With `batch`, the form is filled in once and sent with every file. With `confirm`, its question is
+over the form. Check that a page exists: Ferret does not know how many there are. A `password` is
+not kept or written anywhere by Ferret; take the same care, and do not put it in the arguments of
+another program, where everyone can see it. Actions with a form are not offered in Automation Rules.
 
 ### `[[previewers]]`
 
@@ -129,13 +202,62 @@ Unknown keys are rejected, so a typo is reported instead of silently ignored.
 |---|---|---|
 | `extensions` | array of strings | File extensions this plugin previews. A file without one (`Dockerfile`) is matched by its name, in lower case |
 | `directories` | bool | If true, Ferret calls the plugin for a selected folder. An empty or failed reply falls back to the folder listing. Used by the Git viewer. |
+| `lazy_pages` | bool | Its documents are drawn page by page with `preview/page` (API 4) |
+| `controls` | array of tables | What can be chosen in the header of the preview, at most 8 (API 4) |
+
+### Controls (API 4)
+
+```toml
+[[previewers.controls]]
+id = "by"
+type = "choice"
+label = "Group by"
+labels = { es = "Agrupar por" }
+options = [{ id = "day", label = "Day" }, { id = "week", label = "Week" }]
+value = "week"
+```
+
+| `type` | Shown as | In `options` | Without `value` |
+|---|---|---|---|
+| `choice` | A list | The id of the option | The first one |
+| `toggle` | A switch | `true` or `false` | `false` |
+| `chips` | Any number of a few | The ids that are on | None |
+| `text` | A field, sent with Enter or on leaving it | Up to 200 characters | Empty |
+
+Every request about the preview has the value of each control of the manifest, and when one
+changes the preview is asked for again: `"options":{"by":"week"}`. The answer to
+`preview/render` can bring its own `controls`, written in the same way, in place of those of the
+manifest: the sheets of a workbook, or the chapters of a book. The ones in an answer are in
+`options` only once the user has changed them.
 
 ## Messages
 
-Every call is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) request
+Without `session`, every call is one [JSON-RPC 2.0](https://www.jsonrpc.org/specification) request
 written as a single line to the program's stdin. Stdin is then closed. The program
 writes a single response line to stdout and exits. It can say
 [how far it is](#progress-api-3) before that.
+
+### Sessions (API 4)
+
+With `session = true` the program stays running. It reads a line, answers it with a line that
+has **the same `id`**, and waits for the next one:
+
+```python
+for line in sys.stdin:
+    request = json.loads(line)
+    result = answer(request["method"], request["params"])
+    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+```
+
+- One request at a time. If another one cannot wait, Ferret starts a second program, up to three.
+- `action/run` always has a program of its own, which gets one request and the end of its input.
+  The loop above works for it as it is.
+- It is closed after 90 seconds without work, when it keeps more than 512 MB while it rests, when
+  its permissions change and when Ferret is closed. If it breaks, Ferret starts it again and asks
+  once more. Keep in it only what can be made again.
+- Write nothing else to stdout: what is not a message ends it.
+- Close the files after each answer. On Windows an open file cannot be renamed or deleted.
+- It is confined as any other. A request that needs other permissions goes to another program.
 
 ### `action/run`
 
@@ -145,13 +267,62 @@ writes a single response line to stdout and exits. It can say
 ```
 
 `paths` are absolute. For `background` actions it holds the current folder. In API 3 there
-can also be `target`, the id of the row or badge, and `input`, the text typed.
+can also be `target`, the id of the row or badge, and `input`, the text typed. In API 4, `form`
+has the values of its [form](#forms-api-4).
 
 ### `preview/render`
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"preview/render","params":{"path":"/home/me/data.csv"}}
 ```
+
+With `lazy_pages`, it answers with `total_pages` and, if it knows them, the `page_sizes` as
+`[[width, height], …]` in any unit: the ones missing are as the first. It can bring the first
+pages in `frames`, but it does not have to. Up to 20,000 pages.
+
+### `preview/page` (API 4)
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"preview/page","params":{"path":"/home/me/book.pdf","dark":true,
+ "parts":[{"page":12,"width":768},{"page":3,"width":8192,"area":[1024,0,1024,1024]}]}}
+```
+
+Answers with one picture in `frames` for each of the `parts`, **in the same order**. `page` begins
+at 1, and `width` is that of the whole page in pixels. With `area` (left, top, width and height,
+in pixels of a page of that width), only that piece: it is what is asked for when a page is seen
+very large. For a page that cannot be drawn, put `{}` in its place; Ferret says so there.
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"preview/page","params":{"path":"/home/me/book.pdf","dark":false,
+ "text":{"first":21,"count":20}}}
+```
+
+When the user searches, Ferret asks for the text, some pages at a time. The answer has it in
+`text`, with a form feed (`\u000c`) between one page and the next. The text that already came with
+`preview/render` is not asked for again, apart from its last page, which may have been cut.
+
+### `data/query` (API 4)
+
+Rows of a [`datagrid`](#the-datagrid-block-api-4). Ferret 0.33.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"data/query","params":{"path":"/home/me/sales.db",
+ "query":{"grid":"sales","first":400,"count":200,
+  "sort":{"column":2,"descending":true},"filter":{"text":"ana","column":0}}}}
+{"jsonrpc":"2.0","id":1,"result":{"data":{"rows":[["Ana",3,null]],"total":401}}}
+```
+
+- `first` counts from 0, once the rows are filtered and sorted. `total` is how many there are with
+  that filter. Without `sort` or `filter`, there is none; without `column`, the text can be in
+  any of them. Whether capitals matter is up to the plugin.
+- `path` is the file of the preview, or the first one the action was run on. The `options` of the
+  [controls](#controls-api-4) come too.
+- A value is a string, a number, `true`, `false`, or `null`, which is shown as no value.
+- Ferret asks for 200 rows at a time while the user looks, and for 2000 when they are copied or
+  exported. Fewer than those asked for can be sent, and Ferret asks for the rest: an answer has
+  8 MB at most.
+- Use `session = true`, and keep the file open or an index of where its rows begin: the answer to
+  a filter over a million rows should take less than a second. It has 60.
 
 ### `widget/render` (API 2)
 
@@ -189,11 +360,15 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `message` | string, optional | Short text shown as a notification |
 | `text` | string, optional | Monospace text: the preview, or the content of the result window for actions |
 | `refresh` | bool, default `false` | Reload the current folder after the action |
-| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph` and `choices`. An `item` can carry `depth` (0 = top) for nested lists |
+| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph`, `choices` and `datagrid`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
-| `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs) |
+| `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs). With the capability `scene-v2` (Ferret 0.34) it can have named parts and a unit |
+| `overlay` | object, optional | What goes [over the picture](#over-a-picture-ferret-0-34) of the file (capability `overlay`) |
 | `actions` | array of strings, optional | Ids of the actions to show as buttons above the answer (API 3) |
 | `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
+| `total_pages` | integer, optional | The pages of the document, when `frames` has only some |
+| `page_sizes` | array, optional | The size of each page, with `lazy_pages` (API 4) |
+| `controls` | array, optional | [Controls](#controls-api-4) for the header of the preview (API 4) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |
 
 Of the `changes`, Ferret ignores those that are not about what the action was run on: what is
@@ -222,6 +397,34 @@ answer. When the user cancels, the program is killed.
 Each one has a button with the title of its `action`, which is one with `when = "result"`. The
 action is run on the same files, with the `id` in `target`.
 
+### Over a picture (Ferret 0.34)
+
+```json
+{"overlay":{"scale":{"width":80,"unit":"mm"},
+  "boxes":[{"area":[0.1,0.1,0.2,0.05],"text":"Hello"}]}}
+```
+
+- `scale` is how wide the whole picture is. The ruler of Ferret measures with it.
+- `boxes` are texts, in the order they are read. `area` is the left, top, width and height as
+  parts of the picture, from 0 to 1, so the size in pixels does not matter. One that goes out of
+  the picture is left out. There can be 20,000.
+
+A previewer sends it with its `frames`, and it is for a single picture. An action on one picture
+can send it too: Ferret opens the picture with the texts marked, and the `actions` of the answer
+as buttons beside the one that copies them. Send it only when
+`params.ferret.capabilities` has `overlay`, and the text in `text` when it does not.
+
+### The `datagrid` block (API 4)
+
+```json
+{"type":"datagrid","id":"sales","rows":1250000,"sort":true,"filter":true,
+ "columns":[{"title":"Name"},{"title":"Units","number":true}]}
+```
+
+It has no values: Ferret asks for them with [`data/query`](#data-query-api-4), with the `id` in
+`grid`. `sort` and `filter` say what the plugin can do. A column with `number` goes to the right.
+Up to 2000 columns. For a few rows, the block `table` is simpler.
+
 ### The `graph` block (API 3)
 
 ```json
@@ -237,6 +440,57 @@ next row, each one as `[from lane, to lane, color]`. A badge is `current`, `bran
 `remote`, `tag`, `stash` or `other`. `hollow` draws a ring, and `pending` marks a row that
 is not in the history yet.
 
+### Listeners (API 4)
+
+A listener is a program that goes on in the background: one that waits for files from another
+device, for example. Ferret 0.33.
+
+```toml
+[[listeners]]
+id = "receive"
+title = "Receive files"
+titles = { es = "Recibir archivos" }
+description = "Devices in your network can send you files."
+descriptions = { es = "Los dispositivos de tu red pueden enviarte archivos." }
+icon = "download"
+saves = true
+```
+
+It is off until the user turns it on, in **Settings › Plugins** or in the command palette, and the
+user can choose that it starts with Ferret. While it runs, the status bar shows it with a button
+that stops it. It has a program of its own, apart from those of a session, and only one at a time
+even with several windows.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"listener/start","params":{"listener":"receive","folder":"/home/me/Downloads"}}
+```
+
+`folder` is only there with `saves` and the permission `write`: it is the one folder that it can
+change. To reach the network it needs `network`. Then it writes lines, with no `id`:
+
+| `method` | `params` | |
+|---|---|---|
+| `listener/status` | `text` | What it is doing, in one line |
+| `listener/event` | `id`, `title`, `text`, `ask`, `expires_secs` | Something has happened. With `ask`, Ferret asks the user to accept it |
+| `listener/withdraw` | `id` | What it asked about does not matter any more |
+
+Ferret writes these to its input:
+
+```json
+{"jsonrpc":"2.0","method":"listener/answer","params":{"id":"a1","accepted":true}}
+{"jsonrpc":"2.0","method":"listener/stop","params":{}}
+```
+
+- **Ask before you save or send anything**, and do nothing until the answer comes. Say who it is
+  and what it wants: `"title":"Phone of Ana"`, `"text":"3 photos, 12 MB"`.
+- A question that nobody answers is refused after `expires_secs` (120 if it does not say, from 5 to
+  600), and so are the ones that come when five are already waiting.
+- After `listener/stop`, or when its input ends, it has 2 seconds to finish. Less when Ferret is
+  closing. Then it is killed.
+- To end by itself, it answers the first request: with a `result` when all is well, or with an
+  `error` whose message is shown. Ferret does not start it again.
+- It also stops when the plugin is disabled, updated or removed, and when its permissions change.
+
 ### Errors
 
 ```json
@@ -244,5 +498,5 @@ is not in the history yet.
 ```
 
 The `message` is shown to the user. A response that is missing, is not valid JSON,
-is larger than 1 MB, or comes after the time limit (30 s for actions, 10 s for
+is larger than 8 MB, or comes after the time limit (30 s for actions, 10 s for
 previews) is reported as an error; the process is killed if it is still running.

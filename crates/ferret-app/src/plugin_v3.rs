@@ -13,11 +13,13 @@ use crisol::{Theme, theme};
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use ferret_core::worker::{self, Cancel, Job};
-use ferret_plugins::{Change, Mark, MarkKind, Plugin, PluginError, PreviewBlock, Progress, Response, When};
+use ferret_plugins::{Change, Form, Mark, MarkKind, Plugin, PluginError, PreviewBlock, Progress, Response, When};
 
 use crate::app::App;
 use crate::button::Button;
 use crate::commands::Command;
+use crate::data_grid::{Export, GridSource};
+use crate::plugin_form::PluginForm;
 use crate::plugin_graph::{GraphAction, GraphEvent, GraphState, GraphUi};
 use crate::plugins::PluginDone;
 
@@ -30,7 +32,11 @@ pub struct Pending {
     /// The row or badge it is run on: id and name.
     pub target: Option<(String, String)>,
     pub input: Option<String>,
+    /// The form of the action, filled in.
+    pub form: Option<Form>,
     pub confirmed: bool,
+    /// Not an action: this listener is to be started.
+    pub listener: Option<String>,
 }
 
 impl Pending {
@@ -242,9 +248,17 @@ impl App {
             self.plugin_consent = Some(pending);
             return;
         }
+        if let Some(listener) = &pending.listener {
+            self.start_listener(&pending.plugin, listener);
+            return;
+        }
         let Some(def) = p.manifest.actions.iter().find(|a| a.id == pending.action) else {
             return;
         };
+        if !def.fields.is_empty() && pending.form.is_none() {
+            self.plugin_form = Some(PluginForm::new(pending, &def.fields));
+            return;
+        }
         let ask_text = def.input.is_some() && pending.input.is_none();
         let ask_sure = def.confirm.is_some() && !pending.confirmed;
         if ask_text || ask_sure {
@@ -252,7 +266,7 @@ impl App {
             return;
         }
         if def.batch && pending.paths.len() > 1 {
-            self.start_batch(p, pending.action, pending.paths);
+            self.start_batch(p, pending);
             return;
         }
         let toast = self.toasts.loading(trf!("{name} running…", name = p.manifest.name));
@@ -283,7 +297,8 @@ impl App {
                 !cancel.is_cancelled()
             };
             let input = call.input.as_deref();
-            let result = plugin.run_action_watched(&call.action, &call.paths, target, input, timeout, &mut watch);
+            let (paths, form) = (&call.paths, call.form.as_ref());
+            let result = plugin.run_action_filled(&call.action, paths, target, input, form, timeout, &mut watch);
             let result = match result {
                 // The user knows.
                 Err(PluginError::Cancelled) => Ok(Response {
@@ -416,6 +431,7 @@ impl App {
                 w.blocks = r.blocks;
                 w.changes = wanted(r.changes);
                 w.actions = r.actions;
+                w.graph.renew_grids();
             }
             return;
         }
@@ -426,10 +442,29 @@ impl App {
         if r.refresh {
             self.after_plugin_change();
         }
+        let (mut r, paths) = (r, done.call.paths.clone());
+        if let (Some(overlay), [path]) = (r.overlay.take(), paths.as_slice())
+            && crate::lightbox::viewable(path)
+            && self.tab().selected_paths() == paths
+        {
+            let mut texts = crate::ruler::Texts::new(Some(overlay));
+            let plugin = self.plugins.iter().find(|p| p.manifest.id == done.call.plugin);
+            texts.offers = plugin
+                .map(graph_menu)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|a| a.button && r.actions.contains(&a.id))
+                .map(|a| (a.title, Pending::new(&done.call.plugin, &a.id, paths.clone())))
+                .collect();
+            self.show_found(path, texts);
+            return;
+        }
         self.open_plugin_window(name, done.call, r);
     }
 
-    fn open_plugin_window(&mut self, title: String, call: Pending, r: Response) {
+    fn open_plugin_window(&mut self, title: String, mut call: Pending, r: Response) {
+        // It may have passwords.
+        call.form = None;
         let text = r.text.unwrap_or_default();
         if text.trim().is_empty() && r.blocks.is_empty() && r.changes.is_empty() {
             return;
@@ -546,6 +581,15 @@ impl App {
             .find(|p| p.manifest.id == window.call.plugin)
             .map(graph_menu)
             .unwrap_or_default();
+        let none = ferret_plugins::Options::new();
+        let asked_about = window.call.paths.first().cloned().unwrap_or_default();
+        let plugin = self.plugins.iter().find(|p| p.manifest.id == window.call.plugin);
+        let source = plugin.map(|plugin| GridSource {
+            plugin,
+            path: &asked_about,
+            options: &none,
+            waker: &self.waker,
+        });
         let screen = ctx.content_rect();
         let plain = window.blocks.is_empty() && window.changes.is_empty();
         let width = if plain {
@@ -568,6 +612,7 @@ impl App {
                     state: &mut window.graph,
                     menu: &menu,
                     event: None,
+                    source,
                 };
                 event = graph.buttons(ui, &window.actions);
                 egui::ScrollArea::vertical()
@@ -636,6 +681,10 @@ impl App {
                 target,
                 ..Pending::new(plugin, &action, paths)
             }))),
+            GraphEvent::Export(export) => {
+                self.export_grid(plugin, *export);
+                None
+            }
             GraphEvent::Open(row) => {
                 let plugin = self.enabled_plugins().find(|p| p.manifest.id == plugin)?.clone();
                 let path = paths.into_iter().next()?;
@@ -644,6 +693,56 @@ impl App {
                     out.send(detail.map_err(|e| e.to_string()));
                 }));
                 None
+            }
+        }
+    }
+
+    /// Saves a table with the downloads, in the panel of what is running.
+    fn export_grid(&mut self, plugin: &str, export: Export) {
+        let Some(folder) = self.downloads_dir() else { return };
+        let plugin = self.plugins.iter().find(|p| p.manifest.id == plugin);
+        let title = plugin.map(|p| p.manifest.name.clone()).unwrap_or_default();
+        let told = Arc::new(Mutex::new(Some(Progress::default())));
+        let (tell, waker) = (told.clone(), self.waker.clone());
+        let job = worker::spawn("plugin-export", self.waker.clone(), move |out, cancel| {
+            let mut watch = |done: u64, total: u64| {
+                *tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(Progress {
+                    done: Some((done as f64 / total.max(1) as f64) as f32),
+                    text: trf!("{done} of {total} rows", done = done, total = total),
+                });
+                waker();
+            };
+            out.send(export.save(&folder, cancel, &mut watch));
+        });
+        self.plugin_working.push(Working {
+            title,
+            told,
+            cancel: job.cancel.clone(),
+            since: Instant::now(),
+            toast: None,
+        });
+        self.grid_exports.push(job);
+    }
+
+    pub(crate) fn poll_grid_exports(&mut self) {
+        let mut done = Vec::new();
+        let working = &mut self.plugin_working;
+        self.grid_exports.retain(|job| {
+            let Some(result) = job.drain().pop() else { return true };
+            working.retain(|w| !w.cancel.is_same(&job.cancel));
+            done.push(result);
+            false
+        });
+        for result in done {
+            match result {
+                Ok(Some(path)) => {
+                    self.toasts
+                        .success(trf!("Table saved to {path}", path = path.display()));
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    self.toasts.error(trf!("Cannot save the table: {e}", e = e));
+                }
             }
         }
     }

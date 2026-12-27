@@ -6,7 +6,9 @@
 |---|---|
 | Seleccionar uno | Clic |
 | Añadir o quitar uno | <kbd>Ctrl</kbd>+clic |
-| Seleccionar un tramo | <kbd>Shift</kbd>+clic, o <kbd>Shift</kbd>+flechas |
+| Seleccionar un tramo | <kbd>Shift</kbd>+clic o <kbd>Alt</kbd>+clic, o <kbd>Shift</kbd>+flechas |
+| Seleccionar con un recuadro | Arrastrar desde el espacio vacío, o desde una fila lejos de su icono y su nombre |
+| Añadir un recuadro a lo seleccionado | <kbd>Shift</kbd>+arrastrar o <kbd>Alt</kbd>+arrastrar; <kbd>Ctrl</kbd>+arrastrar invierte lo que toca |
 | Seleccionar todo | <kbd>Ctrl</kbd>+<kbd>A</kbd> |
 | Mover el cursor | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Inicio</kbd>, <kbd>Fin</kbd>, <kbd>Re Pág</kbd>, <kbd>Av Pág</kbd> |
 | No seleccionar nada | Clic en el espacio vacío |

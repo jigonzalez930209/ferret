@@ -25,11 +25,45 @@ They all move in the same way:
   <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>↑</kbd> and
   <kbd>↓</kbd> to the other pages.
 
+### Measuring a picture
+
+In the whole window, press <kbd>M</kbd> or **Measure**:
+
+- Click two points for a distance, or several to follow a line. A double click ends it.
+- Click the first point again to go around something and know its area.
+- It is measured in pixels until there is a scale. Draw a line over something you know, press
+  **Set the scale…** and write how long it is, as `25 mm`. Some plugins already say the scale.
+
+<kbd>Esc</kbd> removes the line, and then the ruler.
+
+### Texts in a picture
+
+When a plugin finds texts in a picture, they are marked over it. Click one, or drag over
+several, and <kbd>Ctrl</kbd>+<kbd>C</kbd> copies them. <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all.
+
+## Comparing two files
+
+Select two files and press <kbd>Alt</kbd>+<kbd>D</kbd>:
+
+- **Texts** go line by line, one after another or side by side.
+- **Pictures** have a curtain between them that you drag. **Differences** shows in red what
+  changes, and **Side by side** moves both at once. The wheel zooms and the right button moves.
+- **Documents and tables** that a plugin can read go side by side, by paragraphs and rows, with
+  the words that change. For a file that is also text, press **As documents**.
+
 ## 3D models
 
 With the **3D Models** plugin, drag to turn the model any way, use the wheel to zoom and drag with
 the right button to move it. It stands on a floor with a grid; the buttons under it hide the
-floor, go back to the first view, and make it turn by itself.
+floor, go back to the first view, and make it turn by itself. More buttons:
+
+- **Cut it with a plane** shows what is inside. Choose the axis (X, Y or Z), drag the bar to move
+  the plane, and take away one side or the other. What is solid is seen with slanted lines.
+- **Edges of the triangles** draws the mesh over the model.
+- **Parts**, when the model has them: the eye hides one, and its name leaves it alone.
+
+A corner tells how large the model is and its volume. There is no volume when the surface has
+holes, because then it has no inside.
 
 ## Choosing what shows it
 

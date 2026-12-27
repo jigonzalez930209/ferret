@@ -28,6 +28,14 @@ pub struct Lightbox {
     pub fill: bool,
     pub slideshow: bool,
     next_at: f64,
+    /// Measures what is on screen.
+    pub ruler: crate::ruler::Ruler,
+    /// The texts found in it.
+    pub texts: crate::ruler::Texts,
+    /// What an action has found in a picture, until the picture is on screen.
+    pub(crate) found: Option<(PathBuf, crate::ruler::Texts)>,
+    /// The width and height of the file.
+    pixels: Option<[f64; 2]>,
 }
 
 /// Pictures the lightbox can show.
@@ -38,6 +46,11 @@ pub fn viewable(path: &Path) -> bool {
 /// Sound and video that can be played here.
 fn playable(path: &Path) -> bool {
     ferret_core::player::can_play(path).is_ok()
+}
+
+/// Ctrl+C, which arrives as an event of its own.
+fn copies(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)))
 }
 
 fn same_kind(a: &Path, b: &Path) -> bool {
@@ -152,13 +165,32 @@ impl App {
 
     /// Keys while the lightbox shows a picture; returns true when it took the keyboard.
     pub fn lightbox_keys(&mut self, ctx: &egui::Context) -> bool {
-        if !self.image_lightbox_active() {
-            return false;
-        }
         let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+        if !self.image_lightbox_active() {
+            // What a plugin has changed is read again, and for a moment there is no picture.
+            let between = self.preview.lightbox_open && self.preview.path.is_none();
+            if between && pressed(Key::Escape) {
+                self.close_lightbox();
+            }
+            return between;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
-        if pressed(Key::Escape) {
-            self.close_lightbox();
+        if self.lightbox.ruler.is_writing() {
+            // The keys are for its field.
+            if pressed(Key::Escape) {
+                self.lightbox.ruler.back();
+            }
+        } else if pressed(Key::Escape) {
+            if !self.lightbox.ruler.back() {
+                self.close_lightbox();
+            }
+        } else if self.measurable() && pressed(Key::M) {
+            self.lightbox.ruler.on = !self.lightbox.ruler.on;
+        } else if self.lightbox.texts.has_boxes() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::A))
+        {
+            self.lightbox.texts.select_all();
+        } else if self.lightbox.texts.has_boxes() && copies(ctx) {
+            self.copy_texts(ctx);
         } else if pressed(Key::Space) {
             match plays {
                 Some(path) => self.toggle_play(&path),
@@ -199,6 +231,30 @@ impl App {
         true
     }
 
+    /// A still picture, which has a size to measure.
+    fn measurable(&self) -> bool {
+        let shown = &self.preview.shown;
+        let still = shown.pages() == 0 && shown.solid.is_none() && !shown.is_animated();
+        let plays = self.preview.path.as_deref().is_some_and(playable);
+        still && !plays
+    }
+
+    fn copy_texts(&mut self, ctx: &egui::Context) {
+        ctx.copy_text(self.lightbox.texts.text());
+        self.toasts.success(tr("Text copied"));
+    }
+
+    /// Opens a picture with what an action has found in it.
+    pub(crate) fn show_found(&mut self, path: &Path, texts: crate::ruler::Texts) {
+        self.select_only(path);
+        self.lightbox.found = Some((path.to_path_buf(), texts));
+        self.lightbox.path = None;
+        self.lightbox.zoom = 1.0;
+        self.lightbox.pan = Vec2::ZERO;
+        self.preview.lightbox_open = true;
+        self.preview_follow_selection();
+    }
+
     /// The keys that move inside a document; left and right go to another file.
     fn page_keys(&mut self, ctx: &egui::Context) -> bool {
         let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
@@ -237,6 +293,9 @@ impl App {
         if lb.path.as_ref() != Some(&path) {
             lb.path = Some(path.clone());
             lb.texture = None;
+            lb.pixels = None;
+            lb.ruler.forget();
+            lb.texts = crate::ruler::Texts::default();
             if lb.zoom == 0.0 {
                 lb.zoom = 1.0;
             }
@@ -253,9 +312,24 @@ impl App {
         }
         if let Some(img) = lb.job.as_ref().and_then(|j| j.drain().pop()) {
             lb.job = None;
+            lb.pixels = Some([f64::from(img.source_width), f64::from(img.source_height)]);
             let color = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
             lb.texture = Some(ctx.load_texture("lightbox", color, TextureOptions::LINEAR));
         }
+        // What the action found, or what the previewer of the plugin says.
+        if lb.texts.overlay.is_none() {
+            if let Some((_, texts)) = lb.found.take_if(|(p, _)| *p == path) {
+                lb.texts = texts;
+            } else if let Some(loaded) = self.preview.loaded.as_ref().filter(|l| l.props.path == path)
+                && let Ok(crate::preview::Body::Plugin {
+                    overlay: Some(overlay), ..
+                }) = &loaded.body
+            {
+                lb.texts = crate::ruler::Texts::new(Some(overlay.clone()));
+            }
+        }
+        let measurable = self.measurable();
+        let lb = &mut self.lightbox;
         let now = ctx.input(|i| i.time);
         if lb.slideshow {
             let secs = f64::from(self.settings.slideshow_secs.max(1));
@@ -291,6 +365,7 @@ impl App {
         let screen = ctx.content_rect();
         let mut close = false;
         let mut toggle = false;
+        let mut asked = None;
         let mut step = 0isize;
         let song = self
             .preview
@@ -341,7 +416,7 @@ impl App {
                     });
                     self.preview.no_floor = !floor;
                 } else if let Some(tex) = &texture {
-                    let size = tex.size_vec2();
+                    let size = tex.resolution_vec2();
                     let mut area = rect.shrink2(vec2(24.0, 56.0));
                     if plays {
                         area.max.y -= 60.0;
@@ -359,24 +434,41 @@ impl App {
                     if resp.hovered() && scroll != 0.0 {
                         lb.zoom = (lb.zoom * (1.0 + scroll * 0.0015)).clamp(0.1, 16.0);
                     }
-                    if resp.dragged() {
+                    let mut shown = Rect::from_center_size(area.center() + lb.pan, size * base * lb.zoom);
+                    let measures = lb.ruler.on && measurable;
+                    let on_text = lb.texts.has_boxes() && lb.texts.is_over(ui, shown);
+                    let selects = !measures && (lb.texts.is_selecting() || (resp.drag_started() && on_text));
+                    if resp.dragged() && !selects {
                         lb.pan += resp.drag_delta();
+                        shown = shown.translate(resp.drag_delta());
                     }
                     if plays && resp.clicked() {
                         toggle = true;
                     }
-                    if resp.double_clicked() && !plays {
+                    if resp.double_clicked() && !plays && !measures && !on_text {
                         lb.zoom = if (lb.zoom - 1.0).abs() < 0.01 {
                             (1.0 / base).max(1.0)
                         } else {
                             1.0
                         };
                         lb.pan = Vec2::ZERO;
+                        shown = Rect::from_center_size(area.center(), size * base * lb.zoom);
                     }
-                    let shown = Rect::from_center_size(area.center() + lb.pan, size * base * lb.zoom);
                     ui.painter()
                         .with_clip_rect(rect)
                         .image(tex.id(), shown, crisol::FULL_UV, Color32::WHITE);
+                    let over = crate::ruler::Over {
+                        scale: lb.texts.overlay.as_ref().and_then(|o| o.scale.as_ref()),
+                        pixels: lb.pixels.unwrap_or([f64::from(size.x), f64::from(size.y)]),
+                    };
+                    if measures {
+                        lb.ruler.show(ui, &resp, shown, over);
+                        let middle = pos2(rect.center().x, rect.bottom() - 52.0);
+                        lb.ruler.bar(ui, middle, &mut self.icons, over);
+                    } else if lb.texts.has_boxes() {
+                        lb.texts.show(ui, &resp, shown);
+                        asked = lb.texts.bar(ui, pos2(rect.center().x, rect.bottom() - 52.0));
+                    }
                 } else if sound {
                     self.icons.paint(
                         ui,
@@ -454,6 +546,20 @@ impl App {
                                 lb.slideshow = !lb.slideshow;
                                 lb.next_at = 0.0;
                             }
+                            if measurable
+                                && Button::new(tr("Measure"))
+                                    .size(Size::Sm)
+                                    .variant(ButtonVariant::Ghost)
+                                    .text_color(if lb.ruler.on {
+                                        crisol::theme::current(ui.ctx()).accent
+                                    } else {
+                                        Color32::WHITE
+                                    })
+                                    .show(ui)
+                                    .clicked()
+                            {
+                                lb.ruler.on = !lb.ruler.on;
+                            }
                             let mode = if lb.fill { tr("Fit") } else { tr("Fill") };
                             if Button::new(mode)
                                 .size(Size::Sm)
@@ -519,7 +625,7 @@ impl App {
                 } else if pages {
                     tr("Up / Down pages · Left / Right other documents · Ctrl+wheel zoom · Esc close")
                 } else {
-                    tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · S slideshow · Esc close")
+                    tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · M measure · S slideshow · Esc close")
                 };
                 ui.painter().text(
                     pos2(rect.center().x, rect.bottom() - 18.0),
@@ -534,6 +640,11 @@ impl App {
         }
         if toggle {
             self.toggle_play(&path);
+        }
+        match asked {
+            Some(crate::ruler::Asked::Copy) => self.copy_texts(ctx),
+            Some(crate::ruler::Asked::Run(call)) => self.handle(ctx, crate::commands::Command::RunPluginOn(call)),
+            None => {}
         }
         if close {
             self.close_lightbox();

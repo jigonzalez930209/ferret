@@ -12,6 +12,7 @@ const MAX_BLOCK_BYTES: usize = 64 * 1024;
 const MAX_GRAPH_ROWS: usize = 5000;
 const MAX_LANES: u16 = 200;
 const MAX_COLUMNS: usize = 6;
+const MAX_GRID_COLUMNS: usize = 2000;
 pub(crate) const MAX_MARKS: usize = 20_000;
 const MAX_CHOICES: usize = 200;
 const MAX_CHANGES: usize = 1000;
@@ -66,6 +67,8 @@ pub(crate) fn progress_of(line: &str) -> Option<Progress> {
 
 #[derive(Deserialize)]
 pub(crate) struct RpcReply {
+    #[serde(default)]
+    pub id: serde_json::Value,
     pub jsonrpc: Option<String>,
     pub result: Option<Response>,
     pub error: Option<RpcError>,
@@ -135,10 +138,85 @@ pub enum PreviewBlock {
         headers: Vec<String>,
         rows: Vec<GraphRow>,
     },
+    /// A table of any number of rows, which are asked for when they are looked at
+    /// (`data/query`, API 4).
+    Datagrid {
+        /// Sent back in every question.
+        id: String,
+        columns: Vec<GridColumn>,
+        /// How many there are in all.
+        rows: u64,
+        /// It can be sorted by a column.
+        #[serde(default)]
+        sort: bool,
+        /// It can look for a text.
+        #[serde(default)]
+        filter: bool,
+    },
     /// Things to choose from, each with its button (capability `choices`).
     Choices {
         items: Vec<Choice>,
     },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GridColumn {
+    pub title: String,
+    /// Its values go to the right.
+    pub number: bool,
+}
+
+/// Rows of a `datagrid` to ask for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GridQuery {
+    pub grid: String,
+    /// The first one, from 0, once they are filtered and sorted.
+    pub first: u64,
+    pub count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<GridSort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter: Option<GridFilter>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct GridSort {
+    /// From 0.
+    pub column: usize,
+    pub descending: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GridFilter {
+    pub text: String,
+    /// Only in this column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<usize>,
+}
+
+/// A value of a `datagrid`. None is no value at all, which is not an empty text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "serde_json::Value")]
+pub struct Cell(pub Option<String>);
+
+impl From<serde_json::Value> for Cell {
+    fn from(value: serde_json::Value) -> Self {
+        Self(match value {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(text) => Some(text),
+            other => Some(other.to_string()),
+        })
+    }
+}
+
+/// The answer to `data/query`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct GridData {
+    pub rows: Vec<Vec<Cell>>,
+    /// How many rows there are with this filter.
+    pub total: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,10 +290,199 @@ pub struct ImageFrame {
     pub width: u32,
     pub height: u32,
     pub label: Option<String>,
+    /// Its place in the answer, which stays when others are refused.
+    #[serde(skip)]
+    pub(crate) place: usize,
+}
+
+/// What goes over the picture of a file: how large it really is, and the texts in it
+/// (capability `overlay`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Overlay {
+    pub scale: Option<Scale>,
+    /// In the order they are read.
+    pub boxes: Vec<TextBox>,
+}
+
+/// How wide the whole picture is, whatever its size in pixels.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Scale {
+    pub width: f64,
+    /// As `mm` or `µm`.
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TextBox {
+    /// Left, top, width and height, as parts of the picture: from 0 to 1.
+    pub area: [f32; 4],
+    pub text: String,
+}
+
+const MAX_BOXES: usize = 20_000;
+
+pub(crate) fn sanitize_overlay(overlay: Overlay) -> Option<Overlay> {
+    let scale = overlay
+        .scale
+        .filter(|s| s.width.is_finite() && s.width > 0.0)
+        .map(|s| Scale {
+            unit: s.unit.chars().filter(|c| !c.is_control()).take(12).collect(),
+            ..s
+        });
+    let inside = |b: &TextBox| {
+        let [x, y, w, h] = b.area;
+        let good = b.area.iter().all(|n| (0.0..=1.0).contains(n));
+        good && w > 0.0 && h > 0.0 && x + w <= 1.001 && y + h <= 1.001 && !b.text.trim().is_empty()
+    };
+    let boxes: Vec<TextBox> = overlay
+        .boxes
+        .into_iter()
+        .filter(inside)
+        .take(MAX_BOXES)
+        .map(|b| TextBox {
+            text: sanitize_text(b.text, 4096),
+            ..b
+        })
+        .collect();
+    (scale.is_some() || !boxes.is_empty()).then_some(Overlay { scale, boxes })
+}
+
+/// A page of a document, or a piece of it, to draw (`preview/page`, API 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Part {
+    /// From 1.
+    pub page: u32,
+    /// How wide the whole page would be, in pixels.
+    pub width: u32,
+    /// Only this piece of a page of that size: left, top, width and height.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<[u32; 4]>,
+}
+
+/// What a control of the header of a preview has, by the id of the control.
+pub type Options = BTreeMap<String, OptionValue>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OptionValue {
+    Flag(bool),
+    Text(String),
+    Many(Vec<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlKind {
+    /// One of a list.
+    Choice,
+    /// On or off.
+    Toggle,
+    /// Any number of a few.
+    Chips,
+    /// A short text.
+    Text,
+}
+
+/// Something the user can choose in the header of a preview (API 4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Control {
+    /// Its name in `options`.
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: ControlKind,
+    pub label: String,
+    /// The label in other languages, by code: `{ es = "…" }`.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    #[serde(default)]
+    pub options: Vec<ControlOption>,
+    /// What it has until the user changes it. Without one: the first option, off, none or
+    /// an empty text.
+    #[serde(default)]
+    pub value: Option<OptionValue>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+}
+
+/// Longest text in a control, in characters.
+pub const MAX_OPTION_TEXT: usize = 200;
+const MAX_OPTIONS: usize = 2000;
+
+impl ControlOption {
+    pub fn label_in(&self, language: &str) -> &str {
+        self.labels.get(language).unwrap_or(&self.label)
+    }
+}
+
+impl Control {
+    pub fn label_in(&self, language: &str) -> &str {
+        self.labels.get(language).unwrap_or(&self.label)
+    }
+
+    /// The value as this control can have it, when it is one of its own.
+    fn fitting(&self, value: &OptionValue) -> Option<OptionValue> {
+        let known = |id: &String| self.options.iter().any(|o| o.id == *id);
+        match (self.kind, value) {
+            (ControlKind::Toggle, OptionValue::Flag(_)) => Some(value.clone()),
+            (ControlKind::Choice, OptionValue::Text(id)) => known(id).then(|| value.clone()),
+            (ControlKind::Chips, OptionValue::Many(ids)) => {
+                Some(OptionValue::Many(ids.iter().filter(|id| known(id)).cloned().collect()))
+            }
+            (ControlKind::Text, OptionValue::Text(text)) => {
+                let text = text.chars().filter(|c| !c.is_control()).take(MAX_OPTION_TEXT);
+                Some(OptionValue::Text(text.collect()))
+            }
+            _ => None,
+        }
+    }
+
+    /// What it has: what was chosen, or what it begins with.
+    pub fn value_in(&self, chosen: &Options) -> OptionValue {
+        let given = [chosen.get(&self.id), self.value.as_ref()];
+        let fitting = given.into_iter().flatten().find_map(|v| self.fitting(v));
+        fitting.unwrap_or_else(|| match self.kind {
+            ControlKind::Toggle => OptionValue::Flag(false),
+            ControlKind::Chips => OptionValue::Many(Vec::new()),
+            ControlKind::Text => OptionValue::Text(String::new()),
+            ControlKind::Choice => OptionValue::Text(self.options.first().map(|o| o.id.clone()).unwrap_or_default()),
+        })
+    }
+}
+
+/// The controls of an answer that can be shown.
+pub(crate) fn sanitize_controls(controls: Vec<Control>) -> Vec<Control> {
+    let mut seen = BTreeSet::new();
+    let short = |s: &mut String| *s = sanitize_text(std::mem::take(s), 200);
+    controls
+        .into_iter()
+        .filter(|c| crate::manifest::is_valid_id(&c.id) && seen.insert(c.id.clone()))
+        .filter(|c| !c.options.is_empty() || matches!(c.kind, ControlKind::Toggle | ControlKind::Text))
+        .take(crate::manifest::MAX_CONTROLS)
+        .map(|mut control| {
+            short(&mut control.label);
+            control.labels.values_mut().for_each(short);
+            control.options.truncate(MAX_OPTIONS);
+            for option in &mut control.options {
+                short(&mut option.label);
+                option.labels.values_mut().for_each(short);
+            }
+            control
+        })
+        .collect()
 }
 
 /// What a plugin returns.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Response {
     /// Short message for a toast.
@@ -231,8 +498,18 @@ pub struct Response {
     /// A 3D model to look at from every side, as the `scene` of `ferret-core` reads it (capability
     /// `scene`).
     pub scene: Option<PathBuf>,
+    /// What goes over the picture of the file (capability `overlay`). In the answer of an
+    /// action, Ferret opens the picture with it.
+    pub overlay: Option<Overlay>,
     /// Total pages when the plugin returns a paginated preview.
     pub total_pages: Option<u32>,
+    /// Width and height of each page, in any unit, for a previewer with `lazy_pages`. The
+    /// ones missing are as the first (API 4).
+    pub page_sizes: Vec<[u32; 2]>,
+    /// Controls for the header of the preview, in place of those in the manifest (API 4).
+    pub controls: Vec<Control>,
+    /// Rows of a `datagrid` (`data/query`, API 4).
+    pub data: Option<GridData>,
     /// Marks by file name (`folder/marks`).
     pub marks: BTreeMap<String, Mark>,
     /// Ids of the actions to offer as buttons above the result (API 3).
@@ -340,6 +617,13 @@ pub(crate) fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
                 rows.truncate(MAX_GRAPH_ROWS);
                 rows.iter_mut().for_each(sanitize_row);
             }
+            PreviewBlock::Datagrid { id, columns, .. } => {
+                *id = sanitize_text(std::mem::take(id), 1024);
+                columns.truncate(MAX_GRID_COLUMNS);
+                for column in columns {
+                    column.title = sanitize_text(std::mem::take(&mut column.title), 1024);
+                }
+            }
             PreviewBlock::Choices { items } => {
                 items.truncate(MAX_CHOICES);
                 for item in items {
@@ -414,7 +698,9 @@ pub(crate) fn own_file(path: &Path, plugin_dir: &Path, most: u64) -> Option<Path
 pub(crate) fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {
     frames
         .into_iter()
-        .filter_map(|mut frame| {
+        .enumerate()
+        .filter_map(|(place, mut frame)| {
+            frame.place = place;
             frame.path = own_file(&frame.path, plugin_dir, MAX_FRAME_BYTES)?;
             frame.label = frame.label.map(|l| sanitize_text(l, MAX_MESSAGE_BYTES));
             Some(frame)

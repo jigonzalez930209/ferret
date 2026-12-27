@@ -180,10 +180,19 @@ pub struct App {
     pub plugin_working: Vec<crate::plugin_v3::Working>,
     /// What plugins answered, the last one in front.
     pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
+    /// The box that is being drawn to select files.
+    pub marquee: Option<crate::views::Marquee>,
+    pub marquee_scroll: Option<f32>,
     /// A plugin action waiting for the user to answer its permission request.
     pub plugin_consent: Option<crate::plugin_v3::Pending>,
     /// One waiting for a text or for a "yes".
     pub plugin_ask: Option<(crate::plugin_v3::Pending, String)>,
+    /// The form of an action that is being filled in.
+    pub plugin_form: Option<crate::plugin_form::PluginForm>,
+    /// Tables of plugins being saved to a file.
+    pub grid_exports: Vec<Job<Result<Option<PathBuf>, String>>>,
+    /// What plugins do in the background.
+    pub listeners: crate::listeners::Listeners,
     pub marks: crate::plugin_v3::Marks,
     /// Grows with each change: an answer from before is not shown over a newer one.
     pub(crate) plugin_turn: u64,
@@ -423,8 +432,13 @@ impl App {
             plugin_jobs: Vec::new(),
             plugin_working: Vec::new(),
             plugin_windows: Vec::new(),
+            marquee: None,
+            marquee_scroll: None,
             plugin_consent: None,
             plugin_ask: None,
+            plugin_form: None,
+            grid_exports: Vec::new(),
+            listeners: Default::default(),
             marks: Default::default(),
             plugin_turn: 0,
             batch: None,

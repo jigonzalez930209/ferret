@@ -1,0 +1,312 @@
+//! Plugin API 4 in the previewer: documents read page by page, sharp when they are
+//! enlarged, searched as they come, and controls in the header.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crisol::egui;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ferret_app::App;
+use ferret_app::preview::Body;
+use ferret_plugins::{OptionValue, Plugin, PreviewBlock};
+
+/// A document of 3000 pages: each one has its number in its color. Writes down what it is
+/// asked for. A few of them say "needle".
+const SCRIPT: &str = r#"
+import json, os, struct, sys, tempfile, zlib
+made = 0
+def png(w, h, n):
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    row = b"\0" + bytes([(n * 40) % 200 + 40, 120, 200]) * w
+    edge = b"\0" + bytes([20, 20, 20]) * w
+    rows = b"".join(edge if y % 64 == 0 else row for y in range(h))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
+for line in sys.stdin:
+    req = json.loads(line)
+    p = req["params"]
+    options = p.get("options", {})
+    out = {}
+    with open("asked.log", "a") as log:
+        log.write(json.dumps([req["method"], p.get("parts"), p.get("text"), options]) + "\n")
+    if options.get("find") == "bad":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "error": {"code": 1, "message": "bad search"}}), flush=True)
+        continue
+    if req["method"] == "preview/render" and p["path"].endswith(".tab"):
+        out["blocks"] = [{"type": "heading", "level": 1, "text": "By %s %s %s" % (options["by"], options["all"], ",".join(options["kinds"]))}]
+    elif req["method"] == "preview/render":
+        out["total_pages"] = 3000
+        out["page_sizes"] = [[100, 140], [200, 140]]
+    elif "text" in p:
+        t = p["text"]
+        out["text"] = "\f".join("Page %d\n%s" % (n, "a Needle" if n in (30, 2500) else "") for n in range(t["first"], t["first"] + t["count"]))
+    else:
+        d = os.path.join(tempfile.gettempdir(), "ferret-plugin-frames")
+        os.makedirs(d, exist_ok=True)
+        out["frames"] = []
+        for part in p["parts"]:
+            if part["page"] == 13:
+                out["frames"].append({"path": "/nothing"})
+                continue
+            w, h = part["width"], part["width"] * 14 // 10
+            if part.get("area"):
+                w, h = part["area"][2:]
+            made += 1
+            f = os.path.join(d, "lazy-%d-%d.png" % (os.getpid(), made))
+            with open(f, "wb") as o:
+                o.write(png(w, h, part["page"]))
+            out["frames"].append({"path": f, "width": w, "height": h})
+    print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": out}), flush=True)
+"#;
+
+const CONTROLS: &str = r#"
+[[previewers]]
+extensions = ["tab"]
+
+[[previewers.controls]]
+id = "by"
+type = "choice"
+label = "Group by"
+options = [{ id = "day", label = "Day" }, { id = "week", label = "Week" }]
+
+[[previewers.controls]]
+id = "all"
+type = "toggle"
+label = "Show hidden"
+
+[[previewers.controls]]
+id = "kinds"
+type = "chips"
+label = "Kinds"
+options = [{ id = "a", label = "Red" }, { id = "b", label = "Blue" }]
+
+[[previewers.controls]]
+id = "find"
+type = "text"
+label = "Only with"
+"#;
+
+fn setup(id: &str) -> (tempfile::TempDir, Harness<'static, App>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("files");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("long.book"), "x").unwrap();
+    fs::write(root.join("sales.tab"), "x").unwrap();
+    let dir = tmp.path().join(id);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.py"), SCRIPT).unwrap();
+    let head = format!(
+        "id = \"{id}\"\nname = \"Book\"\nversion = \"1.0.0\"\ncommand = [\"python3\", \"main.py\"]\nsession = true\n"
+    );
+    let book = "[[previewers]]\nextensions = [\"book\"]\nlazy_pages = true\n";
+    fs::write(dir.join("plugin.api4.toml"), format!("api = 4\n{head}{book}{CONTROLS}")).unwrap();
+    let cfg = tmp.path().join("cfg");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(root), Some(cfg)));
+    let app = h.state_mut();
+    app.plugins.clear();
+    app.plugins.push(Plugin::load(&dir).unwrap());
+    app.settings.enabled_plugins.push(id.to_owned());
+    app.settings.preview_width = 420;
+    settle(&mut h);
+    (tmp, h)
+}
+
+fn quiet(app: &App) -> bool {
+    !app.preview.loading() && app.preview.shown.lazy.as_ref().is_none_or(|l| l.is_quiet())
+}
+
+/// Until nothing is being asked for some frames in a row.
+fn settle(h: &mut Harness<'_, App>) {
+    let begun = Instant::now();
+    let mut calm = 0;
+    while calm < 25 && begun.elapsed() < Duration::from_secs(20) {
+        h.step();
+        std::thread::sleep(Duration::from_millis(4));
+        calm = if quiet(h.state()) { calm + 1 } else { 0 };
+    }
+}
+
+fn select(h: &mut Harness<'_, App>, name: &str) {
+    h.get_all_by_label(name).next().unwrap().click();
+    settle(h);
+}
+
+fn kept(h: &Harness<'_, App>) -> (Vec<usize>, usize) {
+    h.state()
+        .preview
+        .shown
+        .lazy
+        .as_ref()
+        .expect("a document by pages")
+        .kept()
+}
+
+type Asked = (String, serde_json::Value, serde_json::Value, serde_json::Value);
+
+fn asked(tmp: &Path, id: &str) -> Vec<Asked> {
+    let log = fs::read_to_string(tmp.join(id).join("asked.log")).unwrap_or_default();
+    log.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn shot(h: &mut Harness<'_, App>, name: &str) {
+    if let Some(out) = std::env::var_os("FERRET_SHOTS") {
+        let picture = h.render().unwrap();
+        picture.save(Path::new(&out).join(format!("{name}.png"))).unwrap();
+    }
+}
+
+#[test]
+fn a_long_document_is_read_where_it_is_looked_at() {
+    let (tmp, mut h) = setup("book-read");
+    select(&mut h, "long.book");
+    assert!(h.query_by_label("Page 1 of 3000").is_some());
+    let (pages, tiles) = kept(&h);
+    assert!(pages.contains(&0) && pages.len() < 12 && tiles == 0, "{pages:?}");
+    shot(&mut h, "lazy-first");
+
+    // Far away, only what is there is asked for.
+    h.state_mut().preview.shown.turn_to(2499);
+    settle(&mut h);
+    let (pages, _) = kept(&h);
+    assert!(pages.contains(&2499), "{pages:?}");
+    assert!(!pages.iter().any(|p| (20..2400).contains(p)), "{pages:?}");
+    assert_eq!(h.state().preview.shown.current, 2499);
+    let parts: usize = asked(tmp.path(), "book-read")
+        .iter()
+        .filter_map(|a| a.1.as_array().map(Vec::len))
+        .sum();
+    assert!(parts < 30, "{parts} pages asked");
+
+    // One after another, though several fit.
+    for page in [2498, 2497] {
+        h.get_by_label("Previous page").click();
+        settle(&mut h);
+        assert_eq!(h.state().preview.shown.current, page);
+    }
+
+    // One that cannot be drawn says so, and is not asked for again and again.
+    h.state_mut().preview.shown.turn_to(12);
+    settle(&mut h);
+    assert!(h.query_by_label("This page could not be shown.").is_some());
+    let times = |tmp: &Path| {
+        let all = asked(tmp, "book-read");
+        let parts = all.iter().filter_map(|a| a.1.as_array().cloned()).flatten();
+        parts.filter(|p| p["page"] == 13).count()
+    };
+    assert_eq!(times(tmp.path()), 1);
+    shot(&mut h, "lazy-failed");
+    h.get_by_label("Try again").click();
+    settle(&mut h);
+    assert_eq!(times(tmp.path()), 2);
+}
+
+#[test]
+fn what_is_enlarged_is_drawn_again() {
+    let (tmp, mut h) = setup("book-zoom");
+    select(&mut h, "long.book");
+    // At full window, where a page gets much larger than it is drawn whole.
+    h.state_mut().preview.lightbox_open = true;
+    settle(&mut h);
+    h.state_mut().preview.set_zoom(8.0);
+    h.state_mut().preview.shown.turn_to(1);
+    settle(&mut h);
+    let (_, tiles) = kept(&h);
+    assert!(tiles > 0, "no tiles");
+    let all = asked(tmp.path(), "book-zoom");
+    let areas: Vec<_> = all
+        .iter()
+        .filter_map(|a| a.1.as_array())
+        .flatten()
+        .filter(|p| !p["area"].is_null())
+        .collect();
+    // Those on screen, not the whole page, and each one once.
+    assert!(areas.len() <= 16, "{}", areas.len());
+    let mut once = areas.clone();
+    once.dedup();
+    assert_eq!(once.len(), areas.len());
+    shot(&mut h, "lazy-zoom");
+    // Small again, the tiles go.
+    h.state_mut().preview.set_zoom(1.0);
+    settle(&mut h);
+    assert_eq!(kept(&h).1, 0);
+}
+
+#[test]
+fn a_search_goes_through_the_whole_document() {
+    let (tmp, mut h) = setup("book-search");
+    select(&mut h, "long.book");
+    assert!(
+        asked(tmp.path(), "book-search").iter().all(|a| a.2.is_null()),
+        "text nobody needs"
+    );
+    h.state_mut().preview_tools.search = Some("needle".into());
+    settle(&mut h);
+    assert!(h.query_by_label("1/2").is_some(), "both are found");
+    assert_eq!(h.state().preview.shown.current, 29);
+    h.get_by_label("Next match (Enter)").click();
+    settle(&mut h);
+    assert_eq!(h.state().preview.shown.current, 2499);
+    assert!(kept(&h).0.contains(&2499));
+    shot(&mut h, "lazy-search");
+}
+
+fn heading(h: &Harness<'_, App>) -> String {
+    match h.state().preview.loaded.as_ref().map(|l| &l.body) {
+        Some(Ok(Body::Plugin { blocks, .. })) => match blocks.first() {
+            Some(PreviewBlock::Heading { text, .. }) => text.clone(),
+            other => panic!("{other:?}"),
+        },
+        Some(Err(e)) => format!("error: {e}"),
+        _ => panic!("no plugin preview"),
+    }
+}
+
+#[test]
+fn controls_change_the_preview() {
+    let (_tmp, mut h) = setup("book-controls");
+    select(&mut h, "sales.tab");
+    assert_eq!(heading(&h), "By day False ");
+    shot(&mut h, "controls");
+    h.get_by_label("Show hidden").click();
+    settle(&mut h);
+    assert_eq!(heading(&h), "By day True ");
+    h.get_by_label("Blue").click();
+    settle(&mut h);
+    h.get_by_label("Red").click();
+    settle(&mut h);
+    assert_eq!(heading(&h), "By day True a,b");
+    h.get_by_label("Blue").click();
+    settle(&mut h);
+    assert_eq!(heading(&h), "By day True a");
+
+    // While the new one comes, the one there is stays.
+    let week = OptionValue::Text("week".into());
+    h.state_mut().choose_in_preview("by".into(), week);
+    assert!(h.state().preview.loading() && h.state().preview.loaded.is_some());
+    settle(&mut h);
+    assert_eq!(heading(&h), "By week True a");
+
+    // A value that fails leaves the controls, to choose another one.
+    let field = h.get_by_label("Only with");
+    field.focus();
+    field.type_text("bad");
+    h.step();
+    assert_eq!(heading(&h), "By week True a", "not with every letter");
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(heading(&h).contains("bad search"));
+    shot(&mut h, "controls-error");
+    h.state_mut()
+        .choose_in_preview("find".into(), OptionValue::Text(String::new()));
+    settle(&mut h);
+    assert_eq!(heading(&h), "By week True a");
+
+    // Another file begins again.
+    select(&mut h, "long.book");
+    assert!(h.query_by_label("Show hidden").is_none());
+    select(&mut h, "sales.tab");
+    assert_eq!(heading(&h), "By day False ");
+}

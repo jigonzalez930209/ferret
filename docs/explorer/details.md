@@ -15,7 +15,8 @@ the previewer).
   only permission is **Read only**.
 - **Checksums**: compute **SHA-256** or **BLAKE3** on demand, with progress, for files
   of any size. Copy the result with one click, or paste the one of the page you downloaded
-  the file from to know whether it arrived whole.
+  the file from to know whether it arrived whole. Faster still: copy the checksum on that
+  page (or the whole `SHA256SUMS` list) and press **Compare with the copied one**.
 
 ## Many files at once
 

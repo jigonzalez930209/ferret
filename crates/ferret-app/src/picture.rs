@@ -10,7 +10,7 @@ use std::time::Duration;
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 8.0;
 /// Between two pages.
-const GAP: f32 = 12.0;
+pub(crate) const GAP: f32 = 12.0;
 
 /// How much a picture shrinks to be seen whole in `room`. A small one keeps its size.
 pub fn fit(size: Vec2, room: Vec2) -> f32 {
@@ -22,7 +22,7 @@ pub fn fit(size: Vec2, room: Vec2) -> f32 {
 
 /// Ctrl + wheel (or two fingers) zooms where the pointer is, and dragging moves what does
 /// not fit. For something of `rect` inside a scroll area.
-fn hand(ui: &mut egui::Ui, resp: &egui::Response, rect: Rect, zoom: &mut f32) {
+pub(crate) fn hand(ui: &mut egui::Ui, resp: &egui::Response, rect: Rect, zoom: &mut f32) {
     let pinch = ui.input(egui::InputState::zoom_delta);
     if (pinch - 1.0).abs() > f32::EPSILON
         && let Some(at) = resp.hover_pos()
@@ -75,7 +75,7 @@ pub fn show(
     zoom: &mut f32,
     clear: bool,
 ) -> egui::Response {
-    let size = tex.size_vec2() * fit(tex.size_vec2(), room) * *zoom;
+    let size = tex.resolution_vec2() * fit(tex.resolution_vec2(), room) * *zoom;
     let (area, resp) = ui.allocate_exact_size(size.max(room), Sense::click_and_drag());
     let rect = Rect::from_center_size(area.center(), size);
     if clear {
@@ -114,7 +114,7 @@ pub fn show_pages(ui: &mut egui::Ui, pages: &[Frame], at: Pages<'_>) -> bool {
     let whole = ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, (tex, _, label)) in pages.iter().enumerate() {
-            let size = tex.size_vec2() * (room / tex.size_vec2().x.max(1.0)).min(1.0) * *zoom;
+            let size = tex.resolution_vec2() * (room / tex.resolution_vec2().x.max(1.0)).min(1.0) * *zoom;
             let (area, resp) = ui.allocate_exact_size(vec2(size.x.max(room), size.y), Sense::click_and_drag());
             let rect = Rect::from_center_size(area.center(), size);
             if ui.is_rect_visible(rect) {
@@ -169,6 +169,8 @@ pub struct Shown {
     pub pictures: Vec<Frame>,
     /// A 3D model, instead of pictures.
     pub solid: Option<crate::solid::Solid>,
+    /// A document whose pages are drawn when they are seen, instead of pictures.
+    pub lazy: Option<crate::lazy_pages::LazyPages>,
     /// The picture on screen: the page being read, or that of this moment.
     pub current: usize,
     /// The page to go to.
@@ -185,6 +187,7 @@ impl Default for Shown {
         Self {
             pictures: Vec::new(),
             solid: None,
+            lazy: None,
             current: 0,
             go: None,
             total: 0,
@@ -204,6 +207,9 @@ impl Shown {
 
     /// The pages of a document: many pictures that do not move.
     pub fn pages(&self) -> usize {
+        if let Some(lazy) = &self.lazy {
+            return lazy.len();
+        }
         let still = self.pictures.iter().all(|(_, delay, _)| *delay == 0);
         if still && self.pictures.len() > 1 {
             self.pictures.len()
@@ -213,20 +219,38 @@ impl Shown {
     }
 
     pub(crate) fn has_frames(&self) -> bool {
-        !self.pictures.is_empty() || self.solid.is_some()
+        !self.pictures.is_empty() || self.solid.is_some() || self.lazy.is_some()
     }
 
     pub(crate) fn is_animated(&self) -> bool {
         self.pictures.len() > 1 && self.pages() == 0
     }
 
+    /// A document that is read page by page.
+    pub(crate) fn start_lazy(&mut self, lazy: crate::lazy_pages::LazyPages) {
+        self.total = lazy.len();
+        self.lazy = Some(lazy);
+    }
+
+    /// After a change in its controls: as large as it was, and at the same page when it still
+    /// has as many.
+    pub(crate) fn go_on_from(&mut self, before: &Self) {
+        self.zoom = before.zoom;
+        if self.pages() > 0 && self.total == before.total {
+            self.turn_to(before.current);
+        }
+    }
+
     /// Goes to a page of the document.
-    pub(crate) fn turn_to(&mut self, page: usize) {
+    pub fn turn_to(&mut self, page: usize) {
         self.go = Some(page.min(self.pages().saturating_sub(1)));
     }
 
     /// The pages as [`show_pages`] draws them; true when one is double-clicked.
     pub(crate) fn ui_pages(&mut self, ui: &mut egui::Ui) -> bool {
+        if let Some(lazy) = &mut self.lazy {
+            return lazy.show(ui, &mut self.current, &mut self.go, &mut self.zoom);
+        }
         let total = self.total;
         let at = Pages {
             current: &mut self.current,
@@ -323,7 +347,7 @@ impl Shown {
         let caption = label.as_deref().filter(|l| !l.is_empty());
         if more {
             room.y = (room.y * 0.6).max(160.0);
-            let whole = tex.size_vec2() * fit(tex.size_vec2(), room);
+            let whole = tex.resolution_vec2() * fit(tex.resolution_vec2(), room);
             room.y = room.y.min(whole.y);
         } else if caption.is_some() {
             room.y -= 24.0;

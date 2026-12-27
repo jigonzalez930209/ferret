@@ -326,7 +326,8 @@ fn dragging_across_a_split_moves_the_file() {
     let (_tmp, root, mut h) = setup();
     run(&mut h, Command::OpenInOtherPane(root.join("backup")));
     settle(&mut h);
-    let from = h.get_by_label("alpha.txt").rect().center();
+    // By its name: from the rest of the row a box is drawn.
+    let from = h.get_by_label("alpha.txt").rect().left_center() + egui::vec2(45.0, 0.0);
     let to = egui::pos2(1150.0, 600.0);
     h.event(egui::Event::PointerMoved(from));
     h.step();

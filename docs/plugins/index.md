@@ -6,7 +6,7 @@ Ferret does not know. A plugin is a folder with:
 - `plugin.toml`, the manifest: what it adds and how to run it;
 - a program in **any language** (Python, a shell script, a compiled binary…).
 
-For each call Ferret starts the program inside the plugin folder, writes **one JSON
+For each call (or once, if the plugin [stays ready](protocol.md#sessions-api-4)) Ferret starts the program inside the plugin folder, writes **one JSON
 line** to its standard input and reads **one JSON line** back. There is no library to
 link and no ABI to match: if a program can read stdin and print JSON, it can be a plugin.
 

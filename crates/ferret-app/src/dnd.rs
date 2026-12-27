@@ -1233,7 +1233,7 @@ fn render_wayland_drag_badge(ctx: &Context, paths: &[PathBuf]) -> Option<winit::
                     if px < 0 || px >= width as i32 {
                         continue;
                     }
-                    let Some(src) = atlas.pixels.get((v0 + gy) * atlas_w + (u0 + gx)) else {
+                    let Some(src) = atlas.pixels().get((v0 + gy) * atlas_w + (u0 + gx)) else {
                         continue;
                     };
                     let sa = f32::from(src.a()) / 255.0;

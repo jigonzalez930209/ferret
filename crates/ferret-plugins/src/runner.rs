@@ -2,21 +2,27 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::form::Form;
 use crate::manifest::{
-    API_VERSION, Action, CAPABILITIES, MAX_HELP_BYTES, MAX_MANIFEST_BYTES, MIN_API_VERSION, Manifest, NEWER_MANIFEST,
-    Permission, PluginError, Side, When, is_valid_id, repository_folders, repository_of,
+    API_4_MANIFEST, API_VERSION, Action, CAPABILITIES, MANIFESTS, MAX_HELP_BYTES, MAX_MANIFEST_BYTES, MIN_API_VERSION,
+    Manifest, Permission, PluginError, Previewer, Side, When, is_valid_id, repository_folders, repository_of,
 };
 use crate::protocol::{
-    Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES, Mark, PreviewBlock, Progress,
-    Response, RpcReply, allowed_changes, own_file, progress_of, sanitize_blocks, sanitize_text, validate_frames,
+    GridData, GridQuery, ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES,
+    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, progress_of,
+    sanitize_blocks, sanitize_controls, sanitize_overlay, sanitize_text, validate_frames,
 };
-use crate::sandbox;
+use crate::{sandbox, session};
 
+const MAX_CELL_BYTES: usize = 64 * 1024;
 /// The longest an action may run while it tells how far it is: a long recording, a big download.
-const MAX_WORKING: Duration = Duration::from_secs(12 * 3600);
+pub(crate) const MAX_WORKING: Duration = Duration::from_secs(12 * 3600);
+
+/// The most pages of a document that is read page by page.
+pub const MAX_PAGES: u32 = 20_000;
 
 fn no_window(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
@@ -83,12 +89,17 @@ pub struct Plugin {
 
 impl Plugin {
     pub fn load(dir: &Path) -> Result<Self, PluginError> {
-        let newer = dir.join(NEWER_MANIFEST);
-        let file = if newer.is_file() {
-            newer
-        } else {
-            dir.join("plugin.toml")
-        };
+        let mut files = MANIFESTS.iter().map(|name| dir.join(name)).filter(|f| f.is_file());
+        let mut file = files.next().unwrap_or_else(|| dir.join("plugin.toml"));
+        // One for a later API 4, with things this Ferret does not have, leaves the place to
+        // the one before it.
+        if file.ends_with(API_4_MANIFEST)
+            && lacks_something(&file)
+            && let Some(older) = files.next()
+        {
+            log::info!("{} is for a newer Ferret: using {}", file.display(), older.display());
+            file = older;
+        }
         let meta = std::fs::metadata(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
         if meta.len() > MAX_MANIFEST_BYTES {
             return Err(PluginError::Manifest(file, "plugin.toml is too large".into()));
@@ -110,6 +121,9 @@ impl Plugin {
                 file,
                 format!("needs \"{missing}\", which this version of Ferret does not have: update Ferret"),
             ));
+        }
+        if let Err(e) = manifest.check_api_4() {
+            return Err(PluginError::Manifest(file, e));
         }
         for widget in &manifest.widgets {
             if !is_valid_id(&widget.id) {
@@ -166,6 +180,20 @@ impl Plugin {
             .or_else(|| path.file_name())
             .and_then(|e| e.to_str())
             .is_some_and(|e| self.previews(e))
+    }
+
+    /// The previewer for a file, by its name, or for a folder.
+    pub fn previewer_of(&self, path: &Path, is_dir: bool) -> Option<&Previewer> {
+        let name = path.extension().or_else(|| path.file_name());
+        let name = name.and_then(|n| n.to_str()).unwrap_or_default();
+        let takes = |p: &&Previewer| {
+            if is_dir {
+                p.directories
+            } else {
+                p.extensions.iter().any(|e| e.eq_ignore_ascii_case(name))
+            }
+        };
+        self.manifest.previewers.iter().find(takes)
     }
 
     /// Whether this plugin can preview a folder.
@@ -239,82 +267,21 @@ impl Plugin {
     fn call_once(
         &self,
         method: &str,
-        mut params: serde_json::Value,
+        params: serde_json::Value,
         read: &[PathBuf],
         write: &[PathBuf],
         timeout: Duration,
         watch: &mut dyn FnMut(Option<Progress>) -> bool,
     ) -> Result<Response, PluginError> {
-        let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
-        // Capability negotiation: every request says what this Ferret offers.
-        if let Some(obj) = params.as_object_mut() {
-            obj.insert(
-                "ferret".into(),
-                serde_json::json!({
-                    "api": API_VERSION,
-                    "capabilities": CAPABILITIES,
-                    "language": self.language,
-                }),
-            );
+        let params = self.with_ferret(params);
+        let launch = self.launch(read, write)?;
+        // An action is always a process of its own: it may change files, and is stopped by
+        // ending it.
+        if self.manifest.session && method != "action/run" {
+            let reply = session::pool().call(&self.manifest.id, &launch, method, &params, timeout, watch)?;
+            return self.accept(reply);
         }
-        let data = self.data.as_deref().filter(|d| match std::fs::create_dir_all(d) {
-            Ok(()) => true,
-            Err(e) => {
-                log::warn!("no folder for the data of {}: {e}", self.manifest.id);
-                false
-            }
-        });
-        let wrapper = self.policy.wrapper(&self.dir, data, read, write);
-        // The keys of the SSH agent, for a plugin that may run programs and go online.
-        let agent = [Permission::Network, Permission::Exec]
-            .iter()
-            .all(|p| self.policy.granted.contains(p));
-        let safe_env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os()
-            .filter(|(k, _)| is_safe_env_var(k) || (agent && k == "SSH_AUTH_SOCK"))
-            .collect();
-        let spawn = |exe: &std::ffi::OsStr| {
-            let mut cmd = match wrapper.split_first() {
-                Some((first, rest)) => {
-                    let mut c = Command::new(first);
-                    c.args(rest).arg(exe);
-                    c
-                }
-                None => Command::new(exe),
-            };
-            cmd.args(args)
-                .current_dir(&self.dir)
-                .env_clear()
-                .envs(safe_env.iter().map(|(k, v)| (k, v)))
-                .env("FERRET_PLUGIN_API", API_VERSION.to_string())
-                .envs(data.map(|d| ("FERRET_PLUGIN_DATA", d)))
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            no_window(&mut cmd).spawn()
-        };
-        let resolved = self.resolve_program(program);
-        // Windows installs Python as `python` (or the `py` launcher), not `python3`.
-        // "Text file busy": a program just written (an update, an install) can be
-        // briefly unrunnable while another thread starts a process. Try again shortly.
-        let spawn_retrying = |exe: &std::ffi::OsStr| {
-            let mut attempt = 0;
-            loop {
-                match spawn(exe) {
-                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
-                        attempt += 1;
-                        std::thread::sleep(Duration::from_millis(25));
-                    }
-                    other => return other,
-                }
-            }
-        };
-        let mut child = match spawn_retrying(&resolved) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && program == "python3" => {
-                spawn(std::ffi::OsStr::new("python")).or_else(|_| spawn(std::ffi::OsStr::new("py")))
-            }
-            other => other,
-        }
-        .map_err(PluginError::Spawn)?;
+        let mut child = launch.start().map_err(PluginError::Spawn)?;
         let request = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         if let Some(mut stdin) = child.stdin.take() {
             let _ = writeln!(stdin, "{request}");
@@ -373,13 +340,56 @@ impl Plugin {
             let err = err_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
             return Err(if err.trim().is_empty() {
                 PluginError::NoResponse
-            } else if heard == started && !wrapper.is_empty() && sandbox::lost_a_mount(&err) {
+            } else if heard == started && !launch.wrapper.is_empty() && sandbox::lost_a_mount(&err) {
                 PluginError::Spawn(std::io::Error::other(err.trim().to_owned()))
             } else {
                 PluginError::Remote(err.trim().into())
             });
         }
         let reply: RpcReply = serde_json::from_str(line.trim()).map_err(|e| PluginError::Protocol(e.to_string()))?;
+        self.accept(reply)
+    }
+
+    /// Capability negotiation: every request says what this Ferret offers.
+    pub(crate) fn with_ferret(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert(
+                "ferret".into(),
+                serde_json::json!({
+                    "api": API_VERSION,
+                    "capabilities": CAPABILITIES,
+                    "language": self.language,
+                }),
+            );
+        }
+        params
+    }
+
+    /// How its program is started for a call about `read` that may change `write`.
+    pub(crate) fn launch(&self, read: &[PathBuf], write: &[PathBuf]) -> Result<Launch, PluginError> {
+        let (program, args) = self.manifest.command.split_first().ok_or(PluginError::NoResponse)?;
+        let data = self.data.clone().filter(|d| match std::fs::create_dir_all(d) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("no folder for the data of {}: {e}", self.manifest.id);
+                false
+            }
+        });
+        Ok(Launch {
+            wrapper: self.policy.wrapper(&self.dir, data.as_deref(), read, write),
+            exe: self.resolve_program(program),
+            args: args.to_vec(),
+            dir: self.dir.clone(),
+            data,
+            // The keys of the SSH agent, for a plugin that may run programs and go online.
+            agent: [Permission::Network, Permission::Exec]
+                .iter()
+                .all(|p| self.policy.granted.contains(p)),
+        })
+    }
+
+    /// What it answered, checked and cleaned.
+    fn accept(&self, reply: RpcReply) -> Result<Response, PluginError> {
         if let Some(version) = reply.jsonrpc.as_deref()
             && version != "2.0"
         {
@@ -403,6 +413,9 @@ impl Plugin {
                 (name, Mark { text, ..mark })
             })
             .collect();
+        response.controls = sanitize_controls(response.controls);
+        response.overlay = response.overlay.and_then(sanitize_overlay);
+        response.page_sizes.truncate(MAX_PAGES as usize);
         response.frames = validate_frames(response.frames, &self.dir);
         response.scene = response.scene.and_then(|p| own_file(&p, &self.dir, MAX_SCENE_BYTES));
         Ok(response)
@@ -435,8 +448,26 @@ impl Plugin {
         timeout: Duration,
         watch: &mut dyn FnMut(Option<Progress>) -> bool,
     ) -> Result<Response, PluginError> {
+        self.run_action_filled(action, paths, target, input, None, timeout, watch)
+    }
+
+    /// The same, with the form that the user has filled in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_action_filled(
+        &self,
+        action: &str,
+        paths: &[PathBuf],
+        target: Option<&str>,
+        input: Option<&str>,
+        form: Option<&Form>,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Response, PluginError> {
         let mut params = serde_json::json!({"action": action, "paths": paths});
         if let Some(obj) = params.as_object_mut() {
+            if let Some(form) = form {
+                obj.insert("form".into(), serde_json::json!(form));
+            }
             for (key, value) in [("target", target), ("input", input)] {
                 if let Some(value) = value {
                     obj.insert(key.into(), value.into());
@@ -489,13 +520,173 @@ impl Plugin {
 
     /// `preview/render` for one file.
     pub fn render_preview(&self, path: &Path, dark: bool, timeout: Duration) -> Result<Response, PluginError> {
-        self.call_on(
-            "preview/render",
-            serde_json::json!({"path": path, "dark": dark}),
-            &[path.to_path_buf()],
-            &[],
-            timeout,
-        )
+        self.render_preview_with(path, dark, &Options::new(), timeout, &mut |_| true)
+    }
+
+    /// The same, with what the user has chosen in its controls: see [`Plugin::call_watched`].
+    pub fn render_preview_with(
+        &self,
+        path: &Path,
+        dark: bool,
+        chosen: &Options,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Response, PluginError> {
+        let params = self.about(path, dark, chosen);
+        self.call_watched("preview/render", params, &[path.to_path_buf()], &[], timeout, watch)
+    }
+
+    /// What every request about a preview says. `options` has all the controls of the
+    /// manifest, and those of an answer that were changed.
+    fn about(&self, path: &Path, dark: bool, chosen: &Options) -> serde_json::Value {
+        let mut params = serde_json::json!({"path": path, "dark": dark});
+        let previewer = self.previewer_of(path, path.is_dir());
+        let mut options = chosen.clone();
+        for control in previewer.into_iter().flat_map(|p| &p.controls) {
+            options.insert(control.id.clone(), control.value_in(chosen));
+        }
+        if !options.is_empty()
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("options".into(), serde_json::json!(options));
+        }
+        params
+    }
+
+    /// `preview/page`: pictures of these parts of a document, in the same order. None for one
+    /// that it could not draw.
+    pub fn render_parts(
+        &self,
+        path: &Path,
+        dark: bool,
+        chosen: &Options,
+        parts: &[Part],
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Vec<Option<ImageFrame>>, PluginError> {
+        let mut params = self.about(path, dark, chosen);
+        params["parts"] = serde_json::json!(parts);
+        let response = self.call_watched("preview/page", params, &[path.to_path_buf()], &[], timeout, watch)?;
+        let mut out = vec![None; parts.len()];
+        for frame in response.frames {
+            if let Some(place) = out.get_mut(frame.place) {
+                *place = Some(frame);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `preview/page` for the text of `count` pages from `first` (the first is 1), to search
+    /// in it. One for each page, empty when there is none.
+    pub fn page_texts(
+        &self,
+        path: &Path,
+        chosen: &Options,
+        first: u32,
+        count: u32,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<Vec<String>, PluginError> {
+        let mut params = self.about(path, false, chosen);
+        params["text"] = serde_json::json!({"first": first, "count": count});
+        let response = self.call_watched("preview/page", params, &[path.to_path_buf()], &[], timeout, watch)?;
+        let text = response.text.unwrap_or_default();
+        let mut pages: Vec<String> = text.split('\u{c}').map(str::to_owned).collect();
+        pages.resize(count as usize, String::new());
+        Ok(pages)
+    }
+
+    /// `data/query`: rows of a `datagrid` of a preview, or of what an action has answered.
+    pub fn query_data(
+        &self,
+        path: &Path,
+        chosen: &Options,
+        query: &GridQuery,
+        timeout: Duration,
+        watch: &mut dyn FnMut(Option<Progress>) -> bool,
+    ) -> Result<GridData, PluginError> {
+        let mut params = self.about(path, false, chosen);
+        params["query"] = serde_json::json!(query);
+        let response = self.call_watched("data/query", params, &[path.to_path_buf()], &[], timeout, watch)?;
+        let missing = || PluginError::Protocol("the answer has no data".into());
+        let mut data = response.data.ok_or_else(missing)?;
+        data.rows.truncate(query.count as usize);
+        for cell in data.rows.iter_mut().flatten() {
+            if let Some(text) = &mut cell.0
+                && (text.len() > MAX_CELL_BYTES || text.contains(char::is_control))
+            {
+                *text = sanitize_text(std::mem::take(text), MAX_CELL_BYTES);
+            }
+        }
+        Ok(data)
+    }
+}
+
+/// Whether a manifest requires what this Ferret does not have.
+fn lacks_something(file: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Needs {
+        #[serde(default)]
+        requires: Vec<String>,
+    }
+    let small = std::fs::metadata(file).is_ok_and(|m| m.len() <= MAX_MANIFEST_BYTES);
+    let text = small.then(|| std::fs::read_to_string(file).ok()).flatten();
+    let needs = text.and_then(|t| toml::from_str::<Needs>(&t).ok());
+    needs.is_some_and(|n| n.requires.iter().any(|c| !CAPABILITIES.contains(&c.as_str())))
+}
+
+/// How the program of a plugin is started. Two that are equal see and may do the same.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Launch {
+    /// What confines it, before the program.
+    pub wrapper: Vec<String>,
+    pub exe: std::ffi::OsString,
+    pub args: Vec<String>,
+    pub dir: PathBuf,
+    pub data: Option<PathBuf>,
+    /// It may use the SSH agent.
+    pub agent: bool,
+}
+
+impl Launch {
+    pub(crate) fn start(&self) -> std::io::Result<Child> {
+        // "Text file busy": a program just written (an update, an install) can be
+        // briefly unrunnable while another thread starts a process. Try again shortly.
+        let mut attempt = 0;
+        loop {
+            match self.spawn(&self.exe) {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
+                    attempt += 1;
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                // Windows installs Python as `python` (or the `py` launcher), not `python3`.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && self.exe == "python3" => {
+                    return self.spawn("python".as_ref()).or_else(|_| self.spawn("py".as_ref()));
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn spawn(&self, exe: &std::ffi::OsStr) -> std::io::Result<Child> {
+        let mut cmd = match self.wrapper.split_first() {
+            Some((first, rest)) => {
+                let mut c = Command::new(first);
+                c.args(rest).arg(exe);
+                c
+            }
+            None => Command::new(exe),
+        };
+        cmd.args(&self.args)
+            .current_dir(&self.dir)
+            .env_clear()
+            .envs(std::env::vars_os().filter(|(k, _)| is_safe_env_var(k) || (self.agent && k == "SSH_AUTH_SOCK")))
+            .env("FERRET_PLUGIN_API", API_VERSION.to_string())
+            .envs(self.data.iter().map(|d| ("FERRET_PLUGIN_DATA", d)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        no_window(&mut cmd).spawn()
     }
 }
 

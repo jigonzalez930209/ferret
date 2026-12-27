@@ -121,6 +121,32 @@ fn folders_show_items_and_their_measured_size() {
 }
 
 #[test]
+fn what_is_left_out_of_reports_can_leave_the_sizes_and_the_map() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = harness(tmp.path(), fixture(tmp.path()));
+    measured(&mut h);
+    let dir = tmp.path().join("data");
+    h.state_mut().settings.scan_exclude = vec!["inner".into(), "*.txt".into()];
+    measured(&mut h);
+    assert_eq!(entry_total(&h, "big"), Some(3_000_000), "only when asked for");
+    h.state_mut().settings.scan_exclude_sizes = true;
+    h.step();
+    measured(&mut h);
+    assert_eq!(entry_total(&h, "big"), Some(0));
+    assert_eq!(entry_total(&h, "mid"), Some(200_000));
+    assert_eq!(h.state().sizes.totals(&dir).unwrap().bytes, 200_000);
+    // Every mode of the map draws the same items.
+    run(&mut h, Command::SetView(ViewMode::Map));
+    measured(&mut h);
+    assert!(h.query_by_label_contains("1 left out").is_some());
+    h.state_mut().settings.scan_exclude_sizes = false;
+    h.step();
+    measured(&mut h);
+    assert_eq!(entry_total(&h, "big"), Some(3_000_000));
+    assert!(h.query_by_label_contains("left out").is_none());
+}
+
+#[test]
 fn columns_resize_by_dragging_their_dividers_and_reset_on_double_click() {
     let tmp = tempfile::tempdir().unwrap();
     let data = fixture(tmp.path());

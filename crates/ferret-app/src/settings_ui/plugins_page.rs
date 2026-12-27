@@ -143,6 +143,7 @@ impl App {
                                     {
                                         if on {
                                             self.settings.enabled_plugins.retain(|id| id != &m.id);
+                                            ferret_plugins::sessions::close(&m.id);
                                         } else {
                                             self.settings.enabled_plugins.push(m.id.clone());
                                         }
@@ -207,6 +208,9 @@ impl App {
                                     }
                                 });
                             }
+                            if on {
+                                self.ui_plugin_listeners(ui, p);
+                            }
                             let mut points = Vec::new();
                             for a in &m.actions {
                                 let mut s = trf!("menu: {title}", title = a.title);
@@ -220,6 +224,10 @@ impl App {
                             }
                             for w in &m.widgets {
                                 points.push(trf!("widget: {title}", title = w.title));
+                            }
+                            for l in &m.listeners {
+                                let title = l.title_in(&p.language);
+                                points.push(trf!("in the background: {title}", title = title));
                             }
                             for pv in &m.previewers {
                                 let mut kinds = summarize_extensions(&pv.extensions);

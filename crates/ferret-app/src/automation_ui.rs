@@ -67,6 +67,14 @@ fn run_steps(rule: &str, steps: &[Step], plugins: &[Plugin], cancel: &worker::Ca
     for step in steps {
         if let RuleAction::Plugin { plugin, action } = &step.action {
             let error = match plugins.iter().find(|p| &p.manifest.id == plugin) {
+                Some(p)
+                    if p.manifest
+                        .actions
+                        .iter()
+                        .any(|a| a.id == *action && !a.fields.is_empty()) =>
+                {
+                    Some(tr("this action has a form, and cannot run by itself").to_owned())
+                }
                 Some(p) => p
                     .run_action(action, std::slice::from_ref(&step.src), Duration::from_secs(60))
                     .err()
@@ -339,6 +347,8 @@ impl App {
                 p.manifest
                     .actions
                     .iter()
+                    // Nobody is there to fill in a form.
+                    .filter(|a| a.fields.is_empty())
                     .map(|a| {
                         (
                             p.manifest.id.clone(),

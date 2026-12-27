@@ -80,6 +80,7 @@ impl App {
         let own = own.is_some_and(|v| v == crate::viewers::FERRET);
         let source_toggle = !own && self.preview.path.as_deref().is_some_and(preview::has_source_view);
         let mut reload: Option<preview::LoadOptions> = None;
+        let mut chosen_now = None;
 
         ui.horizontal(|ui| {
             Label::new(tr("Previewer")).strong().show(ui);
@@ -119,7 +120,9 @@ impl App {
                 let searchable = match self.preview.loaded.as_ref().and_then(|l| l.body.as_ref().ok()) {
                     Some(Body::Core(Preview::Text { .. })) => true,
                     // Only pictures: nothing to find.
-                    Some(Body::Plugin { text, blocks, .. }) => !text.is_empty() || !blocks.is_empty(),
+                    Some(Body::Plugin { text, blocks, lazy, .. }) => {
+                        !text.is_empty() || !blocks.is_empty() || lazy.is_some()
+                    }
                     _ => false,
                 };
                 if searchable
@@ -213,10 +216,25 @@ impl App {
             return commands;
         };
         let p = &loaded.props;
+        if !self.preview.controls.is_empty() {
+            let (chosen, plugin) = (&self.preview.chosen, &self.preview.controls_of);
+            let none = ferret_plugins::Options::new();
+            let values = if chosen.plugin == *plugin {
+                &chosen.values
+            } else {
+                &none
+            };
+            chosen_now = super::controls::show(ui, &self.preview.controls, values, &mut self.preview.drafts);
+        }
         if self.preview_tools.search.is_some() {
             let found = match &loaded.body {
                 Ok(Body::Core(Preview::Text { lines, .. })) => {
                     crate::preview_tools::matches(lines, self.preview_tools.search.as_deref().unwrap_or(""))
+                }
+                Ok(Body::Plugin { .. }) if self.preview.shown.lazy.is_some() => {
+                    let query = self.preview_tools.search.as_deref().unwrap_or("");
+                    let lazy = self.preview.shown.lazy.as_mut();
+                    lazy.map(|l| l.search(query).to_vec()).unwrap_or_default()
                 }
                 Ok(Body::Plugin { text, blocks, .. }) => {
                     let lines = plugin_lines(text, blocks);
@@ -231,6 +249,18 @@ impl App {
                 crate::preview_tools::search_bar(ui, &mut self.icons, &mut self.preview_tools, &found);
             }
         }
+        if let Some(lazy) = &self.preview.shown.lazy
+            && self.preview_tools.search.is_some()
+            && let Some(done) = lazy.searching()
+        {
+            let total = lazy.len();
+            let text = trf!("Searching… {done} of {total} pages", done = done, total = total);
+            ui.label(
+                RichText::new(text)
+                    .color(t.text_muted)
+                    .size(crate::fonts::size(ui.ctx(), 11.0)),
+            );
+        }
         if self.preview.shown.pages() > 0 {
             ui.horizontal(|ui| {
                 self.preview.shown.ui_page_bar(ui, &mut self.icons);
@@ -238,7 +268,11 @@ impl App {
                 ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui));
             });
             // A match in the text takes to its page.
-            if let Ok(Body::Plugin { text, blocks, .. }) = &loaded.body
+            if self.preview.shown.lazy.is_some() {
+                if let Some(page) = self.preview_tools.scroll_to_line.take() {
+                    self.preview.shown.turn_to(page);
+                }
+            } else if let Ok(Body::Plugin { text, blocks, .. }) = &loaded.body
                 && blocks.is_empty()
                 && let Some(line) = self.preview_tools.scroll_to_line.take()
             {
@@ -318,6 +352,13 @@ impl App {
                                     state: &mut self.preview.graph,
                                     menu: &graph_menu,
                                     event: None,
+                                    source: grid_source(
+                                        &self.plugins,
+                                        plugin,
+                                        &self.preview.chosen,
+                                        &loaded.props.path,
+                                        &self.waker,
+                                    ),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, find.as_mut(), Some(&mut graph));
@@ -402,7 +443,7 @@ impl App {
                                 let mut room = ui.available_size();
                                 if loaded.media.is_some() {
                                     // Its details go right under it.
-                                    let size = tex.size_vec2();
+                                    let size = tex.resolution_vec2();
                                     room.y = room.y.min(size.y * crate::picture::fit(size, room));
                                 }
                                 let zoom = &mut self.preview.shown.zoom;
@@ -500,6 +541,9 @@ impl App {
         if let Some(opts) = reload {
             self.reload_preview(opts);
         }
+        if let Some((control, value)) = chosen_now {
+            self.choose_in_preview(control, value);
+        }
         commands
     }
 
@@ -569,6 +613,13 @@ impl App {
                                     state: &mut self.preview.graph,
                                     menu: &graph_menu,
                                     event: None,
+                                    source: grid_source(
+                                        &self.plugins,
+                                        plugin,
+                                        &self.preview.chosen,
+                                        &loaded.props.path,
+                                        &self.waker,
+                                    ),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, None, Some(&mut graph));
@@ -605,6 +656,23 @@ impl App {
         }
         commands
     }
+}
+
+/// Who has the rows of the tables of a preview.
+fn grid_source<'a>(
+    plugins: &'a [ferret_plugins::Plugin],
+    plugin: &str,
+    chosen: &'a super::Chosen,
+    path: &'a std::path::Path,
+    waker: &'a ferret_core::worker::Waker,
+) -> Option<crate::data_grid::GridSource<'a>> {
+    static NONE: ferret_plugins::Options = ferret_plugins::Options::new();
+    Some(crate::data_grid::GridSource {
+        plugin: plugins.iter().find(|p| p.manifest.id == plugin)?,
+        path,
+        options: if chosen.plugin == plugin { &chosen.values } else { &NONE },
+        waker,
+    })
 }
 
 fn show_body(ui: &mut egui::Ui, body: &Preview, muted: Color32) {

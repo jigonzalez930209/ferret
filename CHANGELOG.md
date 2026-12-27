@@ -6,6 +6,61 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-27
+
+With all that 0.31, 0.32 and 0.33 were going to bring, which were not published on their own.
+
+### Added
+
+- **Select files with a box**: drag from any empty space, also beside a name, and all that the
+  box touches is selected, in the list, the grid and the columns. At the edge the files move on.
+  <kbd>Shift</kbd> or <kbd>Alt</kbd> adds to what was selected and <kbd>Ctrl</kbd> swaps it.
+- <kbd>Alt</kbd>+click selects from the last one clicked to this one, like
+  <kbd>Shift</kbd>+click.
+- **Compare copies** in Clean Up: the duplicates of a file side by side, with their picture or
+  first lines, folder and dates, to choose which one stays.
+- **Compare with the copied one** in Details: copy a checksum, or a whole `SHA256SUMS` list, and
+  one click says whether the file matches.
+- What is left out of usage reports can be left out of folder sizes and the disk usage map too
+  (Settings › General › Disk usage).
+- **Measure on a picture** in the whole window (<kbd>M</kbd>): distances and areas, in pixels or
+  with the scale of a line you know.
+- **Compare two pictures** (<kbd>Alt</kbd>+<kbd>D</kbd>) with a curtain between them, side by side,
+  or with what changes in red.
+- **Compare two documents or tables** side by side, by paragraphs and rows, with the words that
+  change. It needs a plugin that reads them.
+- **3D models can be cut** with a plane across X, Y or Z to see inside, and show the edges of their
+  triangles, their size and their volume. The parts of a model can be hidden or left alone.
+- For plugins: `overlay`, the scale of a picture and the texts in it, which can be selected and
+  copied, and `scene-v2`, 3D models with named parts.
+- **Plugin API 4**, for plugins that adopt it. The ones there are keep working as they are.
+  - A plugin can stay ready between requests: it answers in less than a millisecond instead of
+    starting again each time. It is closed after 90 seconds without work.
+  - Documents of thousands of pages: each page is drawn when it is looked at, sharp when it is
+    enlarged, and a search goes through all of them.
+  - Lists, switches, chips and short texts in the header of a preview, to choose what it shows.
+  - Forms: an action can ask for texts, passwords, numbers, options and pages before it runs, and
+    Ferret says what is wrong next to each field.
+  - Tables of millions of rows that scroll like small ones. They can be sorted, filtered, copied
+    cell by cell, and exported as CSV to Downloads.
+  - Things that go on in the background, like receiving files from another device: off until you
+    turn them on, always in the status bar with a button that stops them, and asking before
+    anything comes in.
+
+### Changed
+
+- **Folder sizes are measured on several threads**: about seven times faster on a computer with 16
+  threads and an SSD, the first time and the next ones.
+- `crisol` is 1.21.0, with egui 0.38: text fields no longer keep the window repainting without
+  pause on Linux with Wayland.
+
+### Fixed
+
+- A plugin action that asks for a text and runs on several files at once got none of it.
+- **Photos taken with the phone on its side are upright** in thumbnails, previews and the whole
+  window. Converting, resizing or cleaning one keeps it upright too.
+- The details of the camera have plain names, also in Spanish.
+
 ## [0.30.1] - 2026-12-27
 
 ### Fixed
@@ -732,7 +787,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
 [0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3

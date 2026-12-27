@@ -9,6 +9,7 @@ use crate::commands::Command;
 use crate::dnd::{DropAction, PRIORITY_BACKGROUND, PRIORITY_ITEM};
 use crate::tab::Location;
 
+use super::marquee;
 use super::{COLUMN_WIDTH, file_area, file_icon, gallery, gallery_id, list_row, size_text, tile, touch_scroll};
 
 impl App {
@@ -46,6 +47,8 @@ impl App {
         {
             scroll = scroll.vertical_scroll_offset(((c / per_row) as f32 * (tile(ui.ctx()).y + 8.0) - 40.0).max(0.0));
         }
+        let side = ui.scope_id();
+        let scroll = self.marquee_scrolled(side, scroll);
         let output = scroll.show_rows(ui, tile(ui.ctx()).y + 8.0, rows, |ui, range| {
             for r in range {
                 ui.horizontal(|ui| {
@@ -61,7 +64,13 @@ impl App {
                 ui.add_space(8.0);
             }
         });
-        let _ = output;
+        let item = tile(ui.ctx());
+        let tiles = marquee::Layout {
+            item,
+            step: item + Vec2::splat(8.0),
+            per_row,
+        };
+        self.follow_marquee(ui, side, tiles, &output);
         self.background_menu(&bg, commands);
     }
 
@@ -106,7 +115,7 @@ impl App {
         if let Some(tex) = thumb {
             // Framed thumbnail: a soft shadow, a letterbox backdrop the image fits
             // into without distortion, and a crisp border.
-            let size = tex.size_vec2();
+            let size = tex.resolution_vec2();
             let frame = icon_rect.shrink(1.0);
             let dark = !light;
             crate::mypc::paint_card_shadow(ui.painter(), frame, 4, dark);
@@ -170,6 +179,7 @@ impl App {
             pos2(rect.left() + 4.0, name_top),
             pos2(rect.right() - 4.0, rect.bottom() - 2.0),
         );
+        let mut solid = icon_rect;
         if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
             self.inline_rename(ui, Rect::from_min_size(name_rect.min, vec2(name_rect.width(), 22.0)));
         } else {
@@ -183,6 +193,8 @@ impl App {
             job.wrap.max_rows = 2;
             job.wrap.break_anywhere = true;
             let galley = ui.painter().layout_job(job);
+            let top = pos2(name_rect.center().x - galley.size().x / 2.0, name_rect.top());
+            solid = solid.union(Rect::from_min_size(top, galley.size()));
             ui.painter()
                 .galley(pos2(name_rect.center().x, name_rect.top()), galley, t.text);
         }
@@ -198,6 +210,7 @@ impl App {
                 .on_hover_text(format!("{}\n{}", entry.name, size_text(entry)))
         };
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
     }
 
@@ -217,7 +230,11 @@ impl App {
                         vec2(COLUMN_WIDTH, ui.available_height()),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            touch_scroll(ui, egui::ScrollArea::vertical())
+                            let bg = self.background_area(ui, "ferret-column-bg", tr("File list"));
+                            let side = ui.scope_id();
+                            let scroll = touch_scroll(ui, egui::ScrollArea::vertical());
+                            let output = self
+                                .marquee_scrolled(side, scroll)
                                 .id_salt("col-0")
                                 .auto_shrink([false, false])
                                 .show_rows(ui, list_row(ui.ctx()), self.tab().visible.len(), |ui, range| {
@@ -229,6 +246,9 @@ impl App {
                                         self.column_row(ui, Some(row), &entry, light, commands);
                                     }
                                 });
+                            let rows = marquee::Layout::rows(COLUMN_WIDTH - 8.0, list_row(ui.ctx()));
+                            self.follow_marquee(ui, side, rows, &output);
+                            self.background_menu(&bg, commands);
                         },
                     );
                     if let Some(dir) = self.current_dir() {
@@ -325,6 +345,7 @@ impl App {
             t.text,
             f32::INFINITY,
         );
+        let name_end = (name_rect.left() + galley.size().x + 6.0).min(name_rect.right());
         ui.painter().with_clip_rect(name_rect).galley(
             pos2(name_rect.left(), rect.center().y - galley.size().y / 2.0),
             galley,
@@ -354,6 +375,8 @@ impl App {
                 if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {
                     self.inline_rename(ui, name_rect.shrink2(vec2(0.0, 3.0)));
                 }
+                let solid = Rect::from_x_y_ranges(rect.left() + 4.0..=name_end, rect.y_range());
+                self.marquee_from_item(ui, &response, selected, solid);
                 self.row_interaction(ui, row, entry, &response, commands);
             }
             None => {

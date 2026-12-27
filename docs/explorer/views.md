@@ -35,7 +35,8 @@ trees. To keep the numbers right:
   again; **Rescan** in the disk usage map reads everything again.
 
 Measuring stays on the folder's own disk (other mounted file systems are not counted)
-and does not follow symbolic links.
+and does not follow symbolic links. **Settings › General › Disk usage** can leave names,
+patterns or folders out of the sizes and the map, as it does with the usage reports.
 
 ## Grid
 

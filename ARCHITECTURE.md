@@ -1,12 +1,12 @@
 # Ferret — Architecture
 
-Ferret is a native desktop file explorer built on **crisol 1.18.2** (egui 0.37 workbench, from crates.io).
+Ferret is a native desktop file explorer built on **crisol 1.21.0** (egui 0.38 workbench, from crates.io).
 
 ## 1. What is reused from `~/github`
 
 | Source | Reused pattern |
 |---|---|
-| `crisol` (1.18.2, crates.io) | `WorkbenchApp` + `show_workbench`, `TitleBar`/`title_menu`, `TabStrip`, `Tree`, `split_panes`, `StatusBar`, `Dialog`/`ConfirmDialog`/`NameDialog`, `Toasts`, `Icons` + `MaterialIcons` (file icons), `ThemeState` (9 themes, follow system, accent, `set_custom` for hot-loaded themes), `WorkbenchStyle` (density/corners), `Keymap<Command>` |
+| `crisol` (1.21.0, crates.io) | `WorkbenchApp` + `show_workbench`, `TitleBar`/`title_menu`, `TabStrip`, `Tree`, `split_panes`, `StatusBar`, `Dialog`/`ConfirmDialog`/`NameDialog`, `Toasts`, `Icons` + `MaterialIcons` (file icons), `ThemeState` (9 themes, follow system, accent, `set_custom` for hot-loaded themes), `WorkbenchStyle` (density/corners), `Keymap<Command>` |
 | `crisol/templates/app` | One `Command` enum handled in one `App::handle`; `logic` before `ui`; settings saved atomically (tmp + rename) in the XDG config dir; `Appearance` → `style::set` + `set_accent` |
 | `md-view-rs` | Workspace layout `crates/*`, `[workspace.lints]` (`unsafe_code = forbid`, `unwrap/expect/panic = deny`, allowed in tests via `clippy.toml`), `rust-toolchain.toml`, `rustfmt.toml max_width = 120`, worker modules (`search_worker.rs`, `load_job.rs`) that post results through channels and call `ctx.request_repaint()`, `env_logger` logging, `dirs` + `open` crates, dual MIT/Apache-2.0 licence |
 | `git-herder/crates/plugin-host` | Plugin model: folder with a `plugin.toml` manifest + a program speaking **JSON-RPC 2.0 over stdio**, permissions declared in the manifest, consent before activation, timeouts. Chosen over WASM because it needs no runtime, plugins can be written in any language (shell, Python, Rust) and the host stays small. |

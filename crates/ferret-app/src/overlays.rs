@@ -34,6 +34,8 @@ impl App {
         self.ui_confirm_delete(&ctx);
         commands.extend(self.ui_plugin_windows(&ctx));
         self.ui_plugin_ask(&ctx);
+        self.ui_plugin_form(&ctx);
+        self.ui_listener_asks(&ctx);
         self.ui_update_dialog(&ctx);
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
@@ -205,7 +207,8 @@ impl App {
         if !self.palette_open {
             return Vec::new();
         }
-        let entries: Vec<(&str, &str, Command)> = vec![
+        let background = self.listener_commands();
+        let mut entries: Vec<(&str, &str, Command)> = vec![
             (tr("New Tab"), "Ctrl+T", Command::NewTab),
             (tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab),
             (tr("Reopen Closed Tab"), "Ctrl+Shift+T", Command::ReopenClosedTab),
@@ -345,6 +348,7 @@ impl App {
             (tr("Test Archive"), "", Command::TestArchive),
             (tr("Compare Two Files"), "Alt+D", Command::CompareFiles),
         ];
+        entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         let tools = self.settings.cleanup_tools;
         let offered = |c: &Command| tools || !matches!(c, Command::Cleanup(tab) if *tab != CleanupTab::Trash);
         // Show the keys the user actually has, not the defaults.

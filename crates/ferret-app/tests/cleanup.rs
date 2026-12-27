@@ -91,6 +91,22 @@ fn cleanup_window_private() {
     let g = h.state().cleanup.groups.clone().unwrap();
     let kept = &g[0].files[h.state().cleanup.keep[0]].path;
     assert_eq!(kept, &root.join("a/report.pdf"));
+    // Side by side, in the window: choosing there is choosing in the list.
+    h.get_by_label("Compare copies").click();
+    wait(&mut h, |a| {
+        let compare = a.cleanup.compare.as_ref();
+        compare.is_some_and(|c| c.copies.iter().all(Option::is_some))
+    });
+    settle(&mut h);
+    assert!(h.query_by_label_contains("The content is identical").is_some());
+    let before = h.state().cleanup.keep[0];
+    h.get_all_by_label("Keep this copy").nth(1 - before).unwrap().click();
+    settle(&mut h);
+    assert_eq!(h.state().cleanup.keep[0], 1 - before);
+    h.state_mut().cleanup.keep[0] = before;
+    h.get_by_label("Hide comparison").click();
+    settle(&mut h);
+    assert!(h.state().cleanup.compare.is_none());
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -148,6 +164,44 @@ fn cleanup_window_private() {
     wait(&mut h, |_| !root.join("b/notes.txt").exists());
 }
 
+/// Only looks: nothing is removed.
+#[test]
+fn a_comparison_at_the_end_of_the_list_is_brought_into_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("home");
+    for n in 1..=8u8 {
+        for folder in ["a", "b"] {
+            write(&root.join(format!("{folder}/{n}.bin")), &vec![n; 2000 * usize::from(n)]);
+        }
+    }
+    let cfg = tmp.path().join("cfg");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(root), Some(cfg)));
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::Cleanup(CleanupTab::Duplicates));
+    h.state_mut().find_duplicates();
+    wait(&mut h, |a| a.cleanup.groups.is_some());
+    settle(&mut h);
+    // The third one starts inside the window, with no room left for its columns.
+    h.get_all_by_label("Compare copies").nth(2).unwrap().click();
+    settle(&mut h);
+    settle(&mut h);
+    let title = h.get_by_label_contains("The content is identical").rect();
+    let columns: Vec<_> = h
+        .get_all_by_label("Keep this copy")
+        .map(|n| n.rect())
+        .filter(|r| r.top() > title.bottom() && r.width() > 60.0)
+        .collect();
+    assert!(columns.len() >= 2);
+    for rect in &columns[..2] {
+        // Under the picture, not over the title, and inside the window (16 + 560 high).
+        assert!(rect.top() > title.bottom() + 130.0, "{rect:?} {title:?}");
+        assert!(rect.bottom() < 576.0, "{rect:?}");
+    }
+}
+
 #[test]
 fn reminder_is_opt_in() {
     let tmp = tempfile::tempdir().unwrap();
@@ -185,4 +239,19 @@ fn cleanup_screens() {
     wait(&mut h, |a| a.cleanup.groups.is_some());
     settle(&mut h);
     h.render().unwrap().save(out.join("cleanup-dupes.png")).unwrap();
+    write(
+        &root.join("Notes/ideas.md"),
+        "# Ideas\n\n- one\n- two\n".repeat(80).as_bytes(),
+    );
+    write(
+        &root.join("Backup/ideas.md"),
+        "# Ideas\n\n- one\n- two\n".repeat(80).as_bytes(),
+    );
+    h.state_mut().find_duplicates();
+    wait(&mut h, |a| a.cleanup.groups.is_some());
+    settle(&mut h);
+    h.get_all_by_label("Compare copies").last().unwrap().click();
+    settle(&mut h);
+    settle(&mut h);
+    h.render().unwrap().save(out.join("cleanup-compare.png")).unwrap();
 }

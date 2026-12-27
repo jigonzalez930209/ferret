@@ -58,6 +58,15 @@ impl ThumbCache {
         if crate::media::is_video(path) {
             h.update(b"2");
         }
+        // Nor those of photos made before Ferret put them upright.
+        let photo = |e: &std::ffi::OsStr| {
+            ["jpg", "jpeg", "tif", "tiff", "webp", "png"]
+                .iter()
+                .any(|known| e.eq_ignore_ascii_case(known))
+        };
+        if path.extension().is_some_and(photo) {
+            h.update(b"upright");
+        }
         Some(h.finalize().to_hex()[..32].to_owned())
     }
 

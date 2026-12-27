@@ -18,12 +18,22 @@
 //! measure of `/` does not wander into `/proc` or network shares. Symbolic links are
 //! counted as entries but not followed. Hard links count once per link.
 //!
+//! Folders are read on several threads: each one is a task of its own, and the last task to
+//! finish below a folder adds up and reports it. Records are written in batches by whichever
+//! thread finds one due, while the others go on reading.
+//!
+//! Entries can be left out ([`Measure::rules`]). A record then remembers which rules it was
+//! read with, and other rules read the folder again.
+//!
 //! Without a database (it could not be opened, for instance because another Ferret
 //! window holds it) everything still works, reading every folder.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::usage::Rules;
 use redb::{Database, ReadableDatabase, ReadableTable, ReadableTableMetadata, TableDefinition};
 
 /// Records written this soon after the folder changed are not trusted.
@@ -35,6 +45,10 @@ pub const MAX_DB_BYTES: u64 = 512 * 1024 * 1024;
 
 const TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("folders-v1");
 const FORMAT: u8 = 1;
+/// A record read with something left out: the fingerprint of the rules comes first.
+const FORMAT_RULES: u8 = 2;
+/// Entries read from one folder between two looks at whether to stop.
+const CANCEL_EVERY: usize = 256;
 /// Pending record writes are committed this often, so a cancelled walk keeps its work.
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 const FLUSH_RECORDS: usize = 4096;
@@ -61,11 +75,13 @@ impl Totals {
 
 /// How to measure.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Measure {
+pub struct Measure<'a> {
     /// Report folders down to this depth below the root (0: only the root).
     pub report_depth: usize,
     /// Read every folder again, ignoring the records.
     pub force: bool,
+    /// What is left out: neither counted nor reported.
+    pub rules: Option<&'a Rules>,
 }
 
 /// A folder whose measure finished, reported as soon as it is known.
@@ -87,13 +103,20 @@ struct Record {
     files: u64,
     errors: u32,
     subdirs: Vec<String>,
+    /// [`Rules::fingerprint`] of what was left out of `bytes` and `files`.
+    rules: u64,
 }
 
 impl Record {
     fn encode(&self) -> Vec<u8> {
         let names: usize = self.subdirs.iter().map(|s| s.len() + 4).sum();
-        let mut out = Vec::with_capacity(45 + names);
-        out.push(FORMAT);
+        let mut out = Vec::with_capacity(53 + names);
+        if self.rules == 0 {
+            out.push(FORMAT);
+        } else {
+            out.push(FORMAT_RULES);
+            out.extend_from_slice(&self.rules.to_le_bytes());
+        }
         out.extend_from_slice(&self.mtime.0.to_le_bytes());
         out.extend_from_slice(&self.mtime.1.to_le_bytes());
         out.extend_from_slice(&self.scanned.to_le_bytes());
@@ -111,9 +134,11 @@ impl Record {
     /// `None` for anything malformed or of another format: the folder is read again.
     fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
-        if r.take(1)?[0] != FORMAT {
-            return None;
-        }
+        let rules = match r.take(1)?[0] {
+            FORMAT => 0,
+            FORMAT_RULES => u64::from_le_bytes(r.array()?),
+            _ => return None,
+        };
         let mtime = (i64::from_le_bytes(r.array()?), u32::from_le_bytes(r.array()?));
         let scanned = u64::from_le_bytes(r.array()?);
         let bytes = u64::from_le_bytes(r.array()?);
@@ -136,11 +161,13 @@ impl Record {
             files,
             errors,
             subdirs,
+            rules,
         })
     }
 
-    fn trusted(&self, mtime: (i64, u32), now: u64) -> bool {
+    fn trusted(&self, mtime: (i64, u32), now: u64, rules: u64) -> bool {
         self.mtime == mtime
+            && self.rules == rules
             && self.scanned >= (mtime.0.max(0) as u64).saturating_add(RACY_SECS)
             && now.saturating_sub(self.scanned) < MAX_AGE.as_secs()
     }
@@ -220,14 +247,15 @@ impl SizeIndex {
     }
 
     /// Measures `root`, reporting folders down to `how.report_depth` through `found`
-    /// as each one finishes (children before their parent). Returns `None` when
-    /// `cancelled` turned true; the folders read so far stay remembered.
+    /// as each one finishes (children before their parent, one call at a time, from any
+    /// of the reading threads). Returns `None` when `cancelled` turned true; the folders
+    /// read so far stay remembered.
     pub fn measure(
         &self,
         root: &Path,
-        how: Measure,
-        cancelled: &dyn Fn() -> bool,
-        found: &mut dyn FnMut(Found<'_>),
+        how: Measure<'_>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        found: &mut (dyn FnMut(Found<'_>) + Send),
     ) -> Option<Totals> {
         let meta = fs::symlink_metadata(root).ok()?;
         if !meta.is_dir() {
@@ -235,22 +263,33 @@ impl SizeIndex {
         }
         let read = self.db.as_ref().and_then(|db| db.begin_read().ok());
         let table = read.as_ref().and_then(|r| r.open_table(TABLE).ok());
-        let mut walk = Walk {
+        let rules = how.rules.map(|r| r.inside(root)).unwrap_or_default();
+        let walk = Walk {
             index: self,
             table: table.as_ref(),
             how,
+            fingerprint: rules.fingerprint(),
+            rules,
             cancelled,
-            found,
+            found: Mutex::new(found),
             device: crate::platform::device(&meta),
             now: now_secs(),
-            writes: Vec::new(),
-            removed: Vec::new(),
-            last_flush: Instant::now(),
-            stopped: false,
+            pending: Mutex::new(Pending::default()),
+            writer: Mutex::new(Instant::now()),
+            stopped: AtomicBool::new(false),
+            result: OnceLock::new(),
         };
-        let totals = walk.visit(root, &meta, None, 0);
-        walk.flush();
-        if walk.stopped { None } else { totals }
+        let top = Arc::new(Node::new(root.to_path_buf(), None));
+        match pool() {
+            Some(pool) => pool.in_place_scope(|scope| walk.visit(scope, top, Some(meta))),
+            None => rayon::in_place_scope(|scope| walk.visit(scope, top, Some(meta))),
+        }
+        walk.flush(&mut lock(&walk.writer));
+        if walk.stopped.into_inner() {
+            None
+        } else {
+            walk.result.into_inner()
+        }
     }
 
     fn write(&self, writes: &[(String, Vec<u8>)], removed: &[String]) {
@@ -315,38 +354,107 @@ fn begin_write(db: &Database) -> Result<redb::WriteTransaction, redb::Error> {
     Ok(txn)
 }
 
+/// Threads of their own: the ones shared with the rest of Ferret also sort listings for
+/// the window, which must not wait for a slow disk.
+fn pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let threads = std::thread::available_parallelism().map_or(2, usize::from).clamp(2, 8);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .thread_name(|n| format!("ferret-sizes-{n}"))
+            .build()
+            .map_err(|e| log::warn!("folder sizes use the shared threads: {e}"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// A panic elsewhere leaves nothing half done under these locks.
+fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A folder being measured, until everything below it is.
+struct Node {
+    path: PathBuf,
+    parent: Option<Arc<Node>>,
+    depth: usize,
+    totals: Mutex<Totals>,
+    /// The folder's own reading and its sub-folders not finished yet.
+    waiting: AtomicUsize,
+}
+
+impl Node {
+    fn new(path: PathBuf, parent: Option<Arc<Node>>) -> Self {
+        Self {
+            path,
+            depth: parent.as_ref().map_or(0, |p| p.depth + 1),
+            parent,
+            totals: Mutex::new(Totals::default()),
+            waiting: AtomicUsize::new(1),
+        }
+    }
+}
+
+/// Records not written to the database yet.
+#[derive(Default)]
+struct Pending {
+    writes: Vec<(String, Vec<u8>)>,
+    removed: Vec<String>,
+}
+
 struct Walk<'a> {
     index: &'a SizeIndex,
     table: Option<&'a redb::ReadOnlyTable<&'static str, &'static [u8]>>,
-    how: Measure,
-    cancelled: &'a dyn Fn() -> bool,
-    found: &'a mut dyn FnMut(Found<'_>),
+    how: Measure<'a>,
+    rules: Rules,
+    fingerprint: u64,
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+    found: Mutex<&'a mut (dyn FnMut(Found<'_>) + Send)>,
     device: Option<u64>,
     now: u64,
-    writes: Vec<(String, Vec<u8>)>,
-    removed: Vec<String>,
-    last_flush: Instant,
-    stopped: bool,
+    pending: Mutex<Pending>,
+    /// Held while writing a batch (they go in order). When the last one was written.
+    writer: Mutex<Instant>,
+    stopped: AtomicBool,
+    result: OnceLock<Totals>,
 }
 
 impl Walk<'_> {
+    fn stop(&self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return true;
+        }
+        let stop = (self.cancelled)();
+        if stop {
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        stop
+    }
+
     fn stored(&self, key: &str) -> Option<Record> {
         let value = self.table?.get(key).ok()??;
         Record::decode(value.value())
     }
 
-    /// Lists `dir`: its own files and its sub-folder names.
-    fn read(&mut self, dir: &Path, mtime: (i64, u32)) -> Record {
+    /// Lists `dir`: its own files and its sub-folder names, those left out included.
+    /// `None` when stopped half way.
+    fn read(&self, dir: &Path, mtime: (i64, u32)) -> Option<Record> {
         let mut record = Record {
             mtime,
             scanned: self.now,
+            rules: self.fingerprint,
             ..Record::default()
         };
         let Ok(entries) = fs::read_dir(dir) else {
             record.errors += 1;
-            return record;
+            return Some(record);
         };
-        for entry in entries {
+        for (n, entry) in entries.enumerate() {
+            if n % CANCEL_EVERY == CANCEL_EVERY - 1 && self.stop() {
+                return None;
+            }
             let Ok(entry) = entry else {
                 record.errors += 1;
                 continue;
@@ -362,6 +470,9 @@ impl Walk<'_> {
                     Err(_) => record.errors += 1,
                 }
             } else {
+                if !self.rules.is_empty() && self.rules.skips(&entry.path(), &entry.file_name().to_string_lossy()) {
+                    continue;
+                }
                 record.files += 1;
                 if !kind.is_symlink() {
                     match entry.metadata() {
@@ -372,81 +483,127 @@ impl Walk<'_> {
             }
         }
         record.subdirs.sort_unstable();
-        record
+        Some(record)
     }
 
-    fn visit(&mut self, dir: &Path, meta: &fs::Metadata, parent: Option<&Path>, depth: usize) -> Option<Totals> {
-        if self.stopped || (self.cancelled)() {
-            self.stopped = true;
-            return None;
-        }
+    /// The folder's record: the one stored if it still holds, or a new one.
+    fn record(&self, dir: &Path, meta: &fs::Metadata) -> Option<Record> {
         let mtime = meta.modified().map(unix_time).unwrap_or((0, 0));
         let key = dir.to_str();
-        let cached = match key {
-            Some(key) if !self.how.force => self.stored(key).filter(|r| r.trusted(mtime, self.now)),
-            _ => None,
+        let old = match key.and_then(|key| self.stored(key)) {
+            Some(old) if !self.how.force && old.trusted(mtime, self.now, self.fingerprint) => return Some(old),
+            old => old,
         };
-        let record = match cached {
-            Some(record) => record,
-            None => {
-                let record = self.read(dir, mtime);
-                if let Some(key) = key {
-                    if let Some(old) = self.stored(key) {
-                        for name in old.subdirs.iter().filter(|n| record.subdirs.binary_search(n).is_err()) {
-                            if let Some(gone) = dir.join(name).to_str() {
-                                self.removed.push(gone.to_owned());
-                            }
-                        }
+        let record = self.read(dir, mtime)?;
+        if let Some(key) = key
+            && self.index.is_persistent()
+        {
+            let full = {
+                let mut pending = lock(&self.pending);
+                for name in old.iter().flat_map(|o| &o.subdirs) {
+                    if record.subdirs.binary_search(name).is_err()
+                        && let Some(gone) = dir.join(name).to_str()
+                    {
+                        pending.removed.push(gone.to_owned());
                     }
-                    self.writes.push((key.to_owned(), record.encode()));
                 }
-                record
+                pending.writes.push((key.to_owned(), record.encode()));
+                pending.writes.len() >= FLUSH_RECORDS
+            };
+            // One thread writes; the others go on, their records wait for the next batch.
+            if let Ok(mut last) = self.writer.try_lock()
+                && (full || last.elapsed() >= FLUSH_EVERY)
+            {
+                self.flush(&mut last);
+            }
+        }
+        Some(record)
+    }
+
+    /// Reads one folder and leaves its sub-folders as tasks. `meta` is known for the root.
+    fn visit<'s>(&'s self, scope: &rayon::Scope<'s>, node: Arc<Node>, meta: Option<fs::Metadata>) {
+        if !self.stop() {
+            self.open(scope, &node, meta);
+        }
+        self.finish(node);
+    }
+
+    fn open<'s>(&'s self, scope: &rayon::Scope<'s>, node: &Arc<Node>, meta: Option<fs::Metadata>) {
+        let meta = match (meta, &node.parent) {
+            (Some(meta), _) => meta,
+            (None, parent) => {
+                let meta = fs::symlink_metadata(&node.path);
+                let Some(parent) = parent else { return };
+                let Ok(meta) = meta else {
+                    lock(&parent.totals).errors += 1;
+                    return;
+                };
+                // Another file system mounted here is not part of the folder's size.
+                let other = self.device.is_some() && crate::platform::device(&meta) != self.device;
+                if !meta.is_dir() || other {
+                    return;
+                }
+                lock(&parent.totals).dirs += 1;
+                meta
             }
         };
-        if self.writes.len() >= FLUSH_RECORDS || self.last_flush.elapsed() >= FLUSH_EVERY {
-            self.flush();
-        }
-        let mut totals = Totals {
+        let Some(record) = self.record(&node.path, &meta) else {
+            return;
+        };
+        lock(&node.totals).add(&Totals {
             bytes: record.bytes,
             files: record.files,
             dirs: 0,
             errors: u64::from(record.errors),
-        };
+        });
         for name in &record.subdirs {
-            let child = dir.join(name);
-            let Ok(child_meta) = fs::symlink_metadata(&child) else {
-                totals.errors += 1;
-                continue;
-            };
-            if !child_meta.is_dir() {
+            let path = node.path.join(name);
+            if self.rules.skips(&path, name) {
                 continue;
             }
-            // Another file system mounted here: not part of this folder's size.
-            if self.device.is_some() && crate::platform::device(&child_meta) != self.device {
-                continue;
-            }
-            totals.dirs += 1;
-            let sub = self.visit(&child, &child_meta, Some(dir), depth + 1)?;
-            totals.add(&sub);
+            node.waiting.fetch_add(1, Ordering::Relaxed);
+            let child = Arc::new(Node::new(path, Some(node.clone())));
+            scope.spawn(move |scope| self.visit(scope, child, None));
         }
-        if depth <= self.how.report_depth {
-            (self.found)(Found {
-                path: dir,
-                parent,
-                depth,
+    }
+
+    /// One thing less to wait for: the last one adds the folder to its parent, and so on up.
+    fn finish(&self, mut node: Arc<Node>) {
+        while node.waiting.fetch_sub(1, Ordering::AcqRel) == 1 {
+            if self.stopped.load(Ordering::Relaxed) {
+                // Some of it was not read: neither reported nor added.
+            } else {
+                let totals = *lock(&node.totals);
+                self.report(&node, totals);
+                match &node.parent {
+                    Some(parent) => lock(&parent.totals).add(&totals),
+                    None => {
+                        let _ = self.result.set(totals);
+                    }
+                }
+            }
+            let Some(parent) = node.parent.clone() else { return };
+            node = parent;
+        }
+    }
+
+    fn report(&self, node: &Node, totals: Totals) {
+        if node.depth <= self.how.report_depth {
+            (lock(&self.found))(Found {
+                path: &node.path,
+                parent: node.parent.as_ref().map(|p| p.path.as_path()),
+                depth: node.depth,
                 totals,
             });
         }
-        Some(totals)
     }
 
-    fn flush(&mut self) {
-        if !self.writes.is_empty() || !self.removed.is_empty() {
-            self.index.write(&self.writes, &self.removed);
-            self.writes.clear();
-            self.removed.clear();
+    fn flush(&self, last: &mut Instant) {
+        let batch = std::mem::take(&mut *lock(&self.pending));
+        if !batch.writes.is_empty() || !batch.removed.is_empty() {
+            self.index.write(&batch.writes, &batch.removed);
         }
-        self.last_flush = Instant::now();
+        *last = Instant::now();
     }
 }
 
@@ -475,7 +632,7 @@ mod tests {
                 root,
                 Measure {
                     report_depth: depth,
-                    force: false,
+                    ..Measure::default()
                 },
                 &|| false,
                 &mut |f| seen.push((f.path.to_path_buf(), f.depth, f.totals)),
@@ -515,8 +672,15 @@ mod tests {
             files: 7,
             errors: 1,
             subdirs: vec!["a".into(), "ñandú".into(), String::new()],
+            rules: 0,
         };
         assert_eq!(Record::decode(&record.encode()), Some(record.clone()));
+        assert_eq!(record.encode()[0], 1, "what earlier versions wrote is still read");
+        let filtered = Record {
+            rules: 77,
+            ..record.clone()
+        };
+        assert_eq!(Record::decode(&filtered.encode()), Some(filtered));
         let mut bad = record.encode();
         bad.push(0);
         assert_eq!(Record::decode(&bad), None, "trailing bytes");
@@ -539,14 +703,15 @@ mod tests {
             scanned: 1010,
             ..Record::default()
         };
-        assert!(record.trusted((1000, 5), 1020));
-        assert!(!record.trusted((1000, 6), 1020), "folder changed");
+        assert!(record.trusted((1000, 5), 1020, 0));
+        assert!(!record.trusted((1000, 5), 1020, 9), "read with other rules");
+        assert!(!record.trusted((1000, 6), 1020, 0), "folder changed");
         let racy = Record {
             scanned: 1001,
             ..record.clone()
         };
-        assert!(!racy.trusted((1000, 5), 1020), "scanned in the same tick");
-        assert!(!record.trusted((1000, 5), 1010 + MAX_AGE.as_secs()), "too old");
+        assert!(!racy.trusted((1000, 5), 1020, 0), "scanned in the same tick");
+        assert!(!record.trusted((1000, 5), 1010 + MAX_AGE.as_secs(), 0), "too old");
     }
 
     #[test]
@@ -595,8 +760,8 @@ mod tests {
             .measure(
                 &root,
                 Measure {
-                    report_depth: 0,
                     force: true,
+                    ..Measure::default()
                 },
                 &|| false,
                 &mut |_| {},
@@ -647,20 +812,86 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         tree(&tmp.path().join("t"));
         let index = SizeIndex::open(&tmp.path().join("sizes.redb"));
-        let calls = std::cell::Cell::new(0);
+        let calls = AtomicUsize::new(0);
         let result = index.measure(
             &tmp.path().join("t"),
             Measure::default(),
-            &|| {
-                calls.set(calls.get() + 1);
-                calls.get() > 2
-            },
+            &|| calls.fetch_add(1, Ordering::SeqCst) >= 2,
             &mut |_| {},
         );
         assert_eq!(result, None);
         assert!(!index.is_empty(), "folders read before the stop are remembered");
         index.clear();
         assert!(index.is_empty());
+    }
+
+    /// The same totals as one thread adding them up, however the tasks fall.
+    #[test]
+    fn many_folders_add_up_and_come_before_their_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("t");
+        let mut bytes = 0;
+        for i in 0..12u64 {
+            for j in 0..12u64 {
+                let dir = root.join(format!("{i}/{j}/deep/er"));
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join("f"), vec![0u8; (i * 12 + j) as usize]).unwrap();
+                bytes += i * 12 + j;
+            }
+        }
+        let index = SizeIndex::open(&tmp.path().join("sizes.redb"));
+        for _ in 0..3 {
+            let (totals, seen) = measure(&index, &root, 9);
+            assert_eq!((totals.bytes, totals.files, totals.errors), (bytes, 144, 0));
+            assert_eq!(totals.dirs, 12 + 144 * 3);
+            assert_eq!(seen.len() as u64, totals.dirs + 1);
+            let place: std::collections::HashMap<_, _> = seen.iter().enumerate().map(|(n, s)| (&s.0, n)).collect();
+            for (path, n) in &place {
+                if let Some(parent) = path.parent().and_then(|p| place.get(&p.to_path_buf())) {
+                    assert!(n < parent, "{} after its parent", path.display());
+                }
+            }
+        }
+        assert_eq!(index.len(), 12 + 144 * 3 + 1);
+    }
+
+    #[test]
+    fn what_is_left_out_is_not_counted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("t");
+        tree(&root);
+        fs::write(root.join("b/disk.ISO"), vec![0u8; 70_000]).unwrap();
+        let index = SizeIndex::open(&tmp.path().join("sizes.redb"));
+        let with = |root: &Path, patterns: &[&str]| {
+            let rules = crate::usage::Exclusions {
+                patterns: patterns.iter().map(|p| (*p).to_owned()).collect(),
+                one_filesystem: true,
+            }
+            .rules();
+            let how = Measure {
+                report_depth: 9,
+                rules: Some(&rules),
+                ..Measure::default()
+            };
+            let mut seen = Vec::new();
+            let totals = index.measure(root, how, &|| false, &mut |f| seen.push(f.path.to_path_buf()));
+            (totals.unwrap().bytes, seen)
+        };
+        assert_eq!(with(&root, &[]).0, 81_105);
+        settle(&index);
+        // Records read with other rules are not used, in either direction.
+        assert_eq!(with(&root, &["*.iso"]).0, 11_105);
+        settle(&index);
+        assert_eq!(with(&root, &[]).0, 81_105);
+        settle(&index);
+        let (bytes, seen) = with(&root, &["deep"]);
+        assert_eq!(bytes, 71_105);
+        assert!(!seen.contains(&root.join("a/deep")), "not reported");
+        let a = root.join("a");
+        let path = a.to_str().unwrap();
+        assert_eq!(with(&root, &[path]).0, 70_105);
+        assert_eq!(with(&a, &[path]).0, 11_000, "opened, it shows what it holds");
+        assert!(index.len() >= 4, "nothing was forgotten");
     }
 
     // Windows does not let the file be copied while redb has it locked.

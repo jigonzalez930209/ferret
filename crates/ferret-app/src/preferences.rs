@@ -790,6 +790,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "index_exclude",
             "index_limit_k",
             "scan_exclude",
+            "scan_exclude_sizes",
             "scan_one_filesystem",
             "old_files_months",
             "old_files_min_mb",

@@ -109,6 +109,10 @@ pub fn wildcard(pattern: &str, name: &str) -> bool {
 }
 
 impl Exclusions {
+    pub fn rules(&self) -> Rules {
+        Rules(self.compiled())
+    }
+
     fn compiled(&self) -> Vec<Rule> {
         self.patterns
             .iter()
@@ -129,9 +133,52 @@ impl Exclusions {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Rule {
     Name(String),
     Path(PathBuf),
+}
+
+/// The patterns of [`Exclusions`], ready to be asked about many paths.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rules(Vec<Rule>);
+
+impl Rules {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether the entry at `path`, called `name`, is left out.
+    pub fn skips(&self, path: &Path, name: &str) -> bool {
+        skipped(&self.0, path, name)
+    }
+
+    /// The rules for looking inside `root`: a folder that was itself left out by its path
+    /// is not empty once somebody opens it.
+    pub fn inside(&self, root: &Path) -> Self {
+        let keep = |r: &&Rule| !matches!(r, Rule::Path(p) if root.starts_with(p));
+        Self(self.0.iter().filter(keep).cloned().collect())
+    }
+
+    /// Tells sets of rules apart between runs. 0 only without rules.
+    pub fn fingerprint(&self) -> u64 {
+        if self.0.is_empty() {
+            return 0;
+        }
+        let mut hasher = blake3::Hasher::new();
+        for rule in &self.0 {
+            let (kind, text) = match rule {
+                Rule::Name(n) => (b'n', n.to_ascii_lowercase()),
+                Rule::Path(p) => (b'p', p.to_string_lossy().into_owned()),
+            };
+            hasher.update(&[kind]);
+            hasher.update(&(text.len() as u64).to_le_bytes());
+            hasher.update(text.as_bytes());
+        }
+        let mut first = [0u8; 8];
+        first.copy_from_slice(&hasher.finalize().as_bytes()[..8]);
+        u64::from_le_bytes(first).max(1)
+    }
 }
 
 fn skipped(rules: &[Rule], path: &Path, name: &str) -> bool {

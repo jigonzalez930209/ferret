@@ -3,7 +3,6 @@
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::button::Button;
@@ -71,6 +70,7 @@ impl App {
     pub fn apply_plugin_policies(&mut self) {
         let confine = self.settings.plugin_sandbox && sandbox::available();
         let language = ferret_core::i18n::current().code();
+        let mut changed = false;
         for p in &mut self.plugins {
             p.language = language.to_owned();
             let granted = self
@@ -90,11 +90,16 @@ impl App {
             p.data = keeps
                 .then(|| crate::plugins::plugin_data_dir(&p.manifest.id, self.config_dir.as_deref()))
                 .flatten();
-            p.policy = sandbox::Policy {
+            let policy = sandbox::Policy {
                 sandbox: confine,
                 granted,
                 memory_mb: self.settings.plugin_memory_mb,
             };
+            changed |= p.policy != policy;
+            p.policy = policy;
+        }
+        if changed {
+            ferret_plugins::sessions::renew();
         }
     }
 
@@ -211,8 +216,16 @@ impl App {
             .collect()
     }
 
-    /// Runs a batch action once per path, with progress and Cancel.
-    pub fn start_batch(&mut self, plugin: Plugin, action: String, paths: Vec<PathBuf>) {
+    /// Runs a batch action once per path, with progress and Cancel. What was typed for it is
+    /// the same for all.
+    pub fn start_batch(&mut self, plugin: Plugin, call: crate::plugin_v3::Pending) {
+        let crate::plugin_v3::Pending {
+            action,
+            paths,
+            input,
+            form,
+            ..
+        } = call;
         let title = plugin
             .manifest
             .actions
@@ -231,7 +244,11 @@ impl App {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 out.send(BatchMsg::Progress(i, name.clone()));
-                if let Err(e) = plugin.run_action(&action, std::slice::from_ref(path), Duration::from_secs(60)) {
+                let path = std::slice::from_ref(path);
+                let limit = Duration::from_secs(60);
+                let (input, form) = (input.as_deref(), form.as_ref());
+                let done = plugin.run_action_filled(&action, path, None, input, form, limit, &mut |_| true);
+                if let Err(e) = done {
                     errors.push(format!("{name}: {e}"));
                 }
             }

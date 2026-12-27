@@ -371,28 +371,33 @@ pub fn exif(path: &Path) -> Result<MediaInfo, String> {
         .read_from_container(&mut BufReader::new(file))
         .map_err(|_| tr("no EXIF data").to_string())?;
     let mut info = MediaInfo::default();
+    // How the photo is turned and its size are left out: it is shown upright, and with its size.
     let order = [
-        exif::Tag::Make,
-        exif::Tag::Model,
-        exif::Tag::LensModel,
-        exif::Tag::DateTimeOriginal,
-        exif::Tag::ExposureTime,
-        exif::Tag::FNumber,
-        exif::Tag::PhotographicSensitivity,
-        exif::Tag::FocalLength,
-        exif::Tag::Flash,
-        exif::Tag::Orientation,
-        exif::Tag::PixelXDimension,
-        exif::Tag::PixelYDimension,
-        exif::Tag::Software,
-        exif::Tag::Artist,
-        exif::Tag::Copyright,
+        (exif::Tag::Make, tr("Brand")),
+        (exif::Tag::Model, tr("Model")),
+        (exif::Tag::LensModel, tr("Lens")),
+        (exif::Tag::DateTimeOriginal, tr("Taken on")),
+        (exif::Tag::ExposureTime, tr("Exposure")),
+        (exif::Tag::FNumber, tr("Aperture")),
+        (exif::Tag::PhotographicSensitivity, tr("Sensitivity (ISO)")),
+        (exif::Tag::FocalLength, tr("Focal length")),
+        (exif::Tag::Flash, tr("Flash")),
+        (exif::Tag::Software, tr("Program")),
+        (exif::Tag::Artist, tr("Author")),
+        (exif::Tag::Copyright, tr("Copyright")),
     ];
-    for tag in order {
-        if let Some(f) = data.get_field(tag, exif::In::PRIMARY) {
-            let value = f.display_value().with_unit(&data).to_string();
-            info.rows
-                .push((tr("Camera").into(), tag.to_string(), value.trim_matches('"').to_owned()));
+    for (tag, name) in order {
+        let Some(f) = data.get_field(tag, exif::In::PRIMARY) else {
+            continue;
+        };
+        let value = match (tag, f.value.get_uint(0)) {
+            // Its first bit says whether it was used.
+            (exif::Tag::Flash, Some(bits)) => if bits & 1 == 1 { tr("Yes") } else { tr("No") }.to_owned(),
+            _ => f.display_value().with_unit(&data).to_string(),
+        };
+        let value = value.trim_matches(|c: char| c == '"' || c.is_whitespace());
+        if !value.is_empty() {
+            info.rows.push((tr("Camera").into(), name.into(), value.to_owned()));
         }
     }
     let coord = |tag: exif::Tag, reference: exif::Tag| -> Option<f64> {
@@ -437,6 +442,33 @@ pub fn info(path: &Path) -> Result<MediaInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_camera_says_it_in_plain_words() -> Result<(), String> {
+        // How it is turned, how sensitive it was, and a flash that did not fire.
+        let mut tags = Vec::new();
+        for (tag, value) in [(0x0112u16, 6u16), (0x8827, 200), (0x9209, 16)] {
+            tags.extend(tag.to_be_bytes());
+            tags.extend([0, 3, 0, 0, 0, 1]);
+            tags.extend(value.to_be_bytes());
+            tags.extend([0, 0]);
+        }
+        let mut exif = b"MM\0\x2a\0\0\0\x08".to_vec();
+        // The first one is of the picture; the others are of how it was taken.
+        exif.extend(b"\0\x02");
+        exif.extend(&tags[..12]);
+        exif.extend(b"\x87\x69\0\x04\0\0\0\x01\0\0\0\x26\0\0\0\0");
+        exif.extend(b"\0\x02");
+        exif.extend(&tags[12..]);
+        exif.extend([0; 4]);
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let file = dir.path().join("photo.tif");
+        std::fs::write(&file, exif).map_err(|e| e.to_string())?;
+        let rows = super::exif(&file)?.rows;
+        let said: Vec<_> = rows.iter().map(|r| (r.1.as_str(), r.2.as_str())).collect();
+        assert_eq!(said, [("Sensitivity (ISO)", "200"), ("Flash", "No")]);
+        Ok(())
+    }
 
     #[test]
     fn durations_and_probe_json() {

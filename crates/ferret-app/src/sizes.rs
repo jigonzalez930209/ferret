@@ -8,6 +8,8 @@
 //! - which roots were measured and when, so going back to a folder does not measure it
 //!   again for [`FRESH`] unless something was changed through Ferret ([`Sizes::forget`]).
 //!
+//! What is left out ([`Sizes::set_exclusions`]) is left out everywhere sizes are shown.
+//!
 //! Only the newest request matters: asking for another folder cancels the one being
 //! measured (its records read so far are kept), so browsing never waits behind an old
 //! walk.
@@ -19,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use ferret_core::dirsize::{Measure, SizeIndex, Totals};
+use ferret_core::usage::{Exclusions, Rules};
 use ferret_core::worker::Waker;
 
 /// A measured root is not measured again for this long (unless forgotten).
@@ -35,11 +38,18 @@ pub enum SizeState {
 
 struct Request {
     root: PathBuf,
-    how: Measure,
+    depth: usize,
+    force: bool,
+    rules: Arc<Rules>,
     generation: u64,
 }
 
-enum Reply {
+struct Reply {
+    generation: u64,
+    what: Answer,
+}
+
+enum Answer {
     Found {
         path: PathBuf,
         parent: Option<PathBuf>,
@@ -64,6 +74,11 @@ pub struct Sizes {
     measured: HashMap<PathBuf, (usize, Instant)>,
     /// Roots asked for and not finished.
     running: HashSet<PathBuf>,
+    /// The patterns left out, and the same ready to use.
+    patterns: Vec<String>,
+    rules: Arc<Rules>,
+    /// Answers to requests older than this were measured with other rules.
+    valid_from: u64,
 }
 
 impl Sizes {
@@ -86,15 +101,11 @@ impl Sizes {
         let persistent = Arc::new(AtomicBool::new(persistent));
         let opened = persistent.clone();
         let current = generation.clone();
-        let spawned = std::thread::Builder::new()
-            .name("ferret-sizes".into())
-            // Deep trees recurse once per level.
-            .stack_size(16 * 1024 * 1024)
-            .spawn(move || {
-                let index = open();
-                opened.store(index.is_persistent(), Ordering::SeqCst);
-                serve(&index, &inbox, &outbox, &current, &waker);
-            });
+        let spawned = std::thread::Builder::new().name("ferret-sizes".into()).spawn(move || {
+            let index = open();
+            opened.store(index.is_persistent(), Ordering::SeqCst);
+            serve(&index, &inbox, &outbox, &current, &waker);
+        });
         if let Err(error) = spawned {
             log::warn!("folder sizes disabled: {error}");
         }
@@ -107,7 +118,36 @@ impl Sizes {
             children: HashMap::new(),
             measured: HashMap::new(),
             running: HashSet::new(),
+            patterns: Vec::new(),
+            rules: Arc::default(),
+            valid_from: 0,
         }
+    }
+
+    /// Leaves out what matches `patterns` from now on. When they are not the ones in use,
+    /// everything known is dropped and the answer is true: measure again.
+    pub fn set_exclusions(&mut self, patterns: &[String]) -> bool {
+        if self.patterns == patterns {
+            return false;
+        }
+        self.patterns = patterns.to_vec();
+        let exclusions = Exclusions {
+            patterns: self.patterns.clone(),
+            one_filesystem: true,
+        };
+        self.rules = Arc::new(exclusions.rules());
+        // Stops what is being measured; its answers no longer count.
+        self.valid_from = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.known.clear();
+        self.children.clear();
+        self.measured.clear();
+        self.running.clear();
+        true
+    }
+
+    /// What is left out while looking inside `dir`.
+    pub fn rules_inside(&self, dir: &Path) -> Rules {
+        self.rules.inside(dir)
     }
 
     /// Whether sizes are remembered between runs. Assumed until the thread has tried to
@@ -134,10 +174,9 @@ impl Sizes {
         }
         let _ = self.requests.send(Request {
             root: root.to_path_buf(),
-            how: Measure {
-                report_depth: depth,
-                force,
-            },
+            depth,
+            force,
+            rules: self.rules.clone(),
             generation,
         });
     }
@@ -153,9 +192,12 @@ impl Sizes {
         let mut changed = false;
         let mut finished = Vec::new();
         for reply in self.replies.try_iter() {
+            if reply.generation < self.valid_from {
+                continue;
+            }
             changed = true;
-            match reply {
-                Reply::Found { path, parent, totals } => {
+            match reply.what {
+                Answer::Found { path, parent, totals } => {
                     if let Some(parent) = parent {
                         let list = self.children.entry(parent).or_default();
                         if !list.contains(&path) {
@@ -164,7 +206,7 @@ impl Sizes {
                     }
                     self.known.insert(path, totals);
                 }
-                Reply::Done { root, depth, complete } => {
+                Answer::Done { root, depth, complete } => {
                     self.running.remove(&root);
                     if complete {
                         self.measured.insert(root.clone(), (depth, Instant::now()));
@@ -234,10 +276,13 @@ fn serve(index: &SizeIndex, inbox: &Receiver<Request>, outbox: &Sender<Reply>, c
         let newest = current.load(Ordering::SeqCst);
         // Requests that are no longer the newest are answered as unfinished.
         for old in queue.iter().filter(|r| r.generation < newest) {
-            let _ = outbox.send(Reply::Done {
-                root: old.root.clone(),
-                depth: old.how.report_depth,
-                complete: false,
+            let _ = outbox.send(Reply {
+                generation: old.generation,
+                what: Answer::Done {
+                    root: old.root.clone(),
+                    depth: old.depth,
+                    complete: false,
+                },
             });
         }
         queue.retain(|r| r.generation >= newest);
@@ -245,11 +290,19 @@ fn serve(index: &SizeIndex, inbox: &Receiver<Request>, outbox: &Sender<Reply>, c
         let generation = request.generation;
         let cancelled = || current.load(Ordering::SeqCst) != generation;
         let mut last_wake = Instant::now();
-        let result = index.measure(&request.root, request.how, &cancelled, &mut |found| {
-            let _ = outbox.send(Reply::Found {
-                path: found.path.to_path_buf(),
-                parent: found.parent.map(Path::to_path_buf),
-                totals: found.totals,
+        let how = Measure {
+            report_depth: request.depth,
+            force: request.force,
+            rules: Some(&request.rules),
+        };
+        let result = index.measure(&request.root, how, &cancelled, &mut |found| {
+            let _ = outbox.send(Reply {
+                generation,
+                what: Answer::Found {
+                    path: found.path.to_path_buf(),
+                    parent: found.parent.map(Path::to_path_buf),
+                    totals: found.totals,
+                },
             });
             // Wake the window at most every 50 ms: a folder with thousands of
             // sub-folders must not cause thousands of repaints.
@@ -258,10 +311,13 @@ fn serve(index: &SizeIndex, inbox: &Receiver<Request>, outbox: &Sender<Reply>, c
                 waker();
             }
         });
-        let _ = outbox.send(Reply::Done {
-            root: request.root,
-            depth: request.how.report_depth,
-            complete: result.is_some(),
+        let _ = outbox.send(Reply {
+            generation,
+            what: Answer::Done {
+                root: request.root,
+                depth: request.depth,
+                complete: result.is_some(),
+            },
         });
         waker();
     }
@@ -312,6 +368,30 @@ mod tests {
         sizes.measure(&root, 1, true);
         wait(&mut sizes);
         assert_eq!(sizes.totals(&root).unwrap().bytes, 317);
+    }
+
+    #[test]
+    fn other_exclusions_drop_what_was_known() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("r");
+        std::fs::create_dir_all(root.join("node_modules")).unwrap();
+        std::fs::write(root.join("node_modules/f"), vec![0u8; 300]).unwrap();
+        std::fs::write(root.join("g"), vec![0u8; 7]).unwrap();
+        let mut sizes = Sizes::start(None, ferret_core::worker::noop_waker());
+        assert!(!sizes.set_exclusions(&[]), "nothing new");
+        // Its answers arrive after the change, and are not used.
+        sizes.measure(&root, 1, false);
+        std::thread::sleep(Duration::from_millis(50));
+        let patterns = ["node_modules".to_owned()];
+        assert!(sizes.set_exclusions(&patterns));
+        assert!(!sizes.set_exclusions(&patterns));
+        assert!(!sizes.busy());
+        assert_eq!(sizes.poll(), (false, Vec::new()));
+        sizes.measure(&root, 1, false);
+        wait(&mut sizes);
+        assert_eq!(sizes.totals(&root).unwrap().bytes, 7);
+        assert_eq!(sizes.totals(&root.join("node_modules")), None);
+        assert!(sizes.subfolders(&root).is_empty());
     }
 
     #[test]

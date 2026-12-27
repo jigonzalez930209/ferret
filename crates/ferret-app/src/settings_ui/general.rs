@@ -421,6 +421,13 @@ impl App {
             changed = true;
         }
         ui.ctx().data_mut(|d| d.insert_temp(id, text));
+        changed |= switch_grid(
+            ui,
+            &mut [(
+                &mut self.settings.scan_exclude_sizes,
+                tr("Leave them out of folder sizes and the disk usage map too"),
+            )],
+        );
         ui.horizontal(|ui| {
             ui.label(tr("Old files: unused for"));
             changed |= ui
