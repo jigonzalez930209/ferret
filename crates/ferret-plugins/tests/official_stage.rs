@@ -82,16 +82,20 @@ fn every_official_plugin_answers() {
     assert!(blocks.contains("Branch"), "{blocks}");
 }
 
-/// Every manifest loads here and carries the same version as its release.
+/// Every manifest loads here, and the older one beside it says the same version: Ferret
+/// compares it with the catalog. Each plugin has its own.
 #[test]
 #[ignore = "needs the official plugins: scripts/test-official-plugins.sh"]
 fn manifests_agree() {
-    let mut versions = Vec::new();
+    let mut plugins = 0;
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
-        versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
+        let dir = dir.unwrap().path();
+        let manifest = Plugin::load(&dir).unwrap().manifest;
+        let version = format!("version = \"{}\"", manifest.version);
+        let older = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+        assert!(older.contains(&version), "{} {version}", manifest.id);
+        plugins += 1;
     }
     // 32 up to 0.7; later releases bring more.
-    assert!(versions.len() >= 32, "{}", versions.len());
-    versions.dedup();
-    assert_eq!(versions.len(), 1, "{versions:?}");
+    assert!(plugins >= 32, "{plugins}");
 }

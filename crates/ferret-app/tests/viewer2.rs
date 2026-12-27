@@ -25,7 +25,7 @@ overlay = {"scale": {"width": 80, "unit": "mm"}, "boxes": [
     {"area": [0.9, 0.9, 0.5, 0.5], "text": "outside"}]}
 if call["method"] == "action/run" and params["action"] == "keep":
     open(params["paths"][0] + ".txt", "w").write("kept")
-    out = {"message": "Kept"}
+    out = {"message": "Kept", "refresh": True}
 elif call["method"] == "action/run":
     out = {"overlay": overlay, "actions": ["keep"]}
 else:
@@ -257,7 +257,17 @@ fn the_texts_of_a_picture_are_selected() {
     // What else the plugin does with them.
     c.h.get_by_label("Keep It").click();
     let kept = c.files.join("note.png.txt");
-    wait(&mut c.h, "nothing was kept", |_| kept.is_file());
+    steps(&mut c.h, 3);
+    // The answer comes in the same moment as the key, which closes the picture all the same.
+    let start = Instant::now();
+    while !kept.is_file() {
+        assert!(start.elapsed() < Duration::from_secs(20), "nothing was kept");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    c.h.key_press(egui::Key::Escape);
+    steps(&mut c.h, 30);
+    assert!(!c.h.state().preview.lightbox_open);
 }
 
 #[test]

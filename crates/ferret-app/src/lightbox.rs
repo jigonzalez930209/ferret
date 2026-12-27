@@ -165,10 +165,15 @@ impl App {
 
     /// Keys while the lightbox shows a picture; returns true when it took the keyboard.
     pub fn lightbox_keys(&mut self, ctx: &egui::Context) -> bool {
-        if !self.image_lightbox_active() {
-            return false;
-        }
         let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+        if !self.image_lightbox_active() {
+            // What a plugin has changed is read again, and for a moment there is no picture.
+            let between = self.preview.lightbox_open && self.preview.path.is_none();
+            if between && pressed(Key::Escape) {
+                self.close_lightbox();
+            }
+            return between;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
         if self.lightbox.ruler.is_writing() {
             // The keys are for its field.
