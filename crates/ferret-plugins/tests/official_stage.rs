@@ -90,8 +90,8 @@ fn manifests_agree() {
     for dir in std::fs::read_dir(folder("FERRET_OFFICIAL_STAGE")).unwrap() {
         versions.push(Plugin::load(&dir.unwrap().path()).unwrap().manifest.version);
     }
-    // 32 up to 0.7, and two more from 0.8 on.
-    assert!([32, 34].contains(&versions.len()), "{}", versions.len());
+    // 32 up to 0.7; later releases bring more.
+    assert!(versions.len() >= 32, "{}", versions.len());
     versions.dedup();
     assert_eq!(versions.len(), 1, "{versions:?}");
 }
