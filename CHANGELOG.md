@@ -6,6 +6,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-28
+
 ### Added
 
 - **Plugins run in a sandbox on Windows too**: without permission they cannot change files or start
@@ -835,7 +837,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
