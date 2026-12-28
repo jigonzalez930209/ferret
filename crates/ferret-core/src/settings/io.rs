@@ -32,6 +32,7 @@ impl Settings {
             enabled_plugins: blank.enabled_plugins,
             remote_profiles: blank.remote_profiles,
             rules: blank.rules,
+            indexed_folders: blank.indexed_folders,
             last_version: blank.last_version,
             last_cleanup: blank.last_cleanup,
             window_pos: blank.window_pos,

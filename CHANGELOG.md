@@ -13,6 +13,18 @@ All notable changes to Ferret are listed here. The format follows
 - **Phones and servers on KDE**, through KIO, where there is no GVFS (it needs `kio-fuse`).
 - On Windows, when a drive cannot be ejected Ferret says **which program is using it**. Before, it
   said that it could be taken out even when Windows had refused.
+- **What plugins propose in a rule waits in To review**, to accept it or not, and can be undone. A
+  rule can also do it without asking, inside its folder.
+- Search by **duration and size of pictures and videos** (`duration:>10m`, `width:`, `height:`,
+  `dimensions:>=1920x1080`), and results of `content:` show **the line** with the text.
+- Instant search can also remember **what is inside the files**, so that `content:` only opens those
+  that may have the text.
+
+### Fixed
+
+- A rule that watches a folder and leaves the files there, as one that copies them, did it again
+  every few seconds.
+- Exported settings no longer tell which folders have instant search.
 
 ## [0.35.0] - 2026-12-28
 

@@ -405,6 +405,10 @@ impl App {
             Command::ConvertImages => self.convert_images_prompt(),
             Command::Cleanup(tab) => self.open_cleanup(tab),
             Command::AutomationRules => self.open_rules(),
+            Command::RuleProposals => {
+                self.open_rules();
+                self.automation.tab = crate::automation_ui::AutoTab::Inbox;
+            }
             Command::ConnectServer(profile) => self.open_connect(profile),
             Command::ConnectProfile(i) => {
                 if let Some(p) = self.settings.remote_profiles.get(i).cloned() {

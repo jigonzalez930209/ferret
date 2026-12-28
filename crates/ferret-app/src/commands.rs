@@ -70,6 +70,8 @@ pub enum Command {
     RemoveProfile(usize),
     /// The Automation Rules window.
     AutomationRules,
+    /// What the plugins of the rules propose.
+    RuleProposals,
     /// The Clean Up window on one of its tabs.
     Cleanup(crate::cleanup_ui::CleanupTab),
     CloseTab(usize),

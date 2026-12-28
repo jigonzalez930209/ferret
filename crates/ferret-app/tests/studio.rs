@@ -228,6 +228,7 @@ fn instant_search_finds_what_changed_too() {
             options: ferret_core::index::Options {
                 exclude: Vec::new(),
                 max_names: 1000,
+                contents: false,
             },
             root: root.clone(),
         };

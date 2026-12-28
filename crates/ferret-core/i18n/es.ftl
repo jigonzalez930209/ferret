@@ -2087,3 +2087,17 @@ windows-then-opens-its-own-9396a05c = Después Windows abre su propia ventana pa
 without-accents-nor-symbols-with-26a80c0c = Sin acentos ni símbolos con FAT32
 without-any-of-these-f57ad68e = Sin ninguno de estos: * ? / \ | , ; : + = [ ] < > . "
 name-is-formatted-5a930cf8 = { $name } se ha formateado
+accept-the-marked-n-eea732d5 = Aceptar los marcados ({ $n })
+also-what-is-inside-the-32b0ecde = También lo que hay dentro de los archivos, para buscar rápido con content:
+changes-to-review-n-34d2feb9 = Cambios por revisar: { $n }
+discard-the-marked-3e06023a = Descartar los marcados
+do-what-it-proposes-without-6c93e375 = Hacer lo que proponga sin preguntarme
+ferret-reads-the-texts-pictures-200f47cd = Ferret lee poco a poco los textos, imágenes y vídeos de estas carpetas. No guarda los textos, solo marcas de lo que contienen.
+new-names-and-places-wait-a0cbb7b8 = Los nombres y lugares nuevos esperan en Por revisar. Con esto, los que quedan dentro de esta carpeta se hacen al momento. Se pueden deshacer.
+nothing-to-review-when-a-883e25e4 = Nada por revisar. Cuando una regla da un archivo a un complemento y este propone otro nombre o lugar, espera aquí.
+nothing-was-changed-e-c06dc0ac = No se cambió nada: { $e }
+review-6ae55601 = Revisar
+to-know-how-long-sounds-a7c5bd21 = Para saber cuánto duran los sonidos y vídeos, instala FFmpeg (ffprobe).
+to-review-n-488c62d3 = Por revisar ({ $n })
+line-n-text-56bb78c0 = línea { $n }: { $text }
+name-is-now-path-526f7741 = { $name } ahora es { $path }

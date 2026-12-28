@@ -451,7 +451,16 @@ impl App {
         let view = tab.view;
         let empty = tab.visible.is_empty() && tab.loading.is_none() && tab.search.as_ref().is_none_or(|s| s.done);
         if empty {
-            let (icon, msg, hint) = if tab.search.is_some() {
+            let lacks_tool = |s: &crate::tab::Search| {
+                ferret_core::query::Query::parse(&s.query).needs_ffprobe() && !ferret_core::media::has_tool("ffprobe")
+            };
+            let (icon, msg, hint) = if tab.search.as_ref().is_some_and(lacks_tool) {
+                (
+                    "search-x",
+                    tr("No matches"),
+                    tr("To know how long sounds and videos are, install FFmpeg (ffprobe)."),
+                )
+            } else if tab.search.is_some() {
                 (
                     "search-x",
                     tr("No matches"),

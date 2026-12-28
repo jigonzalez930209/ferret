@@ -493,8 +493,8 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Guarded removable volume rename & format**: restricted to removable USB media with explicit confirmation safeguards and native OS tools.
 
 #### `v0.37.0` — Automation 2.0 & Enriched Search Index
-- [ ] **Plugin-powered watch-folder rules**: connect `RuleAction::Plugin` to a reviewable Proposal Inbox (or opt-in auto-apply) backed by `undo::Journal`.
-- [ ] **Rich query & index filters**: media duration/dimensions filters and instant matching-line previews from the background index.
+- [x] **Plugin-powered watch-folder rules**: connect `RuleAction::Plugin` to a reviewable Proposal Inbox (or opt-in auto-apply) backed by `undo::Journal`.
+- [x] **Rich query & index filters**: media duration/dimensions filters and instant matching-line previews from the background index.
 
 #### `v0.38.0` — Portable Mode 2.0, Saved Workspaces & Linux/Windows DnD Matrix
 - [ ] **USB Portable Mode**: automatic `ferret-portable-data/` directory detection next to the binary for self-contained settings, themes, plugins, and `plugin-data`.

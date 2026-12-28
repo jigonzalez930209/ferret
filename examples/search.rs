@@ -22,6 +22,11 @@ fn main() {
     let mut found = 0;
     for msg in job.rx.iter() {
         match msg {
+            SearchMsg::Lines(lines) => {
+                for (path, line) in lines {
+                    println!("{}:{}: {}", path.display(), line.number, line.text);
+                }
+            }
             SearchMsg::Found(batch) => {
                 found += batch.len();
                 for e in batch {

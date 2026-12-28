@@ -245,6 +245,7 @@ fn a_bundle_moves_preferences_and_not_paths() {
     let mut s = Settings {
         text_size: 125,
         favorites: vec!["/secret".into()],
+        indexed_folders: vec!["/secret".into()],
         ..Settings::default()
     };
     s.folder_views.insert("/secret".into(), ViewMode::Grid);

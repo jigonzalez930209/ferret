@@ -17,6 +17,7 @@ pub mod drive_tools;
 pub mod dupes;
 pub mod entry;
 pub mod error;
+pub mod facts;
 pub mod format;
 pub mod hidden;
 pub mod history;

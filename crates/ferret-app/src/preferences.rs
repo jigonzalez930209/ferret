@@ -789,6 +789,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "slideshow_secs",
             "index_exclude",
             "index_limit_k",
+            "index_contents",
             "scan_exclude",
             "scan_exclude_sizes",
             "scan_one_filesystem",
