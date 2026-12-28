@@ -1,7 +1,7 @@
 //! Confines a program on Windows before it runs its first instruction.
 //!
 //! It is started stopped, put in a job (a memory limit, whether it may start others, and all
-//! of them end with Ferret), left without privileges and with low integrity, so that it cannot
+//! of them end with Ferret), left without privileges but the one everybody has, and with low integrity, so that it cannot
 //! change the files of the user, and only then it goes on. On other systems this crate is empty.
 #![cfg(windows)]
 
@@ -14,15 +14,15 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, LocalFree};
+use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, LUID, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows_sys::Win32::Security::{
     ACL, AdjustTokenPrivileges, CreateWellKnownSid, GetSecurityDescriptorSacl, GetTokenInformation,
-    LABEL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_PRIVILEGE_REMOVED, SID_AND_ATTRIBUTES, SetTokenInformation,
-    TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES, TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY,
-    TokenIntegrityLevel, TokenPrivileges, WinLowLabelSid,
+    LABEL_SECURITY_INFORMATION, LookupPrivilegeValueW, PSECURITY_DESCRIPTOR, SE_CHANGE_NOTIFY_NAME,
+    SE_PRIVILEGE_REMOVED, SID_AND_ATTRIBUTES, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
+    TOKEN_MANDATORY_LABEL, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenIntegrityLevel, TokenPrivileges, WinLowLabelSid,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
@@ -127,7 +127,8 @@ fn job(limits: Limits) -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
-/// Takes its privileges away for good and, unless it may `write`, lowers its integrity.
+/// Takes its privileges away for good, except going through folders to one it may read, which
+/// Windows gives to everybody and Git cannot do without; and, unless it may `write`, lowers its integrity.
 fn lower(process: HANDLE, write: bool) -> io::Result<()> {
     let mut token: HANDLE = null_mut();
     let access = TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES | TOKEN_ADJUST_DEFAULT;
@@ -135,6 +136,9 @@ fn lower(process: HANDLE, write: bool) -> io::Result<()> {
     check(unsafe { OpenProcessToken(process, access, &raw mut token) })?;
     let token = owned(token)?;
     let raw = token.as_raw_handle();
+    let mut through = LUID::default();
+    // SAFETY: the name is a constant that ends in zero, and `through` is where the answer goes.
+    check(unsafe { LookupPrivilegeValueW(null(), SE_CHANGE_NOTIFY_NAME, &raw mut through) })?;
     let mut size = 0;
     // SAFETY: without a place for the answer, it only says how long that is.
     unsafe { GetTokenInformation(raw, TokenPrivileges, null_mut(), 0, &raw mut size) };
@@ -153,7 +157,10 @@ fn lower(process: HANDLE, write: bool) -> io::Result<()> {
         let all: *mut TOKEN_PRIVILEGES = place.as_mut_ptr().cast();
         let first = (&raw mut (*all).Privileges).cast::<windows_sys::Win32::Security::LUID_AND_ATTRIBUTES>();
         for i in 0..(*all).PrivilegeCount as usize {
-            (*first.add(i)).Attributes = SE_PRIVILEGE_REMOVED;
+            let one = &mut *first.add(i);
+            if (one.Luid.LowPart, one.Luid.HighPart) != (through.LowPart, through.HighPart) {
+                one.Attributes = SE_PRIVILEGE_REMOVED;
+            }
         }
         check(AdjustTokenPrivileges(raw, 0, all, 0, null_mut(), null_mut()))?;
     }

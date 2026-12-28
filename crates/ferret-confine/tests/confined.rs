@@ -93,6 +93,39 @@ fn it_changes_files_only_where_it_may() {
     assert_eq!(told("write", &own, reader), "true");
 }
 
+/// Beside this test, and not in the temporary folder: the folders over it are of the system.
+#[test]
+fn git_works_in_a_repository() {
+    let beside = std::env::current_exe().unwrap();
+    let tmp = tempfile::tempdir_in(beside.parent().unwrap()).unwrap();
+    let git = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command
+            .args(["-c", "user.name=x", "-c", "user.email=x@example.com"])
+            .args(args)
+            .current_dir(tmp.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let (child, _job) = spawn(&mut command, FREE).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    git(&["init", "-q"]);
+    std::fs::write(tmp.path().join("a.txt"), "one\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(tmp.path().join("a.txt"), "two\n").unwrap();
+    assert!(git(&["diff", "--", "a.txt"]).contains("+two"));
+    git(&["stash"]);
+    assert!(git(&["blame", "a.txt"]).contains("one"));
+}
+
 #[test]
 fn it_ends_with_its_job() {
     let mut command = Command::new("ping");
