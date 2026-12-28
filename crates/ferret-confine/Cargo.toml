@@ -1,6 +1,6 @@
 [package]
 name = "ferret-confine"
-description = "Confines the programs of Ferret's plugins on Windows. The only crate of Ferret with unsafe code."
+description = "What Ferret asks Windows without a safe library: to confine plugins, and about its drives. The only crate of Ferret with unsafe code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,8 +15,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
+    "Win32_System_RestartManager",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

@@ -21,6 +21,7 @@ pub mod details;
 pub mod diagnostics;
 mod diagrams;
 pub mod dnd;
+pub mod drive_ui;
 pub mod fill;
 pub mod floating;
 pub mod fonts;

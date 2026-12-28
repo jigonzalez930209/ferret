@@ -77,7 +77,7 @@ impl Protocol {
         }
     }
 
-    fn from_scheme(s: &str) -> Option<Self> {
+    pub(crate) fn from_scheme(s: &str) -> Option<Self> {
         Some(match s.to_ascii_lowercase().as_str() {
             "sftp" | "ssh" => Self::Sftp,
             "smb" | "cifs" => Self::Smb,
@@ -183,7 +183,23 @@ const GVFS: bool = cfg!(not(any(windows, target_os = "macos")));
 
 /// Whether the system can open servers as folders (on Linux, GVFS's `gio` is installed).
 pub fn available() -> bool {
-    !GVFS || crate::media::has_tool("gio")
+    !GVFS || kio() || crate::media::has_tool("gio")
+}
+
+/// Whether it is KDE who opens them.
+#[cfg(target_os = "linux")]
+fn kio() -> bool {
+    crate::kio::in_use()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kio() -> bool {
+    false
+}
+
+/// Whether what is open can be closed from here. KDE closes them on its own.
+pub fn can_disconnect() -> bool {
+    !kio()
 }
 
 /// Whether Ferret opens these servers itself ([`crate::net_client`]), because the system
@@ -207,6 +223,12 @@ pub fn mount(uri: &str, password: Option<&str>, timeout: Duration) -> Result<Pat
     if !GVFS {
         let profile = Profile::parse(uri).ok_or_else(|| tr("That address is not complete.").to_owned())?;
         return crate::os_servers::mount(&profile, password, timeout);
+    }
+    #[cfg(target_os = "linux")]
+    if kio() {
+        // It is KDE who asks for the password, and the user can take a while.
+        let wait = timeout.max(Duration::from_secs(120));
+        return crate::kio::mount(uri, wait).map_err(|e| friendly_error(&e.to_string()));
     }
     if let Some(path) = local_path(uri) {
         return Ok(path);
@@ -324,7 +346,9 @@ pub fn friendly_error(err: &str) -> String {
         .rfind(|l| !l.is_empty())
         .unwrap_or(tr("The connection failed"))
         .to_owned();
-    if lower.contains("permission denied") || lower.contains("login") || lower.contains("password") {
+    if lower.contains("operation canceled") {
+        tr("It was not connected: a password or a permission is missing.").to_owned()
+    } else if lower.contains("permission denied") || lower.contains("login") || lower.contains("password") {
         tr("The server refused the user name or password.").to_owned()
     } else if lower.contains("host key") || lower.contains("identity") {
         trf!("The server's identity could not be verified. {line}", line = line)
@@ -404,6 +428,10 @@ pub fn gvfs_root() -> Option<PathBuf> {
 pub fn mounted() -> Vec<Mounted> {
     if !GVFS {
         return crate::os_servers::mounted();
+    }
+    #[cfg(target_os = "linux")]
+    if kio() {
+        return crate::kio::mounted();
     }
     let Some(root) = gvfs_root() else { return Vec::new() };
     let Ok(read) = std::fs::read_dir(&root) else {

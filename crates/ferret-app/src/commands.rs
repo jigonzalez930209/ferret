@@ -37,6 +37,8 @@ pub enum Command {
     CopyText(String),
     /// Safely removes a USB stick or external drive mounted at the path.
     Eject(PathBuf),
+    /// Another name for the USB stick or card at the path, or a clean one.
+    DriveTool(crate::drive_ui::Task, PathBuf),
     /// Extract the selected archives (or the selection inside one) next to it.
     ExtractHere,
     /// Extract into a folder typed by the user.

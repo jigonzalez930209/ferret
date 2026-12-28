@@ -488,9 +488,9 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Permissions Audit Matrix** in `Settings → Plugins` with bulk revoke and per-plugin memory limits.
 
 #### `v0.36.0` — Devices 2.0 (Windows Restart Manager, KDE KIO & Guarded USB Tools)
-- [ ] **Windows Restart Manager** integration to identify processes holding a busy drive during safe eject.
-- [ ] **KDE `KIO` integration** on Linux alongside `GVFS` for MTP phones and network shares.
-- [ ] **Guarded removable volume rename & format**: restricted to removable USB media with explicit confirmation safeguards and native OS tools.
+- [x] **Windows Restart Manager** integration to identify processes holding a busy drive during safe eject.
+- [x] **KDE `KIO` integration** on Linux alongside `GVFS` for MTP phones and network shares.
+- [x] **Guarded removable volume rename & format**: restricted to removable USB media with explicit confirmation safeguards and native OS tools.
 
 #### `v0.37.0` — Automation 2.0 & Enriched Search Index
 - [ ] **Plugin-powered watch-folder rules**: connect `RuleAction::Plugin` to a reviewable Proposal Inbox (or opt-in auto-apply) backed by `undo::Journal`.

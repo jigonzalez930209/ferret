@@ -40,6 +40,7 @@ impl App {
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
         self.ui_attributes(&ctx);
+        self.ui_drive_tool(&ctx);
         self.paint_fade(&ctx);
         self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);

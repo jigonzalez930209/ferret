@@ -281,6 +281,7 @@ pub struct App {
     pub playback: crate::player_ui::PlayerState,
     pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
+    pub drive_tool: Option<crate::drive_ui::DriveTool>,
     /// The pointer is on a sidebar item with its own menu.
     pub(crate) sidebar_hot: bool,
     pub(crate) ctx: egui::Context,
@@ -499,6 +500,7 @@ impl App {
             playback: Default::default(),
             indexing: Default::default(),
             attributes: None,
+            drive_tool: None,
             sidebar_hot: false,
             ctx: ctx.clone(),
             last_window_sync: 0.0,

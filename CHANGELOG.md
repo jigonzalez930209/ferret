@@ -6,6 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Rename and format USB sticks and cards**, from their menu. The name of the drive has to be
+  written to go on, and the disks of the computer are refused.
+- **Phones and servers on KDE**, through KIO, where there is no GVFS (it needs `kio-fuse`).
+- On Windows, when a drive cannot be ejected Ferret says **which program is using it**. Before, it
+  said that it could be taken out even when Windows had refused.
+
 ## [0.35.0] - 2026-12-28
 
 ### Added

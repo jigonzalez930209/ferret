@@ -32,12 +32,12 @@ history, as in a web browser.
 
 | | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
 |---|---|---|---|---|
-| Linux, with GVFS | Yes | Yes | Yes | Yes |
+| Linux, with GVFS or KDE | Yes | Yes | Yes | Yes |
 | Windows, macOS | Yes | Yes | Yes | Yes |
 
 Windows itself limits the files of a WebDAV server to 50 MB unless its settings are changed.
 
-On Windows and macOS, and on a Linux without GVFS, Ferret opens SFTP, FTP and FTPS servers by
+On Windows and macOS, and on a Linux without either, Ferret opens SFTP, FTP and FTPS servers by
 itself:
 
 - The first time, it shows the **fingerprint** of an SFTP server for you to accept. It is kept in
@@ -50,7 +50,10 @@ itself:
 - FTPS needs a certificate that a public authority has signed. FTP protects nothing: use it only
   on a network you trust.
 
-On Linux, **Remember the password** keeps it in the system's keyring, never in Ferret's
+On KDE it is the system who opens the servers and the phones (it needs `kio-fuse`). It asks for
+the passwords itself, and closes what is not used, so there is no **Disconnect**.
+
+With GVFS, **Remember the password** keeps it in the system's keyring, never in Ferret's
 settings. If the connection is lost the folder offers **Connect Again** and goes back to
 where you were. Folders you have seen show their last content while the server answers.
 
@@ -59,6 +62,21 @@ the same network; on Linux, also the servers that use mDNS. **Settings** can tur
 
 On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
 lists its shared folders.
+
+## USB sticks and cards
+
+Right-click on one, in the sidebar or in **My PC**:
+
+- **Eject** makes it safe to take out. If a program is using it, Ferret says which one. On Windows
+  it looks at the files of the drive, for a few seconds: in a very full one it may not find it.
+- **Rename Drive…** changes its name.
+- **Format…** deletes all that is in it, and it **cannot be undone**. You have to write the name of
+  the drive to go on. **exFAT** is the usual choice; **FAT32** is for old devices. On Windows its
+  own window asks how.
+
+Ferret refuses the disks of the computer, the drive it is running from, those with several parts,
+and one that is not the same as when you opened the dialog. On Windows, external disks are left out
+too: only sticks and cards are offered.
 
 ## The sidebar
 

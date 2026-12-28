@@ -7,10 +7,13 @@ pub mod attributes;
 pub mod cleanup;
 pub mod cloud;
 pub mod compare;
+#[cfg(target_os = "linux")]
+pub mod dbus;
 pub mod desktop;
 pub mod devices;
 pub mod diff;
 pub mod dirsize;
+pub mod drive_tools;
 pub mod dupes;
 pub mod entry;
 pub mod error;
@@ -20,6 +23,8 @@ pub mod history;
 pub mod i18n;
 pub mod image_ops;
 pub mod index;
+#[cfg(target_os = "linux")]
+pub mod kio;
 pub mod labels;
 pub mod media;
 pub mod net_client;

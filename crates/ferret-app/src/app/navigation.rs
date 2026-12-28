@@ -95,7 +95,7 @@ impl App {
         }
     }
 
-    pub(super) fn refresh_volumes(&mut self) {
+    pub(crate) fn refresh_volumes(&mut self) {
         self.volumes_job = Some(worker::spawn("volumes", self.waker.clone(), |out, _| {
             out.send(places::volumes());
         }));

@@ -1125,6 +1125,20 @@ impl App {
                             "",
                             Command::Eject(v.mount.clone()),
                         )
+                        .item_if(
+                            ferret_core::drive_tools::offered(v),
+                            "pencil",
+                            tr("Rename Drive…"),
+                            "",
+                            Command::DriveTool(crate::drive_ui::Task::Rename, v.mount.clone()),
+                        )
+                        .item_if(
+                            ferret_core::drive_tools::offered(v),
+                            "eraser",
+                            tr("Format…"),
+                            "",
+                            Command::DriveTool(crate::drive_ui::Task::Format, v.mount.clone()),
+                        )
                         .separator()
                         .item(
                             "chart-pie",

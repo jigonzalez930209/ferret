@@ -296,7 +296,15 @@ pub fn eject(mount: &Path) -> io::Result<()> {
         let mut cmd = Command::new("powershell");
         cmd.args(["-NoProfile", "-Command", &script])
             .creation_flags(CREATE_NO_WINDOW);
-        run(&mut cmd)
+        run(&mut cmd)?;
+        // The shell says nothing when it could not: the drive is still there.
+        for _ in 0..40 {
+            if std::fs::metadata(mount).is_err() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        Err(io::Error::other("the system refused (device busy?)"))
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

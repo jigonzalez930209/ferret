@@ -2131,6 +2131,7 @@ dependencies = [
  "criterion",
  "crossbeam-channel",
  "dirs",
+ "ferret-confine",
  "flate2",
  "fluent-bundle",
  "ignore",
@@ -2162,6 +2163,7 @@ dependencies = [
  "toml",
  "trash",
  "webpki-roots",
+ "zbus 6.9.0",
  "zip",
 ]
 

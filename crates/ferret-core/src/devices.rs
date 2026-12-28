@@ -130,7 +130,30 @@ pub fn parse_fuser(text: &str) -> Vec<u32> {
     pids
 }
 
+/// Programs with files open on the drive mounted at `mount`: those of its first files.
+#[cfg(windows)]
+pub fn holders(mount: &Path) -> Vec<Holder> {
+    /// For each question. A stick can have a million files, and the user waits.
+    const AT_ONCE: usize = 500;
+    let until = Instant::now() + Duration::from_secs(6);
+    let mut found: Vec<Holder> = Vec::new();
+    let walk = ignore::WalkBuilder::new(mount).standard_filters(false).build();
+    let files = walk.flatten().filter(|e| e.file_type().is_some_and(|t| t.is_file()));
+    let mut files = files.map(ignore::DirEntry::into_path).peekable();
+    while files.peek().is_some() && Instant::now() < until {
+        let some: Vec<PathBuf> = files.by_ref().take(AT_ONCE).collect();
+        match ferret_confine::drives::users_of(&some) {
+            Ok(users) => found.extend(users.into_iter().map(|(pid, name)| Holder { pid, name })),
+            Err(e) => log::warn!("who uses {}: {e}", mount.display()),
+        }
+    }
+    found.sort_by_key(|h| h.pid);
+    found.dedup_by_key(|h| h.pid);
+    found
+}
+
 /// Programs with files open on the drive mounted at `mount` (Linux: `fuser`).
+#[cfg(not(windows))]
 pub fn holders(mount: &Path) -> Vec<Holder> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
@@ -330,6 +353,10 @@ pub fn parse_gio_volumes(text: &str) -> Vec<GvfsDevice> {
 
 /// Phones, cameras and cloud drives: those mounted and those GVFS can mount.
 pub fn gvfs_devices() -> Vec<GvfsDevice> {
+    #[cfg(target_os = "linux")]
+    if crate::kio::in_use() {
+        return crate::kio::devices();
+    }
     let mut all: Vec<GvfsDevice> = crate::remote::gvfs_root()
         .and_then(|root| std::fs::read_dir(root).ok())
         .map(|read| read.flatten().filter_map(|e| parse_gvfs_dir(&e.path())).collect())

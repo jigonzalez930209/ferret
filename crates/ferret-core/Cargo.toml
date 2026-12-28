@@ -48,6 +48,10 @@ webpki-roots = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "6", features = ["rt-default", "crypto-rust"] }
+zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+ferret-confine.workspace = true
 
 [dev-dependencies]
 zip.workspace = true

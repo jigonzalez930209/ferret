@@ -573,10 +573,11 @@ impl App {
             let mut r = None;
             ui.horizontal(|ui| {
                 r = Some(row(ui, icons, &t, icon, &m.title(), tr("Connected"), true));
-                if Button::new(tr("Disconnect"))
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
-                    .clicked()
+                if remote::can_disconnect()
+                    && Button::new(tr("Disconnect"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
                 {
                     commands.push(Command::DisconnectServer(uri.clone()));
                 }
@@ -664,6 +665,7 @@ impl App {
                         });
                     }
                     if d.path.is_some()
+                        && remote::can_disconnect()
                         && Button::new(tr("Disconnect"))
                             .variant(ButtonVariant::Ghost)
                             .show(ui)

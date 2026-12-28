@@ -395,6 +395,7 @@ impl App {
                     undo: None,
                 });
             }
+            Command::DriveTool(task, mount) => self.open_drive_tool(task, &mount),
             Command::ExtractHere => self.extract_here(),
             Command::ExtractTo => self.extract_to_prompt(),
             Command::CompressTo => self.open_compress(),

@@ -5,6 +5,8 @@
 //! change the files of the user, and only then it goes on. On other systems this crate is empty.
 #![cfg(windows)]
 
+pub mod drives;
+
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::ffi::OsStrExt;

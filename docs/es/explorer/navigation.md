@@ -31,13 +31,13 @@ historial hacia adelante, como en un navegador web.
 
 | | SMB (Windows, NAS) | WebDAV (Nextcloud…) | SFTP | FTP |
 |---|---|---|---|---|
-| Linux, con GVFS | Sí | Sí | Sí | Sí |
+| Linux, con GVFS o KDE | Sí | Sí | Sí | Sí |
 | Windows, macOS | Sí | Sí | Sí | Sí |
 
 El propio Windows limita los archivos de un servidor WebDAV a 50 MB, salvo que se cambie su
 configuración.
 
-En Windows y macOS, y en un Linux sin GVFS, Ferret abre él mismo los servidores SFTP, FTP y
+En Windows y macOS, y en un Linux sin ninguno de los dos, Ferret abre él mismo los servidores SFTP, FTP y
 FTPS:
 
 - La primera vez muestra la **huella** de un servidor SFTP para que la aceptes. Se guarda en el
@@ -51,7 +51,10 @@ FTPS:
 - FTPS necesita un certificado firmado por una autoridad pública. FTP no protege nada: úsalo solo
   en una red de confianza.
 
-En Linux, **Recordar la contraseña en el llavero del sistema** la guarda ahí, nunca en los
+En KDE es el sistema quien abre los servidores y los móviles (necesita `kio-fuse`). Él mismo pide
+las contraseñas, y cierra lo que no se usa, así que no hay **Desconectar**.
+
+Con GVFS, **Recordar la contraseña en el llavero del sistema** la guarda ahí, nunca en los
 ajustes de Ferret. Si se pierde la conexión, la carpeta ofrece **Conectar otra vez** y
 vuelve a donde estabas. Las carpetas que ya has visto muestran su último contenido mientras
 el servidor responde.
@@ -61,6 +64,21 @@ misma red; en Linux, también los servidores que usan mDNS. Se puede desactivar 
 
 En Windows, las unidades asignadas aparecen entre los dispositivos, y `\\equipo` en la barra
 de ruta muestra sus carpetas compartidas.
+
+## Memorias USB y tarjetas
+
+Haz clic derecho en una, en la barra lateral o en **Mi equipo**:
+
+- **Expulsar** permite sacarla sin riesgo. Si un programa la está usando, Ferret dice cuál. En
+  Windows mira los archivos de la unidad durante unos segundos: en una muy llena puede no dar con él.
+- **Cambiar el nombre de la unidad…** le da otro nombre.
+- **Formatear…** borra todo lo que hay en ella, y **no se puede deshacer**. Para seguir hay que
+  escribir el nombre de la unidad. **exFAT** es lo habitual; **FAT32** es para aparatos antiguos. En
+  Windows, su propia ventana pregunta cómo.
+
+Ferret se niega con los discos del equipo, con la unidad desde la que funciona, con las que tienen
+varias partes, y con una que no sea la misma que al abrir el diálogo. En Windows tampoco ofrece los
+discos externos: solo memorias y tarjetas.
 
 ## La barra lateral
 

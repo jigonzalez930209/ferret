@@ -90,6 +90,7 @@ impl App {
         self.poll_player();
         self.poll_windows(ctx);
         self.poll_attributes();
+        self.poll_drive_tool();
         self.poll_widgets();
         self.poll_automation();
         if let Some(job) = &self.device_info_job
