@@ -61,12 +61,23 @@ for line in sys.stdin:
         out["data"] = {"rows": rows, "total": total}
     elif req["method"] == "action/run":
         out["message"] = "done"
+        if p["action"] == "code":
+            on = os.path.exists("listening")
+            out = {"text": "The code"} if on else {"text": "It has to be on", "actions": ["listener:receive", "listener:other"]}
         if p["action"] == "table":
             out["blocks"] = [{"type": "datagrid", "id": "w", "columns": [{"title": "A"}, {"title": "B"}], "rows": 5}]
     elif req["method"] == "listener/start":
         say = lambda method, **q: print(json.dumps({"jsonrpc": "2.0", "method": method, "params": q}), flush=True)
+        open("listening", "w").close()
         say("listener/status", text="Visible as Ferret")
-        for n in range(7 if os.path.exists("many") else 1):
+        if os.path.exists("cards"):
+            folder = p["folder"]
+            say("listener/ports", tcp=[53317], udp=[53317], blocked=False)
+            say("listener/event", id="c0", title="Tablet", text="half.mov", progress=0.5)
+            open(os.path.join(folder, "got.jpg"), "w").close()
+            say("listener/event", id="c1", title="Phone of Ana", text="1 file saved", saved=os.path.join(folder, "got.jpg"))
+            say("listener/event", id="c2", title="Bad", text="outside", saved=os.path.join(folder, "..", "x"))
+        for n in range(7 if os.path.exists("many") else 0 if os.path.exists("cards") else 1):
             say("listener/event", id=str(n), title="Phone of Ana", text="wants to send photo-%d.jpg" % n, ask=True)
         for line in sys.stdin:
             m = json.loads(line)
@@ -80,6 +91,10 @@ for line in sys.stdin:
 const MANIFEST: &str = r#"
 [[previewers]]
 extensions = ["big", "pics"]
+
+[[actions]]
+id = "code"
+title = "Code"
 
 [[actions]]
 id = "pictures"
@@ -492,6 +507,94 @@ fn a_listener_is_seen_asks_and_is_stopped_with_a_click() {
     until(&mut h, "it was told", |_| answers(7).is_some());
     assert_eq!(answers(7).unwrap()[0], "listener/stop");
     assert!(!has(&h, "Stop Receive files") && !has(&h, "photo-"));
+}
+
+#[test]
+fn an_answer_can_start_the_listener_it_needs() {
+    let (tmp, mut h) = setup("code");
+    fs::write(tmp.path().join("code/cards"), "").unwrap();
+    let paths = vec![tmp.path().join("files/other.txt")];
+    h.state_mut().start_plugin(Pending::new("code", "code", paths));
+    until(&mut h, "the answer", |h| has(h, "It has to be on"));
+    assert_eq!(
+        h.query_all_by_label_contains("Turn On").count(),
+        1,
+        "only the ones it has"
+    );
+    h.get_by_label("Turn On “Receive files”").click();
+    until(&mut h, "the same again", |h| has(h, "The code"));
+    assert!(h.state().listeners.is_running("code", "receive") && !has(&h, "It has to be on"));
+}
+
+/// What a person sees with the real plugin, from its folder (`FERRET_NEARBY`).
+#[test]
+#[ignore = "needs the official plugin"]
+fn the_real_nearby_plugin() {
+    let (tmp, mut h) = setup("real");
+    let dir = std::path::PathBuf::from(std::env::var_os("FERRET_NEARBY").unwrap());
+    let mut plugin = Plugin::load(&dir).unwrap();
+    plugin.language = "es".into();
+    let data = tmp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    plugin.data = Some(data);
+    plugin.policy.granted.extend(plugin.manifest.permissions.clone());
+    let id = plugin.manifest.id.clone();
+    let app = h.state_mut();
+    app.plugins = vec![plugin];
+    app.settings.enabled_plugins.push(id.clone());
+    let all = vec!["write".into(), "network".into()];
+    app.settings.plugin_grants.insert(id.clone(), all);
+    let call = Pending::new(&id, "qr", vec![tmp.path().join("files/other.txt")]);
+    app.start_plugin(call);
+    until(&mut h, "what it needs", |h| has(h, "tiene que estar recibiendo"));
+    shot(&mut h, "nearby-off");
+    h.get_by_label_contains("Turn On").click();
+    until(&mut h, "the code", |h| has(h, "http://"));
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(5) {
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    shot(&mut h, "nearby-code");
+    // Over the window of the code too.
+    if has(&h, "Let Them In") {
+        h.get_by_label("Not Now").click();
+        until(&mut h, "it goes", |h| !has(h, "Let Them In"));
+        assert!(has(&h, "http://"), "the code goes on");
+    }
+}
+
+#[test]
+fn what_comes_is_seen_with_its_progress_and_can_be_shown() {
+    let (tmp, mut h) = setup("cards");
+    let dir = tmp.path().join("cards");
+    fs::write(dir.join("cards"), "").unwrap();
+    let file = dir.join("plugin.api4.toml");
+    let manifest = fs::read_to_string(&file).unwrap();
+    let manifest = manifest.replace("session = true\n", "session = true\npermissions = [\"write\"]\n");
+    fs::write(
+        &file,
+        manifest.replace("icon = \"download\"\n", "icon = \"download\"\nsaves = true\n"),
+    )
+    .unwrap();
+    let mut plugin = Plugin::load(&dir).unwrap();
+    plugin.policy.granted.insert(ferret_plugins::Permission::Write);
+    let app = h.state_mut();
+    app.plugins = vec![plugin];
+    app.settings.plugin_grants.insert("cards".into(), vec!["write".into()]);
+    h.state_mut().start_listener("cards", "receive");
+    until(&mut h, "what was saved", |h| has(h, "1 file saved"));
+    assert!(has(&h, "half.mov"));
+    assert!(!has(&h, "outside"), "only what is in the downloads");
+    shot(&mut h, "listener-cards");
+    h.get_by_label("Cancel").click();
+    until(&mut h, "it was told", |_| !log(&dir, "answers.log").is_empty());
+    let told = &log(&dir, "answers.log")[0];
+    assert_eq!(told[1], serde_json::json!({"id": "c0", "accepted": false}));
+    assert!(!has(&h, "half.mov"));
+    h.get_by_label("Show in Folder").click();
+    until(&mut h, "the folder", |h| !has(h, "1 file saved"));
+    assert!(has(&h, "got.jpg"));
 }
 
 #[test]

@@ -6,6 +6,22 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **When the firewall stops what the other devices send, Ferret says so** and offers to let them in:
+  only those of your own network, and only for the port of the plugin. The system asks for the
+  password. On Linux with `ufw` or `firewalld`, and on Windows.
+- **What comes from another device is seen in a card**, with how far it is and **Cancel**, and when it
+  is saved, a button to go to it.
+- A plugin can offer to turn on what it needs, and goes on by itself.
+
+### Fixed
+
+- **The settings are always as tall**: they grew when something was searched, and stayed so. The same
+  in the command palette, the keyboard shortcuts and the icons, whatever is searched.
+- **Properties and Details** went out of the window when it was small.
+- The results of plugins opened in a very wide window also for a few lines.
+
 ## [0.39.0] - 2026-12-28
 
 With all that 0.36, 0.37 and 0.38 were going to bring, which were not published on their own.

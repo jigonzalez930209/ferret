@@ -210,6 +210,9 @@ impl App {
             .close(tr("Close"))
             .width(480.0)
             .show(ctx, |ui| {
+let area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+let height = crate::sheet::room(ctx, 640.0);
+area.max_height(height).min_scrolled_height(height).show(ui, |ui| {
                 let t = theme::current(ui.ctx());
                 let props = match &details.props {
                     None => {
@@ -493,7 +496,7 @@ impl App {
                         }
                     }
                 }
-            });
+            })});
         if !open {
             self.details = None;
         }

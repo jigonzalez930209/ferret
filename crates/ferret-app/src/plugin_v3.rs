@@ -61,6 +61,8 @@ pub struct PluginWindow {
     pub graph: GraphState,
     /// What it proposes to rename or move, and whether the user wants it.
     pub changes: Vec<(Change, bool)>,
+    /// The listener it needs: once it is on, the call is made again.
+    pub awaits: Option<String>,
     /// The pictures among the blocks: those that have come, and those on the screen.
     pub arrived: crate::preview::Placed,
     pub pictures: std::collections::BTreeMap<u32, egui::TextureHandle>,
@@ -482,6 +484,7 @@ impl App {
             text,
             blocks: r.blocks,
             actions: r.actions,
+            awaits: None,
             call,
             graph: GraphState::default(),
             changes: wanted(r.changes),
@@ -603,11 +606,26 @@ impl App {
         });
         let screen = ctx.content_rect();
         let plain = window.blocks.is_empty() && window.changes.is_empty();
-        let width = if plain {
-            560.0
-        } else {
-            (screen.width() - 80.0).clamp(480.0, 1100.0)
-        };
+        // Wide only for what needs it: a few lines in a very wide window read badly.
+        let wide = !window.changes.is_empty()
+            || window.blocks.iter().any(|b| match b {
+                PreviewBlock::Table { headers, rows, .. } => headers.len().max(rows.first().map_or(0, Vec::len)) > 3,
+                PreviewBlock::Graph { .. } | PreviewBlock::Datagrid { .. } | PreviewBlock::Slide { .. } => true,
+                PreviewBlock::Code { .. } => window.blocks.len() == 1,
+                _ => false,
+            });
+        let scale = crisol::style::get(ctx).text_scale().max(1.0);
+        let most = if wide { 1100.0 } else { 560.0 * scale };
+        let width = (screen.width() - 80.0).max(280.0).min(most);
+        let starts: Vec<(String, String)> = plugin
+            .map(|p| {
+                let asked = |id: &str| window.actions.iter().any(|a| a.strip_prefix("listener:") == Some(id));
+                let all = p.manifest.listeners.iter().filter(|l| asked(&l.id));
+                all.map(|l| (l.id.clone(), l.title_in(&p.language).to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut start = None;
         let height = (screen.height() - 200.0).clamp(240.0, 760.0);
         let height = if plain { height.min(400.0) } else { height };
         let mut open = true;
@@ -644,6 +662,17 @@ impl App {
                             ui_changes(ui, &mut window.changes, &t);
                         }
                     });
+                for (id, title) in &starts {
+                    ui.add_space(6.0);
+                    if window.awaits.is_some() {
+                        ui.spinner();
+                    } else if Button::new(&trf!("Turn On “{title}”", title = title))
+                        .show(ui)
+                        .clicked()
+                    {
+                        start = Some(id.clone());
+                    }
+                }
                 event = graph.event.take().or(event.take());
                 let marked = window.changes.iter().filter(|(_, wanted)| *wanted).count();
                 if !window.changes.is_empty() {
@@ -673,6 +702,21 @@ impl App {
         if let Some(event) = event {
             let paths = window.call.paths.clone();
             commands.extend(self.graph_event(&window.call.plugin.clone(), paths, event, &mut window.graph));
+        }
+        if let Some(listener) = start {
+            self.start_listener(&window.call.plugin, &listener);
+            window.awaits = Some(listener);
+        }
+        if let Some(listener) = &window.awaits {
+            let (plugin, running) = (&window.call.plugin, &self.listeners);
+            if running.is_ready(plugin, listener) {
+                self.start_plugin(window.call);
+                return commands;
+            }
+            if !running.is_running(plugin, listener) && self.plugin_consent.is_none() {
+                // It could not start, and it has been said why.
+                window.awaits = None;
+            }
         }
         if accepted {
             self.accept_changes(window.changes);

@@ -35,7 +35,7 @@ impl App {
         commands.extend(self.ui_plugin_windows(&ctx));
         self.ui_plugin_ask(&ctx);
         self.ui_plugin_form(&ctx);
-        self.ui_listener_asks(&ctx);
+        commands.extend(self.ui_listener_asks(&ctx));
         self.ui_update_dialog(&ctx);
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
@@ -434,7 +434,12 @@ impl App {
                     self.palette_open = false;
                 }
                 ui.add_space(6.0);
-                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                let height = crate::sheet::room(ctx, 300.0);
+                let list = egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height);
+                // As tall with few as with many.
+                list.auto_shrink(false).show(ui, |ui| {
                     if filtered.is_empty() {
                         ui.label(RichText::new(tr("No matching commands.")).color(t.text_muted));
                         return;

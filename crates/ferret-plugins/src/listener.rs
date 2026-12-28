@@ -3,7 +3,7 @@
 //! they are about to do is asked first.
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -54,7 +54,7 @@ impl Listener {
 }
 
 /// Something that happened, to be told or to be asked about.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Event {
     /// Sent back with the answer.
@@ -65,13 +65,31 @@ pub struct Event {
     pub ask: bool,
     /// How long it waits. After that, it is refused.
     pub expires_secs: Option<u64>,
+    /// How far it is, from 0 to 1 (capability `listener-cards`). It is told again with the same
+    /// `id`, until one without it. If the user cancels, it is answered that it is not accepted.
+    pub progress: Option<f32>,
+    /// What it has saved in the Downloads folder: a file or a folder (capability
+    /// `listener-cards`).
+    pub saved: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The ports where a listener waits for others (capability `listener-cards`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Ports {
+    pub tcp: Vec<u16>,
+    pub udp: Vec<u16>,
+    /// Whether nothing gets to them, when the listener could find it out.
+    pub blocked: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Happened {
     /// What it is doing now.
     Status(String),
     Event(Event),
+    /// Where it waits for others.
+    Ports(Ports),
     /// What it asked about does not matter any more.
     Withdrawn(String),
     /// It is over, and why if something went wrong. The last one.
@@ -325,7 +343,14 @@ fn hear(out: impl Read, on: &mut dyn FnMut(Happened)) -> Option<Result<(), Strin
                 };
                 event.title = one_line(event.title, 200);
                 event.text = sanitize_text(event.text, 2000);
+                event.progress = event.progress.filter(|p| p.is_finite()).map(|p| p.clamp(0.0, 1.0));
                 on(Happened::Event(event));
+            }
+            "listener/ports" => {
+                let mut ports: Ports = serde_json::from_value(message.params).unwrap_or_default();
+                ports.tcp.truncate(4);
+                ports.udp.truncate(4);
+                on(Happened::Ports(ports));
             }
             "listener/withdraw" => {
                 let event: Event = serde_json::from_value(message.params).unwrap_or_default();

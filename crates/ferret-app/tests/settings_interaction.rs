@@ -355,3 +355,55 @@ fn hidden_copy_lives_bottom_left_and_comes_back_on_click() {
     }
     assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
 }
+
+/// The settings are as tall on every page, and whatever is searched in them.
+#[test]
+fn the_settings_keep_their_size_while_searching() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, config) = (tmp.path().to_path_buf(), tmp.path().join("cfg"));
+    for screen in [egui::vec2(1280.0, 1000.0), egui::vec2(700.0, 460.0)] {
+        let (dir, config) = (dir.clone(), config.clone());
+        let mut h = Harness::builder()
+            .with_size(screen)
+            .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(dir), Some(config)));
+        settle(&mut h);
+        open(&mut h, SettingsPage::General);
+        let size = |h: &Harness<'_, App>| {
+            let area = h.ctx.memory(|m| m.area_rect(egui::Id::unique("ferret-settings")));
+            area.expect("the settings").size()
+        };
+        let first = size(&h);
+        assert!(first.y <= screen.y - 16.0, "{first:?} in {screen:?}");
+        let mut seen = Vec::new();
+        for (query, tag) in [
+            ("e", "ferret-settings-query"),
+            ("zzzz", "ferret-settings-query"),
+            ("", "ferret-settings-query"),
+            ("a", "shortcut-search"),
+            ("zzzz", "shortcut-search"),
+            ("", "shortcut-search"),
+        ] {
+            if tag == "shortcut-search" {
+                h.state_mut().settings_page = SettingsPage::Shortcuts;
+            }
+            h.ctx
+                .data_mut(|d| d.insert_temp(egui::Id::unique(tag), query.to_owned()));
+            settle(&mut h);
+            seen.push((tag, query, size(&h)));
+        }
+        for page in [
+            SettingsPage::Appearance,
+            SettingsPage::Plugins,
+            SettingsPage::Copy,
+            SettingsPage::Behavior,
+        ] {
+            h.state_mut().settings_page = page;
+            settle(&mut h);
+            seen.push(("page", "", size(&h)));
+        }
+        // A row of shortcuts can be a little wider than a very narrow window has room for.
+        let fits = |s: egui::Vec2| (s.y - first.y).abs() < 0.5 && s.x <= screen.x;
+        let wrong: Vec<_> = seen.iter().filter(|s| !fits(s.2)).collect();
+        assert!(wrong.is_empty(), "{first:?} in {screen:?}: {wrong:?}");
+    }
+}

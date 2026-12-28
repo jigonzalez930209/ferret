@@ -179,11 +179,17 @@ impl App {
             .close(tr("Close"))
             .width(width)
             .show(ctx, |ui| {
-                ui.horizontal_top(|ui| {
+                // As tall on every page and with whatever is searched: a dialog that has grown
+                // does not shrink again.
+                let size = vec2(ui.available_width(), crate::sheet::room(ctx, 520.0));
+                let row = egui::Layout::left_to_right(egui::Align::Min);
+                ui.allocate_ui_with_layout(size, row, |ui| {
+                    ui.set_min_height(size.y);
                     // The rail shrinks with the dialog so the switches still have a column.
                     let rail = (170.0 * scale).min((ui.available_width() - 200.0).max(112.0));
                     ui.vertical(|ui| {
                         ui.set_width(rail);
+                        ui.set_max_height(size.y);
                         for (page, icon, label) in PAGES {
                             if crate::chrome::place_row(
                                 ui,
@@ -201,14 +207,13 @@ impl App {
                     ui.separator();
                     ui.vertical(|ui| {
                         let content = ui.available_width();
-                        ui.set_min_height(440.0);
+                        ui.set_max_height(size.y);
                         if self.settings_search(ui) {
                             return;
                         }
                         egui::ScrollArea::vertical()
-                            .max_height(490.0)
                             .max_width(content)
-                            .auto_shrink([false, true])
+                            .auto_shrink(false)
                             .show(ui, |ui| {
                                 let w = ui.available_width();
                                 if w.is_finite() && w > 1.0 {
