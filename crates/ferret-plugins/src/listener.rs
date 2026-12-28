@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -14,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::{Permission, PluginError};
 use crate::protocol::sanitize_text;
-use crate::runner::Plugin;
+use crate::runner::{Child, Plugin};
 use crate::sandbox;
 
 /// Longest message of a listener.

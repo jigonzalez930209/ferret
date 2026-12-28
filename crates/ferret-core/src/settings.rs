@@ -425,6 +425,8 @@ pub struct Settings {
     pub plugin_sandbox: bool,
     /// Memory cap for sandboxed plugins, in MB.
     pub plugin_memory_mb: u64,
+    /// The same for one plugin, by its id (0: no limit).
+    pub plugin_memory: BTreeMap<String, u64>,
     /// Permissions answered per plugin id (present = the user was asked).
     pub plugin_grants: BTreeMap<String, Vec<String>>,
     /// What plugins do in the background from the beginning, as `plugin/listener`.
@@ -595,6 +597,7 @@ impl Default for Settings {
             last_cleanup: 0,
             plugin_sandbox: true,
             plugin_memory_mb: 4096,
+            plugin_memory: BTreeMap::new(),
             plugin_grants: Default::default(),
             plugin_listeners: Vec::new(),
             preview_with: BTreeMap::new(),

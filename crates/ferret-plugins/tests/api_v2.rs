@@ -163,3 +163,60 @@ print(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"message": msg}}))
     p.policy.memory_mb = 4096;
     assert_eq!(message(&p, "x", &[]), "allocated");
 }
+
+/// Starts a program and several threads, and says how both went.
+#[cfg(target_os = "linux")]
+const STARTS: &str = r#"
+import json, os, subprocess, sys, threading
+json.loads(sys.stdin.readline())
+def tried(what):
+    try:
+        return what()
+    except OSError as e:
+        return "refused " + str(e.errno)
+def shell():
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0)
+    os.waitpid(pid, 0)
+    return "forked"
+said = []
+threads = [threading.Thread(target=lambda: said.append(1)) for _ in range(4)]
+[t.start() for t in threads]
+[t.join() for t in threads]
+program = tried(lambda: subprocess.run(["echo", "started"], capture_output=True, text=True).stdout.strip())
+print(json.dumps({"jsonrpc": "2.0", "id": 1, "result":
+    {"text": program + ", " + tried(shell) + ", " + str(len(said)) + " threads"}}))
+"#;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_who_may_run_programs_starts_them() {
+    if !sandbox::enforces_exec() || std::process::Command::new("python3").arg("-V").output().is_err() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("main.py"), STARTS).unwrap();
+    fs::write(
+        tmp.path().join("plugin.toml"),
+        "api = 2\nid = \"starts\"\nname = \"Starts\"\nversion = \"1.0.0\"\ncommand = [\"python3\", \"main.py\"]\n\
+         permissions = [\"exec\"]\n\n[[previewers]]\nextensions = [\"txt\"]\n",
+    )
+    .unwrap();
+    let file = tmp.path().join("a.txt");
+    fs::write(&file, "x").unwrap();
+    let mut p = Plugin::load(tmp.path()).unwrap();
+    let says = |p: &Plugin| p.render_preview(&file, false, T).unwrap().text.unwrap();
+    let all = "started, forked, 4 threads";
+    p.policy = sandbox::Policy {
+        sandbox: true,
+        ..Default::default()
+    };
+    assert_eq!(says(&p), "refused 1, refused 1, 4 threads");
+    p.policy.granted.insert(Permission::Exec);
+    assert_eq!(says(&p), all);
+    // Nobody has answered yet.
+    p.policy.granted.clear();
+    p.policy.exec = true;
+    assert_eq!(says(&p), all);
+}

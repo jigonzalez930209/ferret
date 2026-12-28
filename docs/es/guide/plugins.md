@@ -21,8 +21,12 @@ recuerda para todos los archivos de ese tipo.
 ## Tus archivos están seguros
 
 - En Linux con bubblewrap, los complementos funcionan **aislados**: pueden leer archivos, pero
-  no cambiarlos ni usar internet.
-- El que necesita más **lo pide la primera vez**. Puedes cambiar la respuesta en su tarjeta.
+  no cambiarlos, usar internet ni abrir otros programas.
+- En Windows (Ferret 0.35) también funcionan **aislados**: no pueden cambiar archivos ni abrir otros
+  programas. Allí el aislamiento no puede quitarles internet.
+- El que necesita más **pregunta la primera vez**. Puedes cambiar tu respuesta en su ficha.
+- **Ajustes › Complementos › Permisos** los tiene todos en una tabla: qué puede hacer cada uno y su
+  memoria. Elige varios para quitarles todos los permisos a la vez.
 - Sin ese aislamiento, un complemento tiene tus permisos, como cualquier programa. Instala
   solo los que sean de confianza.
 - Si un complemento se cuelga, se detiene, y Ferret nunca lo espera.

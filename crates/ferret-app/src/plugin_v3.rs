@@ -61,6 +61,9 @@ pub struct PluginWindow {
     pub graph: GraphState,
     /// What it proposes to rename or move, and whether the user wants it.
     pub changes: Vec<(Change, bool)>,
+    /// The pictures among the blocks: those that have come, and those on the screen.
+    pub arrived: crate::preview::Placed,
+    pub pictures: std::collections::BTreeMap<u32, egui::TextureHandle>,
 }
 
 /// An action that is running, for the panel with its progress.
@@ -299,7 +302,7 @@ impl App {
             let input = call.input.as_deref();
             let (paths, form) = (&call.paths, call.form.as_ref());
             let result = plugin.run_action_filled(&call.action, paths, target, input, form, timeout, &mut watch);
-            let result = match result {
+            let mut result = match result {
                 // The user knows.
                 Err(PluginError::Cancelled) => Ok(Response {
                     refresh: true,
@@ -307,12 +310,14 @@ impl App {
                 }),
                 other => other.map_err(|e| e.to_string()),
             };
+            let pictures = result.as_mut().map(crate::preview::placed_only).unwrap_or_default();
             out.send(PluginDone {
                 plugin: plugin.manifest.id.clone(),
                 call,
                 quiet,
                 turn,
                 result,
+                pictures,
             });
         });
         if !quiet {
@@ -432,6 +437,8 @@ impl App {
                 w.changes = wanted(r.changes);
                 w.actions = r.actions;
                 w.graph.renew_grids();
+                w.arrived = done.pictures;
+                w.pictures.clear();
             }
             return;
         }
@@ -459,10 +466,10 @@ impl App {
             self.show_found(path, texts);
             return;
         }
-        self.open_plugin_window(name, done.call, r);
+        self.open_plugin_window(name, done.call, r, done.pictures);
     }
 
-    fn open_plugin_window(&mut self, title: String, mut call: Pending, r: Response) {
+    fn open_plugin_window(&mut self, title: String, mut call: Pending, r: Response, arrived: crate::preview::Placed) {
         // It may have passwords.
         call.form = None;
         let text = r.text.unwrap_or_default();
@@ -478,6 +485,8 @@ impl App {
             call,
             graph: GraphState::default(),
             changes: wanted(r.changes),
+            arrived,
+            pictures: Default::default(),
         });
     }
 
@@ -575,6 +584,8 @@ impl App {
         let Some(mut window) = self.plugin_windows.pop() else {
             return commands;
         };
+        let arrived = std::mem::take(&mut window.arrived);
+        crate::preview::show_placed(ctx, &arrived, &mut window.pictures);
         let menu = self
             .plugins
             .iter()
@@ -614,6 +625,7 @@ impl App {
                     event: None,
                     source,
                     go: None,
+                    pictures: Some(&window.pictures),
                 };
                 event = graph.buttons(ui, &window.actions);
                 egui::ScrollArea::vertical()

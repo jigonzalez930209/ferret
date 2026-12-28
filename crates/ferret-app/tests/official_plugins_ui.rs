@@ -89,7 +89,7 @@ fn ui_previews_every_format() {
     wait_for(&mut h, "t.csv");
 
     for (file, plugin, text, frames) in [
-        ("t.csv", "CSV & Tables", "kiwi", 0),
+        ("t.csv", "CSV & Tables", "qty", 0),
         ("book.epub", "EPUB Books", "Dune", 0),
         ("t.sqlite", "SQLite Databases", "fruit", 0),
         ("n.ipynb", "Jupyter Notebooks", "Hello", 0),
@@ -98,7 +98,7 @@ fn ui_previews_every_format() {
         ("a.torrent", "Torrent Info", "file.txt", 0),
         ("c.cbr", "Comic Books", "", 2),
         ("shot.dng", "Camera RAW", "", 1),
-        ("t.parquet", "Parquet Data", "bool_col", 0),
+        ("t.parquet", "Parquet, Arrow & Avro", "bool_col", 0),
         ("a.psd", "Layered Images", "2 × 2", 1),
         ("cert.pem", "Certificates", "ferret-test", 0),
         ("notes.md", "Markdown Preview", "https://example.com", 0),

@@ -311,6 +311,7 @@ fn in_a_repository_the_whole_of_it_can_be_written() {
         sandbox: true,
         granted: [Permission::Write].into(),
         memory_mb: 0,
+        ..Default::default()
     };
     let repo = tmp.path().join("repo");
     let real = tmp.path().join("real");

@@ -56,6 +56,7 @@ pub enum CatalogMsg {
 pub enum PluginTab {
     #[default]
     Installed,
+    Permissions,
     Marketplace,
 }
 
@@ -402,6 +403,8 @@ pub struct PluginDone {
     pub turn: u64,
     pub plugin: String,
     pub result: Result<ferret_plugins::Response, String>,
+    /// The pictures among its blocks.
+    pub pictures: crate::preview::Placed,
 }
 
 /// Folders searched, in priority order: user plugins, `FERRET_PLUGIN_PATH`, then the
@@ -668,6 +671,7 @@ impl App {
                 self.settings.enabled_plugins.retain(|p| p != id);
                 let own = crate::listeners::saved_as(id, "");
                 self.settings.plugin_listeners.retain(|l| !l.starts_with(&own));
+                self.settings.plugin_memory.remove(id);
                 if self.settings.enabled_plugins.len() != prev_len {
                     self.save_settings();
                 }

@@ -22,6 +22,7 @@ crates/
   ferret-copy     # TeraCopy-style transfer engine: job queue, workers, pause/resume/
                   # cancel, metrics (speed/avg/ETA), verification, conflicts, error log
   ferret-plugins  # manifest discovery, enable/disable, JSON-RPC process host
+  ferret-confine  # Windows only: starts a plugin inside a Job Object with low integrity. The only crate with `unsafe`
                   # (manifest.rs, protocol.rs, runner.rs, sandbox.rs)
   ferret-app      # binary `ferret-rs`: crisol UI only; owns state + Command enum
                   # big screens are split as `foo.rs` + `foo/*.rs` (app/, views/,

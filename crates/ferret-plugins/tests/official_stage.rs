@@ -5,18 +5,44 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ferret_plugins::{Plugin, Response, sandbox};
+use ferret_plugins::{GridQuery, Options, Plugin, PreviewBlock, Response, sandbox};
 
 fn folder(var: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).expect("run scripts/test-official-plugins.sh"))
 }
 
-fn preview(id: &str, path: &Path) -> Response {
+fn plugin(id: &str) -> Plugin {
     let mut plugin = Plugin::load(&folder("FERRET_OFFICIAL_STAGE").join(id)).unwrap();
     plugin.policy.sandbox = sandbox::available();
+    // Enabled, and nobody has been asked yet: as in Ferret.
+    plugin.policy.exec = plugin.manifest.permissions.contains(&ferret_plugins::Permission::Exec);
     plugin
-        .render_preview(path, true, Duration::from_secs(15))
-        .unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+const LONG: Duration = Duration::from_secs(15);
+
+fn preview(id: &str, path: &Path) -> Response {
+    let answer = plugin(id).render_preview(path, true, LONG);
+    answer.unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+/// The first rows of its large tables, which are asked for apart.
+fn rows(id: &str, path: &Path, shown: &Response) -> String {
+    let mut out = String::new();
+    for block in &shown.blocks {
+        if let PreviewBlock::Datagrid { id: grid, .. } = block {
+            let query = GridQuery {
+                grid: grid.clone(),
+                first: 0,
+                count: 50,
+                sort: None,
+                filter: None,
+            };
+            let data = plugin(id).query_data(path, &Options::new(), &query, LONG, &mut |_| true);
+            out.push_str(&format!("{:?}", data.unwrap_or_else(|e| panic!("{id}: {e}")).rows));
+        }
+    }
+    out
 }
 
 #[test]
@@ -37,7 +63,9 @@ fn every_official_plugin_answers() {
         ("official-code", "main.rs", "main"),
         ("official-bills", "bill.xsig", "Total"),
     ] {
-        let blocks = format!("{:?}", preview(id, &fixtures.join(file)).blocks);
+        let path = fixtures.join(file);
+        let shown = preview(id, &path);
+        let blocks = format!("{:?} {}", shown.blocks, rows(id, &path, &shown));
         assert!(blocks.contains(text), "{id}: {blocks}");
     }
     for (id, file, frames) in [

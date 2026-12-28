@@ -21,8 +21,12 @@ for all the files of that kind.
 ## Your files are safe
 
 - On Linux with bubblewrap, plugins run in a **sandbox**: they can read files, but not change
-  them or use the internet.
+  them, use the internet or start other programs.
+- On Windows (Ferret 0.35) they run in a **sandbox** too: they cannot change files or start other
+  programs. It cannot take the internet away from them there.
 - One that needs more **asks the first time**. You can change your answer in its card.
+- **Settings › Plugins › Permissions** has all of them in a table: what each one may do and its
+  memory. Choose several to take all their permissions away at once.
 - Without the sandbox, a plugin runs with your permissions, like any program. Only install
   those you trust.
 - A plugin that hangs is stopped, and Ferret never waits for it.

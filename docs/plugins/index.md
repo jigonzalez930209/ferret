@@ -23,9 +23,10 @@ If a manifest is invalid, the page shows the error and the other plugins keep wo
 
 ## Safety
 
-- On Linux with bubblewrap installed, plugins run in a **sandbox**:
+- On Linux with bubblewrap installed, and on Windows, plugins run in a **sandbox**:
   - They can read files but not change them.
-  - They can't go online.
+  - They can't start other programs.
+  - They can't go online. On Windows, this one is not enforced.
   - Their memory use is capped.
 - A plugin that needs more (changing files, the internet, running programs) asks
   the first time. You can revoke this in Settings → Plugins.

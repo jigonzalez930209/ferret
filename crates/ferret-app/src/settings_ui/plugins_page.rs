@@ -30,6 +30,18 @@ impl App {
             {
                 self.plugin_catalog.tab = PluginTab::Installed;
             }
+            if Button::new(tr("Permissions"))
+                .size(Size::Sm)
+                .variant(if self.plugin_catalog.tab == PluginTab::Permissions {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Ghost
+                })
+                .show(ui)
+                .clicked()
+            {
+                self.plugin_catalog.tab = PluginTab::Permissions;
+            }
             if Button::new(tr("Marketplace"))
                 .size(Size::Sm)
                 .variant(if self.plugin_catalog.tab == PluginTab::Marketplace {
@@ -80,7 +92,9 @@ impl App {
                 );
                 let available = ferret_plugins::sandbox::available();
                 let mut sandbox = self.settings.plugin_sandbox;
-                let label = if available {
+                let label = if available && !ferret_plugins::sandbox::cuts_network() {
+                    tr("Run plugins in a sandbox (read-only files and no other programs unless allowed)")
+                } else if available {
                     tr("Run plugins in a sandbox (read-only files, no internet unless allowed)")
                 } else {
                     tr("Run plugins in a sandbox (needs bubblewrap, not found)")
@@ -277,6 +291,7 @@ impl App {
                     self.uninstall_plugin(&id, &name);
                 }
             }
+            PluginTab::Permissions => self.ui_plugin_permissions(ui),
             PluginTab::Marketplace => {
                 ui.horizontal(|ui| {
                     let right_controls = 72.0

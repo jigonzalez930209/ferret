@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::form::Form;
@@ -12,8 +12,8 @@ use crate::manifest::{
 };
 use crate::protocol::{
     GridData, GridQuery, ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES,
-    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, progress_of,
-    sanitize_blocks, sanitize_controls, sanitize_fill, sanitize_outline, sanitize_overlay, sanitize_text,
+    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, place_pictures,
+    progress_of, sanitize_blocks, sanitize_controls, sanitize_fill, sanitize_outline, sanitize_overlay, sanitize_text,
     validate_frames,
 };
 use crate::{sandbox, session};
@@ -25,14 +25,26 @@ pub(crate) const MAX_WORKING: Duration = Duration::from_secs(12 * 3600);
 /// The most pages of a document that is read page by page.
 pub const MAX_PAGES: u32 = 20_000;
 
-fn no_window(cmd: &mut Command) -> &mut Command {
+/// The program of a plugin that is running, with what confines it.
+#[derive(Debug)]
+pub(crate) struct Child {
+    program: std::process::Child,
+    /// Dropped with it: that ends all it has started.
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+    _job: Option<ferret_confine::Job>,
+}
+
+impl std::ops::Deref for Child {
+    type Target = std::process::Child;
+    fn deref(&self) -> &Self::Target {
+        &self.program
     }
-    cmd
+}
+
+impl std::ops::DerefMut for Child {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.program
+    }
 }
 
 pub(crate) fn is_safe_env_var(key: &std::ffi::OsStr) -> bool {
@@ -381,11 +393,14 @@ impl Plugin {
             exe: self.resolve_program(program),
             args: args.to_vec(),
             dir: self.dir.clone(),
-            data,
             // The keys of the SSH agent, for a plugin that may run programs and go online.
             agent: [Permission::Network, Permission::Exec]
                 .iter()
                 .all(|p| self.policy.granted.contains(p)),
+            alone: self.policy.alone(),
+            #[cfg(windows)]
+            limits: self.policy.limits(data.as_deref()),
+            data,
         })
     }
 
@@ -420,6 +435,7 @@ impl Plugin {
         response.outline = sanitize_outline(response.outline, response.total_pages);
         response.page_sizes.truncate(MAX_PAGES as usize);
         response.frames = validate_frames(response.frames, &self.dir);
+        place_pictures(&mut response.blocks, &response.frames);
         response.scene = response.scene.and_then(|p| own_file(&p, &self.dir, MAX_SCENE_BYTES));
         Ok(response)
     }
@@ -649,6 +665,11 @@ pub(crate) struct Launch {
     pub data: Option<PathBuf>,
     /// It may use the SSH agent.
     pub agent: bool,
+    /// It may not start other programs.
+    pub alone: bool,
+    /// What confines it on Windows.
+    #[cfg(windows)]
+    pub limits: Option<ferret_confine::Limits>,
 }
 
 impl Launch {
@@ -672,9 +693,17 @@ impl Launch {
     }
 
     fn spawn(&self, exe: &std::ffi::OsStr) -> std::io::Result<Child> {
+        // Kept open until it has started.
+        #[cfg(target_os = "linux")]
+        let filter = self.alone.then(crate::seccomp::file).transpose()?;
         let mut cmd = match self.wrapper.split_first() {
             Some((first, rest)) => {
                 let mut c = Command::new(first);
+                #[cfg(target_os = "linux")]
+                if let Some(filter) = &filter {
+                    use std::os::fd::AsRawFd;
+                    c.arg("--seccomp").arg(filter.as_raw_fd().to_string());
+                }
                 c.args(rest).arg(exe);
                 c
             }
@@ -689,7 +718,28 @@ impl Launch {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        no_window(&mut cmd).spawn()
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // Where Ferret looks for the pictures they make.
+            let temp = sandbox::temp_dir();
+            std::fs::create_dir_all(&temp)?;
+            cmd.env("TEMP", &temp).env("TMP", &temp);
+            if let Some(limits) = self.limits {
+                let (program, job) = ferret_confine::spawn(&mut cmd, limits)?;
+                return Ok(Child {
+                    program,
+                    _job: Some(job),
+                });
+            }
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        Ok(Child {
+            program: cmd.spawn()?,
+            #[cfg(windows)]
+            _job: None,
+        })
     }
 }
 

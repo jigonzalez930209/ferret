@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-app"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -2104,8 +2104,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferret-confine"
+version = "0.35.0"
+dependencies = [
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ferret-copy"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2116,7 +2124,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "blake3",
  "bzip2",
@@ -2159,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -2168,10 +2176,12 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.34.1"
+version = "0.35.0"
 dependencies = [
  "crossbeam-channel",
+ "ferret-confine",
  "log",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sysinfo",

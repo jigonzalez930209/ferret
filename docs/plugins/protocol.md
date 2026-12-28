@@ -29,6 +29,7 @@ Ferret 0.32. What needs 0.33 says so.
 
 - **Over a picture** (`overlay`, Ferret 0.34): its [real size and the texts in
   it](#over-a-picture-ferret-0-34), to measure it and to select them.
+- **Pictures among the blocks** (the block [`picture`](#the-picture-block-ferret-0-35), Ferret 0.35).
 - **Models in parts** (`scene-v2`, Ferret 0.34): the `scene` can end with a tree of named parts.
 
 Ferret 0.32 does not know the keys `fields` and `listeners`, and refuses a manifest with them. A
@@ -102,9 +103,17 @@ Ferret 0.24. The Git plugin uses all of it.
     writable.
   - No network.
   - Memory, file size and open files are capped.
+  - Without `exec`, it cannot start other programs: new processes are refused with `EPERM`, and
+    threads are not (Ferret 0.35). Declare `exec` if yours starts any, also in its previews.
   - `write` makes the selected files' folders writable, and `network` restores
     the network.
   - Without bubblewrap, plugins run as before. Settings → Plugins says so.
+- **Sandbox on Windows** (Ferret 0.35). The program has no privileges and its memory is capped
+  with that of all it starts, which ends with Ferret.
+  - Without `write` it has low integrity: it can only change the folder of its data and that of
+    `TEMP`, which is one for the plugins. Its own folder is read-only.
+  - Without `exec` it cannot start other programs, and it has no console.
+  - The network is not cut.
 - **Toolbar buttons** (`toolbar = true` and `icon = "<lucide name>"` on an action).
 - **Batch actions** (`batch = true`): with several files selected, Ferret calls the
   action once per file, with a progress bar and Cancel.
@@ -380,7 +389,7 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `message` | string, optional | Short text shown as a notification |
 | `text` | string, optional | Monospace text: the preview, or the content of the result window for actions |
 | `refresh` | bool, default `false` | Reload the current folder after the action |
-| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph`, `choices` and `datagrid`. An `item` can carry `depth` (0 = top) for nested lists |
+| `blocks` | array, optional | Rich content: `heading`, `paragraph`, `code`, `table`, `slide`, `quote`, `item`, `rule`, `graph`, `choices`, `datagrid` and `picture`. An `item` can carry `depth` (0 = top) for nested lists |
 | `frames` | array, optional | Pictures (`path`, `width`, `height`, `delay_ms`, `label`). Files written to `ferret-plugin-frames` in the temporary folder are deleted once read |
 | `scene` | string, optional | The path of a 3D model that Ferret draws and the user turns by hand (capability `scene`, Ferret 0.29). Written to `ferret-plugin-frames` as the `frames`; the format is described in [`scene.rs`](https://github.com/jigonzalez930209/ferret/blob/main/crates/ferret-core/src/scene.rs). With the capability `scene-v2` (Ferret 0.34) it can have named parts and a unit |
 | `overlay` | object, optional | What goes [over the picture](#over-a-picture-ferret-0-34) of the file (capability `overlay`) |
@@ -436,6 +445,20 @@ A previewer sends it with its `frames`, and it is for a single picture. An actio
 can send it too: Ferret opens the picture with the texts marked, and the `actions` of the answer
 as buttons beside the one that copies them. Send it only when
 `params.ferret.capabilities` has `overlay`, and the text in `text` when it does not.
+
+### The `picture` block (Ferret 0.35)
+
+```json
+{"blocks":[{"type":"heading","level":2,"text":"Sales"},
+           {"type":"picture","frame":0,"text":"Sales by month"}],
+ "frames":[{"path":"/tmp/ferret-plugin-frames/a.png","width":640,"height":480}]}
+```
+
+One of the `frames` in its place among the blocks: the plot of a notebook under its cell. `frame` is
+its place in `frames`, from 0, and `text` says what it shows. It is seen at its size, or smaller to
+fit, and it is not shown again with the other frames. Up to 200, in a preview or in the window of an
+action. Send it only when
+`params.ferret.capabilities` has `picture`.
 
 ### The `datagrid` block (API 4)
 

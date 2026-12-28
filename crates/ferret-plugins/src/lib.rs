@@ -19,6 +19,8 @@ mod manifest;
 mod protocol;
 mod runner;
 pub mod sandbox;
+#[cfg(target_os = "linux")]
+mod seccomp;
 mod session;
 
 pub use form::{Field, FieldError, FieldKind, FieldStart, Form, FormValue, MAX_FIELD_TEXT, Number};
@@ -39,6 +41,7 @@ pub use session::sessions;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::manifest::MAX_HELP_BYTES;
     use crate::protocol::validate_frames;
     use crate::runner::is_safe_env_var;

@@ -286,6 +286,8 @@ pub type Frame = (TextureHandle, u32, Option<String>);
 
 /// What the previewer shows as pictures and how it is being looked at.
 pub struct Shown {
+    /// Those among the blocks of a plugin, by their place.
+    pub(crate) inline: std::collections::BTreeMap<u32, egui::TextureHandle>,
     pub pictures: Vec<Frame>,
     /// A 3D model, instead of pictures.
     pub solid: Option<crate::solid::Solid>,
@@ -319,6 +321,7 @@ impl Default for Shown {
     fn default() -> Self {
         Self {
             pictures: Vec::new(),
+            inline: Default::default(),
             solid: None,
             lazy: None,
             current: 0,

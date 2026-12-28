@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-28
+
+### Added
+
+- **Plugins run in a sandbox on Windows too**: without permission they cannot change files or start
+  other programs, their memory has a limit, and all they start ends with Ferret. The internet
+  cannot be taken away from them there.
+- **Pictures in their place** in what plugins show, as the plots of a notebook under their cells
+  (`picture`), and in the windows of their actions. Notebooks and Compare Files 0.11.0 use it.
+- **Permissions of all plugins in a table**, in Settings › Plugins: what each one may do, a memory
+  limit for each one, and taking all away from several at once.
+- Ferret says which plugin shows **routes** (GPX, KML, GeoJSON, FIT), **music**, STEP models and
+  Arrow, Feather and Avro tables.
+
+### Changed
+
+- In the sandbox, a plugin **without permission to run other programs cannot start them**. Before, it
+  was only not called for its previews. A plugin that starts programs has to ask for `exec`.
+
 ## [0.34.1] - 2026-12-28
 
 ### Added
@@ -818,7 +837,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0

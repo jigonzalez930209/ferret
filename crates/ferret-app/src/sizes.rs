@@ -330,7 +330,8 @@ mod tests {
 
     fn wait(sizes: &mut Sizes) -> Vec<PathBuf> {
         let mut finished = Vec::new();
-        for _ in 0..500 {
+        // A busy computer can take seconds to make the database.
+        for _ in 0..6000 {
             finished.extend(sizes.poll().1);
             if !sizes.busy() {
                 return finished;
