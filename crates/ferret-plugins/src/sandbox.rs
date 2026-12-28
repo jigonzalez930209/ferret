@@ -4,8 +4,13 @@
 //! read-only, a private `/tmp` (except the shared `ferret-plugin-frames` folder its
 //! previews are written to), its own folder and that of its data writable, and no network. Granted
 //! permissions open it up: `write` makes the folders it is run on writable, `network`
-//! keeps the network. `prlimit` caps its memory, file sizes and open files. Where
+//! keeps the network. Without `exec` it cannot start other programs. `prlimit` caps its memory, file sizes and open files. Where
 //! neither tool exists the plugin runs as before, without confinement.
+//!
+//! On Windows (`ferret-confine`) it has no privileges, a cap for its memory and that of what it
+//! starts, and ends with Ferret. Without `write` it can only change its data and a temporary
+//! folder of its own, and without `exec` it cannot start other programs. The network is not
+//! cut there: [`cuts_network`].
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +26,9 @@ pub struct Policy {
     pub sandbox: bool,
     /// What the user allowed.
     pub granted: BTreeSet<Permission>,
+    /// It may start other programs although `exec` is not in `granted`: it asks for it, and
+    /// the user has not answered yet.
+    pub exec: bool,
     /// Address-space cap in MB (0 = none).
     pub memory_mb: u64,
 }
@@ -30,6 +38,7 @@ impl Default for Policy {
         Self {
             sandbox: false,
             granted: BTreeSet::new(),
+            exec: false,
             memory_mb: 4096,
         }
     }
@@ -49,6 +58,9 @@ pub(crate) fn lost_a_mount(error: &str) -> bool {
 /// Whether confinement works here: bubblewrap is installed and allowed to run (some
 /// systems forbid the user namespaces it needs). Checked once.
 pub fn available() -> bool {
+    if cfg!(windows) {
+        return true;
+    }
     static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *WORKS.get_or_init(|| cfg!(target_os = "linux") && which("bwrap").is_some_and(|bwrap| works(&bwrap)))
 }
@@ -79,14 +91,78 @@ fn which(tool: &str) -> Option<PathBuf> {
 
 /// The folder the official SDK writes preview frames to: shared with Ferret.
 pub fn frames_dir() -> PathBuf {
-    std::env::temp_dir().join("ferret-plugin-frames")
+    temp_dir().join("ferret-plugin-frames")
+}
+
+/// The temporary folder of the plugins. On Windows a confined one could not write in that of
+/// the user.
+#[cfg(windows)]
+pub(crate) fn temp_dir() -> PathBuf {
+    std::env::temp_dir().join("ferret-plugin-temp")
+}
+#[cfg(not(windows))]
+fn temp_dir() -> PathBuf {
+    std::env::temp_dir()
+}
+
+/// Whether the sandbox can keep a plugin from the network here.
+pub fn cuts_network() -> bool {
+    cfg!(target_os = "linux") && available()
+}
+
+/// Whether the sandbox can forbid starting other programs here.
+pub fn enforces_exec() -> bool {
+    #[cfg(target_os = "linux")]
+    return available() && crate::seccomp::KNOWN;
+    #[cfg(not(target_os = "linux"))]
+    cfg!(windows)
+}
+
+/// Lets confined plugins write in `folder`, which is slow with many files: once is enough.
+#[cfg(windows)]
+fn open_up(folder: &Path) {
+    static DONE: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
+    let mut done = DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if folder.is_dir() && done.contains(folder) {
+        return;
+    }
+    match std::fs::create_dir_all(folder).and_then(|()| ferret_confine::writable(folder)) {
+        Ok(()) => {
+            done.insert(folder.to_path_buf());
+        }
+        Err(e) => log::warn!("plugins cannot write in {}: {e}", folder.display()),
+    }
 }
 
 impl Policy {
+    /// Whether it is kept from starting other programs.
+    pub(crate) fn alone(&self) -> bool {
+        self.sandbox && !self.exec && !self.granted.contains(&Permission::Exec) && enforces_exec()
+    }
+
+    /// What confines it on Windows, with the folders it may change ready.
+    #[cfg(windows)]
+    pub(crate) fn limits(&self, data: Option<&Path>) -> Option<ferret_confine::Limits> {
+        if !self.sandbox {
+            return None;
+        }
+        let write = self.granted.contains(&Permission::Write);
+        if !write {
+            for own in [Some(temp_dir()), data.map(Path::to_path_buf)].into_iter().flatten() {
+                open_up(&own);
+            }
+        }
+        Some(ferret_confine::Limits {
+            memory: self.memory_mb.saturating_mul(1024 * 1024),
+            others: !self.alone(),
+            write,
+        })
+    }
+
     /// The program and arguments to put before the plugin's command (empty = none).
     /// It is asked about `read`, and may change the folders `write` if it is allowed to.
     pub fn wrapper(&self, plugin_dir: &Path, data: Option<&Path>, read: &[PathBuf], write: &[PathBuf]) -> Vec<String> {
-        if !self.sandbox {
+        if !self.sandbox || cfg!(windows) {
             return Vec::new();
         }
         let mut out = Vec::new();

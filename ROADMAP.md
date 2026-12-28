@@ -483,9 +483,9 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **`FERRET3D` `scene-v2`**: named sub-mesh/part hierarchy (hide/isolate part), interactive X/Y/Z cross-section cut plane, wireframe overlay, and dimensions/volume HUD.
 
 #### `v0.35.0` — Cross-Platform Sandbox (Windows + Linux) & Permission Audit
-- [ ] **Windows plugin confinement**: Job Objects (`JobMemoryLimit`, active process limits, `KILL_ON_JOB_CLOSE`, UI restrictions) and restricted tokens when sandboxing is enabled.
-- [ ] **Enforce `Permission::Exec`** on Linux and Windows so plugins without `exec` cannot spawn external child programs.
-- [ ] **Permissions Audit Matrix** in `Settings → Plugins` with bulk revoke and per-plugin memory limits.
+- [x] **Windows plugin confinement**: Job Objects (`JobMemoryLimit`, active process limits, `KILL_ON_JOB_CLOSE`, UI restrictions) and low integrity without privileges when sandboxing is enabled. The network is not cut on Windows.
+- [x] **Enforce `Permission::Exec`** on Linux and Windows so plugins without `exec` cannot spawn external child programs.
+- [x] **Permissions Audit Matrix** in `Settings → Plugins` with bulk revoke and per-plugin memory limits.
 
 #### `v0.36.0` — Devices 2.0 (Windows Restart Manager, KDE KIO & Guarded USB Tools)
 - [ ] **Windows Restart Manager** integration to identify processes holding a busy drive during safe eject.

@@ -6,6 +6,19 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Plugins run in a sandbox on Windows too**: without permission they cannot change files or start
+  other programs, their memory has a limit, and all they start ends with Ferret. The internet
+  cannot be taken away from them there.
+- **Permissions of all plugins in a table**, in Settings › Plugins: what each one may do, a memory
+  limit for each one, and taking all away from several at once.
+
+### Changed
+
+- In the sandbox, a plugin **without permission to run other programs cannot start them**. Before, it
+  was only not called for its previews. A plugin that starts programs has to ask for `exec`.
+
 ## [0.34.1] - 2026-12-28
 
 ### Added

@@ -92,8 +92,16 @@ impl App {
                 .flatten();
             let policy = sandbox::Policy {
                 sandbox: confine,
+                // To enable a viewer that works by running a program is enough for it.
+                exec: p.manifest.permissions.contains(&Permission::Exec)
+                    && !self.settings.plugin_grants.contains_key(&p.manifest.id),
                 granted,
-                memory_mb: self.settings.plugin_memory_mb,
+                memory_mb: self
+                    .settings
+                    .plugin_memory
+                    .get(&p.manifest.id)
+                    .copied()
+                    .unwrap_or(self.settings.plugin_memory_mb),
             };
             changed |= p.policy != policy;
             p.policy = policy;
@@ -109,8 +117,8 @@ impl App {
     }
 
     /// Whether it may run for a preview. Enabling a plugin is enough, until the user
-    /// takes away its permission to run other programs: the sandbox cannot forbid that,
-    /// so a previewer that works by running one (the Git viewer) is not called.
+    /// takes away its permission to run other programs. It is not even called then, also where
+    /// the sandbox cannot forbid it: a previewer that works by running one (the Git viewer) is not called.
     pub fn may_preview(&self, plugin: &Plugin) -> bool {
         !plugin.manifest.permissions.contains(&Permission::Exec)
             || self
@@ -159,7 +167,11 @@ impl App {
                 }
                 ui.add_space(6.0);
                 let note = if self.settings.plugin_sandbox && sandbox::available() {
-                    tr("Without them it still runs, in a sandbox: it can read files but not change them or go online.")
+                    if sandbox::cuts_network() {
+                        tr("Without them it still runs, in a sandbox: it can read files but not change them or go online.")
+                    } else {
+                        tr("Without them it still runs, in a sandbox: it can read files but not change them.")
+                    }
                 } else {
                     tr("The sandbox is off or not available here, so the plugin is trusted either way.")
                 };

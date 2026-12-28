@@ -102,9 +102,17 @@ Ferret 0.24. The Git plugin uses all of it.
     writable.
   - No network.
   - Memory, file size and open files are capped.
+  - Without `exec`, it cannot start other programs: new processes are refused with `EPERM`, and
+    threads are not (Ferret 0.35). Declare `exec` if yours starts any, also in its previews.
   - `write` makes the selected files' folders writable, and `network` restores
     the network.
   - Without bubblewrap, plugins run as before. Settings → Plugins says so.
+- **Sandbox on Windows** (Ferret 0.35). The program has no privileges and its memory is capped
+  with that of all it starts, which ends with Ferret.
+  - Without `write` it has low integrity: it can only change the folder of its data and that of
+    `TEMP`, which is one for the plugins. Its own folder is read-only.
+  - Without `exec` it cannot start other programs, and it has no console.
+  - The network is not cut.
 - **Toolbar buttons** (`toolbar = true` and `icon = "<lucide name>"` on an action).
 - **Batch actions** (`batch = true`): with several files selected, Ferret calls the
   action once per file, with a progress bar and Cancel.

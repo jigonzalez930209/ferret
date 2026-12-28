@@ -8,7 +8,7 @@
 //! when what it may do changes.
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use std::process::{ChildStderr, ChildStdin, ChildStdout};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use crate::manifest::PluginError;
 use crate::protocol::{MAX_RESPONSE, Progress, RpcReply, progress_of};
-use crate::runner::{Launch, MAX_WORKING};
+use crate::runner::{Child, Launch, MAX_WORKING};
 use crate::sandbox;
 
 /// How long a program without work is kept.
@@ -684,6 +684,9 @@ mod tests {
             dir: dir.to_path_buf(),
             data: None,
             agent: false,
+            alone: false,
+            #[cfg(windows)]
+            limits: None,
         }
     }
 

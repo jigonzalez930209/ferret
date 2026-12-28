@@ -769,7 +769,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "track_history",
             "show_tips",
         ],
-        SettingsPage::Plugins => &["plugin_sandbox", "plugin_memory_mb"],
+        SettingsPage::Plugins => &["plugin_sandbox", "plugin_memory_mb", "plugin_memory"],
         SettingsPage::Shortcuts => &["keybindings"],
         SettingsPage::Copy => &["copy"],
         SettingsPage::General => &[

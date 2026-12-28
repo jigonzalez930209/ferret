@@ -56,6 +56,7 @@ pub enum CatalogMsg {
 pub enum PluginTab {
     #[default]
     Installed,
+    Permissions,
     Marketplace,
 }
 
@@ -668,6 +669,7 @@ impl App {
                 self.settings.enabled_plugins.retain(|p| p != id);
                 let own = crate::listeners::saved_as(id, "");
                 self.settings.plugin_listeners.retain(|l| !l.starts_with(&own));
+                self.settings.plugin_memory.remove(id);
                 if self.settings.enabled_plugins.len() != prev_len {
                     self.save_settings();
                 }

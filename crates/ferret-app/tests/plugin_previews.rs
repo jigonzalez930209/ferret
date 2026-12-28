@@ -357,3 +357,54 @@ fn marks_are_asked_again_soon_after_a_failure() {
     }
     assert!(dir.join("tried").exists());
 }
+
+#[test]
+fn what_plugins_may_do_is_in_a_table_and_can_be_taken_away() {
+    let (tmp, mut h) = setup();
+    let asks = "permissions = [\"write\", \"exec\"]\n[[actions]]\nid = \"a\"\ntitle = \"A\"\n";
+    add_plugin(&mut h, tmp.path(), "tool", "Tool", asks);
+    add_plugin(&mut h, tmp.path(), "other", "Other", asks);
+    add_plugin(&mut h, tmp.path(), "viewer", "Viewer", "");
+    h.state_mut()
+        .set_plugin_grants("tool", &[Permission::Write, Permission::Exec]);
+    // Nobody has answered for the other: it may run programs for its previews.
+    let policy = |h: &Harness<'_, App>, id: &str| {
+        let plugin = h.state().plugins.iter().find(|p| p.manifest.id == id).unwrap();
+        plugin.policy.clone()
+    };
+    assert!(policy(&h, "other").exec && !policy(&h, "tool").exec && !policy(&h, "viewer").exec);
+
+    h.state_mut().settings_open = true;
+    h.state_mut().settings_page = ferret_app::app::SettingsPage::Plugins;
+    settle(&mut h);
+    h.get_by_label("Permissions").click();
+    settle(&mut h);
+    assert_eq!(h.query_all_by_label("Allowed").count(), 2);
+    assert_eq!(h.query_all_by_label("Will ask").count(), 2);
+    assert_eq!(h.query_all_by_label("—").count(), 5);
+    shot(&mut h, "plugin-permissions");
+
+    // One of them.
+    h.get_all_by_label("Allowed").next().unwrap().click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.plugin_grants["tool"], ["exec"]);
+    // All of those chosen.
+    h.get_by_label("All that ask for something").click();
+    settle(&mut h);
+    h.get_by_label("Take all away (2)").click();
+    settle(&mut h);
+    for id in ["tool", "other"] {
+        assert!(h.state().settings.plugin_grants[id].is_empty(), "{id}");
+        let now = policy(&h, id);
+        assert!(!now.exec && now.granted.is_empty(), "{id}");
+    }
+    assert!(!h.state().settings.plugin_grants.contains_key("viewer"));
+
+    // The memory of one of them only.
+    h.state_mut().settings.plugin_memory.insert("viewer".into(), 256);
+    h.state_mut().apply_plugin_policies();
+    assert_eq!(
+        (policy(&h, "viewer").memory_mb, policy(&h, "tool").memory_mb),
+        (256, 4096)
+    );
+}

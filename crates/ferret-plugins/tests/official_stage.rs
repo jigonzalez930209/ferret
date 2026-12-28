@@ -14,6 +14,8 @@ fn folder(var: &str) -> PathBuf {
 fn preview(id: &str, path: &Path) -> Response {
     let mut plugin = Plugin::load(&folder("FERRET_OFFICIAL_STAGE").join(id)).unwrap();
     plugin.policy.sandbox = sandbox::available();
+    // Enabled, and nobody has been asked yet: as in Ferret.
+    plugin.policy.exec = plugin.manifest.permissions.contains(&ferret_plugins::Permission::Exec);
     plugin
         .render_preview(path, true, Duration::from_secs(15))
         .unwrap_or_else(|e| panic!("{id}: {e}"))
