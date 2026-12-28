@@ -44,7 +44,8 @@ pub(super) fn what_the_sandbox_does(on: bool) -> &'static str {
     } else if !sandbox::cuts_network() {
         tr(
             "The sandbox stops the plugins that are not allowed to change files or run other programs. On \
-             Windows it cannot take the internet away from them.",
+             Windows it cannot take the internet away from them, and those that may run other programs can \
+             change files with them.",
         )
     } else if !sandbox::enforces_exec() {
         tr("The sandbox does not let them change files or use the internet unless they are allowed to.")
