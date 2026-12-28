@@ -6,6 +6,10 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-28
+
+With all that 0.36, 0.37 and 0.38 were going to bring, which were not published on their own.
+
 ### Added
 
 - **Rename and format USB sticks and cards**, from their menu. The name of the drive has to be
@@ -875,7 +879,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...v0.39.0
 [0.35.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.1
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
