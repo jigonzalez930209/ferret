@@ -248,7 +248,7 @@ fn pieces(text: &str, blocks: &[PreviewBlock]) -> Vec<Piece> {
     for block in blocks {
         match block {
             PreviewBlock::Heading { text, .. } => add(Style::Heading, vec![text.clone()]),
-            PreviewBlock::Quote { text } => add(Style::Text, vec![text.clone()]),
+            PreviewBlock::Quote { text } | PreviewBlock::Picture { text, .. } => add(Style::Text, vec![text.clone()]),
             PreviewBlock::Paragraph { spans } => add(Style::Text, vec![plain(spans)]),
             PreviewBlock::Item { spans, depth, .. } => {
                 let dent = "    ".repeat(usize::from((*depth).min(8)));

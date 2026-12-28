@@ -131,6 +131,15 @@ pub enum PreviewBlock {
         depth: u8,
     },
     Rule,
+    /// One of the `frames` of the answer in its place among the blocks (API 4). It is not shown
+    /// again with the other ones.
+    Picture {
+        /// Its place in `frames`, from 0.
+        frame: u32,
+        /// What it shows, for who cannot see it.
+        #[serde(default)]
+        text: String,
+    },
     /// A history with branches: rows with lanes drawn on their left (API 3).
     Graph {
         /// Titles of the columns on the right of each row.
@@ -693,7 +702,7 @@ fn sanitize_row(row: &mut GraphRow) {
 pub(crate) fn sanitize_blocks(blocks: &mut [PreviewBlock]) {
     for block in blocks {
         match block {
-            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => {
+            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } | PreviewBlock::Picture { text, .. } => {
                 *text = sanitize_text(std::mem::take(text), MAX_BLOCK_BYTES);
             }
             PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => {
@@ -809,6 +818,22 @@ pub(crate) fn own_file(path: &Path, plugin_dir: &Path, most: u64) -> Option<Path
     }
     let meta = std::fs::metadata(&canon).ok()?;
     (meta.is_file() && meta.len() <= most).then_some(canon)
+}
+
+/// The blocks say the place of a picture in the answer, and some of those may have been refused.
+pub(crate) fn place_pictures(blocks: &mut [PreviewBlock], frames: &[ImageFrame]) {
+    for block in blocks {
+        if let PreviewBlock::Picture { frame, text } = block {
+            match frames.iter().position(|f| f.place == *frame as usize) {
+                Some(place) => *frame = place as u32,
+                None => {
+                    *block = PreviewBlock::Quote {
+                        text: std::mem::take(text),
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn validate_frames(frames: Vec<ImageFrame>, plugin_dir: &Path) -> Vec<ImageFrame> {

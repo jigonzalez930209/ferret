@@ -357,6 +357,18 @@ pub(crate) fn show_plugin_blocks(
             PreviewBlock::Rule => {
                 ui.separator();
             }
+            PreviewBlock::Picture { frame, text } => {
+                let picture = graph.as_ref().and_then(|g| g.pictures?.get(frame));
+                if let Some(picture) = picture {
+                    let size = picture.resolution_vec2();
+                    // As it is, or smaller to fit.
+                    let zoom = (ui.available_width() / size.x.max(1.0)).min(1.0);
+                    let image = egui::Image::new((picture.id(), size * zoom)).alt_text(text);
+                    ui.add(image);
+                } else if !text.is_empty() {
+                    ui.label(RichText::new(text).italics().color(muted));
+                }
+            }
             PreviewBlock::Choices { items } => {
                 if let Some(graph) = &mut graph {
                     graph.choices(ui, items, t);
@@ -405,7 +417,9 @@ pub(super) fn plugin_lines(text: &str, blocks: &[PreviewBlock]) -> Vec<(usize, S
     for (i, block) in blocks.iter().enumerate() {
         let mut push = |line: String| lines.push((i, line));
         match block {
-            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } => push(text.clone()),
+            PreviewBlock::Heading { text, .. } | PreviewBlock::Quote { text } | PreviewBlock::Picture { text, .. } => {
+                push(text.clone())
+            }
             PreviewBlock::Paragraph { spans } | PreviewBlock::Item { spans, .. } => push(joined(spans)),
             PreviewBlock::Code { lines, .. } => lines.iter().for_each(|l| push(joined(l))),
             PreviewBlock::Table { headers, rows, .. } => {

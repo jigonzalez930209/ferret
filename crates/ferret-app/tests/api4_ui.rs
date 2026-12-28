@@ -16,6 +16,7 @@ use ferret_plugins::Plugin;
 const SCRIPT: &str = r#"
 import json, os, sys, time
 ROWS = 1000000
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 def view(q):
     word = (q.get("filter") or {}).get("text")
     if word == "slow":
@@ -31,6 +32,22 @@ for line in sys.stdin:
     req = json.loads(line)
     p = req["params"]
     out = {}
+    if p.get("path", "").endswith(".pics") or p.get("action") == "pictures":
+        import base64, tempfile
+        folder = os.path.join(tempfile.gettempdir(), "ferret-plugin-frames")
+        os.makedirs(folder, exist_ok=True)
+        frames = []
+        for n in range(2):
+            path = os.path.join(folder, "inline-%d-%d.png" % (os.getpid(), n))
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(PNG))
+            frames.append({"path": path, "width": 1, "height": 1})
+        frames.insert(1, {"path": "/etc/hostname", "width": 1, "height": 1})
+        blocks = [{"type": "heading", "level": 2, "text": "Before"}, {"type": "picture", "frame": 2, "text": "A plot"},
+                  {"type": "heading", "level": 2, "text": "After"}, {"type": "picture", "frame": 1, "text": "Not there"}]
+        out = {"frames": frames, "blocks": blocks}
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": out}), flush=True)
+        continue
     with open("asked.log", "a") as log:
         log.write(json.dumps([req["method"], p.get("query"), p.get("form"), p.get("paths")]) + "\n")
     if req["method"] == "preview/render":
@@ -62,7 +79,11 @@ for line in sys.stdin:
 
 const MANIFEST: &str = r#"
 [[previewers]]
-extensions = ["big"]
+extensions = ["big", "pics"]
+
+[[actions]]
+id = "pictures"
+title = "Pictures"
 
 [[actions]]
 id = "protect"
@@ -120,6 +141,7 @@ fn setup(id: &str) -> (tempfile::TempDir, Harness<'static, App>) {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("rows.big"), "x").unwrap();
     fs::write(root.join("other.txt"), "x").unwrap();
+    fs::write(root.join("plot.pics"), "x").unwrap();
     let dir = tmp.path().join(id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.py"), SCRIPT).unwrap();
@@ -382,6 +404,26 @@ fn a_filter_that_fails_can_be_tried_again() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.event(egui::Event::Text("nothing".into()));
     until(&mut h, "no rows", |h| quiet(h) && has(h, "Table of 0 rows"));
+}
+
+#[test]
+fn a_picture_is_in_its_place_among_the_blocks() {
+    let (tmp, mut h) = setup("pictures");
+    h.get_all_by_label("plot.pics").next().unwrap().click();
+    until(&mut h, "the picture", |h| has(h, "A plot"));
+    let top = |label: &str| h.get_all_by_label(label).last().unwrap().rect().top();
+    assert!(top("Before") < top("A plot") && top("A plot") < top("After"));
+    // The one that was refused leaves its text, and the other ones are shown as always.
+    assert!(top("After") < top("Not there"));
+    assert!(h.state().preview_texture().is_some());
+
+    let file = tmp.path().join("files/rows.big");
+    h.state_mut()
+        .start_plugin(Pending::new("pictures", "pictures", vec![file]));
+    until(&mut h, "the window", |h| !h.state().plugin_windows.is_empty());
+    let window = h.state().plugin_windows.last().unwrap();
+    assert_eq!((window.pictures.len(), window.arrived.len()), (1, 0));
+    assert_eq!(h.get_all_by_label("A plot").count(), 2);
 }
 
 #[test]

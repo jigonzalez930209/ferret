@@ -403,6 +403,8 @@ pub struct PluginDone {
     pub turn: u64,
     pub plugin: String,
     pub result: Result<ferret_plugins::Response, String>,
+    /// The pictures among its blocks.
+    pub pictures: crate::preview::Placed,
 }
 
 /// Folders searched, in priority order: user plugins, `FERRET_PLUGIN_PATH`, then the

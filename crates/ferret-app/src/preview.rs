@@ -36,6 +36,7 @@ pub(crate) fn forget_server_copy() {
 }
 
 const MAX_PLUGIN_FRAMES: usize = 60;
+const MAX_INLINE: usize = 200;
 const MAX_CACHE_ENTRIES: usize = 16;
 
 #[derive(Clone)]
@@ -59,6 +60,8 @@ pub enum Body {
         text: String,
         blocks: Vec<PreviewBlock>,
         frames: Vec<DecodedFrame>,
+        /// Those that go among its blocks, by their place.
+        inline: Arc<Vec<(u32, DecodedFrame)>>,
         /// A 3D model.
         scene: Option<Arc<Scene>>,
         /// What goes over its picture.
@@ -273,6 +276,51 @@ fn decode_frames(frames: Vec<ferret_plugins::ImageFrame>) -> Vec<DecodedFrame> {
     frames.into_iter().enumerate().filter_map(read).collect()
 }
 
+/// The pictures that a block has in its place, by their number.
+pub type Placed = Vec<(u32, DecodedFrame)>;
+type Split = (Placed, Vec<ferret_plugins::ImageFrame>);
+
+/// Those of an action, which shows no other ones.
+pub(crate) fn placed_only(r: &mut ferret_plugins::Response) -> Placed {
+    let (placed, others) = split_frames(&r.blocks, std::mem::take(&mut r.frames));
+    others.iter().for_each(|f| forget_frame(&f.path));
+    placed
+}
+
+pub(crate) fn show_placed(
+    ctx: &egui::Context,
+    placed: &[(u32, DecodedFrame)],
+    to: &mut std::collections::BTreeMap<u32, TextureHandle>,
+) {
+    for (place, frame) in placed {
+        let size = [frame.width as usize, frame.height as usize];
+        let color = ColorImage::from_rgba_unmultiplied(size, &frame.rgba);
+        let name = format!("ferret-plugin-inline-{place}");
+        to.insert(*place, ctx.load_texture(name, color, TextureOptions::LINEAR));
+    }
+}
+
+fn split_frames(blocks: &[PreviewBlock], frames: Vec<ferret_plugins::ImageFrame>) -> Split {
+    let placed: std::collections::BTreeSet<usize> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            PreviewBlock::Picture { frame, .. } => Some(*frame as usize),
+            _ => None,
+        })
+        .collect();
+    let (mut inline, mut others) = (Vec::new(), Vec::new());
+    for (i, frame) in frames.into_iter().enumerate() {
+        if !placed.contains(&i) {
+            others.push(frame);
+        } else if inline.len() < MAX_INLINE {
+            inline.extend(decode_frame(frame, true).map(|f| (i as u32, f)));
+        } else {
+            forget_frame(&frame.path);
+        }
+    }
+    (inline, others)
+}
+
 /// A 3D model, read once as the frames are.
 fn read_scene(path: &Path) -> Option<Arc<Scene>> {
     let scene = Scene::open(path);
@@ -312,7 +360,8 @@ fn load(
     };
     let shown_by = |p: &Plugin, r: ferret_plugins::Response| {
         let is_lazy = is_lazy(p, &r);
-        let frames = decode_frames(r.frames);
+        let (inline, frames) = split_frames(&r.blocks, r.frames);
+        let frames = decode_frames(frames);
         let lazy = r.total_pages.filter(|_| is_lazy).map(|total| {
             let first = frames.first().map(|f| [f.width, f.height]);
             Arc::new(LazySource {
@@ -335,6 +384,7 @@ fn load(
             text: r.text.unwrap_or_default(),
             blocks: r.blocks,
             frames,
+            inline: Arc::new(inline),
             scene: r.scene.and_then(|p| read_scene(&p)),
             overlay: r.overlay.map(Box::new),
             total_pages: r.total_pages,
@@ -398,6 +448,7 @@ fn load(
                 controls: Vec::new(),
                 lazy: None,
                 arrange: None,
+                inline: Arc::default(),
                 fill: None,
                 outline: Default::default(),
             }),
@@ -584,6 +635,11 @@ impl App {
         let Some(loaded) = &self.preview.loaded else {
             return;
         };
+        if let Ok(Body::Plugin { inline, .. }) = &loaded.body
+            && self.preview.shown.inline.is_empty()
+        {
+            show_placed(ctx, inline, &mut self.preview.shown.inline);
+        }
         match &loaded.body {
             Ok(Body::Core(Preview::Image(img))) if self.preview.texture.is_none() => {
                 let color = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);

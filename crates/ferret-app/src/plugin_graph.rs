@@ -82,6 +82,8 @@ pub struct GraphUi<'a> {
     pub source: Option<GridSource<'a>>,
     /// The block to go to.
     pub go: Option<usize>,
+    /// The pictures among the blocks.
+    pub pictures: Option<&'a BTreeMap<u32, egui::TextureHandle>>,
 }
 
 /// Readable on light and on dark backgrounds; the palettes of Git Herder.

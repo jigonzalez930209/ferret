@@ -12,8 +12,8 @@ use crate::manifest::{
 };
 use crate::protocol::{
     GridData, GridQuery, ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES,
-    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, progress_of,
-    sanitize_blocks, sanitize_controls, sanitize_fill, sanitize_outline, sanitize_overlay, sanitize_text,
+    Mark, Options, Part, PreviewBlock, Progress, Response, RpcReply, allowed_changes, own_file, place_pictures,
+    progress_of, sanitize_blocks, sanitize_controls, sanitize_fill, sanitize_outline, sanitize_overlay, sanitize_text,
     validate_frames,
 };
 use crate::{sandbox, session};
@@ -435,6 +435,7 @@ impl Plugin {
         response.outline = sanitize_outline(response.outline, response.total_pages);
         response.page_sizes.truncate(MAX_PAGES as usize);
         response.frames = validate_frames(response.frames, &self.dir);
+        place_pictures(&mut response.blocks, &response.frames);
         response.scene = response.scene.and_then(|p| own_file(&p, &self.dir, MAX_SCENE_BYTES));
         Ok(response)
     }

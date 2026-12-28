@@ -293,6 +293,7 @@ impl App {
                     event: None,
                     source: None,
                     go: None,
+                    pictures: None,
                 };
                 if let Some(event) = graph.buttons(ui, actions) {
                     self.preview.graph.chosen = Some((plugin.clone(), loaded.props.path.clone(), event));
@@ -402,6 +403,7 @@ impl App {
                                         &self.waker,
                                     ),
                                     go,
+                                    pictures: Some(&self.preview.shown.inline),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, find.as_mut(), Some(&mut graph));
@@ -672,6 +674,7 @@ impl App {
                                         &self.waker,
                                     ),
                                     go,
+                                    pictures: Some(&self.preview.shown.inline),
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, None, Some(&mut graph));

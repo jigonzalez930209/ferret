@@ -11,8 +11,12 @@ All notable changes to Ferret are listed here. The format follows
 - **Plugins run in a sandbox on Windows too**: without permission they cannot change files or start
   other programs, their memory has a limit, and all they start ends with Ferret. The internet
   cannot be taken away from them there.
+- **Pictures in their place** in what plugins show, as the plots of a notebook under their cells
+  (`picture`), and in the windows of their actions. Notebooks and Compare Files 0.11.0 use it.
 - **Permissions of all plugins in a table**, in Settings › Plugins: what each one may do, a memory
   limit for each one, and taking all away from several at once.
+- Ferret says which plugin shows **routes** (GPX, KML, GeoJSON, FIT), **music**, STEP models and
+  Arrow, Feather and Avro tables.
 
 ### Changed
 
