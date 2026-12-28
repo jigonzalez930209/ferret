@@ -303,6 +303,10 @@ pub struct Shown {
     stage: Stage,
     /// The pages being put in another order.
     pub arrange: Option<crate::arrange::Arrange>,
+    /// The headings of the document, with their pages from 1.
+    pub(crate) outline: std::sync::Arc<Vec<ferret_plugins::OutlineItem>>,
+    /// The form over the pages.
+    pub fill: Option<crate::fill::Filling>,
     /// The pages are at full window, where they have a size of their own.
     full: bool,
     /// The size in the other place.
@@ -325,6 +329,8 @@ impl Default for Shown {
             started: 0.0,
             stage: Stage::default(),
             arrange: None,
+            fill: None,
+            outline: Default::default(),
             full: false,
             other_zoom: 1.0,
             fit: None,
@@ -377,6 +383,9 @@ impl Shown {
             self.turn_to(before.current);
             // Also after a copy is saved, when the folder is read again.
             self.arrange = before.arrange;
+            if let (Some(fill), Some(before)) = (&mut self.fill, before.fill) {
+                fill.go_on_from(before);
+            }
         }
     }
 
@@ -389,12 +398,18 @@ impl Shown {
     /// and where they are. [`Self::end_scroll`] goes after.
     pub(crate) fn begin_scroll(&mut self, ui: &mut egui::Ui, full: bool, scroll: egui::ScrollArea) -> egui::ScrollArea {
         if self.full != full {
-            // It goes on at the same page.
+            // It goes on at the same page. At the beginning, several small ones are seen and
+            // the one in the middle is not the first.
+            let page = if self.stage.view.is_some() && self.stage.offset.y <= 0.0 {
+                0
+            } else {
+                self.current
+            };
             self.full = full;
             std::mem::swap(&mut self.zoom, &mut self.other_zoom);
             self.stage = Stage::default();
             self.fit = None;
-            self.go = self.go.or(Some(self.current));
+            self.go = self.go.or(Some(page));
         }
         match self.aim(ui) {
             Some(offset) => {
@@ -500,7 +515,13 @@ impl Shown {
             total: self.total,
         };
         match &mut self.lazy {
-            Some(lazy) => lazy.show(ui, at),
+            Some(lazy) => {
+                let opened = lazy.show(ui, at);
+                if let Some(fill) = self.fill.as_mut().filter(|_| self.full) {
+                    fill.show(ui, &lazy.placed);
+                }
+                opened
+            }
             None => show_pages(ui, &self.pictures, at),
         }
     }
@@ -570,8 +591,9 @@ impl Shown {
         let whole = trf!("Page {x} of {total}", x = now + 1, total = total);
         let font = egui::TextStyle::Body.resolve(ui.style());
         let long = ui.fonts_mut(|f| f.layout_no_wrap(whole.clone(), font, Color32::WHITE).size().x);
-        // Next to it go the next page and the size.
-        if ui.available_width() < long + 150.0 {
+        // Next to it go the next page, the contents and the size.
+        let others = if self.outline.is_empty() { 150.0 } else { 186.0 };
+        if ui.available_width() < long + others {
             ui.label(format!("{} / {total}", now + 1)).on_hover_text(whole);
         } else {
             ui.label(whole);
@@ -582,6 +604,10 @@ impl Shown {
             && now + 1 < count
         {
             self.turn_to(now + 1);
+        }
+        let outline = self.outline.clone();
+        if let Some(page) = crate::contents::menu(ui, icons, &outline, Some(now as u32 + 1)) {
+            self.turn_to(page as usize - 1);
         }
     }
 

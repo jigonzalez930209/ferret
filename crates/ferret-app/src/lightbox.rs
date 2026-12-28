@@ -211,6 +211,11 @@ impl App {
         if self.plugin_consent.is_some() || self.plugin_ask.is_some() || self.plugin_form.is_some() {
             return true;
         }
+        // So does a field of the form over the pages.
+        let shown = &self.preview.shown;
+        if shown.arrange.as_ref().is_none_or(|a| !a.open) && shown.fill.as_ref().is_some_and(|f| f.is_writing()) {
+            return true;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
         if let Some((arrange, _)) = self.preview.shown.arranging() {
             arrange.keys(ctx);
@@ -432,6 +437,7 @@ impl App {
         let can_arrange = arrange.is_some();
         let arranging = self.preview.shown.arranging().is_some();
         let mut save = None;
+        let mut save_form = false;
         let mut step = 0isize;
         let song = self
             .preview
@@ -624,6 +630,10 @@ impl App {
                                 {
                                     shown.start_arranging();
                                 }
+                                if let Some(fill) = &mut shown.fill {
+                                    save_form = fill.bar(ui, &mut self.icons);
+                                    ui.separator();
+                                }
                                 shown.ui_fit(ui, &mut self.icons);
                                 shown.ui_zoom(ui, &mut self.icons);
                                 ui.separator();
@@ -771,6 +781,14 @@ impl App {
         if let (Some(order), Some((plugin, action))) = (save, arrange) {
             let mut call = crate::plugin_v3::Pending::new(&plugin, &action, vec![path.clone()]);
             call.input = Some(order);
+            self.handle(ctx, crate::commands::Command::RunPluginOn(Box::new(call)));
+        }
+        if let (true, Some(fill)) = (save_form, &self.preview.shown.fill)
+            && let Some(loaded) = &self.preview.loaded
+        {
+            let (action, form) = fill.answer();
+            let mut call = crate::plugin_v3::Pending::new(&loaded.asked, &action, vec![path.clone()]);
+            call.form = Some(form);
             self.handle(ctx, crate::commands::Command::RunPluginOn(Box::new(call)));
         }
         match asked {

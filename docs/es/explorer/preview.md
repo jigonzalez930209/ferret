@@ -39,6 +39,22 @@ Cuando su complemento sabe hacerlo, como el de PDF, un documento en toda la vent
 - <kbd>Supr</kbd> quita las elegidas, dos botones las giran y <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.
 - **Guardar una copia** hace un documento nuevo al lado de este, que no cambia.
 
+### Contenido
+
+Si un documento tiene títulos o marcadores, el botón **Contenido** los muestra, y cada uno lleva a su
+sitio. En un documento por páginas está junto al número de página.
+
+### Rellenar formularios
+
+Un PDF con un formulario muestra **Rellenar el formulario** en el panel, y en toda la ventana sus
+campos están en azul sobre la página:
+
+- Escribe en ellos, marca las casillas y elige en las listas. <kbd>Tab</kbd> va al siguiente y
+  <kbd>Esc</kbd> sale del campo.
+- **Guardar una copia** hace un documento nuevo al lado de este, que no cambia. Si queda vacío un
+  campo obligatorio, primero se marca en rojo; pulsa otra vez para guardar igualmente.
+- Lo escrito se conserva mientras miras otros archivos, hasta que cierras Ferret.
+
 ### Medir una imagen
 
 En toda la ventana, pulsa <kbd>M</kbd> o **Medir**:

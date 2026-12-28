@@ -112,6 +112,8 @@ pub struct LazyPages {
     tiles: BTreeMap<Tile, TextureHandle>,
     /// Pages that could not be drawn, and why.
     failed: BTreeMap<usize, String>,
+    /// The pages on screen, and where.
+    pub(crate) placed: Vec<(usize, Rect)>,
     job: Option<Job<Answer>>,
     texts: Vec<String>,
     text_bytes: usize,
@@ -169,6 +171,7 @@ impl LazyPages {
             whole: BTreeMap::new(),
             tiles: BTreeMap::new(),
             failed: BTreeMap::new(),
+            placed: Vec::new(),
             job: None,
             texts: Vec::new(),
             text_bytes: 0,
@@ -473,6 +476,8 @@ impl LazyPages {
         stage.page = rect_of(*current).size();
         let ends = |page| (rect_of(page).bottom() - area.top(), top + page as f32 * GAP);
         stage.seen = seen.clone().map(ends).collect();
+
+        self.placed = seen.clone().map(|page| (page, rect_of(page))).collect();
 
         let dense = ui.ctx().pixels_per_point();
         let side = ui.ctx().input(|i| i.max_texture_side) as f32;

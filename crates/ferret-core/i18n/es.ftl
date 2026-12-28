@@ -2028,3 +2028,6 @@ turn-left-3dac1a9b = Girar a la izquierda
 turn-right-821b5de4 = Girar a la derecha
 undo-ctrl-z-9f960452 = Deshacer (Ctrl+Z)
 n-of-total-pages-c73d8650 = { $n } de { $total } páginas
+fields-that-have-to-be-24d0213e = Campos obligatorios: { $n }
+fill-in-the-form-n-6944d2aa = Rellenar el formulario ({ $n } campos)
+forget-what-i-have-written-ec3ddbca = Olvidar lo que he escrito

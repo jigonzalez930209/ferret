@@ -70,6 +70,10 @@ pub enum Body {
         lazy: Option<Arc<LazySource>>,
         /// The action that saves its pages in another order.
         arrange: Option<String>,
+        /// Its headings, with their pages.
+        outline: Arc<Vec<ferret_plugins::OutlineItem>>,
+        /// The form to fill in over its pages.
+        fill: Option<Arc<ferret_plugins::Fill>>,
     },
 }
 
@@ -123,6 +127,8 @@ pub struct PreviewState {
     drafts: std::collections::BTreeMap<String, String>,
     /// A control has changed: what there is on screen stays until the new one comes.
     changing: bool,
+    /// What was written in the forms of other documents, until Ferret is closed.
+    filled: std::collections::BTreeMap<PathBuf, crate::fill::Written>,
     /// The plugins that can show the item.
     pub viewers: crate::viewers::Viewers,
 }
@@ -333,6 +339,11 @@ fn load(
             overlay: r.overlay.map(Box::new),
             total_pages: r.total_pages,
             controls,
+            outline: Arc::new(r.outline),
+            fill: r
+                .fill
+                .filter(|f| lazy.is_some() && p.manifest.actions.iter().any(|b| b.id == f.action))
+                .map(Arc::new),
             arrange: r
                 .arrange
                 .filter(|a| lazy.is_some() && p.manifest.actions.iter().any(|b| b.id == *a)),
@@ -387,6 +398,8 @@ fn load(
                 controls: Vec::new(),
                 lazy: None,
                 arrange: None,
+                fill: None,
+                outline: Default::default(),
             }),
             None => body,
         },
@@ -477,6 +490,12 @@ impl App {
                 self.preview.graph = Default::default();
                 self.preview.graph_of.clone_from(&target);
             }
+        }
+        if let Some(fill) = self.preview.shown.fill.as_ref().filter(|f| !f.written.is_empty())
+            && let Some(loaded) = &self.preview.loaded
+        {
+            let of = loaded.props.path.clone();
+            self.preview.filled.insert(of, fill.written.clone());
         }
         self.preview.path = target.clone();
         self.preview.dark = dark;
@@ -575,8 +594,16 @@ impl App {
                 lazy: Some(source),
                 text,
                 frames,
+                fill,
+                outline,
                 ..
             }) if self.preview.shown.lazy.is_none() => {
+                self.preview.shown.outline = outline.clone();
+                if let Some(fill) = fill {
+                    let before = self.preview.filled.remove(&loaded.props.path);
+                    let filling = crate::fill::Filling::new(fill.clone(), before.unwrap_or_default());
+                    self.preview.shown.fill = Some(filling);
+                }
                 let mut pages = LazyPages::new(source.clone(), text, self.waker.clone());
                 pages.begin_with(ctx, frames);
                 self.preview.shown.start_lazy(pages);

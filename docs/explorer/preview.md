@@ -38,6 +38,22 @@ pages in order**:
   undoes.
 - **Save a copy** makes a new document next to this one, which does not change.
 
+### Contents
+
+When a document has headings or bookmarks, the button **Contents** shows them, and each one takes to
+its place. In a document by pages it is next to the number of the page.
+
+### Filling in forms
+
+A PDF with a form says **Fill in the form** in the panel, and at full window its fields are in blue
+over the page:
+
+- Write in them, tick the boxes and choose from the lists. <kbd>Tab</kbd> goes to the next one and
+  <kbd>Esc</kbd> leaves it.
+- **Save a copy** makes a new document next to this one, which does not change. If a field that
+  cannot be left empty is empty, it is marked in red first; press again to save anyway.
+- What is written stays while you look at other files, until Ferret is closed.
+
 ### Measuring a picture
 
 In the whole window, press <kbd>M</kbd> or **Measure**:

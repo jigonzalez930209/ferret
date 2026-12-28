@@ -29,7 +29,7 @@ for line in sys.stdin:
     options = p.get("options", {})
     out = {}
     with open("asked.log", "a") as log:
-        log.write(json.dumps([req["method"], p.get("parts"), p.get("text"), options, p.get("input")]) + "\n")
+        log.write(json.dumps([req["method"], p.get("parts"), p.get("text"), options, p.get("input") or p.get("form")]) + "\n")
     if req["method"] == "action/run":
         print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"message": "Saved", "refresh": True}}), flush=True)
         continue
@@ -42,6 +42,19 @@ for line in sys.stdin:
         out["total_pages"] = 3000
         out["page_sizes"] = [[100, 140], [200, 140]]
         out["arrange"] = "order"
+        out["actions"] = ["write"]
+        out["outline"] = [{"title": "Part one", "level": 1, "page": 1}, {"title": " In\nside ", "level": 2, "page": 40}, {"title": "Part two", "level": 1, "page": 900}, {"title": "Nowhere", "level": 1, "page": 9000}]
+        if p["path"].endswith(".form"):
+            field = lambda id, page, y, kind, **more: dict({"id": id, "page": page, "area": [0.2, y, 0.6, 0.05], "type": kind, "label": id}, **more)
+            out["fill"] = {"action": "write", "fields": [
+                field("name", 1, 0.1, "text", value="Ana", required=True),
+                field("notes", 1, 0.2, "text", multiline=True, size=0.02),
+                field("agree", 1, 0.3, "checkbox", option="Yes"),
+                field("small", 1, 0.4, "radio", value="b", option="a"),
+                field("small", 1, 0.5, "radio", value="b", option="b", label="large"),
+                field("color", 1, 0.6, "select", options=[{"id": "r", "label": "Red"}, {"id": "g", "label": "Green"}]),
+                field("wrong", 1, 0.99, "text"),
+                field("last", 2, 0.1, "text", longest=3)]}
     elif "text" in p:
         t = p["text"]
         out["text"] = "\f".join("Page %d\n%s" % (n, "a Needle" if n in (30, 2500) else "") for n in range(t["first"], t["first"] + t["count"]))
@@ -68,6 +81,11 @@ const CONTROLS: &str = r#"
 [[actions]]
 id = "order"
 title = "Order"
+when = "result"
+
+[[actions]]
+id = "write"
+title = "Write"
 when = "result"
 
 [[previewers]]
@@ -102,13 +120,14 @@ fn setup(id: &str) -> (tempfile::TempDir, Harness<'static, App>) {
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("long.book"), "x").unwrap();
     fs::write(root.join("sales.tab"), "x").unwrap();
+    fs::write(root.join("paper.form"), "x").unwrap();
     let dir = tmp.path().join(id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("main.py"), SCRIPT).unwrap();
     let head = format!(
         "id = \"{id}\"\nname = \"Book\"\nversion = \"1.0.0\"\ncommand = [\"python3\", \"main.py\"]\nsession = true\n"
     );
-    let book = "[[previewers]]\nextensions = [\"book\"]\nlazy_pages = true\n";
+    let book = "[[previewers]]\nextensions = [\"book\", \"form\"]\nlazy_pages = true\n";
     fs::write(dir.join("plugin.api4.toml"), format!("api = 4\n{head}{book}{CONTROLS}")).unwrap();
     let cfg = tmp.path().join("cfg");
     let mut h = Harness::builder()
@@ -502,4 +521,107 @@ fn the_pages_are_put_in_order_by_hand() {
     h.get_by_label("Put the pages in order").click();
     settle(&mut h);
     assert_eq!(order(&h), "3-4,1-2@90,5-3000");
+}
+
+#[test]
+fn a_form_is_filled_in_over_its_pages() {
+    let (tmp, mut h) = setup("book-form");
+    select(&mut h, "paper.form");
+    // The field that goes out of the page is not there.
+    h.get_by_label("Fill in the form (6 fields)").click();
+    settle(&mut h);
+    assert!(h.state().preview.lightbox_open);
+    let written = |h: &Harness<'_, App>| h.state().preview.shown.fill.as_ref().unwrap().written.clone();
+
+    h.get_by_label("name").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(2);
+    // The letters are for the field, also those that are keys of the viewer.
+    let zoom = h.state().preview.shown.zoom;
+    for (key, text) in [
+        (egui::Key::F, "f"),
+        (egui::Key::W, "w"),
+        (egui::Key::Space, " "),
+        (egui::Key::M, "m"),
+    ] {
+        h.key_press(key);
+        h.event(egui::Event::Text(text.into()));
+        h.run_steps(2);
+    }
+    assert_eq!(written(&h)["name"], "fw m");
+    assert!(h.state().preview.shown.zoom == zoom && h.state().preview.shown.fitted().is_none());
+    // Escape leaves the field, and not the document.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().preview.lightbox_open);
+
+    h.get_by_label("agree").click();
+    h.run_steps(2);
+    h.get_by_label("small").click();
+    h.run_steps(2);
+    h.get_by_label("color").click();
+    h.run_steps(5);
+    shot(&mut h, "form-options");
+    h.get_by_label("Green").click();
+    h.run_steps(5);
+    h.get_by_label("notes").click();
+    h.run_steps(2);
+    h.event(egui::Event::Text("one".into()));
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    h.event(egui::Event::Text("two".into()));
+    h.run_steps(3);
+    shot(&mut h, "form");
+    let all = serde_json::json!({"name": "fw m", "agree": "Yes", "small": "a", "color": "g", "notes": "one\ntwo"});
+    assert_eq!(serde_json::json!(written(&h)), all);
+    // As it was in the document: nothing to save of it.
+    h.get_by_label("large").click();
+    h.run_steps(2);
+    assert!(!written(&h).contains_key("small"));
+
+    // It is not lost on the way to another file.
+    select(&mut h, "long.book");
+    select(&mut h, "paper.form");
+    assert_eq!(written(&h).len(), 4);
+    h.get_by_label("Save a copy").click();
+    let begun = Instant::now();
+    let saved = |tmp: &Path| asked(tmp, "book-form").into_iter().find(|a| a.0 == "action/run");
+    while saved(tmp.path()).is_none() && begun.elapsed() < Duration::from_secs(20) {
+        h.run_steps(5);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent = serde_json::json!({"name": "fw m", "agree": "Yes", "color": "g", "notes": "one\ntwo"});
+    assert_eq!(saved(tmp.path()).unwrap().4, sent);
+}
+
+#[test]
+fn the_contents_take_to_the_page() {
+    let (_tmp, mut h) = setup("contents");
+    select(&mut h, "long.book");
+    h.get_by_label("Contents").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Nowhere").is_none(), "it has no such page");
+    shot(&mut h, "contents");
+    h.get_by_label("In side");
+    h.get_by_label("Part two").click();
+    settle(&mut h);
+    assert_eq!(h.state().preview.shown.current, 899);
+}
+
+#[test]
+fn what_a_document_of_pages_offers_is_over_them() {
+    let (tmp, mut h) = setup("offers");
+    select(&mut h, "long.book");
+    h.get_by_label("Write").click();
+    settle(&mut h);
+    h.run_steps(5);
+    let ran = |tmp: &Path| asked(tmp, "offers").iter().any(|a| a.0 == "action/run");
+    let begun = Instant::now();
+    while !ran(tmp.path()) && begun.elapsed() < Duration::from_secs(10) {
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ran(tmp.path()));
 }

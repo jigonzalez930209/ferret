@@ -202,6 +202,12 @@ pub(crate) fn show_plugin_blocks(
     let muted = t.text_muted;
     for (idx, block) in blocks.iter().enumerate() {
         let top = ui.cursor().top();
+        if let Some(graph) = &mut graph
+            && graph.go == Some(idx)
+        {
+            graph.go = None;
+            crate::picture::go_to(ui, top);
+        }
         match block {
             PreviewBlock::Heading { level, text } => {
                 let size = match level {

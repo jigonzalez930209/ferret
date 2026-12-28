@@ -14,6 +14,12 @@ All notable changes to Ferret are listed here. The format follows
 - **Put the pages in order**: the pages of a PDF, small, to drag them to another place, take them
   away or turn them. A copy is saved, and the original does not change. It needs the PDF plugin
   0.10.0; other plugins can offer it too (`arrange`).
+- **Fill in the forms of a PDF** over its own pages, at full window, and save a copy. What was
+  written is kept on the way to other files. It needs the PDF plugin 0.10.0 (`fill`).
+- **Contents**: a button with the headings of a document, to go to each one. For long texts in
+  blocks, as those of Markdown, with any version of their plugin; for documents by pages, when
+  the plugin says them (`outline`: PDF, Word and diagrams 0.10.0).
+- What a plugin offers with a document that is only pages, as checking its signatures, is over them.
 
 ### Changed
 
