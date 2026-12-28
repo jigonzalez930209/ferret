@@ -19,7 +19,8 @@ All notable changes to Ferret are listed here. The format follows
 
 - **The settings are always as tall**: they grew when something was searched, and stayed so. The same
   in the command palette, the keyboard shortcuts and the icons, whatever is searched.
-- **Properties and Details** went out of the window when it was small.
+- **Properties and Details** went out of the window when it was small, and **Clean Up** with long paths,
+  which are now cut and seen whole with the pointer over them.
 - The results of plugins opened in a very wide window also for a few lines.
 
 ## [0.39.0] - 2026-12-28

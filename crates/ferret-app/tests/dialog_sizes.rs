@@ -126,3 +126,51 @@ fn a_search_does_not_change_the_size_of_its_dialog() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Long names and deep folders are cut, and do not make the window wider than the screen.
+#[test]
+fn long_paths_do_not_make_the_clean_up_wider() {
+    use ferret_app::cleanup_ui::CleanupTab;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("files");
+    let deep = dir.join("a folder with a very long name that goes on and on ".repeat(3).trim());
+    std::fs::create_dir_all(deep.join("target/debug")).unwrap();
+    std::fs::create_dir_all(deep.join("node_modules/kiwi")).unwrap();
+    std::fs::create_dir_all(deep.join("empty")).unwrap();
+    std::fs::write(deep.join("Cargo.toml"), "[package]").unwrap();
+    std::fs::write(deep.join("package.json"), "{}").unwrap();
+    std::fs::write(deep.join("node_modules/kiwi/index.js"), "x").unwrap();
+    std::fs::write(deep.join("target/debug/kiwi"), "x").unwrap();
+    for i in 0..3 {
+        std::fs::write(deep.join(format!("copy {i}.bin")), vec![7; 200_000]).unwrap();
+    }
+    let config = tmp.path().join("cfg");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(700.0, 460.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(dir), Some(config)));
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    for (tab, button, seen) in [
+        (CleanupTab::Duplicates, "Find duplicates", "copy 1.bin"),
+        (CleanupTab::Suggestions, "Find", "to the trash"),
+        (CleanupTab::Leftovers, "Find empty folders and broken links", "empty"),
+    ] {
+        h.state_mut().handle(&ctx, Command::Cleanup(tab));
+        settle(&mut h);
+        h.get_by_label(button).click();
+        let begun = std::time::Instant::now();
+        while h.query_all_by_label_contains(seen).next().is_none() {
+            assert!(begun.elapsed().as_secs() < 20, "nothing found with {button}");
+            settle(&mut h);
+        }
+        settle(&mut h);
+        let area = h
+            .ctx
+            .memory(|m| m.area_rect(egui::Id::unique("ferret-cleanup")))
+            .unwrap();
+        assert!(
+            h.ctx.content_rect().expand(0.5).contains_rect(area),
+            "{tab:?}: {area:?}"
+        );
+    }
+}
