@@ -551,8 +551,8 @@ All official plugins live in [ferret-official-plugin](https://github.com/jigonza
 - [ ] **DevOps, Security, Local AI & Media**:
   - `official-git`: persistent `session` worker (< 2 ms `folder/marks`), selective file commit form, worktree/submodule support, stash picker, and conflict diff launcher.
   - `official-docker`: transparent Podman support, per-service start/stop/logs, container stats, and optional My PC / Sidebar active-stacks widget.
-  - `official-package`, `official-cert` & `official-torrent`: `.msi`/`.appimage`/`.flatpak`/`.nupkg`/`.crate` support; `.p12`/`.csr`/`.crl`/SSH/PGP public keys & expiry warnings; Magnet URI copy & downloaded-piece verification.
+  - `official-package`, `official-cert` & `official-torrent`: `.msi`/`.appimage`/`.flatpak`/`.nupkg`/`.crate` support; `.p12`/`.csr`/`.crl`/SSH/PGP public keys & expiry warnings; Magnet URI copy & downloaded-piece verification. *Done in `v0.12`.*
   - `official-nearby`: **bidirectional LocalSend receive** (`listeners`), text/clipboard share, and zero-install **local Wi-Fi QR browser drop**.
   - `official-assistant`: **local vision models (VLM)** for photo naming/descriptions, multi-file folder Q&A, and batch structured extraction to CSV/Excel.
   - `official-transcribe` & `official-media`: speaker diarization, soft/burned subtitle muxing into video, live FFmpeg `progress`, batch video processing, clip concat, and EBU R128 loudness normalization.
-  - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction.
+  - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction. *Done in `v0.12`.*
