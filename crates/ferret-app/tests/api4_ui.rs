@@ -512,7 +512,6 @@ fn a_listener_is_seen_asks_and_is_stopped_with_a_click() {
 #[test]
 fn an_answer_can_start_the_listener_it_needs() {
     let (tmp, mut h) = setup("code");
-    fs::write(tmp.path().join("code/cards"), "").unwrap();
     let paths = vec![tmp.path().join("files/other.txt")];
     h.state_mut().start_plugin(Pending::new("code", "code", paths));
     until(&mut h, "the answer", |h| has(h, "It has to be on"));

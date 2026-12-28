@@ -401,9 +401,7 @@ fn the_settings_keep_their_size_while_searching() {
             settle(&mut h);
             seen.push(("page", "", size(&h)));
         }
-        // A row of shortcuts can be a little wider than a very narrow window has room for.
-        let fits = |s: egui::Vec2| (s.y - first.y).abs() < 0.5 && s.x <= screen.x;
-        let wrong: Vec<_> = seen.iter().filter(|s| !fits(s.2)).collect();
+        let wrong: Vec<_> = seen.iter().filter(|s| (s.2 - first).length() > 0.5).collect();
         assert!(wrong.is_empty(), "{first:?} in {screen:?}: {wrong:?}");
     }
 }
