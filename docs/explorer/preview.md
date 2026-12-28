@@ -22,8 +22,11 @@ They all move in the same way:
 - The pages of a PDF, a Word document or a presentation are one under another. The bar tells
   the page you are on and goes to the next one, and a search goes to the page of the word.
 - <kbd>Shift</kbd>+<kbd>Space</kbd>, or a double click, opens it in the whole window. There,
-  <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>↑</kbd> and
-  <kbd>↓</kbd> to the other pages.
+  <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>PgUp</kbd> and
+  <kbd>PgDn</kbd> to the other pages. <kbd>↑</kbd> and <kbd>↓</kbd> do too, or go through a page
+  that does not fit.
+- In the whole window, <kbd>F</kbd> or a double click shows the whole page and <kbd>W</kbd> makes
+  it as wide as the window. <kbd>+</kbd>, <kbd>-</kbd> and <kbd>0</kbd> change the size.
 
 ### Measuring a picture
 

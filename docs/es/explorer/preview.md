@@ -23,8 +23,11 @@ Todos se mueven igual:
   barra dice en qué página estás y pasa a la siguiente, y una búsqueda va a la página de la
   palabra.
 - <kbd>Shift</kbd>+<kbd>Espacio</kbd>, o un doble clic, lo abre en toda la ventana. Ahí,
-  <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>↑</kbd> y
-  <kbd>↓</kbd> a las otras páginas.
+  <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>RePág</kbd> y
+  <kbd>AvPág</kbd> a las otras páginas. <kbd>↑</kbd> y <kbd>↓</kbd> también, o recorren una página
+  que no cabe.
+- En toda la ventana, <kbd>F</kbd> o un doble clic enseña la página entera y <kbd>W</kbd> la pone
+  tan ancha como la ventana. <kbd>+</kbd>, <kbd>-</kbd> y <kbd>0</kbd> cambian el tamaño.
 
 ### Medir una imagen
 

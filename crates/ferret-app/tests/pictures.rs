@@ -165,3 +165,26 @@ fn a_document_is_read_page_after_page() {
     h.run_steps(5);
     assert!(!h.state().preview.lightbox_open);
 }
+
+#[test]
+fn a_picture_at_full_window_grows_under_the_pointer() {
+    let (_tmp, mut h) = setup();
+    select(&mut h, "wide.png");
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Space);
+    settle(&mut h);
+    assert!(h.state().image_lightbox_active());
+    let middle = h.ctx.content_rect().center();
+    h.hover_at(middle + egui::vec2(100.0, 0.0));
+    h.run_steps(2);
+    // With Ctrl, or two fingers.
+    h.event(egui::Event::Zoom(2.0));
+    h.run_steps(2);
+    let lightbox = &h.state().lightbox;
+    assert!((lightbox.zoom - 2.0).abs() < 0.01, "{}", lightbox.zoom);
+    assert!((lightbox.pan.x + 100.0).abs() < 1.0, "{:?}", lightbox.pan);
+    shot(&mut h, "picture-full-zoom");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
+    h.run_steps(2);
+    let lightbox = &h.state().lightbox;
+    assert!(lightbox.zoom == 1.0 && lightbox.pan == egui::Vec2::ZERO);
+}

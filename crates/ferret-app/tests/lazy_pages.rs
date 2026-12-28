@@ -310,3 +310,102 @@ fn controls_change_the_preview() {
     select(&mut h, "sales.tab");
     assert_eq!(heading(&h), "By day False ");
 }
+
+/// Where the sheet of a page is, and not the text of the bar.
+fn sheet(h: &Harness<'_, App>, page: usize) -> egui::Rect {
+    let name = format!("Page {page} of 3000");
+    let all = h.get_all_by_label(&name).map(|n| n.rect());
+    all.max_by(|a, b| a.area().total_cmp(&b.area())).unwrap()
+}
+
+/// What part of a page is under `at`.
+fn under(h: &Harness<'_, App>, page: usize, at: egui::Pos2) -> egui::Vec2 {
+    let sheet = sheet(h, page);
+    (at - sheet.min) / sheet.size()
+}
+
+#[test]
+fn at_full_window_the_page_takes_it_all_and_grows_under_the_pointer() {
+    let (_tmp, mut h) = setup("book-full");
+    select(&mut h, "long.book");
+    h.state_mut().preview.shown.turn_to(40);
+    settle(&mut h);
+    h.state_mut().preview.lightbox_open = true;
+    settle(&mut h);
+    // It goes on at the page of the panel, and up to the bottom of the window.
+    assert_eq!(h.state().preview.shown.current, 40);
+    shot(&mut h, "full-first");
+
+    // The wheel with Ctrl, also where there is no page: what is under the pointer stays.
+    // Sideways too, from when the pages are wider than the window.
+    for (at, zoom) in [(egui::pos2(900.0, 500.0), 1.0), (egui::pos2(60.0, 300.0), 2.5)] {
+        h.state_mut().preview.set_zoom(zoom);
+        h.hover_at(at);
+        h.run_steps(2);
+        let before = under(&h, 41, at);
+        let wide = sheet(&h, 41).width();
+        for by in [1.2, 1.3, 1.1] {
+            h.event(egui::Event::Zoom(by));
+            h.run_steps(1);
+            let now = under(&h, 41, at);
+            let away = (now - before).abs();
+            assert!(
+                away.y < 0.01 && (away.x < 0.01 || zoom == 1.0),
+                "{at:?} {before:.4?} {now:.4?}"
+            );
+        }
+        assert!(
+            sheet(&h, 41).width() > wide * 1.6,
+            "{at:?} {wide} {:?} {}",
+            sheet(&h, 41),
+            h.state().preview.shown.zoom
+        );
+        for _ in 0..3 {
+            h.event(egui::Event::Zoom(1.0 / 1.2));
+            h.run_steps(1);
+        }
+        let now = under(&h, 41, at);
+        let away = (now - before).abs();
+        assert!(
+            away.y < 0.01 && (away.x < 0.01 || zoom == 1.0),
+            "{at:?} {before:.4?} {now:.4?}"
+        );
+    }
+    shot(&mut h, "full-zoom");
+
+    // The buttons and the keys.
+    h.key_press(egui::Key::Num0);
+    settle(&mut h);
+    assert_eq!(h.state().preview.shown.zoom, 1.0);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Plus);
+    settle(&mut h);
+    assert_eq!(h.state().preview.shown.zoom, 1.25);
+    h.get_by_label("Fit the page (F)").click();
+    settle(&mut h);
+    let page = h.state().preview.shown.current + 1;
+    let whole = sheet(&h, page);
+    assert!(
+        whole.top() > 44.0 && whole.bottom() < 900.0 && whole.height() > 750.0,
+        "{whole:?}"
+    );
+    shot(&mut h, "full-page");
+    h.key_press(egui::Key::W);
+    settle(&mut h);
+    shot(&mut h, "full-width");
+    // The panel keeps its own size.
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(h.state().preview.shown.zoom, 1.0);
+}
+
+#[test]
+fn a_narrow_panel_has_room_for_the_page_and_the_size() {
+    let (_tmp, mut h) = setup("book-narrow");
+    h.state_mut().settings.preview_width = 280;
+    select(&mut h, "long.book");
+    h.state_mut().preview.shown.turn_to(1200);
+    settle(&mut h);
+    let (page, smaller) = (h.get_by_label("1201 / 3000").rect(), h.get_by_label("Zoom out").rect());
+    let next = h.get_by_label("Next page").rect();
+    assert!(page.right() <= next.left() && next.right() <= smaller.left());
+}

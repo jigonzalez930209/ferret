@@ -147,7 +147,7 @@ impl App {
                     }
                 }
                 if has_image && self.preview.shown.pages() == 0 && self.preview.shown.solid.is_none() {
-                    self.preview.shown.ui_zoom(ui);
+                    self.preview.shown.ui_zoom(ui, &mut self.icons);
                 }
                 if is_animated {
                     let label = if self.preview.shown.paused {
@@ -265,7 +265,7 @@ impl App {
             ui.horizontal(|ui| {
                 self.preview.shown.ui_page_bar(ui, &mut self.icons);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui));
+                ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui, &mut self.icons));
             });
             // A match in the text takes to its page.
             if self.preview.shown.lazy.is_some() {
@@ -305,7 +305,12 @@ impl App {
                     egui::ScrollArea::both()
                 };
                 let width = ui.available_width();
-                scroll.auto_shrink([false, false]).show(ui, |ui| {
+                let reads = self.preview.shown.pages() > 0 && !self.preview.lightbox_open;
+                let mut scroll = scroll.auto_shrink([false, false]);
+                if reads {
+                    scroll = self.preview.shown.begin_scroll(ui, false, scroll);
+                }
+                let out = scroll.show(ui, |ui| {
                     match &loaded.body {
                         Err(e) => {
                             ui.label(RichText::new(e).color(t.text_muted));
@@ -458,6 +463,9 @@ impl App {
                         media_details(ui, &mut self.icons, info, width);
                     }
                 });
+                if reads {
+                    self.preview.shown.end_scroll(out.inner_rect, out.state);
+                }
             });
         if expand {
             commands.push(Command::TogglePreviewLightbox);

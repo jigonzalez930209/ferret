@@ -6,6 +6,26 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Documents in the whole window have buttons for the size, to see the whole page
+  (<kbd>F</kbd>, or a double click) and to fit the width (<kbd>W</kbd>), which follow the window.
+  Pictures have them too.
+
+### Changed
+
+- A document in the whole window takes all of it, on a background of the theme, without the
+  black bands over and under the page nor the narrow column when it was enlarged. It opens at the
+  page of the panel, and each place keeps its own size.
+- <kbd>↑</kbd> and <kbd>↓</kbd> go through a page that does not fit, and not to the next one.
+- Going to a page is immediate and does not move it sideways.
+
+### Fixed
+
+- <kbd>Ctrl</kbd> and the wheel keep what is under the pointer in its place, in documents and
+  pictures, also at their edges and when a page is narrower than the window. On pictures in the
+  whole window it did nothing.
+
 ## [0.34.0] - 2026-12-27
 
 With all that 0.31, 0.32 and 0.33 were going to bring, which were not published on their own.
