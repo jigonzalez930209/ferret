@@ -260,6 +260,54 @@ pub fn duration(path: &Path) -> Option<f64> {
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 
+/// How long a sound or a video is, and how large a picture or a video.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Measures {
+    pub seconds: Option<f64>,
+    pub size: Option<(u32, u32)>,
+}
+
+/// Those of a file, by its extension. Sound and video need ffprobe.
+pub fn measures(path: &Path) -> Measures {
+    let kind = crate::query::media_kind(path);
+    let none = Measures::default();
+    if kind == Some("image") {
+        let reader = image::ImageReader::open(path).and_then(image::ImageReader::with_guessed_format);
+        let size = reader.ok().and_then(|r| r.into_dimensions().ok());
+        return Measures { seconds: None, size };
+    }
+    if kind.is_none() || !has_tool("ffprobe") {
+        return none;
+    }
+    let mut cmd = Command::new("ffprobe");
+    cmd.args(["-v", "error", "-of", "json", "-show_entries"])
+        .arg("format=duration:stream=codec_type,width,height")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(out) = no_window(&mut cmd).output() else {
+        return none;
+    };
+    let mut found = parse_measures(&out.stdout);
+    if kind == Some("audio") {
+        // That is its cover.
+        found.size = None;
+    }
+    found
+}
+
+fn parse_measures(json: &[u8]) -> Measures {
+    let v: serde_json::Value = serde_json::from_slice(json).unwrap_or_default();
+    let seconds = v.pointer("/format/duration").and_then(|d| d.as_str()?.parse().ok());
+    let video = |s: &&serde_json::Value| s["codec_type"] == "video";
+    let stream = v["streams"].as_array().and_then(|all| all.iter().find(video));
+    let side = |key: &str| stream.and_then(|s| u32::try_from(s[key].as_u64()?).ok());
+    Measures {
+        seconds,
+        size: side("width").zip(side("height")),
+    }
+}
+
 /// Streams, container and tags of an audio / video file via ffprobe.
 pub fn probe(path: &Path) -> Result<MediaInfo, String> {
     if !has_tool("ffprobe") {

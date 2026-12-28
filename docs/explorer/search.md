@@ -28,9 +28,14 @@ The search:
 |---|---|
 | `content:"two words"` | Files with that text inside |
 | `re:^IMG_\d+` | Names that match a regular expression |
+| `duration:>10m` | Sounds and videos longer than that (also `90s`, `1h30m`, `<1:30`) |
+| `width:>=1920`, `height:<600` | Pictures and videos by their size in pixels |
+| `dimensions:>=1920x1080` | The same, both at once |
+
+`duration:` and the size of videos need FFmpeg (`ffprobe`) installed.
 
 Each filter in use shows under the toolbar; click it to remove it. Results tell which
-folder they are in, and their menu has **Show in Its Folder**. **Settings › Behavior ›
+folder they are in and, with `content:`, the line where the text is. Their menu has **Show in Its Folder**. **Settings › Behavior ›
 Search skips files ignored by Git** leaves out what `.gitignore` lists.
 
 ## Instant search
@@ -38,3 +43,15 @@ Search skips files ignored by Git** leaves out what `.gitignore` lists.
 **Settings › Behavior** can keep the names of the folders you choose in a small index, so
 a search there answers at once even on slow disks. You choose which folders, what to leave
 out and how large it may get. It follows changes by itself and can be deleted at any time.
+
+Mark **Also what is inside the files** and Ferret also reads, little by little, the texts,
+pictures and videos of those folders. After that, `content:` opens only the files that may have
+the text, and the filters of duration and size answer at once. The texts are not kept, only marks
+of what they have, in a file that only you can read. Files that have changed are read again.
+
+## Rules with plugins
+
+A rule in **File › Automation Rules** can give each new file to a plugin. When the plugin proposes
+another name or place, nothing is done: it waits in **To review**, where you accept or discard it.
+**Do what it proposes without asking me** does it at once, only inside the folder of the rule. Both
+can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.

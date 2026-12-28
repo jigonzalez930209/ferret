@@ -140,6 +140,7 @@ impl App {
         let mut open = true;
         let (mut go, mut cancel) = (false, false);
         Dialog::new("ferret-sync", tr("Update Other Side"), &mut open)
+            .close(tr("Close"))
             .width(560.0)
             .show(ctx, |ui| {
                 ui.label(trf!("From  {path}", path = sync.from.display()));

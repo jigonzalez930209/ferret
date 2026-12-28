@@ -90,6 +90,7 @@ impl App {
         self.poll_player();
         self.poll_windows(ctx);
         self.poll_attributes();
+        self.poll_drive_tool();
         self.poll_widgets();
         self.poll_automation();
         if let Some(job) = &self.device_info_job
@@ -261,6 +262,10 @@ impl App {
         if forward {
             self.handle(ctx, Command::Forward);
         }
+        let paste_untold = self.paste_untold(ctx);
+        if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true))) {
+            self.look_at_clipboard();
+        }
         if ctx.egui_wants_keyboard_input() || self.tab().rename.is_some() {
             return;
         }
@@ -278,6 +283,12 @@ impl App {
                 egui::Event::Cut => self.handle(ctx, Command::Cut),
                 egui::Event::Paste(text) => self.paste_text(ctx, &text),
                 _ => {}
+            }
+        }
+        if paste_untold {
+            self.look_at_clipboard();
+            if self.clip_in_system {
+                self.handle(ctx, Command::Paste);
             }
         }
         if self.typing(ctx) {

@@ -130,6 +130,7 @@ impl App {
         let mut open = true;
         let (mut go, mut close) = (false, false);
         Dialog::new("ferret-attributes", tr("Permissions and Dates"), &mut open)
+            .close(tr("Close"))
             .width(500.0)
             .show(ctx, |ui| {
                 ui.label(trf!(

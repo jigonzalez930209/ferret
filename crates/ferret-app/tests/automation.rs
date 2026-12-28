@@ -188,6 +188,158 @@ fn rules_preview_run_and_undo() {
     );
 }
 
+/// A plugin that gives each file the name that it has inside.
+const NAMER: &str = r#"
+import json, os, sys
+call = json.loads(sys.stdin.readline())
+path = call["params"]["paths"][0]
+name = open(path).read().strip()
+to = os.path.join(os.path.dirname(path), name)
+print(json.dumps({"jsonrpc": "2.0", "id": call["id"], "result": {"changes": [{"from": path, "to": to}]}}))
+"#;
+
+#[test]
+fn what_a_plugin_proposes_waits_for_the_user() {
+    if !has_python() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let downloads = tmp.path().join("Downloads");
+    let dir = tmp.path().join("plugins/namer");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.py"), NAMER).unwrap();
+    let manifest = r#"
+id = "namer"
+name = "Namer"
+version = "1.0.0"
+api = 3
+command = ["python3", "main.py"]
+requires = ["changes"]
+
+[[actions]]
+id = "name"
+title = "Name it"
+"#;
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let add = |file: &str, inside: &str| {
+        fs::write(downloads.join(file), inside).unwrap();
+        aged(&downloads.join(file));
+    };
+    add("scan1.txt", "Invoice.txt");
+    add("scan2.txt", "Letter.txt");
+    let cfg = tmp.path().join("cfg");
+    let mut h = app(&downloads, &cfg, std::env::var_os("SHOT_OUT").is_some());
+    let state = h.state_mut();
+    state.plugins = vec![ferret_plugins::Plugin::load(&dir).unwrap()];
+    state.settings.enabled_plugins = vec!["namer".into()];
+    state.settings.plugin_sandbox = false;
+    state.apply_plugin_policies();
+    state.settings.rules = vec![Rule {
+        name: "Names".into(),
+        folder: downloads.clone(),
+        action: RuleAction::Plugin {
+            plugin: "namer".into(),
+            action: "name".into(),
+        },
+        ..Rule::default()
+    }];
+    let run = |h: &mut Harness<'_, App>| {
+        h.state_mut().run_rules(None);
+        wait(h, "the rules", |a| a.automation.job.is_none());
+        settle(h);
+    };
+    run(&mut h);
+    assert_eq!(h.state().automation.inbox.len(), 2);
+    assert!(downloads.join("scan1.txt").exists(), "nothing is done yet");
+    assert!(cfg.join("rules-inbox.json").is_file());
+    // Discarded, and not proposed again while the file is the same.
+    h.get_by_label("Review").click();
+    settle(&mut h);
+    if let Some(out) = std::env::var_os("SHOT_OUT") {
+        h.render().unwrap().save(Path::new(&out).join("proposals.png")).unwrap();
+    }
+    h.state_mut().automation.inbox[0].marked = false;
+    settle(&mut h);
+    h.get_by_label("Discard the marked").click();
+    settle(&mut h);
+    run(&mut h);
+    assert_eq!(h.state().automation.inbox.len(), 1);
+    h.state_mut().automation.inbox[0].marked = true;
+    settle(&mut h);
+    h.get_by_label("Accept the marked (1)").click();
+    settle(&mut h);
+    assert!(downloads.join("Invoice.txt").exists() && downloads.join("scan2.txt").exists());
+    h.state_mut().undo_last();
+    wait(&mut h, "the undo", |_| downloads.join("scan1.txt").exists());
+
+    // Without asking, when the rule says so; but never over another file.
+    h.state_mut().settings.rules[0].auto_apply = true;
+    add("scan3.txt", "Photo.txt");
+    run(&mut h);
+    assert!(downloads.join("Photo.txt").exists());
+    let entry = h.state().automation.log.last().unwrap().clone();
+    assert!(entry.can_undo() && entry.describe().starts_with("scan3.txt is now"));
+    add("scan4.txt", "Photo.txt");
+    run(&mut h);
+    assert!(downloads.join("scan4.txt").exists());
+    assert!(h.state().automation.inbox.iter().any(|p| p.from.ends_with("scan4.txt")));
+}
+
+/// The files that stay in a folder are copied only once.
+#[test]
+fn a_rule_that_watches_copies_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (downloads, backup) = (tmp.path().join("Downloads"), tmp.path().join("Backup"));
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(downloads.join("a.txt"), "one").unwrap();
+    aged(&downloads.join("a.txt"));
+    let mut h = app(&downloads, &tmp.path().join("cfg"), false);
+    h.state_mut().settings.rules = vec![Rule {
+        folder: downloads.clone(),
+        action: RuleAction::CopyTo(backup.clone()),
+        ..Rule::default()
+    }];
+    for _ in 0..3 {
+        h.state_mut().run_rules(None);
+        wait(&mut h, "the rules", |a| a.automation.job.is_none());
+    }
+    assert_eq!(fs::read_dir(&backup).unwrap().count(), 1);
+    // Another version is another file.
+    fs::write(downloads.join("a.txt"), "one and two").unwrap();
+    aged(&downloads.join("a.txt"));
+    h.state_mut().run_rules(None);
+    wait(&mut h, "the rules", |a| a.automation.job.is_none());
+    assert_eq!(fs::read_dir(&backup).unwrap().count(), 2);
+}
+
+/// Each result of a search inside the files tells the line.
+#[test]
+fn a_search_shows_the_line_it_found() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("work");
+    fs::create_dir_all(root.join("notes")).unwrap();
+    fs::write(root.join("notes/fruit.txt"), "apples\nThree green Kiwis for Ana\n").unwrap();
+    fs::write(root.join("other.txt"), "nothing here").unwrap();
+    let mut h = app(&root, &tmp.path().join("cfg"), std::env::var_os("SHOT_OUT").is_some());
+    settle(&mut h);
+    let waker = ferret_core::worker::noop_waker();
+    h.state_mut()
+        .tab_mut()
+        .start_search("content:\"green kiwis\"".into(), false, false, None, &waker);
+    wait(&mut h, "the search", |a| {
+        a.tab().search.as_ref().is_some_and(|s| s.done)
+    });
+    settle(&mut h);
+    let search = h.state().tab().search.as_ref().unwrap();
+    assert_eq!(search.results.len(), 1);
+    let line = &search.lines[&search.results[0].path];
+    assert_eq!((line.number, line.text.as_str()), (2, "Three green Kiwis for Ana"));
+    if let Some(out) = std::env::var_os("SHOT_OUT") {
+        h.render().unwrap().save(Path::new(&out).join("lines.png")).unwrap();
+    }
+}
+
 /// `SHOT_OUT=/dir cargo test --test automation -- --ignored automation_screens`
 #[test]
 #[ignore]

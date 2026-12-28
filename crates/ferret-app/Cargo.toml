@@ -39,6 +39,8 @@ sha2.workspace = true
 # Signature of the updates; already here for HTTPS.
 ring = "0.17"
 serde.workspace = true
+# What screen readers read. The tests have it anyway: without this, only they do.
+eframe = { version = "0.38", default-features = false, features = ["accesskit"] }
 
 # Direct3D fallback for Windows machines without OpenGL 2 (see `src/renderer.rs`).
 [target.'cfg(all(windows, not(target_vendor = "win7")))'.dependencies]
@@ -51,6 +53,11 @@ drag = "2.1"
 # Native Wayland outbound drag-and-drop (see `vendor/winit`).
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland"] }
+# Files on the clipboard of X11, and dragged out of the window (`src/file_clipboard`).
+x11rb = { version = "0.13", default-features = false, features = ["shape"] }
+
+[target.'cfg(windows)'.dependencies]
+ferret-confine.workspace = true
 
 [dev-dependencies]
 regex.workspace = true

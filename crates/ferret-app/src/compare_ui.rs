@@ -158,7 +158,17 @@ impl Pictures {
                 self.pan -= from * (self.zoom / before - 1.0);
             }
         }
-        if resp.double_clicked() {
+        let keys = crate::states::moves(ui, &resp).unwrap_or_default();
+        if resp.has_focus() {
+            self.zoom = (self.zoom * keys.zoom).clamp(0.5, 32.0);
+            // The curtain, and with Shift the pictures.
+            if self.way == Way::Curtain && !keys.shift {
+                self.at = (self.at + keys.by.x * 0.05).clamp(0.0, 1.0);
+            } else {
+                self.pan -= keys.by * 40.0;
+            }
+        }
+        if resp.double_clicked() || keys.home {
             (self.zoom, self.pan) = (1.0, Vec2::ZERO);
         }
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));

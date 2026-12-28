@@ -216,7 +216,15 @@ impl App {
         if shown.arrange.as_ref().is_none_or(|a| !a.open) && shown.fill.as_ref().is_some_and(|f| f.is_writing()) {
             return true;
         }
+        // And the model, when it was reached with Tab.
+        if shown.solid.as_ref().is_some_and(|s| s.focused) {
+            if pressed(Key::Escape) {
+                self.close_lightbox();
+            }
+            return true;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
+        let measures = self.lightbox.ruler.on && self.measurable();
         if let Some((arrange, _)) = self.preview.shown.arranging() {
             arrange.keys(ctx);
         } else if self.lightbox.ruler.is_writing() {
@@ -230,6 +238,10 @@ impl App {
             }
         } else if self.measurable() && pressed(Key::M) {
             self.lightbox.ruler.on = !self.lightbox.ruler.on;
+        } else if measures && self.lightbox.ruler.keys(ctx) {
+            // The next point.
+        } else if !measures && self.lightbox.texts.keys(ctx) {
+            // From one text to another.
         } else if self.lightbox.texts.has_boxes() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::A))
         {
             self.lightbox.texts.select_all();
@@ -546,6 +558,14 @@ impl App {
                         scale: lb.texts.overlay.as_ref().and_then(|o| o.scale.as_ref()),
                         pixels: lb.pixels.unwrap_or([f64::from(size.x), f64::from(size.y)]),
                     };
+                    // What the keys do is told too.
+                    let told = if measures { lb.ruler.told(over) } else { lb.texts.told() };
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                    let name = name.into_iter().chain(told).collect::<Vec<_>>().join(". ");
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
+                    ui.ctx().accesskit_node_builder(resp.id, |node| {
+                        node.set_live(egui::accesskit::Live::Polite);
+                    });
                     if measures {
                         lb.ruler.show(ui, &resp, shown, over);
                         let middle = pos2(rect.center().x, rect.bottom() - 52.0);
@@ -586,7 +606,7 @@ impl App {
                 };
                 if pages {
                     // What is pressed on the bar is not for the page under it.
-                    ui.interact(bar, ui.scope_id().with("lb-bar"), Sense::click_and_drag());
+                    ui.interact(bar, ui.scope_id().with("lb-bar"), crate::states::BEHIND);
                     ui.painter().rect_filled(bar, 0, theme.surface);
                     let line = egui::Stroke::new(1.0, theme.border);
                     ui.painter().hline(bar.x_range(), bar.bottom(), line);
@@ -695,6 +715,7 @@ impl App {
                             for (text, tip, zoom) in sizes {
                                 let button = Button::new(text).size(Size::Sm).variant(ButtonVariant::Ghost);
                                 let button = button.text_color(Color32::WHITE).show(ui).on_hover_text(tip);
+                                crate::states::name(ui, &button, tip);
                                 if button.clicked() {
                                     lb.pan = if text == now {
                                         Vec2::ZERO
@@ -712,7 +733,7 @@ impl App {
                     let at = pos2(rect.center().x, rect.bottom() - 74.0);
                     let area = Rect::from_center_size(at, vec2(width, 72.0));
                     // Clicks on the controls are not for the picture behind.
-                    ui.interact(area, ui.scope_id().with("lb-player"), Sense::click_and_drag());
+                    ui.interact(area, ui.scope_id().with("lb-player"), crate::states::BEHIND);
                     let t = crisol::theme::current(ui.ctx());
                     ui.painter().rect_filled(area, 10, t.surface);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area.shrink2(vec2(14.0, 8.0))), |ui| {
@@ -730,6 +751,12 @@ impl App {
                     }
                     let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(40.0, 64.0));
                     let hit = ui.interact(r, ui.scope_id().with(("lb-arrow", dir)), Sense::click());
+                    let tip = if dir < 0 {
+                        tr("Previous (Left)")
+                    } else {
+                        tr("Next (Right)")
+                    };
+                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
                     let alpha = if hit.hovered() { 200 } else { 90 };
                     ui.painter().rect_filled(r, 8, Color32::from_black_alpha(alpha));
                     let c = r.center();
@@ -742,14 +769,7 @@ impl App {
                         [pos2(c.x + s * 0.5, c.y), pos2(c.x - s * 0.5, c.y + 10.0)],
                         egui::Stroke::new(2.5, Color32::WHITE),
                     );
-                    if hit
-                        .on_hover_text(if dir < 0 {
-                            tr("Previous (Left)")
-                        } else {
-                            tr("Next (Right)")
-                        })
-                        .clicked()
-                    {
+                    if hit.on_hover_text(tip).clicked() {
                         step = dir;
                     }
                 }

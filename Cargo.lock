@@ -2074,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-app"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -2083,6 +2083,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "env_logger",
+ "ferret-confine",
  "ferret-copy",
  "ferret-core",
  "ferret-plugins",
@@ -2101,11 +2102,12 @@ dependencies = [
  "toml",
  "ureq",
  "winit",
+ "x11rb",
 ]
 
 [[package]]
 name = "ferret-confine"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
@@ -2113,7 +2115,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2124,13 +2126,14 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "blake3",
  "bzip2",
  "criterion",
  "crossbeam-channel",
  "dirs",
+ "ferret-confine",
  "flate2",
  "fluent-bundle",
  "ignore",
@@ -2162,12 +2165,13 @@ dependencies = [
  "toml",
  "trash",
  "webpki-roots",
+ "zbus 6.9.0",
  "zip",
 ]
 
 [[package]]
 name = "ferret-examples"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -2176,7 +2180,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.35.1"
+version = "0.39.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-confine",

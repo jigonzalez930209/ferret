@@ -615,6 +615,7 @@ impl App {
         let mut accepted = false;
         // Closing one shows the one before.
         Dialog::new("ferret-plugin-output", &window.title, &mut open)
+            .close(tr("Close"))
             .width(width)
             .show(ctx, |ui| {
                 let t = theme::current(ui.ctx());

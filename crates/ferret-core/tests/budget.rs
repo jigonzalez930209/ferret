@@ -40,6 +40,7 @@ fn find(root: &Path, file: Option<&Path>, query: &str) -> usize {
                 let options = index::Options {
                     exclude: Vec::new(),
                     max_names: 1_000_000,
+                    contents: false,
                 };
                 index::search(&root, file, &options, &request, out, cancel);
             }

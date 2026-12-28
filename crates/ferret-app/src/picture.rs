@@ -179,6 +179,12 @@ pub fn show(
     ui.painter().image(tex.id(), rect, crisol::FULL_UV, Color32::WHITE);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
     drag(ui, &resp, rect);
+    if let Some(keys) = crate::states::moves(ui, &resp) {
+        *zoom = if keys.home { 1.0 } else { *zoom * keys.zoom }.clamp(MIN_ZOOM, MAX_ZOOM);
+        if keys.by != Vec2::ZERO {
+            ui.scroll_with_delta_animation(keys.by * -60.0, ScrollAnimation::none());
+        }
+    }
     resp
 }
 
@@ -232,6 +238,9 @@ pub fn show_pages(ui: &mut egui::Ui, pages: &[Frame], at: Pages<'_>) -> bool {
             let page = trf!("Page {x} of {total}", x = i + 1, total = total);
             let name = label.as_deref().filter(|l| *l != page);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name.unwrap_or(&page)));
+            if resp.has_focus() {
+                crate::states::paint_focus_ring(ui, rect, 2);
+            }
             opened |= resp.double_clicked();
             stage.wide = stage.wide.max(size.x);
             stage.seen.push((rect.bottom() - origin, fixed));

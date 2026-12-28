@@ -486,6 +486,7 @@ impl App {
                 ui.label(tr("Name"));
                 ui.horizontal(|ui| {
                     let r = ui.add(crate::fonts::field(&mut dialog.name).desired_width(260.0));
+                    crate::states::name(ui, &r, tr("Name"));
                     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         submit = true;
                     }
@@ -509,8 +510,10 @@ impl App {
                     });
                 });
                 ui.add_space(6.0);
-                ui.label(tr("Leave out (comma separated, e.g. *.log, node_modules)"));
-                ui.add(crate::fonts::field(&mut dialog.exclude).desired_width(f32::INFINITY));
+                let out = tr("Leave out (comma separated, e.g. *.log, node_modules)");
+                ui.label(out);
+                let field = ui.add(crate::fonts::field(&mut dialog.exclude).desired_width(f32::INFINITY));
+                crate::states::name(ui, &field, out);
                 if let Some(e) = &dialog.error {
                     ui.add_space(4.0);
                     ui.label(RichText::new(e).color(t.danger));

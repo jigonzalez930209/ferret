@@ -32,6 +32,8 @@ impl Settings {
             enabled_plugins: blank.enabled_plugins,
             remote_profiles: blank.remote_profiles,
             rules: blank.rules,
+            indexed_folders: blank.indexed_folders,
+            tab_groups: blank.tab_groups,
             last_version: blank.last_version,
             last_cleanup: blank.last_cleanup,
             window_pos: blank.window_pos,
@@ -100,6 +102,7 @@ impl Settings {
             remote_profiles: mine.remote_profiles,
             rules: mine.rules,
             indexed_folders: mine.indexed_folders,
+            tab_groups: mine.tab_groups,
             last_version: mine.last_version,
             last_cleanup: mine.last_cleanup,
             window_pos: mine.window_pos,
@@ -118,11 +121,48 @@ impl Settings {
     }
 }
 
+/// With a folder of this name next to the program, everything is kept in it: to carry Ferret on
+/// a USB stick, leaving nothing on the computer.
+pub const PORTABLE: &str = "ferret-portable-data";
+
+/// The folder with everything, when Ferret is carried. It is looked for once.
+pub fn portable_dir() -> Option<&'static Path> {
+    static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let find = || {
+        let exe = std::env::current_exe().ok()?;
+        let var = |name| std::env::var_os(name).map(PathBuf::from);
+        portable_next_to(&exe, var("APPDIR").zip(var("APPIMAGE")))
+    };
+    FOUND.get_or_init(find).as_deref()
+}
+
+/// An AppImage runs from a folder of its own (`APPDIR`): what counts is where its file is.
+pub(super) fn portable_next_to(exe: &Path, image: Option<(PathBuf, PathBuf)>) -> Option<PathBuf> {
+    // Those of another AppImage that has started this one do not count.
+    let image = image.filter(|(dir, _)| exe.starts_with(dir));
+    let file = image.map_or_else(|| exe.to_path_buf(), |(_, file)| file);
+    Some(file.parent()?.join(PORTABLE)).filter(|d| d.is_dir())
+}
+
+/// What can be made again: small pictures, sizes, indexes.
+pub fn cache_dir() -> Option<PathBuf> {
+    match portable_dir() {
+        Some(dir) => Some(dir.join("cache")),
+        None => Some(dirs::cache_dir()?.join(APP)),
+    }
+}
+
 pub fn config_dir() -> Option<PathBuf> {
+    if let Some(dir) = portable_dir() {
+        return Some(dir.to_path_buf());
+    }
     Some(dirs::config_dir()?.join(APP))
 }
 
 pub fn data_dir() -> Option<PathBuf> {
+    if let Some(dir) = portable_dir() {
+        return Some(dir.to_path_buf());
+    }
     Some(dirs::data_dir()?.join(APP))
 }
 

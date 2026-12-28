@@ -147,11 +147,20 @@ fn ui_field(
 ) -> bool {
     let label = field.label_in(language);
     let small = fonts::size(ui.ctx(), 11.5);
+    // Before it is drawn: it goes with the field, for screen readers.
+    let wrong = field.read(&form.typed[i]).err().filter(|_| form.tried).map(explain);
+    let tell = |ui: &egui::Ui, response: &egui::Response| match (&wrong, field.help_in(language)) {
+        (Some(e), _) => crate::states::describe_error(ui, response, e.clone()),
+        (None, Some(help)) => crate::states::describe(ui, response, help),
+        _ => {}
+    };
     let typed = &mut form.typed[i];
     let mut entered = false;
     if field.kind == FieldKind::Checkbox {
         let mut on = typed == "true";
-        if ui.checkbox(&mut on, label).changed() {
+        let check = ui.checkbox(&mut on, label);
+        tell(ui, &check);
+        if check.changed() {
             *typed = if on { "true" } else { "" }.to_owned();
         }
     } else {
@@ -182,6 +191,7 @@ fn ui_field(
                 info.current_text_value = Some(shown.clone());
                 info
             });
+            tell(ui, &list.response);
         }
         FieldKind::Text | FieldKind::Password | FieldKind::Number | FieldKind::PageRange => {
             let hidden = field.kind == FieldKind::Password && !form.shown.contains(&i);
@@ -198,6 +208,7 @@ fn ui_field(
                 .desired_width(width - 16.0);
             let line = ui.add(line);
             line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, label));
+            tell(ui, &line);
             if form.focus == Some(i) {
                 form.focus = None;
                 line.request_focus();
@@ -216,10 +227,8 @@ fn ui_field(
             }
         }
     }
-    if form.tried
-        && let Err(e) = field.read(&form.typed[i])
-    {
-        ui.label(RichText::new(explain(e)).size(small).color(t.danger));
+    if let Some(e) = &wrong {
+        ui.label(RichText::new(e).size(small).color(t.danger));
     }
     if let Some(help) = field.help_in(language) {
         ui.label(RichText::new(help).size(small).color(t.text_muted));

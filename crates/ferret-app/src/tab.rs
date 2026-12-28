@@ -1,6 +1,6 @@
 //! One explorer tab: location, history, listing, selection, filter and search.
 use ferret_core::i18n::tr;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -239,6 +239,8 @@ pub struct Search {
     pub query: String,
     pub job: Option<Job<SearchMsg>>,
     pub results: Vec<Entry>,
+    /// Where the text is, in each one.
+    pub lines: HashMap<PathBuf, ferret_core::query::Line>,
     pub visited: u64,
     pub done: bool,
 }
@@ -452,6 +454,7 @@ impl Tab {
             for msg in job.drain() {
                 match msg {
                     SearchMsg::Found(found) => search.results.extend(found),
+                    SearchMsg::Lines(lines) => search.lines.extend(lines),
                     SearchMsg::Progress(n) => search.visited = n,
                     SearchMsg::Done => done = true,
                 }
@@ -563,6 +566,7 @@ impl Tab {
             query,
             job: Some(job),
             results: Vec::new(),
+            lines: HashMap::new(),
             visited: 0,
             done: false,
         });

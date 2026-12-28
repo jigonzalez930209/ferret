@@ -65,6 +65,11 @@ pub(crate) fn init_bridge(ping: Ping) {
     }));
 }
 
+/// Wakes the thread of the windows.
+pub(crate) fn ping() -> bool {
+    BRIDGE.get().map(|b| b.ping.ping()).is_some()
+}
+
 pub(crate) fn request_file_drag(paths: Vec<PathBuf>, copy: bool, icon: Option<DragIcon>) -> bool {
     if paths.is_empty() {
         return false;
@@ -105,6 +110,8 @@ pub struct WaylandDndState {
     pub active_source: Option<ActiveDragSource>,
     pub hovered_window: Option<(WindowId, f64)>,
     pub active_offer: Option<DragOffer>,
+    /// What this program has on the clipboard, besides text.
+    pub(crate) clipboard: Option<super::clipboard::Source>,
 }
 
 impl WaylandDndState {
@@ -114,6 +121,7 @@ impl WaylandDndState {
             active_source: None,
             hovered_window: None,
             active_offer: None,
+            clipboard: None,
         }
     }
 }
@@ -200,6 +208,7 @@ fn parse_uri_list(raw: &str) -> Vec<PathBuf> {
 
 impl WinitState {
     pub(crate) fn handle_dnd_ping(&mut self, conn: &Connection, qh: &QueueHandle<Self>) {
+        self.give_clipboard();
         let Some(bridge) = BRIDGE.get() else {
             return;
         };
@@ -504,7 +513,10 @@ impl DataDeviceHandler for WinitState {
         self.dispatched_events = true;
     }
 
-    fn selection(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _data_device: &WlDataDevice) {}
+    fn selection(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, data_device: &WlDataDevice) {
+        let offer = data_device.data::<DataDeviceData>().and_then(|d| d.selection_offer());
+        self.clipboard_changed(offer);
+    }
 
     fn drop_performed(&mut self, conn: &Connection, _qh: &QueueHandle<Self>, _data_device: &WlDataDevice) {
         let Some(dnd) = self.dnd.as_mut() else {

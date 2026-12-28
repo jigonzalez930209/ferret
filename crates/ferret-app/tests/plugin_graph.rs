@@ -139,8 +139,10 @@ fn a_graph_with_its_details_menus_and_questions() {
     // The window is brought up to date.
     wait(&mut h, "the graph again", |a| text(a).contains("row 0 after 1"));
 
-    // On a row: it needs a text.
-    h.get_by_label("row 2 after 1").click_secondary();
+    // On a row, with the keyboard: it needs a text.
+    h.get_by_label("row 2 after 1").focus();
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
     h.run_steps(4);
     h.get_by_label("Name r2…").click();
     h.run_steps(4);

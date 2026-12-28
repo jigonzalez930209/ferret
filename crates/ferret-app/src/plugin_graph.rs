@@ -288,6 +288,12 @@ impl GraphUi<'_> {
             };
             egui::WidgetInfo::selected(egui::Role::Button, true, open, label)
         });
+        if response.has_focus() {
+            crate::states::paint_focus_ring(ui, rect, 4);
+        }
+        if response.gained_focus() {
+            response.scroll_to_me(None);
+        }
         if row.id.is_empty() {
             return;
         }
@@ -302,7 +308,7 @@ impl GraphUi<'_> {
             }
         }
         if !row.pending {
-            response.context_menu(|ui| self.menu_of(ui, row, None));
+            crate::states::context_menu(ui, &response, |ui| self.menu_of(ui, row, None));
         }
         if open && self.state.open.is_some() {
             self.detail(ui, row, width, t);
@@ -429,7 +435,10 @@ impl GraphUi<'_> {
                     Some((badge.id.clone(), badge.text.clone())),
                 ));
             }
-            response.context_menu(|ui| self.menu_of(ui, row, Some(badge)));
+            if response.has_focus() {
+                crate::states::paint_focus_ring(ui, rect, 4);
+            }
+            crate::states::context_menu(ui, &response, |ui| self.menu_of(ui, row, Some(badge)));
         }
         rect.right()
     }

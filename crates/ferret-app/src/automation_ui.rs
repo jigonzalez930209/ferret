@@ -9,7 +9,7 @@ use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
-use ferret_core::rules::{self, Condition, LogEntry, Rule, RuleAction, Step};
+use ferret_core::rules::{self, Condition, LogEntry, Proposal, Rule, RuleAction, Seen, Step};
 use ferret_core::usage::FileKind;
 use ferret_core::worker::{self, Job};
 use ferret_plugins::Plugin;
@@ -24,18 +24,32 @@ pub const SETTLE: Duration = Duration::from_secs(5);
 pub const WATCH_EVERY: Duration = Duration::from_secs(10);
 /// Log entries kept.
 const LOG_KEEP: usize = 500;
+/// Proposals kept: past this, the user does not read them.
+const INBOX_KEEP: usize = 500;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AutoTab {
     #[default]
     Rules,
+    /// What plugins propose, to accept or not.
+    Inbox,
     Log,
 }
 
 pub enum RuleMsg {
     Preview(usize, Vec<Step>),
-    Applied(Vec<LogEntry>),
+    Applied(Box<Applied>),
     Undone(usize, Result<(), String>),
+}
+
+/// What a run has left.
+#[derive(Default)]
+pub struct Applied {
+    pub log: Vec<LogEntry>,
+    pub proposals: Vec<Proposal>,
+    /// Those that the rule does without asking.
+    pub accepted: Vec<Proposal>,
+    pub seen: Seen,
 }
 
 #[derive(Default)]
@@ -47,6 +61,8 @@ pub struct AutomationState {
     pub preview: Option<(usize, Vec<Step>)>,
     pub job: Option<Job<RuleMsg>>,
     pub log: Vec<LogEntry>,
+    pub inbox: Vec<Proposal>,
+    seen: Seen,
     log_loaded: bool,
     last_watch: Option<Instant>,
 }
@@ -61,31 +77,44 @@ pub fn tidy_downloads() -> Rule {
     }
 }
 
-/// Runs `steps` (with plugin steps through `plugins`) and logs them.
-fn run_steps(rule: &str, steps: &[Step], plugins: &[Plugin], cancel: &worker::Cancel) -> Vec<LogEntry> {
-    let mut log = rules::apply(rule, steps, cancel);
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Runs `steps` (with plugin steps through `plugins`) and leaves in `out` what they did.
+fn run_steps(rule: &Rule, steps: &[Step], plugins: &[Plugin], cancel: &worker::Cancel, out: &mut Applied) {
+    out.log.extend(rules::apply(&rule.name, steps, cancel));
     for step in steps {
-        if let RuleAction::Plugin { plugin, action } = &step.action {
-            let error = match plugins.iter().find(|p| &p.manifest.id == plugin) {
-                Some(p)
-                    if p.manifest
-                        .actions
-                        .iter()
-                        .any(|a| a.id == *action && !a.fields.is_empty()) =>
-                {
-                    Some(tr("this action has a form, and cannot run by itself").to_owned())
-                }
-                Some(p) => p
-                    .run_action(action, std::slice::from_ref(&step.src), Duration::from_secs(60))
-                    .err()
-                    .map(|e| e.to_string()),
-                None => Some(trf!("the plugin {plugin} is not enabled", plugin = plugin)),
-            };
-            log.push(LogEntry {
-                time: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
-                rule: rule.to_owned(),
+        if cancel.is_cancelled() {
+            break;
+        }
+        let RuleAction::Plugin { plugin, action } = &step.action else {
+            continue;
+        };
+        let found = plugins.iter().find(|p| &p.manifest.id == plugin);
+        let form = |p: &Plugin| {
+            p.manifest
+                .actions
+                .iter()
+                .any(|a| a.id == *action && !a.fields.is_empty())
+        };
+        let answer = match found {
+            Some(p) if form(p) => Err(tr("this action has a form, and cannot run by itself").to_owned()),
+            Some(p) => p
+                .run_action(action, std::slice::from_ref(&step.src), Duration::from_secs(60))
+                .map_err(|e| e.to_string()),
+            None => Err(trf!("the plugin {plugin} is not enabled", plugin = plugin)),
+        };
+        let (changes, error) = match answer {
+            Ok(answer) => (answer.changes, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        if changes.is_empty() {
+            out.log.push(LogEntry {
+                time: now_secs(),
+                rule: rule.name.clone(),
                 src: step.src.clone(),
                 dest: None,
                 action: step.action.clone(),
@@ -93,8 +122,27 @@ fn run_steps(rule: &str, steps: &[Step], plugins: &[Plugin], cancel: &worker::Ca
                 undone: false,
             });
         }
+        for change in changes.into_iter().filter(|c| c.from != c.to) {
+            let alone = rule.auto_apply && change.from == step.src && change.to.starts_with(&rule.folder);
+            let list = if alone { &mut out.accepted } else { &mut out.proposals };
+            list.push(Proposal {
+                time: now_secs(),
+                rule: rule.name.clone(),
+                action: step.action.clone(),
+                from: change.from,
+                to: change.to,
+                marked: true,
+            });
+        }
     }
-    log
+}
+
+/// Whether the plugin of a rule can run. If not, a rule that watches waits for it.
+fn has_plugin(rule: &Rule, plugins: &[Plugin]) -> bool {
+    match &rule.action {
+        RuleAction::Plugin { plugin, .. } => plugins.iter().any(|p| &p.manifest.id == plugin),
+        _ => true,
+    }
 }
 
 impl App {
@@ -108,6 +156,114 @@ impl App {
         }
         if let Some(text) = self.rules_log_path().and_then(|p| std::fs::read_to_string(p).ok()) {
             self.automation.log = serde_json::from_str(&text).unwrap_or_default();
+        }
+        if let Some(text) = self.rules_file("inbox") {
+            self.automation.inbox = serde_json::from_str(&text).unwrap_or_default();
+        }
+        if let Some(text) = self.rules_file("seen") {
+            self.automation.seen = serde_json::from_str(&text).unwrap_or_default();
+        }
+    }
+
+    fn rules_file(&self, name: &str) -> Option<String> {
+        let dir = self.config_dir.as_ref()?;
+        std::fs::read_to_string(dir.join(format!("rules-{name}.json"))).ok()
+    }
+
+    fn save_rules_file(&self, name: &str, what: &impl serde::Serialize) {
+        if let Some(dir) = &self.config_dir
+            && let Ok(text) = serde_json::to_string(what)
+            && let Err(e) =
+                ferret_core::settings::write_atomic(&dir.join(format!("rules-{name}.json")), text.as_bytes())
+        {
+            log::warn!("rules-{name}.json was not saved: {e}");
+        }
+    }
+
+    /// Does the marked proposals, all or none, as one step that can be undone.
+    pub fn accept_proposals(&mut self) {
+        let all = std::mem::take(&mut self.automation.inbox);
+        let (marked, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|p| p.marked);
+        self.automation.inbox = rest;
+        self.apply_proposals(marked);
+        self.save_rules_file("inbox", &self.automation.inbox);
+    }
+
+    /// Those that cannot be done go back to the inbox.
+    fn apply_proposals(&mut self, proposals: Vec<Proposal>) {
+        // The files that are gone have no more to propose.
+        let proposals: Vec<_> = proposals.into_iter().filter(|p| p.from.exists()).collect();
+        if proposals.is_empty() {
+            return;
+        }
+        let pairs = proposals.iter().map(|p| (p.from.clone(), p.to.clone())).collect();
+        match ferret_core::undo::rearrange(pairs) {
+            Ok(step) => {
+                let done = step.describe();
+                self.record_step(step, Some(done));
+                self.log_rules(proposals.into_iter().map(|p| LogEntry {
+                    time: now_secs(),
+                    rule: p.rule,
+                    src: p.from,
+                    dest: Some(p.to),
+                    action: p.action,
+                    error: None,
+                    undone: false,
+                }));
+            }
+            Err(e) => {
+                self.toast_result(Err(trf!("Nothing was changed: {e}", e = e)));
+                self.automation.inbox.extend(proposals);
+            }
+        }
+        self.reload_current();
+    }
+
+    fn log_rules(&mut self, entries: impl IntoIterator<Item = LogEntry>) {
+        self.automation.log.extend(entries);
+        let extra = self.automation.log.len().saturating_sub(LOG_KEEP);
+        self.automation.log.drain(..extra);
+        self.save_rules_log();
+    }
+
+    /// What a run has left: the log, and what waits for the user.
+    fn rules_applied(&mut self, done: Applied) {
+        self.automation.seen = done.seen;
+        self.save_rules_file("seen", &self.automation.seen);
+        let failed = done.log.iter().filter(|e| e.error.is_some()).count();
+        let n = done.log.len();
+        if n > 0 {
+            self.log_rules(done.log);
+            self.toast_result(if failed == 0 {
+                Ok(trf!(
+                    "Rules handled {items}",
+                    items = ferret_core::format::items(n as u64)
+                ))
+            } else {
+                Err(trf!(
+                    "Rules: {failed} of {n} steps failed (see the log)",
+                    failed = failed,
+                    n = n
+                ))
+            });
+            self.reload_current();
+        }
+        let before = self.automation.inbox.len();
+        self.apply_proposals(done.accepted);
+        for new in done.proposals {
+            // A newer one about the same file takes its place.
+            self.automation.inbox.retain(|p| p.from != new.from);
+            self.automation.inbox.push(new);
+        }
+        let extra = self.automation.inbox.len().saturating_sub(INBOX_KEEP);
+        self.automation.inbox.drain(..extra);
+        let waiting = self.automation.inbox.len();
+        self.save_rules_file("inbox", &self.automation.inbox);
+        if waiting > before {
+            let text = trf!("Changes to review: {n}", n = waiting);
+            let toast = Toast::new(ToastKind::Info, text).action(tr("Review")).duration(8.0);
+            let id = self.toasts.add(toast);
+            self.toast_actions.push((id, Command::RuleProposals));
         }
     }
 
@@ -144,6 +300,7 @@ impl App {
         if self.automation.job.is_some() {
             return;
         }
+        self.load_rules_log();
         let list: Vec<Rule> = match only {
             Some(i) => self.settings.rules.get(i).cloned().into_iter().collect(),
             None => self
@@ -158,13 +315,27 @@ impl App {
             return;
         }
         let plugins: Vec<Plugin> = self.enabled_plugins().cloned().collect();
+        self.automation.seen.keep_only(&self.settings.rules);
+        let seen = self.automation.seen.clone();
         self.automation.job = Some(worker::spawn("rules", self.waker.clone(), move |out, cancel| {
-            let mut log = Vec::new();
+            let mut done = Applied {
+                seen,
+                ..Applied::default()
+            };
             for rule in &list {
-                let steps = rules::plan(rule, SETTLE);
-                log.extend(run_steps(&rule.name, &steps, &plugins, cancel));
+                let mut steps = rules::plan(rule, SETTLE);
+                if only.is_none() {
+                    if !has_plugin(rule, &plugins) {
+                        continue;
+                    }
+                    steps = done.seen.only_new(rule, steps);
+                }
+                run_steps(rule, &steps, &plugins, cancel, &mut done);
+                if !steps.is_empty() {
+                    done.seen.remember(rule, &steps);
+                }
             }
-            out.send(RuleMsg::Applied(log));
+            out.send(RuleMsg::Applied(Box::new(done)));
         }));
     }
 
@@ -187,29 +358,8 @@ impl App {
                 self.automation.job = None;
                 match msg {
                     RuleMsg::Preview(i, steps) => self.automation.preview = Some((i, steps)),
-                    RuleMsg::Applied(entries) => {
-                        if !entries.is_empty() {
-                            self.load_rules_log();
-                            let failed = entries.iter().filter(|e| e.error.is_some()).count();
-                            let n = entries.len();
-                            self.automation.log.extend(entries);
-                            let extra = self.automation.log.len().saturating_sub(LOG_KEEP);
-                            self.automation.log.drain(..extra);
-                            self.save_rules_log();
-                            self.toast_result(if failed == 0 {
-                                Ok(trf!(
-                                    "Rules handled {items}",
-                                    items = ferret_core::format::items(n as u64)
-                                ))
-                            } else {
-                                Err(trf!(
-                                    "Rules: {failed} of {n} steps failed (see the log)",
-                                    failed = failed,
-                                    n = n
-                                ))
-                            });
-                            self.reload_current();
-                        }
+                    RuleMsg::Applied(done) => {
+                        self.rules_applied(*done);
                         self.automation.preview = None;
                     }
                     RuleMsg::Undone(i, result) => match result {
@@ -251,12 +401,15 @@ impl App {
             |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.automation.tab, AutoTab::Rules, tr("Rules"));
+                    let waiting = trf!("To review ({n})", n = self.automation.inbox.len());
+                    ui.selectable_value(&mut self.automation.tab, AutoTab::Inbox, waiting);
                     let n = self.automation.log.iter().filter(|e| !e.undone).count();
                     ui.selectable_value(&mut self.automation.tab, AutoTab::Log, trf!("Log ({n})", n = n));
                 });
                 ui.separator();
                 match self.automation.tab {
                     AutoTab::Rules => save |= self.ui_rules_tab(ui, &mut commands),
+                    AutoTab::Inbox => self.ui_rules_inbox(ui),
                     AutoTab::Log => self.ui_rules_log(ui),
                 }
             },
@@ -434,7 +587,17 @@ impl App {
                     });
                     ui.end_row();
                     ui.label(tr("Then"));
-                    ui.vertical(|ui| changed |= action_editor(ui, &mut rule.action, &rule.folder, &plugins));
+                    ui.vertical(|ui| {
+                        changed |= action_editor(ui, &mut rule.action, &rule.folder, &plugins);
+                        if matches!(rule.action, RuleAction::Plugin { .. }) {
+                            let auto = ui
+                                .checkbox(&mut rule.auto_apply, tr("Do what it proposes without asking me"))
+                                .on_hover_text(tr(
+                                    "New names and places wait in To review. With this, those inside this folder are done at once. They can be undone.",
+                                ));
+                            changed |= auto.changed();
+                        }
+                    });
                     ui.end_row();
                 });
             ui.add_space(4.0);
@@ -529,6 +692,56 @@ impl App {
             return true;
         }
         changed
+    }
+
+    fn ui_rules_inbox(&mut self, ui: &mut egui::Ui) {
+        let t = theme::current(ui.ctx());
+        if self.automation.inbox.is_empty() {
+            ui.label(
+                RichText::new(tr(
+                    "Nothing to review. When a rule gives a file to a plugin and it proposes another name or place, it waits here.",
+                ))
+                .color(t.text_muted),
+            );
+            return;
+        }
+        let marked = self.automation.inbox.iter().filter(|p| p.marked).count();
+        let (mut accept, mut discard) = (false, false);
+        ui.horizontal(|ui| {
+            accept = Button::new(&trf!("Accept the marked ({n})", n = marked))
+                .variant(ButtonVariant::Primary)
+                .enabled(marked > 0)
+                .show(ui)
+                .clicked();
+            discard = Button::new(tr("Discard the marked"))
+                .variant(ButtonVariant::Ghost)
+                .enabled(marked > 0)
+                .show(ui)
+                .clicked();
+        });
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for p in &mut self.automation.inbox {
+                let name = p.from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                // In the same folder, only the name.
+                let folder = p.from.parent();
+                let to = folder.and_then(|f| p.to.strip_prefix(f).ok()).unwrap_or(&p.to);
+                let to = to.display().to_string();
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut p.marked, name)
+                        .on_hover_text(trf!("Rule: {rule}", rule = p.rule));
+                    ui.label(RichText::new("→").color(t.text_muted));
+                    ui.add(egui::Label::new(RichText::new(to).color(t.accent)).truncate())
+                        .on_hover_text(p.to.display().to_string());
+                });
+            }
+        });
+        if accept {
+            self.accept_proposals();
+        } else if discard {
+            self.automation.inbox.retain(|p| !p.marked);
+            self.save_rules_file("inbox", &self.automation.inbox);
+        }
     }
 
     fn ui_rules_log(&mut self, ui: &mut egui::Ui) {

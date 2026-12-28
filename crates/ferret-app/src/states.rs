@@ -24,6 +24,153 @@ pub fn paint_focus_ring(ui: &egui::Ui, rect: Rect, radius: impl Into<egui::Corne
     );
 }
 
+/// What was pressed over a picture or a model that has the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Moves {
+    /// The arrows, a unit each.
+    pub by: egui::Vec2,
+    pub shift: bool,
+    /// How much larger: 1 is as it was.
+    pub zoom: f32,
+    /// As at the beginning.
+    pub home: bool,
+}
+
+/// The arrows, + and - for what is moved with the mouse. None without the focus. Paints the
+/// focus, and keeps the arrows, which would take it to something else.
+pub fn moves(ui: &egui::Ui, response: &egui::Response) -> Option<Moves> {
+    use egui::Key;
+    if !response.has_focus() {
+        return None;
+    }
+    paint_focus_ring(ui, response.rect.intersect(ui.clip_rect()), 4);
+    let arrows = egui::EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+    Some(ui.input(|i| {
+        let times = |k: Key| i.num_presses(k) as f32;
+        let larger = times(Key::Plus) + times(Key::Equals) - times(Key::Minus);
+        // With Ctrl they are for the size of everything.
+        let larger = if i.modifiers.command { 0.0 } else { larger };
+        Moves {
+            by: vec2(
+                times(Key::ArrowRight) - times(Key::ArrowLeft),
+                times(Key::ArrowDown) - times(Key::ArrowUp),
+            ),
+            shift: i.modifiers.shift,
+            zoom: 1.25f32.powf(larger),
+            home: i.key_pressed(Key::Home),
+        }
+    }))
+}
+
+/// The name of a field for screen readers, when it is written beside it.
+pub fn name(ui: &egui::Ui, response: &egui::Response, name: &str) {
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label(name));
+}
+
+fn spoken_id() -> egui::Id {
+    egui::Id::unique("ferret-spoken")
+}
+
+/// The file the cursor is on is what screen readers say while nothing has the focus: the
+/// arrows move the cursor, and not the focus.
+pub fn say(ui: &egui::Ui, row: &egui::Response) {
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|d| d.insert_temp(spoken_id(), (row.id, now)));
+}
+
+/// What goes to screen readers, before they get it. The buttons of crisol that close something
+/// say `×`, which is nothing when it is read.
+pub struct Spoken;
+
+impl egui::Plugin for Spoken {
+    fn debug_name(&self) -> &'static str {
+        "ferret-spoken"
+    }
+
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
+        let Some(update) = &mut output.platform_output.accesskit_update else {
+            return;
+        };
+        for (_, node) in &mut update.nodes {
+            if node.label() == Some("×") {
+                node.set_label(tr("Close"));
+            }
+        }
+        if ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        if let Some((row, pass)) = ctx.data(|d| d.get_temp::<(egui::Id, u64)>(spoken_id()))
+            // The one of a list that is not drawn any more is not.
+            && pass + 1 >= ctx.cumulative_pass_nr()
+            && update.nodes.iter().any(|(id, _)| *id == row.accesskit_id())
+        {
+            update.focus = row.accesskit_id();
+        }
+    }
+}
+
+/// Behind the buttons of a bar: it takes the clicks, and Tab does not stop at it.
+pub const BEHIND: Sense = Sense::CLICK.union(Sense::DRAG);
+
+/// The edge between two parts. The answer is how much to move it, with the mouse or with
+/// the arrows; and whether that was the end of it.
+pub fn divider(ui: &egui::Ui, response: &egui::Response, called: &str) -> (f32, bool) {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, called));
+    let by_keys = moves(ui, response).map_or(0.0, |m| m.by.x * if m.shift { 40.0 } else { 10.0 });
+    let by_mouse = if response.dragged() {
+        response.drag_delta().x
+    } else {
+        0.0
+    };
+    (by_keys + by_mouse, response.drag_stopped() || by_keys != 0.0)
+}
+
+/// More about a widget for screen readers, after its name.
+pub fn describe(ui: &egui::Ui, response: &egui::Response, text: impl Into<String>) {
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_description(text.into()));
+}
+
+/// What is wrong in a field, for screen readers.
+pub fn describe_error(ui: &egui::Ui, response: &egui::Response, error: String) {
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_invalid(egui::accesskit::Invalid::True);
+        node.set_description(error);
+    });
+}
+
+/// The menu of a widget: with the right button, and with the Menu key or Shift+F10 when it
+/// has the focus.
+pub fn context_menu(ui: &egui::Ui, response: &egui::Response, add: impl FnOnce(&mut egui::Ui)) {
+    let popup = egui::Popup::context_menu(response);
+    let asked = response.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Menu) || (i.modifiers.shift && i.key_pressed(egui::Key::F10)));
+    let by_keyboard = egui::Id::unique(("ferret-menu-by-keyboard", response.id));
+    if asked {
+        ui.data_mut(|d| d.insert_temp(by_keyboard, true));
+    } else if response.secondary_clicked() {
+        ui.data_mut(|d| d.remove::<bool>(by_keyboard));
+    }
+    let popup = if asked {
+        popup.open_memory(Some(egui::SetOpenCommand::Bool(true)))
+    } else {
+        popup
+    };
+    // There is no pointer to put it at.
+    let popup = if ui.data(|d| d.get_temp(by_keyboard)).unwrap_or(false) {
+        popup.at_position(response.rect.left_bottom() + vec2(16.0, 0.0))
+    } else {
+        popup
+    };
+    popup.show(add);
+}
+
 /// An icon, a title and a hint in the middle of `rect`.
 pub fn empty_state(ui: &mut egui::Ui, icons: &mut crisol::Icons, rect: Rect, icon: &str, title: &str, hint: &str) {
     let t = theme::current(ui.ctx());

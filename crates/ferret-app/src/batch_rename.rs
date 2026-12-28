@@ -11,6 +11,7 @@ use ferret_core::rename::{self, CaseMode, Item, Plan, Rules};
 use ferret_core::undo::Step;
 
 use crate::app::App;
+use crate::states::name;
 
 /// State of the open dialog.
 pub struct BatchRename {
@@ -92,6 +93,7 @@ impl App {
         let mut apply = false;
         let mut close = false;
         Dialog::new("ferret-batch-rename", tr("Batch Rename"), &mut open)
+            .close(tr("Close"))
             .width(640.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -112,12 +114,13 @@ impl App {
                         .id_salt("batch-rename-text")
                         .max_height(220.0)
                         .show(ui, |ui| {
-                            ui.add(
+                            let names = ui.add(
                                 egui::TextEdit::multiline(text)
                                     .font(egui::TextStyle::Monospace)
                                     .desired_rows(8)
                                     .desired_width(f32::INFINITY),
                             );
+                            name(ui, &names, tr("The new names, one in each line"));
                         });
                 } else {
                     ui.horizontal_wrapped(|ui| {
@@ -247,9 +250,11 @@ fn rules_ui(ui: &mut egui::Ui, r: &mut Rules) {
     );
     ui.horizontal(|ui| {
         ui.label(tr("Find"));
-        ui.add(crate::fonts::field(&mut r.find).desired_width(150.0));
+        let find = ui.add(crate::fonts::field(&mut r.find).desired_width(150.0));
+        name(ui, &find, tr("Find"));
         ui.label(tr("Replace"));
-        ui.add(crate::fonts::field(&mut r.replace).desired_width(150.0));
+        let replace = ui.add(crate::fonts::field(&mut r.replace).desired_width(150.0));
+        name(ui, &replace, tr("Replace"));
         ui.checkbox(&mut r.regex, tr("Regex"));
     });
     ui.horizontal(|ui| {
@@ -267,9 +272,11 @@ fn rules_ui(ui: &mut egui::Ui, r: &mut Rules) {
     });
     ui.horizontal(|ui| {
         ui.label(tr("Counter starts at"));
-        ui.add(egui::DragValue::new(&mut r.counter_start).range(0..=1_000_000));
-        ui.label("step");
-        ui.add(egui::DragValue::new(&mut r.counter_step).range(1..=1000));
+        let start = ui.add(egui::DragValue::new(&mut r.counter_start).range(0..=1_000_000));
+        name(ui, &start, tr("Counter starts at"));
+        ui.label(tr("step"));
+        let step = ui.add(egui::DragValue::new(&mut r.counter_step).range(1..=1000));
+        name(ui, &step, tr("step"));
     });
 }
 

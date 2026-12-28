@@ -195,6 +195,22 @@ fn a_picture_is_measured_with_its_scale() {
     let ruler = &c.h.state().lightbox.ruler;
     assert!(ruler.closed && ruler.points.len() == 4, "{:?}", ruler.points);
     c.shot("ruler.png");
+    // The same without the mouse, and it is told.
+    c.h.key_press(Key::Escape);
+    steps(&mut c.h, 3);
+    c.h.key_press(Key::Space);
+    for _ in 0..4 {
+        c.h.key_press_modifiers(egui::Modifiers::SHIFT, Key::ArrowRight);
+        steps(&mut c.h, 1);
+    }
+    c.h.key_press(Key::Space);
+    steps(&mut c.h, 1);
+    c.h.key_press(Key::Enter);
+    steps(&mut c.h, 3);
+    let points = c.h.state().lightbox.ruler.points.clone();
+    assert!(points.len() == 2 && (points[1][0] - 0.7).abs() < 0.001, "{points:?}");
+    assert!(c.h.query_by_label("map.png. 20 mm").is_some());
+    c.shot("ruler-keys.png");
     // Esc takes away the line, the ruler and then the picture.
     for (points, on, open) in [(0, true, true), (0, false, true), (0, false, false)] {
         c.h.key_press(Key::Escape);
@@ -230,6 +246,16 @@ fn the_texts_of_a_picture_are_selected() {
     assert_eq!(c.h.state().lightbox.texts.selected, [true, true, false]);
     assert_eq!(c.h.state().lightbox.pan, egui::Vec2::ZERO);
     c.shot("texts.png");
+    // From one to another with the keys, and it is told.
+    let shift = egui::Modifiers::SHIFT;
+    for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowRight, Key::Space] {
+        c.h.key_press_modifiers(shift, key);
+        steps(&mut c.h, 2);
+    }
+    assert_eq!(c.h.state().lightbox.texts.selected, [true, true, true]);
+    assert!(c.h.query_by_label_contains(", selected").is_some());
+    c.h.key_press_modifiers(shift, Key::Space);
+    steps(&mut c.h, 2);
     c.h.event(egui::Event::Copy);
     c.h.step();
     let copied =
@@ -289,6 +315,12 @@ fn two_pictures_have_a_curtain() {
     let at = pictures(c.h.state()).unwrap().2;
     assert!((0.2..0.45).contains(&at), "{at}");
     c.shot("curtain.png");
+    c.h.get_by_label("Two pictures compared").focus();
+    steps(&mut c.h, 3);
+    c.h.key_press(Key::ArrowRight);
+    steps(&mut c.h, 3);
+    let moved = pictures(c.h.state()).unwrap().2;
+    assert!((moved - at - 0.05).abs() < 0.001, "{at} {moved}");
     c.h.get_by_label("Differences").click();
     steps(&mut c.h, 4);
     assert_eq!(pictures(c.h.state()).unwrap().1, Way::Changes);

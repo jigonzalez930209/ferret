@@ -38,7 +38,7 @@ impl App {
         let behind = ui.interact(
             Rect::from_min_size(bar.min, vec2(bar.width(), height)),
             ui.scope_id().with("ferret-toolbar-menu"),
-            Sense::click(),
+            Sense::CLICK,
         );
         behind.context_menu(|ui| self.toolbar_menu(ui, commands));
         ui.horizontal(|ui| {
@@ -353,7 +353,7 @@ impl App {
         }
         let location = self.tab().location.clone();
         let editable = location.dir().is_some();
-        let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), crumb_height(ui.ctx())), Sense::click());
+        let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), crumb_height(ui.ctx())), Sense::CLICK);
         ui.painter()
             .rect_filled(rect, crisol::style::get(ui.ctx()).control(), t.sunken);
         let mut navigated = false;
@@ -378,6 +378,7 @@ impl App {
                             let btn = ui
                                 .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
                                 .on_hover_text(hidden.to_string_lossy());
+                            crate::states::name(ui, &btn, &hidden.to_string_lossy());
                             let parent_label = hidden
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
@@ -468,7 +469,9 @@ impl App {
                         let first = first_fitting_crumb(ui, &crumbs, ui.available_width());
                         if let Some((name, hidden)) = first.checked_sub(1).and_then(|i| crumbs.get(i)) {
                             let more = egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false);
-                            if ui.add(more).on_hover_text(name).clicked() {
+                            let more = ui.add(more).on_hover_text(name);
+                            crate::states::name(ui, &more, name);
+                            if more.clicked() {
                                 navigated = true;
                                 commands.push(Command::Go(hidden.clone()));
                             }

@@ -37,6 +37,8 @@ pub enum Command {
     CopyText(String),
     /// Safely removes a USB stick or external drive mounted at the path.
     Eject(PathBuf),
+    /// Another name for the USB stick or card at the path, or a clean one.
+    DriveTool(crate::drive_ui::Task, PathBuf),
     /// Extract the selected archives (or the selection inside one) next to it.
     ExtractHere,
     /// Extract into a folder typed by the user.
@@ -68,6 +70,8 @@ pub enum Command {
     RemoveProfile(usize),
     /// The Automation Rules window.
     AutomationRules,
+    /// What the plugins of the rules propose.
+    RuleProposals,
     /// The Clean Up window on one of its tabs.
     Cleanup(crate::cleanup_ui::CleanupTab),
     CloseTab(usize),
@@ -192,6 +196,10 @@ pub enum Command {
     PlaceIcon(PathBuf),
     ApplyWorkspace(Box<ferret_core::settings::Workspace>),
     SaveWorkspace,
+    /// Keeps the open tabs with a name.
+    SaveTabGroup,
+    /// Changes the open tabs for those of a group.
+    OpenTabGroup(Box<ferret_core::settings::TabGroup>),
     Welcome,
     Guide,
     WhatsNew,

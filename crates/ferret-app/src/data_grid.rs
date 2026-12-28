@@ -769,6 +769,11 @@ fn table(
         }
         egui::WidgetInfo::labeled(egui::Role::Label, true, text)
     });
+    if response.has_focus() {
+        // The cell is told when it changes, and not only when the table is reached.
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_live(egui::accesskit::Live::Polite));
+    }
     if let Some(tip) = tip {
         response.on_hover_text_at_pointer(tip);
     }
@@ -870,7 +875,7 @@ fn titles(
         if !area.is_positive() {
             continue;
         }
-        let response = ui.interact(area, id.with(("edge", *column)), Sense::click_and_drag());
+        let response = ui.interact(area, id.with(("edge", *column)), crate::states::BEHIND);
         let response = response.on_hover_cursor(CursorIcon::ResizeColumn);
         if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.dragged()) {
             state.widths[*column] = (pointer.x - x).clamp(MIN_COLUMN, 2000.0);

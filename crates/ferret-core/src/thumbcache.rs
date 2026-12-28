@@ -43,7 +43,7 @@ impl ThumbCache {
 
     /// The default place: `<cache dir>/ferret/thumbnails`.
     pub fn default_dir() -> Option<PathBuf> {
-        Some(dirs::cache_dir()?.join(crate::settings::APP).join("thumbnails"))
+        Some(crate::settings::cache_dir()?.join("thumbnails"))
     }
 
     fn key(path: &Path, max: u32) -> Option<String> {

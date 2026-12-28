@@ -7,6 +7,7 @@
 //! a partial-download name) are left until they settle.
 use crate::i18n::tr;
 use crate::trf;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -27,6 +28,8 @@ pub struct Rule {
     /// All must match.
     pub conditions: Vec<Condition>,
     pub action: RuleAction,
+    /// Do at once what a plugin proposes, without asking, when it stays in the folder.
+    pub auto_apply: bool,
 }
 
 impl Default for Rule {
@@ -38,8 +41,68 @@ impl Default for Rule {
             watch: true,
             conditions: Vec::new(),
             action: RuleAction::OrganizeByType,
+            auto_apply: false,
         }
     }
+}
+
+/// The files that each rule has already seen, so that the ones that stay in the folder (copied,
+/// or given to a plugin) are not done again and again while it is watched.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Seen(HashMap<String, HashMap<PathBuf, (u64, u64)>>);
+
+impl Seen {
+    /// The same folder and action are the same rule.
+    fn key(rule: &Rule) -> String {
+        let what = serde_json::to_string(&(&rule.folder, &rule.action)).unwrap_or_default();
+        blake3::hash(what.as_bytes()).to_hex()[..16].to_owned()
+    }
+
+    fn stamp(path: &Path) -> Option<(u64, u64)> {
+        let meta = std::fs::metadata(path).ok()?;
+        let time = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        Some((time.as_secs(), meta.len()))
+    }
+
+    /// The steps for files that are new, or that have changed.
+    pub fn only_new(&self, rule: &Rule, mut steps: Vec<Step>) -> Vec<Step> {
+        if let Some(seen) = self.0.get(&Self::key(rule)) {
+            steps.retain(|s| seen.get(&s.src).copied() != Self::stamp(&s.src));
+        }
+        steps
+    }
+
+    /// Those that are done, and forgets the ones that are gone.
+    pub fn remember(&mut self, rule: &Rule, steps: &[Step]) {
+        let seen = self.0.entry(Self::key(rule)).or_default();
+        for step in steps {
+            if let Some(stamp) = Self::stamp(&step.src) {
+                seen.insert(step.src.clone(), stamp);
+            }
+        }
+        seen.retain(|path, _| path.exists());
+    }
+
+    /// Forgets the rules that are not in `rules` any more.
+    pub fn keep_only(&mut self, rules: &[Rule]) {
+        let keys: Vec<String> = rules.iter().map(Self::key).collect();
+        self.0.retain(|key, _| keys.contains(key));
+    }
+}
+
+/// A new name or place for a file that a plugin proposes, waiting for the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    /// Seconds since 1970.
+    pub time: u64,
+    pub rule: String,
+    /// The plugin and the action of the rule.
+    pub action: RuleAction,
+    pub from: PathBuf,
+    pub to: PathBuf,
+    /// Not marked, it stays when the others are accepted.
+    pub marked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,10 +295,7 @@ pub struct LogEntry {
 
 impl LogEntry {
     pub fn can_undo(&self) -> bool {
-        self.error.is_none()
-            && !self.undone
-            && !matches!(self.action, RuleAction::Plugin { .. })
-            && (self.dest.is_some() || self.action == RuleAction::Trash)
+        self.error.is_none() && !self.undone && (self.dest.is_some() || self.action == RuleAction::Trash)
     }
 
     pub fn describe(&self) -> String {
@@ -250,7 +310,8 @@ impl LogEntry {
             }
             (RuleAction::Extract, Some(d)) => trf!("Extracted {name} into {path}", name = name, path = d.display()),
             (RuleAction::Trash, _) => trf!("Moved {name} to the trash", name = name),
-            (RuleAction::Plugin { plugin, action }, _) => trf!(
+            (RuleAction::Plugin { .. }, Some(d)) => trf!("{name} is now {path}", name = name, path = d.display()),
+            (RuleAction::Plugin { plugin, action }, None) => trf!(
                 "Ran {plugin} / {action} on {name}",
                 plugin = plugin,
                 action = action,
@@ -367,7 +428,7 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
         return Err(tr("this step cannot be undone").into());
     }
     match (&entry.action, &entry.dest) {
-        (RuleAction::MoveTo(_) | RuleAction::OrganizeByType, Some(d)) => {
+        (RuleAction::MoveTo(_) | RuleAction::OrganizeByType | RuleAction::Plugin { .. }, Some(d)) => {
             if entry.src.exists() {
                 return Err(trf!("{path} exists again", path = entry.src.display()));
             }

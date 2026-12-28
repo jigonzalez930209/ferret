@@ -1,5 +1,5 @@
 //! Recursive search by name, properties and content, streamed in batches.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 use ignore::WalkState;
 
 use crate::entry::Entry;
-use crate::query::Query;
+use crate::query::{Line, Query};
 use crate::worker::{Cancel, Emitter};
 
 pub enum SearchMsg {
     Found(Vec<Entry>),
+    /// Where the text that is looked for is, in files already found.
+    Lines(Vec<(PathBuf, Line)>),
     /// Folders visited so far.
     Progress(u64),
     Done,
@@ -39,7 +41,7 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
     let now = std::time::SystemTime::now();
     let visited = AtomicU64::new(0);
     let full = AtomicBool::new(false);
-    let (tx, rx) = crossbeam_channel::unbounded::<Entry>();
+    let (tx, rx) = crossbeam_channel::unbounded::<(Entry, Option<Line>)>();
     let walker = ignore::WalkBuilder::new(request.root)
         .standard_filters(false)
         .hidden(!request.show_hidden)
@@ -69,8 +71,8 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
                         && (request.show_hidden
                             || !entry.hidden && !crate::hidden::by_user_below(&entry.path, request.root))
                         && query.matches(&entry, now, &*request.label_of)
-                        && query.matches_content(&entry)
-                        && tx.send(entry).is_err()
+                        && let Some(line) = query.look_inside(&entry, None)
+                        && tx.send((entry, line)).is_err()
                     {
                         return WalkState::Quit;
                     }
@@ -79,11 +81,13 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
             });
         });
         let mut batch = Vec::new();
+        let mut lines = Vec::new();
         let mut found = 0;
         let mut last = Instant::now();
         loop {
             let ended = match rx.recv_timeout(Duration::from_millis(80)) {
-                Ok(entry) => {
+                Ok((entry, line)) => {
+                    lines.extend(line.map(|l| (entry.path.clone(), l)));
                     batch.push(entry);
                     found += 1;
                     found >= request.limit
@@ -93,6 +97,9 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
             };
             if ended || last.elapsed() >= Duration::from_millis(80) {
                 last = Instant::now();
+                if !lines.is_empty() {
+                    out.send(SearchMsg::Lines(std::mem::take(&mut lines)));
+                }
                 let gone = !batch.is_empty() && !out.send(SearchMsg::Found(std::mem::take(&mut batch)));
                 out.send(SearchMsg::Progress(visited.load(Ordering::Relaxed)));
                 if ended || gone {
@@ -132,7 +139,7 @@ mod tests {
             match msg {
                 SearchMsg::Found(v) => names.extend(v.into_iter().map(|e| e.name)),
                 SearchMsg::Done => break,
-                SearchMsg::Progress(_) => {}
+                SearchMsg::Progress(_) | SearchMsg::Lines(_) => {}
             }
         }
         names.sort();

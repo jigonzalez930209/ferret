@@ -33,10 +33,10 @@ the window. A copy into the same folder gets a free name (`report (2).pdf`).
 
 ## The clipboard and other programs
 
-When you copy, Ferret also puts the paths on the system clipboard. Paste in a terminal
-or text editor to get the paths. The other way round works as well: files copied in
-another file manager (GNOME Files, Dolphin, and others that put `file://` URIs or
-paths on the clipboard) paste into Ferret.
+Files copied or cut in Ferret paste in other file managers (the Explorer of Windows, GNOME
+Files, Dolphin, Thunar…), and those of other programs paste in Ferret, with
+<kbd>Ctrl</kbd>+<kbd>V</kbd> or from the menu. When they were cut, they are moved. In a terminal
+or a text editor you get their paths.
 
 ## Context menus
 

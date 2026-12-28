@@ -319,8 +319,8 @@ impl App {
                         },
                     ),
                 );
-                let delta = response.drag_delta().x;
-                (response.drag_stopped(), if response.dragged() { delta } else { 0.0 })
+                let (by, ended) = crate::states::divider(ui, &response, tr("Between the two folders"));
+                (ended, by)
             };
             if dragged != 0.0 {
                 self.split_ratio = (self.split_ratio + dragged / avail.x.max(1.0)).clamp(0.22, 0.78);
@@ -409,6 +409,12 @@ impl App {
         };
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, focused, trf!("Side: {name}", name = title))
+        });
+        if response.has_focus() {
+            crate::states::paint_focus_ring(ui, rect, 2);
+        }
         if focused {
             ui.painter()
                 .rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, t.accent);
@@ -451,7 +457,16 @@ impl App {
         let view = tab.view;
         let empty = tab.visible.is_empty() && tab.loading.is_none() && tab.search.as_ref().is_none_or(|s| s.done);
         if empty {
-            let (icon, msg, hint) = if tab.search.is_some() {
+            let lacks_tool = |s: &crate::tab::Search| {
+                ferret_core::query::Query::parse(&s.query).needs_ffprobe() && !ferret_core::media::has_tool("ffprobe")
+            };
+            let (icon, msg, hint) = if tab.search.as_ref().is_some_and(lacks_tool) {
+                (
+                    "search-x",
+                    tr("No matches"),
+                    tr("To know how long sounds and videos are, install FFmpeg (ffprobe)."),
+                )
+            } else if tab.search.is_some() {
                 (
                     "search-x",
                     tr("No matches"),

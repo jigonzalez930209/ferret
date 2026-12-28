@@ -67,6 +67,21 @@ exporta e importa tus atajos en un archivo.
 | <kbd>Shift</kbd> + cualquiera de ellas | Ampliar la selección |
 | <kbd>Esc</kbd> | Cerrar una pregunta, cancelar un nombre o una ruta |
 
+## Sin el ratón
+
+<kbd>Tab</kbd> va a cada botón, campo y parte de la ventana, y los lectores de pantalla dicen su
+nombre. Después:
+
+| Qué | Teclas |
+|---|---|
+| Modelo 3D | Las flechas lo giran, con <kbd>Mayús</kbd> lo mueven, <kbd>+</kbd> y <kbd>-</kbd> cambian su tamaño, <kbd>Inicio</kbd> vuelve al principio |
+| Imagen | <kbd>+</kbd>, <kbd>-</kbd> y las flechas |
+| Textos de una imagen, en toda la ventana | <kbd>Mayús</kbd> y las flechas van de uno a otro, <kbd>Mayús</kbd>+<kbd>Espacio</kbd> lo selecciona |
+| Dos imágenes comparadas | Las flechas mueven la cortina, con <kbd>Mayús</kbd> las imágenes |
+| Tabla de un complemento | Flechas, <kbd>Inicio</kbd>, <kbd>Fin</kbd>, <kbd>Re Pág</kbd>, <kbd>Av Pág</kbd> |
+| Commit o rama de un grafo | <kbd>Intro</kbd> lo abre, <kbd>Mayús</kbd>+<kbd>F10</kbd> su menú |
+| Borde de un panel o una columna | <kbd>←</kbd> y <kbd>→</kbd>, más deprisa con <kbd>Mayús</kbd> |
+
 ## Ratón
 
 | Acción | Efecto |

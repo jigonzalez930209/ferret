@@ -119,8 +119,12 @@ impl App {
             };
             ui.painter().vline(x, rect.y_range().shrink(3.0), stroke);
             let mut widths = self.list_widths();
-            if response.dragged() {
-                let dx = response.drag_delta().x;
+            let called = [
+                tr("Width of the name and the size"),
+                tr("Width of the size and the date"),
+            ][i];
+            let (dx, ended) = crate::states::divider(ui, &response, called);
+            if dx != 0.0 {
                 if i == 0 {
                     // Name | Size: the name takes what the size gives up.
                     widths[0] -= dx;
@@ -133,7 +137,7 @@ impl App {
                         .round() as u16
                 }));
             }
-            if response.drag_stopped() {
+            if ended {
                 self.save_settings();
             }
             if response.double_clicked() {
@@ -290,6 +294,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         if self.tab().cursor == Some(row) && ui.memory(|m| m.focused().is_none()) {
+            crate::states::say(ui, &response);
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);
@@ -319,7 +324,7 @@ impl App {
                 .and_then(|c| c.marks.get(&entry.path))
             {
                 Some(diff) => crate::panes::mark_look(*diff, &t).map(|(text, color)| (text.to_owned(), color)),
-                None => self.result_folder(&entry.path).map(|f| (f, t.text_muted)),
+                None => self.result_note(&entry.path).map(|f| (f, t.text_muted)),
             };
             let mut room = name_rect.width() - CELL_PAD;
             // What a plugin says about the file (its state in Git).
@@ -341,7 +346,13 @@ impl App {
             let note_right = name_rect.left() + room;
             if let Some((text, color)) = note {
                 let font = crate::fonts::proportional(ui.ctx(), 11.5);
-                let galley = crate::fonts::one_line(ui, &text, font, color, room * 0.45);
+                // The line of a text says more than the name.
+                let share = if self.result_line(&entry.path).is_some() {
+                    0.7
+                } else {
+                    0.45
+                };
+                let galley = crate::fonts::one_line(ui, &text, font, color, room * share);
                 room -= galley.size().x + CELL_PAD;
                 ui.painter().galley(
                     pos2(note_right - galley.size().x, rect.center().y - galley.size().y / 2.0),
@@ -469,6 +480,20 @@ impl App {
         let solid = Rect::from_x_y_ranges(rect.left() + 4.0..=name_end, rect.y_range());
         self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    /// The line of a search result with the text that was looked for.
+    fn result_line(&self, path: &Path) -> Option<&ferret_core::query::Line> {
+        self.tab().search.as_ref()?.lines.get(path)
+    }
+
+    /// Where a search result is: its folder, and the line with the text.
+    fn result_note(&self, path: &Path) -> Option<String> {
+        let line = self
+            .result_line(path)
+            .map(|l| trf!("line {n}: {text}", n = l.number, text = l.text));
+        let parts: Vec<String> = self.result_folder(path).into_iter().chain(line).collect();
+        (!parts.is_empty()).then(|| parts.join("  ·  "))
     }
 
     /// Folder of a search result, below the one searched.

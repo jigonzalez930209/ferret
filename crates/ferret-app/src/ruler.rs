@@ -1,7 +1,7 @@
 //! What is drawn over a picture in the whole window: a ruler for distances and areas, and the
 //! texts that a plugin has found in it.
 use crisol::components::prelude::*;
-use crisol::egui::{self, Align2, Color32, Key, Pos2, Rect, Sense, Stroke, pos2, vec2};
+use crisol::egui::{self, Align2, Color32, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use ferret_core::i18n::tr;
 use ferret_core::trf;
 use ferret_plugins::{Overlay, Scale, TextBox};
@@ -24,6 +24,8 @@ pub struct Ruler {
     /// How long the line is, being written.
     draft: Option<String>,
     wrong: bool,
+    /// Where the arrows have it, until the mouse moves.
+    aim: Option<[f64; 2]>,
 }
 
 /// How long a line is, and what it goes around.
@@ -116,6 +118,50 @@ impl Ruler {
         }
     }
 
+    /// The arrows take the next point, faster with Shift, and Space puts it. True when they
+    /// were pressed.
+    pub fn keys(&mut self, ctx: &egui::Context) -> bool {
+        let mut taken = false;
+        for (key, x, y) in [
+            (Key::ArrowLeft, -1.0, 0.0),
+            (Key::ArrowRight, 1.0, 0.0),
+            (Key::ArrowUp, 0.0, -1.0),
+            (Key::ArrowDown, 0.0, 1.0),
+        ] {
+            for (held, step) in [(Modifiers::SHIFT, 0.05), (Modifiers::NONE, 0.005)] {
+                let times = ctx.input_mut(|i| i.count_and_consume_key(held, key));
+                if times > 0 {
+                    let [ax, ay] = self.aim.or(self.points.last().copied()).unwrap_or([0.5, 0.5]);
+                    let by = step * times as f64;
+                    self.aim = Some([(ax + x * by).clamp(0.0, 1.0), (ay + y * by).clamp(0.0, 1.0)]);
+                    taken = true;
+                }
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
+            let at = *self.aim.get_or_insert([0.5, 0.5]);
+            // As with a click: over the first one, it closes the shape.
+            let closes = self
+                .points
+                .first()
+                .is_some_and(|f| sum(&[*f, at], false, [1.0, 1.0]).length < 0.004);
+            self.click(at, closes);
+            taken = true;
+        }
+        taken
+    }
+
+    /// How long the line is, for those who do not see it.
+    pub fn told(&self, over: Over<'_>) -> Option<String> {
+        if self.points.is_empty() {
+            return Some(tr("Arrows and Space put the points of the line, and Enter ends it").to_owned());
+        }
+        let (size, unit) = self.size(over.scale, over.pixels);
+        let mut line = self.points.clone();
+        line.extend(self.aim.filter(|_| !self.done));
+        Some(told(sum(&line, self.closed, size).length, &unit))
+    }
+
     /// Takes the clicks over a picture of `rect` and draws the line.
     pub fn show(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: Rect, over: Over<'_>) {
         if !self.on || !rect.is_positive() {
@@ -126,7 +172,12 @@ impl Ruler {
             let v = (p - rect.min) / rect.size();
             [f64::from(v.x.clamp(0.0, 1.0)), f64::from(v.y.clamp(0.0, 1.0))]
         };
+        if ui.input(|i| i.pointer.is_moving() || i.pointer.any_pressed()) {
+            self.aim = None;
+        }
+        let aim = self.aim.as_ref().map(place);
         let mouse = resp.hover_pos().filter(|p| rect.expand(4.0).contains(*p));
+        let mouse = mouse.filter(|_| aim.is_none()).or(aim);
         if mouse.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
@@ -167,6 +218,13 @@ impl Ruler {
         for p in self.points.iter().map(place) {
             painter.circle(p, 3.5, accent, Stroke::new(1.0, Color32::BLACK));
         }
+        if let Some(p) = aim {
+            let area = Rect::from_center_size(p, vec2(18.0, 18.0));
+            for (width, color) in [(3.0, Color32::from_black_alpha(150)), (1.0, accent)] {
+                painter.hline(area.x_range(), p.y, Stroke::new(width, color));
+                painter.vline(p.x, area.y_range(), Stroke::new(width, color));
+            }
+        }
         let font = crate::fonts::proportional(ui.ctx(), 12.0);
         let tag = |at: Pos2, text: String| {
             let galley = painter.layout_no_wrap(text, font.clone(), Color32::WHITE);
@@ -203,7 +261,7 @@ impl Ruler {
         }
         let t = crisol::theme::current(ui.ctx());
         let area = Rect::from_center_size(middle, vec2(520.0f32.min(ui.clip_rect().width() - 20.0), 36.0));
-        ui.interact(area, ui.scope_id().with("ruler-bar"), Sense::click_and_drag());
+        ui.interact(area, ui.scope_id().with("ruler-bar"), crate::states::BEHIND);
         ui.painter().rect_filled(area, 8, t.surface);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         let inner = egui::UiBuilder::new()
@@ -297,6 +355,8 @@ pub struct Texts {
     pub offers: Vec<(String, crate::plugin_v3::Pending)>,
     /// Where the hand began to select.
     from: Option<Pos2>,
+    /// The one the keys are on, until the mouse moves.
+    at: Option<usize>,
 }
 
 /// Where a text is, in a picture of `rect`.
@@ -333,6 +393,7 @@ impl Texts {
             overlay,
             offers: Vec::new(),
             from: None,
+            at: None,
         }
     }
 
@@ -350,6 +411,49 @@ impl Texts {
 
     pub fn has_boxes(&self) -> bool {
         self.overlay.as_ref().is_some_and(|o| !o.boxes.is_empty())
+    }
+
+    /// Shift and the arrows go from one text to another, and Shift+Space selects it. True when
+    /// they were pressed.
+    pub fn keys(&mut self, ctx: &egui::Context) -> bool {
+        if !self.has_boxes() {
+            return false;
+        }
+        let times = |k: Key| ctx.input_mut(|i| i.count_and_consume_key(Modifiers::SHIFT, k));
+        let on = times(Key::ArrowRight) + times(Key::ArrowDown);
+        let back = times(Key::ArrowLeft) + times(Key::ArrowUp);
+        if on + back > 0 {
+            let last = self.selected.len() - 1;
+            self.at = Some(match self.at {
+                Some(at) => (at + on).saturating_sub(back).min(last),
+                None => 0,
+            });
+            return true;
+        }
+        if times(Key::Space) > 0 {
+            let at = *self.at.get_or_insert(0);
+            if let Some(s) = self.selected.get_mut(at) {
+                *s = !*s;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The text the keys are on, for those who do not see it.
+    pub fn told(&self) -> Option<String> {
+        let boxes = &self.overlay.as_ref()?.boxes;
+        let Some(at) = self.at else {
+            let help = tr("Shift and the arrows go from one to another, and Shift+Space selects it");
+            return (!boxes.is_empty()).then(|| trf!("{n} texts", n = boxes.len()) + ". " + help);
+        };
+        let selected = self.selected.get(at).is_some_and(|s| *s);
+        let text = boxes.get(at)?.text.clone();
+        Some(if selected {
+            trf!("{name}, selected", name = text)
+        } else {
+            text
+        })
     }
 
     pub fn select_all(&mut self) {
@@ -398,7 +502,10 @@ impl Texts {
             }
         }
         let accent = crisol::theme::current(ui.ctx()).accent;
-        let hovered = resp.hover_pos().and_then(under);
+        if ui.input(|i| i.pointer.is_moving() || i.pointer.any_pressed()) {
+            self.at = None;
+        }
+        let hovered = self.at.or_else(|| resp.hover_pos().and_then(under));
         let seen = ui.clip_rect();
         for (i, b) in overlay.boxes.iter().enumerate() {
             let r = place(b);
@@ -435,7 +542,7 @@ impl Texts {
         const WIDTH: f32 = 190.0;
         let count = 1 + self.offers.len();
         let area = Rect::from_center_size(middle, vec2(WIDTH * count as f32, 34.0));
-        ui.interact(area, ui.scope_id().with("texts-bar"), Sense::click_and_drag());
+        ui.interact(area, ui.scope_id().with("texts-bar"), crate::states::BEHIND);
         ui.painter()
             .rect_filled(area, 8, crisol::theme::current(ui.ctx()).surface);
         let layout = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);

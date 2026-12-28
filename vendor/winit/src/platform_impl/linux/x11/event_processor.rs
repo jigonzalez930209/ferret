@@ -512,6 +512,21 @@ impl EventProcessor {
                 return;
             }
 
+            // Ferret: where it is, to drop it on what is below.
+            let packed = xev.data.get_long(2) as u32;
+            if let Ok(origin) = wt.xconn.translate_coords(window, wt.root) {
+                let x = (packed >> 16) as i32 - i32::from(origin.dst_x);
+                let y = (packed & 0xffff) as i32 - i32::from(origin.dst_y);
+                let event = Event::WindowEvent {
+                    window_id,
+                    event: WindowEvent::CursorMoved {
+                        device_id: mkdid(util::VIRTUAL_CORE_POINTER),
+                        position: PhysicalPosition::new(f64::from(x), f64::from(y)),
+                    },
+                };
+                callback(&self.target, event);
+            }
+
             self.dnd.source_window = Some(source_window);
             if self.dnd.result.is_none() {
                 let time = if version >= 1 {

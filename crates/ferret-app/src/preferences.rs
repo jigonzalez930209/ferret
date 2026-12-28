@@ -7,7 +7,7 @@ use std::path::Path;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, vec2};
 use crisol::theme;
-use ferret_core::settings::{Bundle, Settings, Typing, Workspace};
+use ferret_core::settings::{Bundle, Settings, TabGroup, Typing, Workspace};
 
 use crate::app::{App, Prompt, PromptKind, SettingsPage};
 use crate::button::Button;
@@ -323,7 +323,17 @@ impl App {
                 let grip = ui.dnd_drag_source(egui::Id::unique(("ferret-toolbar-row", id)), i, |ui| {
                     ui.label(RichText::new("⠿").color(t.text_muted));
                 });
-                grip.response.on_hover_cursor(egui::CursorIcon::Grab);
+                let grip = grip.response.on_hover_cursor(egui::CursorIcon::Grab);
+                // The arrows of the row do the same without the mouse, and these too.
+                let called = trf!("Move {name}", name = name);
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &called));
+                if let Some(keys) = crate::states::moves(ui, &grip) {
+                    if keys.by.y < 0.0 && i > 0 {
+                        moved = Some((i, i - 1));
+                    } else if keys.by.y > 0.0 && i + 1 < n {
+                        moved = Some((i, i + 1));
+                    }
+                }
                 let mut value = shown;
                 if ui
                     .add_enabled(id != "path", egui::Checkbox::new(&mut value, name))
@@ -416,7 +426,45 @@ impl App {
             self.settings.workspaces.remove(i);
             self.save_settings();
         }
+        self.tab_groups_section(ui);
         ui.add_space(8.0);
+    }
+
+    fn tab_groups_section(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.label(tr("Tabs saved with a name:"));
+        let (mut open, mut remove) = (None, None);
+        ui.horizontal_wrapped(|ui| {
+            for (i, group) in self.settings.tab_groups.iter().enumerate() {
+                if Button::new(&group.name).size(Size::Sm).show(ui).clicked() {
+                    open = Some(group.clone());
+                }
+                if IconButton::new("x", &trf!("Remove {name}", name = group.name))
+                    .size(IconButtonSize::Small)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    remove = Some(i);
+                }
+            }
+            if Button::new(tr("Save These Tabs…"))
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings_open = false;
+                self.ask(PromptKind::SaveTabGroup, String::new());
+            }
+        });
+        if let Some(group) = open {
+            self.settings_open = false;
+            self.open_tab_group(&group);
+        }
+        if let Some(i) = remove {
+            self.settings.tab_groups.remove(i);
+            self.save_settings();
+        }
     }
 
     pub(crate) fn apply_workspace(&mut self, ctx: &egui::Context, w: &Workspace) {
@@ -435,6 +483,9 @@ impl App {
         let ctx = ui.ctx().clone();
         ui.add_space(10.0);
         heading(ui, tr("Export and import"));
+        if let Some(dir) = ferret_core::settings::portable_dir() {
+            ui.label(trf!("Portable: everything is kept in {path}", path = dir.display()));
+        }
         ui.label(tr(
             "Themes, shortcuts, layout and options in one file, for another computer.",
         ));
@@ -545,6 +596,18 @@ impl App {
                     Ok(tr("Layout saved: find it in the View menu").to_owned())
                 }
             }
+            PromptKind::SaveTabGroup => {
+                if text.is_empty() {
+                    Err(tr("Write a name").to_owned())
+                } else {
+                    self.sync_session_state();
+                    let new = TabGroup::of(&self.settings, &text);
+                    self.settings.tab_groups.retain(|g| g.name != text);
+                    self.settings.tab_groups.push(new);
+                    self.save_settings();
+                    Ok(trf!("Saved {path}", path = text))
+                }
+            }
             PromptKind::ExportSettings => Bundle::collect(&self.settings, self.themes_dir().as_deref())
                 .save(&path)
                 .map(|()| trf!("Saved {path}", path = path.display()))
@@ -608,6 +671,7 @@ impl App {
         let mut open = true;
         let mut reset = false;
         Dialog::new("ferret-place-icon", tr("Icon and Color"), &mut open)
+            .close(tr("Close"))
             .width(460.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new(path.display().to_string()).color(t.text_muted));
@@ -789,6 +853,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "slideshow_secs",
             "index_exclude",
             "index_limit_k",
+            "index_contents",
             "scan_exclude",
             "scan_exclude_sizes",
             "scan_one_filesystem",

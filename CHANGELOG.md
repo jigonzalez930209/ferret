@@ -6,6 +6,44 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-28
+
+With all that 0.36, 0.37 and 0.38 were going to bring, which were not published on their own.
+
+### Added
+
+- **Rename and format USB sticks and cards**, from their menu. The name of the drive has to be
+  written to go on, and the disks of the computer are refused.
+- **Phones and servers on KDE**, through KIO, where there is no GVFS (it needs `kio-fuse`).
+- On Windows, when a drive cannot be ejected Ferret says **which program is using it**. Before, it
+  said that it could be taken out even when Windows had refused.
+- **What plugins propose in a rule waits in To review**, to accept it or not, and can be undone. A
+  rule can also do it without asking, inside its folder.
+- Search by **duration and size of pictures and videos** (`duration:>10m`, `width:`, `height:`,
+  `dimensions:>=1920x1080`), and results of `content:` show **the line** with the text.
+- **Ferret on a USB stick**: with a folder `ferret-portable-data` next to the program, all is kept in
+  it and nothing on the computer.
+- **Files copied or cut in Ferret paste in other programs** as files, and not only as the text of
+  their paths, and the ones cut in others are moved. On Windows, files copied in the Explorer paste
+  in Ferret.
+- **Files dragged from Ferret to other programs on X11** too, as on Wayland and Windows, and what is
+  dragged from others falls in the folder below the pointer. <kbd>Esc</kbd> cancels it.
+- **Everything can be reached and named without the mouse**: 3D models turn with the arrows, the
+  ruler and the texts of a picture work with the keys, the menus of a graph open with
+  <kbd>Shift</kbd>+<kbd>F10</kbd>, and the edges of the panels move with the arrows. Screen readers
+  hear the name of each field, and what is wrong in a form.
+- **Screen readers can read Ferret.** The program was built without what they need, and they did not
+  see it at all. They also say the file the arrows are on, and the command of the palette.
+- **Tabs saved with a name**, to change to them from the Command Palette.
+- Instant search can also remember **what is inside the files**, so that `content:` only opens those
+  that may have the text.
+
+### Fixed
+
+- A rule that watches a folder and leaves the files there, as one that copies them, did it again
+  every few seconds.
+- Exported settings no longer tell which folders have instant search.
+
 ## [0.35.1] - 2026-12-28
 
 0.35.0 was not published: these are its changes too.
@@ -841,7 +879,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...v0.39.0
 [0.35.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.1
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0

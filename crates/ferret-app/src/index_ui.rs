@@ -22,6 +22,8 @@ pub struct Indexing {
     job: Option<Job<SearchMsg>>,
     waiting: Vec<PathBuf>,
     last: Option<Instant>,
+    /// To delete: on Windows, not while a search still has them open.
+    forget: Vec<PathBuf>,
 }
 
 impl App {
@@ -45,6 +47,7 @@ impl App {
             options: Options {
                 exclude: self.settings.index_exclude.clone(),
                 max_names: self.settings.index_limit_k as usize * 1000,
+                contents: self.settings.index_contents,
             },
             root,
         })
@@ -57,9 +60,18 @@ impl App {
             folders.push(folder.to_path_buf());
             self.indexing.waiting.push(folder.to_path_buf());
         } else if let Some(file) = self.index_file(folder) {
-            let _ = std::fs::remove_file(file);
+            self.indexing.job = None;
+            self.indexing.forget.extend([index::facts_for(&file), file]);
+            self.forget_files();
         }
         self.save_settings();
+    }
+
+    fn forget_files(&mut self) {
+        self.indexing.forget.retain(|file| {
+            let gone = std::fs::remove_file(file);
+            gone.is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+        });
     }
 
     pub fn indexing_now(&self) -> bool {
@@ -67,6 +79,9 @@ impl App {
     }
 
     pub(crate) fn poll_index(&mut self) {
+        if !self.indexing.forget.is_empty() {
+            self.forget_files();
+        }
         let due = self.indexing.last.is_none_or(|t| t.elapsed() > EVERY);
         if due && !self.settings.indexed_folders.is_empty() {
             self.indexing.last = Some(Instant::now());
@@ -166,5 +181,26 @@ impl App {
                 self.save_settings();
             }
         });
+        let inside = ui
+            .checkbox(
+                &mut self.settings.index_contents,
+                tr("Also what is inside the files, to search with content: quickly"),
+            )
+            .on_hover_text(tr(
+                "Ferret reads the texts, pictures and videos of these folders little by little. It does not keep the texts, only marks of what they have.",
+            ));
+        if inside.changed() {
+            if self.settings.index_contents {
+                self.indexing.forget.clear();
+                self.indexing.waiting.clone_from(&self.settings.indexed_folders);
+            } else {
+                self.indexing.job = None;
+                let files = self.settings.indexed_folders.iter().filter_map(|f| self.index_file(f));
+                let facts: Vec<_> = files.map(|f| index::facts_for(&f)).collect();
+                self.indexing.forget.extend(facts);
+                self.forget_files();
+            }
+            self.save_settings();
+        }
     }
 }

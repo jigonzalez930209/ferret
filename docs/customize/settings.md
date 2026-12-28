@@ -31,12 +31,23 @@ keeps the ones you have. **Reset All Settings…** goes back to the defaults the
 If `settings.toml` has a mistake, Ferret says on which line, uses the defaults and keeps
 your file as `settings.toml.broken`.
 
+## Ferret on a USB stick
+
+Make a folder called `ferret-portable-data` next to the program (or next to the AppImage) and
+Ferret keeps everything in it: settings, themes, plugins and their data, and what it remembers of
+folders. Nothing of it stays on the computer, except the passwords that you ask it to remember,
+which the system keeps. **Settings › General** says when Ferret is portable. Take the folder away,
+and Ferret uses the settings of the computer again.
+
 ## Toolbar, sidebar and layouts
 
 Right-click the toolbar, the sidebar, the list header or the status bar to choose what
 they show. **Settings › General › Toolbar** changes the order by dragging. The titles of
 the sidebar fold their section, and their menu moves it. Right-click a folder there for
 **Icon and Color…**. **View › Save Layout…** keeps the open panels and their widths.
+
+**View › Save These Tabs…** keeps the open folders with a name. Write that name in the Command
+Palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>) to change to them; **Back** returns to the ones before.
 
 ## Text size and interface scale
 

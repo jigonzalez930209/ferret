@@ -8,9 +8,13 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rayon::prelude::*;
+
 use crate::entry::Entry;
+use crate::facts::Facts;
 use crate::query::Query;
 use crate::search::{Request, SearchMsg};
 use crate::worker::{Cancel, Emitter};
@@ -18,6 +22,8 @@ use crate::worker::{Cancel, Emitter};
 const MAGIC: &str = "ferret-index-1";
 /// A folder read this soon after it changed may change again within the same instant.
 const RACY: Duration = Duration::from_secs(2);
+/// Files opened at the same time.
+const AT_ONCE: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Folder {
@@ -34,6 +40,8 @@ pub struct Options {
     pub exclude: Vec<String>,
     /// The most names to keep.
     pub max_names: usize,
+    /// Keep also what is inside the files, to look there quickly.
+    pub contents: bool,
 }
 
 /// The names below one folder.
@@ -96,9 +104,14 @@ pub fn file_for(dir: &Path, root: &Path) -> PathBuf {
     dir.join(format!("{}.names", &key.as_str()[..24]))
 }
 
+/// What is inside those files, next to their names.
+pub fn facts_for(index: &Path) -> PathBuf {
+    index.with_extension("inside")
+}
+
 /// The folder with the indexes.
 pub fn default_dir() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join(crate::settings::APP).join("index"))
+    Some(crate::settings::cache_dir()?.join("index"))
 }
 
 fn stamp_of(path: &Path) -> Option<u128> {
@@ -135,14 +148,19 @@ struct Finder<'a> {
     now: SystemTime,
     out: &'a Emitter<SearchMsg>,
     sent: HashSet<PathBuf>,
+    found: usize,
     batch: Vec<Entry>,
+    /// Those that have to be opened, some at the same time.
+    to_open: Vec<Entry>,
+    facts: Option<Arc<Facts>>,
+    cancel: &'a Cancel,
     last: Instant,
     visited: u64,
 }
 
 impl Finder<'_> {
     fn full(&self) -> bool {
-        self.sent.len() >= self.request.limit
+        self.found >= self.request.limit
     }
 
     fn test(&mut self, folder: &Path, name: &str) {
@@ -157,15 +175,49 @@ impl Finder<'_> {
             && (self.request.show_hidden
                 || !entry.hidden && !crate::hidden::by_user_below(&entry.path, self.request.root))
             && self.query.matches(&entry, self.now, &*self.request.label_of)
-            && self.query.matches_content(&entry)
         {
             self.sent.insert(path);
-            self.batch.push(entry);
+            if self.query.reads_content() {
+                self.to_open.push(entry);
+                if self.to_open.len() >= AT_ONCE {
+                    self.open();
+                }
+            } else {
+                self.found += 1;
+                self.batch.push(entry);
+            }
         }
         self.flush(false);
     }
 
+    /// Looks inside those that wait for it.
+    fn open(&mut self) {
+        let entries = std::mem::take(&mut self.to_open);
+        let (query, facts, cancel) = (&self.query, self.facts.as_deref(), self.cancel);
+        let look = |entry: Entry| {
+            let line = if cancel.is_cancelled() {
+                None
+            } else {
+                query.look_inside(&entry, facts)
+            };
+            line.map(|line| (entry, line))
+        };
+        let right: Vec<_> = entries.into_par_iter().filter_map(look).collect();
+        let mut lines = Vec::new();
+        for (entry, line) in right.into_iter().take(self.request.limit.saturating_sub(self.found)) {
+            self.found += 1;
+            lines.extend(line.map(|l| (entry.path.clone(), l)));
+            self.batch.push(entry);
+        }
+        if !lines.is_empty() {
+            self.out.send(SearchMsg::Lines(lines));
+        }
+    }
+
     fn flush(&mut self, force: bool) {
+        if force && !self.to_open.is_empty() {
+            self.open();
+        }
         if force || self.last.elapsed() >= Duration::from_millis(80) {
             self.last = Instant::now();
             if !self.batch.is_empty() {
@@ -174,6 +226,37 @@ impl Finder<'_> {
             self.out.send(SearchMsg::Progress(self.visited));
         }
     }
+}
+
+/// Reads what is new in the folders of the index: texts, and measures of pictures and videos.
+/// Slowly: with a single thread, and resting.
+fn learn(root: &Path, index: &Index, facts: &Facts, cancel: &Cancel) {
+    for (rel, folder) in &index.folders {
+        for (name, _) in folder.names.iter().filter(|(_, is_dir)| !is_dir) {
+            if cancel.is_cancelled() {
+                return facts.flush();
+            }
+            let Ok(entry) = Entry::from_path(&root.join(rel).join(name), false) else {
+                continue;
+            };
+            let since = Instant::now();
+            // Something in the cloud would be brought here.
+            if entry.is_symlink || entry.cloud.is_some() {
+                continue;
+            }
+            if crate::query::media_kind(&entry.path).is_some() {
+                facts.measures(&entry);
+            } else if crate::query::may_be_text(&entry) && facts.may_contain(&entry, &[]).is_none() {
+                let text = crate::query::read_text(&entry).map(|t| t.to_lowercase());
+                facts.learn_text(&entry, text.as_deref());
+            }
+            let took = since.elapsed();
+            if took > Duration::from_millis(1) {
+                std::thread::sleep(took.min(Duration::from_millis(200)));
+            }
+        }
+    }
+    facts.flush();
 }
 
 /// Searches `request.root`, which is `root` or below it, and leaves the index in `file`
@@ -196,7 +279,11 @@ pub fn search(
         now: SystemTime::now(),
         out,
         sent: HashSet::new(),
+        found: 0,
         batch: Vec::new(),
+        to_open: Vec::new(),
+        facts: options.contents.then(|| Facts::open(&facts_for(file))),
+        cancel,
         last: Instant::now(),
         visited: 0,
     };
@@ -286,6 +373,12 @@ pub fn search(
     {
         log::warn!("cannot save the search index: {e}");
     }
+    // Only when nobody waits for an answer.
+    if finder.query.is_empty()
+        && let Some(facts) = &finder.facts
+    {
+        learn(root, &index, facts, cancel);
+    }
     out.send(SearchMsg::Done);
 }
 
@@ -293,7 +386,6 @@ pub fn search(
 mod tests {
     use super::*;
     use crate::worker;
-    use std::sync::Arc;
 
     fn find(root: &Path, at: &Path, file: &Path, query: &str, max: usize) -> Vec<String> {
         let (root, at, file, query) = (
@@ -314,6 +406,7 @@ mod tests {
             let options = Options {
                 exclude: vec!["skip".into()],
                 max_names: max,
+                contents: true,
             };
             search(&root, &file, &options, &request, out, cancel);
         });
@@ -329,6 +422,33 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn looks_inside_what_it_knows_and_what_has_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, file) = (tmp.path().join("r"), tmp.path().join("index/x.names"));
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::write(root.join("one.txt"), "green Kiwi").unwrap();
+        fs::write(root.join("a/two.txt"), "red apple").unwrap();
+        image::RgbImage::new(40, 30).save(root.join("a/p.png")).unwrap();
+        // Nobody asks: it only learns.
+        assert!(find(&root, &root, &file, "", 1000).is_empty());
+        let facts = Facts::open(&facts_for(&file));
+        let known = |f: &str| {
+            // With the separator of the system, as the search writes them.
+            let path = root.join(f.split('/').collect::<PathBuf>());
+            facts.may_contain(&Entry::from_path(&path, false).unwrap(), &["kiwi".into()])
+        };
+        assert_eq!((known("one.txt"), known("a/two.txt")), (Some(true), Some(false)));
+        assert_eq!(find(&root, &root, &file, "content:kiwi", 1000), ["one.txt"]);
+        assert_eq!(find(&root, &root, &file, "width:>30", 1000), ["p.png"]);
+        fs::write(root.join("a/two.txt"), "two kiwis, not an apple").unwrap();
+        assert_eq!(find(&root, &root, &file, "content:kiwi", 1000), ["one.txt", "two.txt"]);
+        assert_eq!(
+            find(&root, &root, &file, "content:kiwi content:apple", 1000),
+            ["two.txt"]
+        );
     }
 
     #[test]

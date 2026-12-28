@@ -37,8 +37,9 @@ impl App {
             if drag_resp.hovered() || drag_resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
-            if drag_resp.dragged() {
-                let new_w = (f32::from(self.settings.preview_width) - drag_resp.drag_delta().x)
+            let (by, ended) = crate::states::divider(ui, &drag_resp, tr("Width of the previewer"));
+            if by != 0.0 {
+                let new_w = (f32::from(self.settings.preview_width) - by)
                     .round()
                     .clamp(160.0, 560.0) as u16;
                 self.settings.preview_width = new_w;
@@ -46,7 +47,7 @@ impl App {
             if drag_resp.double_clicked() {
                 self.settings.preview_width = DEFAULT_PREVIEW_WIDTH;
                 self.save_settings();
-            } else if drag_resp.drag_stopped() {
+            } else if ended {
                 self.save_settings();
             }
         }
@@ -618,6 +619,7 @@ impl App {
         let mut action: Option<PreviewAction> = None;
         let graph_menu = self.preview_graph_menu(&loaded);
         Dialog::new("ferret-preview-lightbox", &title, &mut open)
+            .close(tr("Close"))
             .width(width)
             .show(ctx, |ui| {
                 ui.set_max_height(height);

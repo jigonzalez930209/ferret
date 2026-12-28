@@ -15,7 +15,8 @@ use crate::props::HashAlgo;
 
 pub(crate) use self::io::describe_error;
 pub use self::io::{
-    Bundle, config_dir, data_dir, load, load_checked, load_from, save, save_to, settings_path, write_atomic,
+    Bundle, PORTABLE, cache_dir, config_dir, data_dir, load, load_checked, load_from, portable_dir, save, save_to,
+    settings_path, write_atomic,
 };
 
 pub const APP: &str = "ferret-rs";
@@ -230,6 +231,37 @@ impl Workspace {
     }
 }
 
+/// The open tabs, saved with a name to come back to them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabGroup {
+    pub name: String,
+    pub active: usize,
+    /// With two folders side by side.
+    pub split: bool,
+    pub other_active: usize,
+    pub tabs: Vec<SavedTab>,
+    pub other_tabs: Vec<SavedTab>,
+}
+
+impl TabGroup {
+    /// The tabs of the session.
+    pub fn of(settings: &Settings, name: &str) -> Self {
+        Self {
+            name: name.into(),
+            active: settings.active_tab,
+            split: settings.split_open,
+            other_active: settings.other_active,
+            tabs: settings.open_tabs.clone(),
+            other_tabs: if settings.split_open {
+                settings.other_tabs.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+}
+
 /// Which status bar segments are shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -331,6 +363,8 @@ pub struct Settings {
     pub toolbar_extra: BTreeSet<String>,
     /// Saved arrangements of the window.
     pub workspaces: Vec<Workspace>,
+    /// Tabs saved with a name.
+    pub tab_groups: Vec<TabGroup>,
     pub status_bar: StatusItems,
     pub sidebar_sections: SidebarSections,
     /// crisol theme id ("github-dark") or `custom:<file stem>`.
@@ -413,6 +447,8 @@ pub struct Settings {
     pub index_exclude: Vec<String>,
     /// The most names to keep, in thousands.
     pub index_limit_k: u32,
+    /// Keep also what is inside the files of those folders.
+    pub index_contents: bool,
     /// "Old files": not used for this many months…
     pub old_files_months: u16,
     /// …and at least this many MB.
@@ -546,6 +582,7 @@ impl Default for Settings {
             toolbar_order: Vec::new(),
             toolbar_extra: BTreeSet::new(),
             workspaces: Vec::new(),
+            tab_groups: Vec::new(),
             status_bar: StatusItems::default(),
             sidebar_sections: SidebarSections::default(),
             theme: "github-dark".into(),
@@ -591,6 +628,7 @@ impl Default for Settings {
             indexed_folders: Vec::new(),
             index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
             index_limit_k: 1000,
+            index_contents: false,
             old_files_months: 12,
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,

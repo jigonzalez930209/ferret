@@ -40,6 +40,7 @@ impl App {
         self.ui_undo_history(&ctx);
         self.ui_help(&ctx);
         self.ui_attributes(&ctx);
+        self.ui_drive_tool(&ctx);
         self.paint_fade(&ctx);
         self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);
@@ -111,6 +112,12 @@ impl App {
                 tr("Name"),
                 tr("Save"),
                 tr("Keeps which panels are open and how wide they are."),
+            ),
+            PromptKind::SaveTabGroup => (
+                tr("Save These Tabs"),
+                tr("Name"),
+                tr("Save"),
+                tr("Keeps the open folders, to come back to them from the Command Palette."),
             ),
             PromptKind::ExportSettings => (
                 tr("Export Settings"),
@@ -324,6 +331,7 @@ impl App {
             (tr("Diagnostic Report…"), "", Command::Diagnostics),
             (tr("Customize Toolbar…"), "", Command::CustomizeToolbar),
             (tr("Save Layout…"), "", Command::SaveWorkspace),
+            (tr("Save These Tabs…"), "", Command::SaveTabGroup),
             (tr("Export Settings…"), "", Command::ExportSettings),
             (tr("Import Settings…"), "", Command::ImportSettings),
             (tr("Swap the Two Folders"), "", Command::SwapPanes),
@@ -348,6 +356,18 @@ impl App {
             (tr("Test Archive"), "", Command::TestArchive),
             (tr("Compare Two Files"), "Alt+D", Command::CompareFiles),
         ];
+        let groups: Vec<(String, Command)> = self
+            .settings
+            .tab_groups
+            .iter()
+            .map(|g| {
+                (
+                    trf!("Tabs: {name}", name = g.name),
+                    Command::OpenTabGroup(Box::new(g.clone())),
+                )
+            })
+            .collect();
+        entries.extend(groups.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         let tools = self.settings.cleanup_tools;
         let offered = |c: &Command| tools || !matches!(c, Command::Cleanup(tab) if *tab != CleanupTab::Trash);
@@ -385,6 +405,7 @@ impl App {
         let mut open = true;
         let t = theme::current(ctx);
         Dialog::new("ferret-command-palette", tr("Command Palette"), &mut open)
+            .close(tr("Close"))
             .width(460.0)
             .show(ctx, |ui| {
                 let edit = ui.add(
@@ -424,6 +445,10 @@ impl App {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
                         if selected {
+                            // The field keeps the keyboard, and this is what is said.
+                            ui.ctx().accesskit_node_builder(edit.id, |field| {
+                                field.set_active_descendant(resp.id.accesskit_id());
+                            });
                             ui.painter().rect_filled(rect, 4.0, t.selection);
                         } else if resp.hovered() {
                             ui.painter().rect_filled(rect, 4.0, t.hover);

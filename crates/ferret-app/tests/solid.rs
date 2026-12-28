@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crisol::egui::{self, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ferret_app::App;
 use ferret_app::commands::Command;
 use ferret_plugins::Plugin;
@@ -156,6 +156,36 @@ fn turned_zoomed_and_moved_with_the_mouse() {
     assert!(h.state().preview.no_floor);
     h.get_by_label("Back to the first view").click();
     steps(&mut h, 5);
+    assert_eq!(camera(&h), ferret_core::scene::Camera::default());
+
+    // And with the keys, when it is reached with Tab.
+    let model = |h: &Harness<'_, App>| {
+        h.get_by_label("3D model")
+            .accesskit_node()
+            .description()
+            .unwrap_or_default()
+    };
+    h.get_by_label("3D model").focus();
+    steps(&mut h, 3);
+    assert!(
+        model(&h).contains("4 × 4 × 3") && model(&h).contains("Arrows turn it"),
+        "{}",
+        model(&h)
+    );
+    for key in [egui::Key::ArrowRight, egui::Key::ArrowDown, egui::Key::Plus] {
+        h.key_press(key);
+        steps(&mut h, 2);
+    }
+    let by_keys = camera(&h);
+    assert!(
+        by_keys.yaw != first.yaw && by_keys.pitch > first.pitch && by_keys.zoom > 1.2,
+        "{by_keys:?}"
+    );
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowRight);
+    steps(&mut h, 2);
+    assert!(camera(&h).pan[0] > 0.02 && h.get_by_label("3D model").is_focused());
+    h.key_press(egui::Key::Home);
+    steps(&mut h, 2);
     assert_eq!(camera(&h), ferret_core::scene::Camera::default());
 
     // In the whole window too, and Esc goes back.

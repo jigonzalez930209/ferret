@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crisol::egui::{self, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ferret_app::App;
 use ferret_app::plugin_v3::Pending;
 use ferret_plugins::Plugin;
@@ -254,6 +254,14 @@ fn a_form_is_checked_before_the_action_runs() {
     shot(&mut h, "form-errors");
     assert!(has(&h, "Fill this in") && has(&h, "The most is 9") && has(&h, "Write pages like"));
     assert!(log(&dir, "asked.log").iter().all(|l| l[0] != "action/run"));
+    // Screen readers get it with its field.
+    let wrong: Vec<String> = h
+        .root()
+        .children_recursive()
+        .filter(|n| n.accesskit_node().data().invalid().is_some())
+        .filter_map(|n| n.accesskit_node().description())
+        .collect();
+    assert_eq!(wrong.len(), 3, "{wrong:?}");
     // The first one that is wrong has the keyboard.
     h.event(egui::Event::Text("s3 ".into()));
     h.run_steps(2);

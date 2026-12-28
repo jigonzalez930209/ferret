@@ -63,6 +63,9 @@ In the whole window, press <kbd>M</kbd> or **Measure**:
 - It is measured in pixels until there is a scale. Draw a line over something you know, press
   **Set the scale…** and write how long it is, as `25 mm`. Some plugins already say the scale.
 
+Without the mouse, the arrows take the point, faster with <kbd>Shift</kbd>, <kbd>Space</kbd> puts it
+and <kbd>Enter</kbd> ends the line.
+
 <kbd>Esc</kbd> removes the line, and then the ruler.
 
 ### Texts in a picture

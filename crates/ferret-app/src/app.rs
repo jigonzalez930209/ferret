@@ -36,6 +36,16 @@ use crate::{plugins, themes};
 
 use self::navigation::watch_volumes;
 
+/// To know when Ctrl+V was pressed and egui said nothing: it does so when the clipboard has no
+/// text, as with the files of the Explorer of Windows.
+#[derive(Default)]
+pub(crate) struct PasteKey {
+    /// The key was pressed, and it was told.
+    told: bool,
+    /// When the command key was last held.
+    command: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub paths: Vec<PathBuf>,
@@ -53,6 +63,7 @@ pub enum PromptKind {
     ResizeImages,
     ConvertImages,
     SaveWorkspace,
+    SaveTabGroup,
     ExportSettings,
     ImportSettings,
     ExportKeys,
@@ -134,6 +145,11 @@ pub struct App {
     volume_changes: Receiver<Vec<Volume>>,
     pub selected_device: Option<PathBuf>,
     pub clipboard: Option<Clip>,
+    /// The files go also to the clipboard of the system. Not in tests: it is the one of the user.
+    pub system_clipboard: bool,
+    /// The files of `clipboard` are on the one of the system, copied here or in another program.
+    pub(crate) clip_in_system: bool,
+    pub(crate) paste_key: PasteKey,
     /// Open the item menu for this path (Menu key or Shift+F10).
     pub context_target: Option<PathBuf>,
     pub preview: PreviewState,
@@ -281,6 +297,7 @@ pub struct App {
     pub playback: crate::player_ui::PlayerState,
     pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
+    pub drive_tool: Option<crate::drive_ui::DriveTool>,
     /// The pointer is on a sidebar item with its own menu.
     pub(crate) sidebar_hot: bool,
     pub(crate) ctx: egui::Context,
@@ -302,6 +319,8 @@ impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
         let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
         app.greet();
+        app.system_clipboard = true;
+        app.look_at_clipboard();
         app
     }
 
@@ -320,17 +339,7 @@ impl App {
             let view = settings.view_for(&dir);
             (vec![Tab::new(Location::Dir(dir), view)], 0)
         } else if !settings.open_tabs.is_empty() {
-            let restored: Vec<Tab> = settings
-                .open_tabs
-                .iter()
-                .filter(|t| t.location.is_dir())
-                .map(|t| {
-                    let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
-                    tab.pinned = t.pinned;
-                    tab.color = t.color.clone();
-                    tab
-                })
-                .collect();
+            let restored = navigation::tabs_of(&settings.open_tabs);
             if restored.is_empty() {
                 let view = settings.view_for(&home);
                 (vec![Tab::new(Location::Dir(home), view)], 0)
@@ -394,6 +403,9 @@ impl App {
             volume_changes: watch_volumes(!suppress_window_spawn, waker.clone()),
             selected_device: None,
             clipboard: None,
+            system_clipboard: false,
+            clip_in_system: false,
+            paste_key: PasteKey::default(),
             context_target: None,
             preview: PreviewState::default(),
             other_preview: PreviewState::default(),
@@ -499,6 +511,7 @@ impl App {
             playback: Default::default(),
             indexing: Default::default(),
             attributes: None,
+            drive_tool: None,
             sidebar_hot: false,
             ctx: ctx.clone(),
             last_window_sync: 0.0,
@@ -512,6 +525,7 @@ impl App {
             dnd,
         };
         crate::fonts::install(ctx);
+        ctx.add_plugin(crate::states::Spoken);
         app.apply_appearance(ctx);
         app.apply_plugin_policies();
         app.reload_current();

@@ -9,11 +9,13 @@
 //! archive), `size:` (`>`, `>=`, `<`, `<=`, `=` with B/KB/MB/GB), `modified:` (`today`,
 //! `yesterday`, `week`, `month`, `year`, or `>YYYY-MM-DD` / `<YYYY-MM-DD`, UTC days),
 //! `tag:` (a color label), `re:` (a regular expression on the name), `content:` (text inside
-//! the file). Quotes keep spaces together: `content:"two words"`. Unknown operators are treated as plain words.
+//! the file), `duration:` (`>10m`, `<1:30`, of sound and video), `width:`, `height:` and
+//! `dimensions:` (`>=1920x1080`, of pictures and video). Quotes keep spaces together: `content:"two words"`. Unknown operators are treated as plain words.
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use crate::entry::{Entry, EntryKind};
+use crate::facts::Facts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cmp {
@@ -59,10 +61,68 @@ pub struct Query {
     patterns: Vec<regex::Regex>,
     /// Lower case text the file must contain.
     contents: Vec<String>,
+    /// In seconds.
+    durations: Vec<(Cmp, u64)>,
+    widths: Vec<(Cmp, u32)>,
+    heights: Vec<(Cmp, u32)>,
+}
+
+/// The line of a file where a text was found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// From 1.
+    pub number: usize,
+    pub text: String,
 }
 
 /// Files larger than this are not read for `content:`.
 const MAX_CONTENT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Whether it is worth reading before it is asked for.
+pub(crate) fn may_be_text(entry: &Entry) -> bool {
+    /// Larger ones are data, or logs that change all the time.
+    const MOST: u64 = 2 << 20;
+    const NEVER: [&str; 24] = [
+        "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "zip", "gz", "xz", "zst", "bz2", "7z", "rar",
+        "o", "a", "so", "dll", "exe", "class", "pyc", "bin",
+    ];
+    entry.kind == EntryKind::File && entry.size <= MOST && !NEVER.contains(&entry.extension().as_str())
+}
+
+/// The text of a file, if it is one.
+pub(crate) fn read_text(entry: &Entry) -> Option<String> {
+    if entry.kind != EntryKind::File || entry.size > MAX_CONTENT_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&entry.path).ok()?;
+    let binary = bytes.iter().take(8192).any(|b| *b == 0);
+    (!binary).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The line of `text` with `what`; `lower` is the same text in lower case.
+fn line_of(text: &str, lower: &str, what: &str) -> Option<Line> {
+    /// A line can be a whole file: only what is around.
+    const BEFORE: usize = 40;
+    const MOST: usize = 200;
+    let at = lower.find(what)?;
+    let begins = lower[..at].rfind('\n').map_or(0, |n| n + 1);
+    let number = lower[..at].matches('\n').count();
+    let line = text.split('\n').nth(number)?;
+    let skip = lower[begins..at].chars().count().saturating_sub(BEFORE);
+    let mut shown: String = line
+        .chars()
+        .skip(if skip < BEFORE { 0 } else { skip })
+        .take(MOST)
+        .collect();
+    shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    if skip >= BEFORE {
+        shown.insert(0, '…');
+    }
+    Some(Line {
+        number: number + 1,
+        text: shown,
+    })
+}
 
 /// Splits a query at spaces, keeping quoted parts whole. The quotes stay.
 pub fn tokens(text: &str) -> Vec<String> {
@@ -141,6 +201,31 @@ impl Query {
                 Some(s) => self.sizes.push(s),
                 None => return false,
             },
+            "duration" => match parse_duration(value) {
+                Some(d) => self.durations.push(d),
+                None => return false,
+            },
+            "width" | "height" => {
+                let (cmp, number) = split_cmp(value);
+                let Ok(number) = number.trim_end_matches("px").parse() else {
+                    return false;
+                };
+                let list = if key == "width" {
+                    &mut self.widths
+                } else {
+                    &mut self.heights
+                };
+                list.push((cmp, number));
+            }
+            "dimensions" => {
+                let (cmp, both) = split_cmp(value);
+                let both = both.split_once(['x', '×']);
+                let Some((Ok(w), Ok(h))) = both.map(|(w, h)| (w.parse(), h.parse())) else {
+                    return false;
+                };
+                self.widths.push((cmp, w));
+                self.heights.push((cmp, h));
+            }
             "modified" => match parse_age(value) {
                 Some(a) => self.modified.push(a),
                 None => return false,
@@ -158,6 +243,16 @@ impl Query {
             && self.modified.is_empty()
             && self.tags.is_empty()
             && self.contents.is_empty()
+            && !self.measures()
+    }
+
+    fn measures(&self) -> bool {
+        !(self.durations.is_empty() && self.widths.is_empty() && self.heights.is_empty())
+    }
+
+    /// It asks for what only ffprobe tells.
+    pub fn needs_ffprobe(&self) -> bool {
+        !self.durations.is_empty()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -175,26 +270,48 @@ impl Query {
 
     /// The query looks inside files, which only a search does (it reads the disk).
     pub fn reads_content(&self) -> bool {
-        !self.contents.is_empty()
+        !self.contents.is_empty() || self.measures()
     }
 
-    /// Whether the file holds every `content:` text, in any case. Binary and very large
-    /// files never match.
-    pub fn matches_content(&self, entry: &Entry) -> bool {
-        if self.contents.is_empty() {
-            return true;
+    /// Whether what is inside the file matches: its texts and its measures. With the line of
+    /// the first text. Binary and very large files have none.
+    pub fn look_inside(&self, entry: &Entry, facts: Option<&Facts>) -> Option<Option<Line>> {
+        if !self.reads_content() {
+            return Some(None);
         }
-        if entry.kind != EntryKind::File || entry.size > MAX_CONTENT_BYTES {
-            return false;
+        if entry.kind != EntryKind::File {
+            return None;
         }
-        let Ok(bytes) = std::fs::read(&entry.path) else {
-            return false;
+        if self.measures() {
+            media_kind(&entry.path)?;
+            let found = match facts {
+                Some(facts) => facts.measures(entry),
+                None => crate::media::measures(&entry.path),
+            };
+            let (w, h) = found.size.unzip();
+            let seconds = found.seconds.map(|s| s.round() as u64);
+            let right = |all: &[(Cmp, u32)], side: Option<u32>| {
+                all.iter().all(|(cmp, v)| side.is_some_and(|side| cmp.test(side, *v)))
+            };
+            let long = |(cmp, v): &(Cmp, u64)| seconds.is_some_and(|s| cmp.test(s, *v));
+            if !self.durations.iter().all(long) || !right(&self.widths, w) || !right(&self.heights, h) {
+                return None;
+            }
+        }
+        let Some(first) = self.contents.first() else {
+            return Some(None);
         };
-        if bytes.iter().take(8192).any(|b| *b == 0) {
-            return false;
+        if facts.and_then(|f| f.may_contain(entry, &self.contents)) == Some(false) {
+            return None;
         }
-        let text = String::from_utf8_lossy(&bytes).to_lowercase();
-        self.contents.iter().all(|c| text.contains(c))
+        let text = read_text(entry);
+        let lower = text.as_ref().map(|t| t.to_lowercase());
+        if let Some(facts) = facts.filter(|_| entry.size <= MAX_CONTENT_BYTES) {
+            facts.learn_text(entry, lower.as_deref());
+        }
+        let (text, lower) = (text?, lower?);
+        let all = self.contents.iter().all(|c| lower.contains(c));
+        all.then(|| line_of(&text, &lower, first))
     }
 
     /// Does `entry` match? `label_of` gives the color label of a path, for `tag:`.
@@ -273,6 +390,16 @@ const KINDS: [(&str, &[&str]); 6] = [
     ("archive", &["zip", "tar", "gz", "xz", "zst", "bz2", "7z", "rar"]),
 ];
 
+/// "image", "video" or "audio".
+pub(crate) fn media_kind(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let media = KINDS.iter().filter(|(k, _)| matches!(*k, "image" | "video" | "audio"));
+    media
+        .into_iter()
+        .find(|(_, exts)| exts.contains(&ext.as_str()))
+        .map(|(k, _)| *k)
+}
+
 /// Whether an entry is of a kind ("image", "archive"…), as in `kind:`.
 pub fn kind_matches(kind: &str, entry: &Entry) -> bool {
     match kind {
@@ -300,6 +427,35 @@ fn parse_size(value: &str) -> Option<(Cmp, u64)> {
         _ => return None,
     };
     Some((cmp, (number * unit) as u64))
+}
+
+/// `90`, `90s`, `10m`, `1h30m`, `1:30` or `1:02:03`, in seconds.
+fn parse_duration(value: &str) -> Option<(Cmp, u64)> {
+    let (cmp, rest) = split_cmp(value);
+    if rest.contains(':') {
+        let parts: Vec<u64> = rest.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+        let total = parts.iter().try_fold(0u64, |a, p| a.checked_mul(60)?.checked_add(*p))?;
+        return (parts.len() <= 3).then_some((cmp, total));
+    }
+    let (mut total, mut number) = (0u64, String::new());
+    for c in rest.chars() {
+        let unit = match c {
+            '0'..='9' => {
+                number.push(c);
+                continue;
+            }
+            'h' => 3600,
+            'm' => 60,
+            's' => 1,
+            _ => return None,
+        };
+        let n: u64 = std::mem::take(&mut number).parse().ok()?;
+        total = total.checked_add(n.checked_mul(unit)?)?;
+    }
+    if !number.is_empty() {
+        total = total.checked_add(number.parse().ok()?)?;
+    }
+    (!rest.is_empty()).then_some((cmp, total))
 }
 
 fn split_cmp(value: &str) -> (Cmp, &str) {
@@ -424,6 +580,10 @@ mod tests {
             ":",
             "tag:x",
             "content:",
+            "duration:",
+            "1:9h",
+            "99999999999999999999h",
+            "dimensions:9x",
         ];
         let mut seed = 88_172_645_463_325_252_u64;
         for _ in 0..5000 {
@@ -515,5 +675,51 @@ mod tests {
         assert_eq!(parse_size("1.5kb"), Some((Cmp::Eq, 1536)));
         assert_eq!(parse_size(">abc"), None);
         assert_eq!(parse_date("2024-13-01"), None);
+    }
+
+    #[test]
+    fn durations_and_measures() {
+        for (text, seconds) in [
+            ("90", 90),
+            ("90s", 90),
+            (">10m", 600),
+            ("1h30m", 5400),
+            ("1:30", 90),
+            ("<1:02:03", 3723),
+        ] {
+            assert_eq!(parse_duration(text).map(|d| d.1), Some(seconds), "{text}");
+        }
+        for text in ["", ">", "m", "1:2:3:4", "1x", "::"] {
+            assert_eq!(parse_duration(text), None, "{text}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        image::RgbImage::new(300, 200).save(&path).unwrap();
+        let entry = Entry::from_path(&path, false).unwrap();
+        let has = |q: &str| Query::parse(q).look_inside(&entry, None).is_some();
+        assert!(has("width:300") && has("dimensions:>=300x200") && has("width:>200 height:<=200"));
+        assert!(!has("width:>300") && !has("dimensions:>200x200") && !has("duration:>0"));
+        assert_eq!(
+            filters("dimensions:9x duration:>1m width:>9"),
+            ["duration:>1m", "width:>9"]
+        );
+    }
+
+    #[test]
+    fn the_line_where_a_text_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let long = "x ".repeat(300);
+        std::fs::write(&path, format!("one\n  İ Two\tKiwis ñ\r\n{long}Banana{long}\n")).unwrap();
+        let entry = Entry::from_path(&path, false).unwrap();
+        let line = |q: &str| Query::parse(q).look_inside(&entry, None).flatten();
+        let two = Line {
+            number: 2,
+            text: "İ Two Kiwis ñ".into(),
+        };
+        assert_eq!(line("content:kiwi content:one"), Some(two));
+        let far = line("content:banana").unwrap();
+        assert!(far.number == 3 && far.text.starts_with('…') && far.text.contains("Banana"));
+        assert!(Query::parse("content:pear").look_inside(&entry, None).is_none());
     }
 }

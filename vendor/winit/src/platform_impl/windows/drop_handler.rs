@@ -5,10 +5,12 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use windows_sys::core::{IUnknown, GUID, HRESULT};
-use windows_sys::Win32::Foundation::{DV_E_FORMATETC, HWND, POINTL, S_OK};
+use windows_sys::Win32::Foundation::{DV_E_FORMATETC, HWND, POINT, POINTL, S_OK};
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
 use windows_sys::Win32::System::Ole::{CF_HDROP, DROPEFFECT_COPY, DROPEFFECT_NONE};
 use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use tracing::debug;
 
@@ -29,6 +31,7 @@ pub struct FileDropHandlerData {
     cursor_effect: u32,
     hovered_is_valid: bool, /* If the currently hovered item is not valid there must not be any
                              * `HoveredFileCancelled` emitted */
+    position: (i32, i32),
 }
 
 pub struct FileDropHandler {
@@ -44,6 +47,7 @@ impl FileDropHandler {
             window,
             send_event,
             cursor_effect: DROPEFFECT_NONE,
+            position: (i32::MIN, 0),
             hovered_is_valid: false,
         });
         FileDropHandler { data: Box::into_raw(data) }
@@ -85,6 +89,7 @@ impl FileDropHandler {
     ) -> HRESULT {
         use crate::event::WindowEvent::HoveredFile;
         let drop_handler = unsafe { Self::from_interface(this) };
+        drop_handler.send_position();
         let hdrop = unsafe {
             Self::iterate_filenames(pDataObj, |filename| {
                 drop_handler.send_event(Event::WindowEvent {
@@ -110,6 +115,7 @@ impl FileDropHandler {
         pdwEffect: *mut u32,
     ) -> HRESULT {
         let drop_handler = unsafe { Self::from_interface(this) };
+        drop_handler.send_position();
         unsafe {
             *pdwEffect = drop_handler.cursor_effect;
         }
@@ -139,6 +145,7 @@ impl FileDropHandler {
     ) -> HRESULT {
         use crate::event::WindowEvent::DroppedFile;
         let drop_handler = unsafe { Self::from_interface(this) };
+        drop_handler.send_position();
         let hdrop = unsafe {
             Self::iterate_filenames(pDataObj, |filename| {
                 drop_handler.send_event(Event::WindowEvent {
@@ -211,6 +218,23 @@ impl FileDropHandler {
 }
 
 impl FileDropHandlerData {
+    /// Ferret: where the pointer is, to drop on what is below. Windows does not tell the window
+    /// while another program drags.
+    fn send_position(&mut self) {
+        let mut at = POINT { x: 0, y: 0 };
+        let known = unsafe { GetCursorPos(&mut at) != 0 && ScreenToClient(self.window, &mut at) != 0 };
+        if known && self.position != (at.x, at.y) {
+            self.position = (at.x, at.y);
+            self.send_event(Event::WindowEvent {
+                window_id: RootWindowId(WindowId(self.window)),
+                event: crate::event::WindowEvent::CursorMoved {
+                    device_id: crate::event::DeviceId::dummy(),
+                    position: crate::dpi::PhysicalPosition::new(at.x.into(), at.y.into()),
+                },
+            });
+        }
+    }
+
     fn send_event(&self, event: Event<()>) {
         (self.send_event)(event);
     }

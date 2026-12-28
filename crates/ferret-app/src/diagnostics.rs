@@ -80,6 +80,9 @@ impl App {
                 let _ = writeln!(out, "{name}: {value}");
             }
         }
+        if ferret_core::settings::portable_dir().is_some() {
+            let _ = writeln!(out, "Portable: yes");
+        }
         let _ = writeln!(out, "\n== Plugins ==");
         for plugin in &self.plugins {
             let m = &plugin.manifest;

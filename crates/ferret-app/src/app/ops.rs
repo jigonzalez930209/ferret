@@ -251,6 +251,7 @@ impl App {
             PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
             PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
             PromptKind::SaveWorkspace
+            | PromptKind::SaveTabGroup
             | PromptKind::ExportSettings
             | PromptKind::ImportSettings
             | PromptKind::ExportKeys
@@ -361,10 +362,60 @@ impl App {
         });
     }
 
+    /// Takes the files that are on the clipboard of the system.
+    pub(crate) fn look_at_clipboard(&mut self) {
+        if !self.system_clipboard {
+            return;
+        }
+        match crate::file_clipboard::read() {
+            Some(clip) => {
+                self.clip_in_system = true;
+                self.clipboard = Some(clip);
+            }
+            // Something else has been copied there.
+            None if self.clip_in_system => {
+                self.clip_in_system = false;
+                self.clipboard = None;
+            }
+            None => {}
+        }
+    }
+
+    /// Whether Ctrl+V was pressed and egui did not tell it.
+    pub(super) fn paste_untold(&mut self, ctx: &egui::Context) -> bool {
+        let key = &mut self.paste_key;
+        ctx.input(|i| {
+            if i.modifiers.command {
+                key.command = i.time;
+            }
+            let mut untold = false;
+            for event in &i.events {
+                match event {
+                    egui::Event::Paste(_) => key.told = true,
+                    egui::Event::Key {
+                        key: egui::Key::V,
+                        pressed,
+                        ..
+                    } => {
+                        untold = !*pressed && !key.told && i.time - key.command < 1.0;
+                        key.told = *pressed;
+                    }
+                    _ => {}
+                }
+            }
+            untold
+        })
+    }
+
     /// Ctrl+V: our own clipboard when the system text is what we put there; otherwise
     /// paths copied by another file manager (`x-special/gnome-copied-files`, `file://`
     /// URIs, or plain absolute paths, one per line).
     pub fn paste_text(&mut self, ctx: &egui::Context, text: &str) {
+        self.look_at_clipboard();
+        if self.clip_in_system {
+            self.handle(ctx, Command::Paste);
+            return;
+        }
         let ours = self.clipboard.as_ref().map(|c| {
             c.paths
                 .iter()
