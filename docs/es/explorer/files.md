@@ -33,10 +33,10 @@ nunca se bloquea. Una copia en la misma carpeta recibe un nombre libre (`informe
 
 ## El portapapeles y otros programas
 
-Al copiar, Ferret pone también las rutas en el portapapeles del sistema: pégalas en una
-terminal o en un editor. Al revés también funciona: los archivos copiados en otro explorador
-(Archivos de GNOME, Dolphin y otros que ponen direcciones `file://` o rutas) se pegan en
-Ferret.
+Los archivos copiados o cortados en Ferret se pegan en otros exploradores (el de Windows, Archivos
+de GNOME, Dolphin, Thunar…), y los de otros programas se pegan en Ferret, con
+<kbd>Ctrl</kbd>+<kbd>V</kbd> o desde el menú. Si se cortaron, se mueven. En una terminal o en un
+editor de texto obtienes sus rutas.
 
 ## Menús contextuales
 

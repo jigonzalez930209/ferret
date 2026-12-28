@@ -131,7 +131,8 @@ impl Dispatch<WlKeyboard, KeyboardData, WinitState> for WinitState {
                     state.events_sink.push_window_event(WindowEvent::Focused(false), window_id);
                 }
             },
-            WlKeyboardEvent::Key { key, state: WEnum::Value(WlKeyState::Pressed), .. } => {
+            WlKeyboardEvent::Key { key, serial, state: WEnum::Value(WlKeyState::Pressed), .. } => {
+                wayland::clipboard::used(serial);
                 let key = key + 8;
 
                 key_input(

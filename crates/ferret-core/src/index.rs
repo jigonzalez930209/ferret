@@ -435,7 +435,11 @@ mod tests {
         // Nobody asks: it only learns.
         assert!(find(&root, &root, &file, "", 1000).is_empty());
         let facts = Facts::open(&facts_for(&file));
-        let known = |f: &str| facts.may_contain(&Entry::from_path(&root.join(f), false).unwrap(), &["kiwi".into()]);
+        let known = |f: &str| {
+            // With the separator of the system, as the search writes them.
+            let path = root.join(f.split('/').collect::<PathBuf>());
+            facts.may_contain(&Entry::from_path(&path, false).unwrap(), &["kiwi".into()])
+        };
         assert_eq!((known("one.txt"), known("a/two.txt")), (Some(true), Some(false)));
         assert_eq!(find(&root, &root, &file, "content:kiwi", 1000), ["one.txt"]);
         assert_eq!(find(&root, &root, &file, "width:>30", 1000), ["p.png"]);

@@ -19,6 +19,9 @@ All notable changes to Ferret are listed here. The format follows
   `dimensions:>=1920x1080`), and results of `content:` show **the line** with the text.
 - **Ferret on a USB stick**: with a folder `ferret-portable-data` next to the program, all is kept in
   it and nothing on the computer.
+- **Files copied or cut in Ferret paste in other programs** as files, and not only as the text of
+  their paths, and the ones cut in others are moved. On Windows, files copied in the Explorer paste
+  in Ferret.
 - **Tabs saved with a name**, to change to them from the Command Palette.
 - Instant search can also remember **what is inside the files**, so that `content:` only opens those
   that may have the text.

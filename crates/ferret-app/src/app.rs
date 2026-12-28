@@ -36,6 +36,16 @@ use crate::{plugins, themes};
 
 use self::navigation::watch_volumes;
 
+/// To know when Ctrl+V was pressed and egui said nothing: it does so when the clipboard has no
+/// text, as with the files of the Explorer of Windows.
+#[derive(Default)]
+pub(crate) struct PasteKey {
+    /// The key was pressed, and it was told.
+    told: bool,
+    /// When the command key was last held.
+    command: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub paths: Vec<PathBuf>,
@@ -135,6 +145,11 @@ pub struct App {
     volume_changes: Receiver<Vec<Volume>>,
     pub selected_device: Option<PathBuf>,
     pub clipboard: Option<Clip>,
+    /// The files go also to the clipboard of the system. Not in tests: it is the one of the user.
+    pub system_clipboard: bool,
+    /// The files of `clipboard` are on the one of the system, copied here or in another program.
+    pub(crate) clip_in_system: bool,
+    pub(crate) paste_key: PasteKey,
     /// Open the item menu for this path (Menu key or Shift+F10).
     pub context_target: Option<PathBuf>,
     pub preview: PreviewState,
@@ -304,6 +319,8 @@ impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
         let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
         app.greet();
+        app.system_clipboard = true;
+        app.look_at_clipboard();
         app
     }
 
@@ -386,6 +403,9 @@ impl App {
             volume_changes: watch_volumes(!suppress_window_spawn, waker.clone()),
             selected_device: None,
             clipboard: None,
+            system_clipboard: false,
+            clip_in_system: false,
+            paste_key: PasteKey::default(),
             context_target: None,
             preview: PreviewState::default(),
             other_preview: PreviewState::default(),

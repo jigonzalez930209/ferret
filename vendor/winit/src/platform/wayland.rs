@@ -141,3 +141,18 @@ pub fn start_file_drag(
 ) -> bool {
     crate::platform_impl::wayland::dnd::request_file_drag(paths, copy, icon)
 }
+
+/// Whether there is a Wayland session with a clipboard.
+pub fn has_clipboard() -> bool {
+    crate::platform_impl::wayland::clipboard::connected()
+}
+
+/// Puts the same content on the clipboard in several formats (MIME type and bytes).
+pub fn offer_clipboard(formats: Vec<(String, Vec<u8>)>) -> bool {
+    crate::platform_impl::wayland::clipboard::offer(formats)
+}
+
+/// What the clipboard has in a format.
+pub fn read_clipboard(format: &str) -> Option<Vec<u8>> {
+    crate::platform_impl::wayland::clipboard::read(format)
+}

@@ -2083,6 +2083,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "env_logger",
+ "ferret-confine",
  "ferret-copy",
  "ferret-core",
  "ferret-plugins",
@@ -2101,6 +2102,7 @@ dependencies = [
  "toml",
  "ureq",
  "winit",
+ "x11rb",
 ]
 
 [[package]]

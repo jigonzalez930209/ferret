@@ -51,6 +51,11 @@ drag = "2.1"
 # Native Wayland outbound drag-and-drop (see `vendor/winit`).
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland"] }
+# Files on the clipboard of X11 (`src/file_clipboard`).
+x11rb = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+ferret-confine.workspace = true
 
 [dev-dependencies]
 regex.workspace = true

@@ -103,6 +103,7 @@ impl<T: 'static> EventLoop<T> {
             WaylandError::Calloop
         )?;
         super::dnd::init_bridge(dnd_ping);
+        super::clipboard::init(&connection);
         let dnd_conn = connection.clone();
         let dnd_qh = queue_handle.clone();
         map_err!(

@@ -562,7 +562,12 @@ impl App {
                 if !paths.is_empty() {
                     let n = paths.len();
                     let cut = command == Command::Cut;
-                    ctx.copy_text(paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"));
+                    // Those of a server or an archive are only names for others.
+                    let real = self.system_clipboard && paths.iter().all(|p| p.symlink_metadata().is_ok());
+                    self.clip_in_system = real && crate::file_clipboard::write(&paths, cut);
+                    if !self.clip_in_system {
+                        ctx.copy_text(paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"));
+                    }
                     self.clipboard = Some(Clip { paths, cut });
                     self.toasts.info(format!(
                         "{} {}",
@@ -572,6 +577,7 @@ impl App {
                 }
             }
             Command::Paste | Command::PasteInto(_) => {
+                self.look_at_clipboard();
                 let target = match command {
                     Command::PasteInto(dir) => Some(dir),
                     _ => self.current_dir().or_else(|| self.server_folder()),
@@ -584,6 +590,10 @@ impl App {
                     };
                     if clip.cut {
                         self.clipboard = None;
+                        // They will not be there to paste them again.
+                        if self.system_clipboard {
+                            ctx.copy_text(String::new());
+                        }
                     }
                     self.start_copy(op, clip.paths, dest);
                 }
