@@ -518,14 +518,14 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 All official plugins live in [ferret-official-plugin](https://github.com/jigonzalez930209/ferret-official-plugin), enforce `unsafe_code = "forbid"`, run offline by default, and never overwrite existing user files.
 
 ### Eight New Official Plugins (`v0.8` – `v0.11`)
-- [ ] **`official-pim`** (`v0.8`): readable agenda & contact cards for `.ics` calendars and `.vcf` vCards, plus batch export to Excel/CSV.
-- [ ] **`official-qr`** (`v0.8`): offline QR/Aztec/DataMatrix/barcode scanner across images & PDFs, plus PNG/SVG QR generator for URLs, text, and Wi-Fi credentials.
-- [ ] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export.
-- [ ] **`official-audio`** (`v0.10`): pure-Rust waveform & spectrogram preview (`symphonia` + `lofty`, no FFmpeg required), lossless stream diagnostics, cover art, `.lrc` lyrics, and batch ID3/Vorbis/MP4 tag editing & tag-based rename proposals.
-- [ ] **`official-geo`** (`v0.10`): offline vector route & polygon preview for `.gpx`, `.kml`, `.kmz`, `.geojson`, `.fit`, and `.tcx` with elevation/pace charts, format conversion, and GPS timestamp privacy stripping.
-- [ ] **`official-diskimg`** (`v0.11`): rootless partition-table (MBR/GPT), bootability, and filesystem inspector + safe file extraction for `.iso`, `.img`, `.vhd`, `.vhdx`, `.qcow2`, `.vmdk`, and `.wim`.
-- [ ] **`official-binary`** (`v0.11`): PE/ELF/WASM inspector for `.exe`, `.dll`, `.so`, `.elf`, `.wasm`, `.a`, and `.rlib` (architecture, missing dynamic libraries, symbols, ASLR/DEP/PIE hardening flags, WASM imports/exports).
-- [ ] **`official-redact`** (`v0.11`): offline secret, PII, and hidden-metadata auditor & sanitizer producing clean redacted copies of PDFs, Office files, images, and logs/JSON.
+- [x] **`official-pim`** (`v0.8`): readable agenda & contact cards for `.ics` calendars and `.vcf` vCards, plus batch export to Excel/CSV.
+- [x] **`official-qr`** (`v0.8`): offline QR/Aztec/DataMatrix/barcode scanner across images & PDFs, plus PNG/SVG QR generator for URLs, text, and Wi-Fi credentials.
+- [ ] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export. *Published; PDF export pending.*
+- [x] **`official-audio`** (`v0.10`): pure-Rust waveform & spectrogram preview (`symphonia` + `lofty`, no FFmpeg required), lossless stream diagnostics, cover art, `.lrc` lyrics, and batch ID3/Vorbis/MP4 tag editing & tag-based rename proposals.
+- [x] **`official-geo`** (`v0.10`): offline vector route & polygon preview for `.gpx`, `.kml`, `.kmz`, `.geojson`, `.fit`, and `.tcx` with elevation/pace charts, format conversion, and GPS timestamp privacy stripping.
+- [x] **`official-diskimg`** (`v0.12`): rootless partition-table (MBR/GPT), bootability, and filesystem inspector + safe file extraction for `.iso`, `.img`, `.vhd`, `.vhdx`, `.qcow2`, `.vmdk`, and `.wim`.
+- [x] **`official-binary`** (`v0.12`): PE/ELF/WASM inspector for `.exe`, `.dll`, `.so`, `.elf`, `.wasm`, `.a`, and `.rlib` (architecture, missing dynamic libraries, symbols, ASLR/DEP/PIE hardening flags, WASM imports/exports).
+- [x] **`official-redact`** (`v0.12`): offline secret, PII, and hidden-metadata auditor & sanitizer producing clean redacted copies of PDFs, Office files, images, and logs/JSON.
 
 ### Upgrades Across All 32 Existing Plugins (`v0.8` – `v0.11`)
 - [ ] **Documents & Reading**:
