@@ -80,6 +80,8 @@ pub struct GraphUi<'a> {
     pub event: Option<GraphEvent>,
     /// Who has the rows of the tables.
     pub source: Option<GridSource<'a>>,
+    /// The block to go to.
+    pub go: Option<usize>,
 }
 
 /// Readable on light and on dark backgrounds; the palettes of Git Herder.

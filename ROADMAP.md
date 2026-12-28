@@ -509,7 +509,7 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 #### `v0.40.0` — Hardening, Expanded Fuzzing & 40-Plugin Certification
 - [ ] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
 - [ ] **Strict CI budgets**: < 120 ms cold start, 100k-entry virtualized responsiveness, bounded session-pool RSS, and full Linux/Windows installer smoke tests.
-- [ ] **Joint certification** of `Ferret v0.40.0` with `ferret-official-plugin v0.12.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2022/2025 runners.
+- [ ] **Joint certification** of `Ferret v0.40.0` with `ferret-official-plugin v0.12.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
 
 ---
 

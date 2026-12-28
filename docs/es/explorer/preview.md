@@ -23,8 +23,37 @@ Todos se mueven igual:
   barra dice en qué página estás y pasa a la siguiente, y una búsqueda va a la página de la
   palabra.
 - <kbd>Shift</kbd>+<kbd>Espacio</kbd>, o un doble clic, lo abre en toda la ventana. Ahí,
-  <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>↑</kbd> y
-  <kbd>↓</kbd> a las otras páginas.
+  <kbd>←</kbd> y <kbd>→</kbd> pasan a los otros archivos del mismo tipo, y <kbd>RePág</kbd> y
+  <kbd>AvPág</kbd> a las otras páginas. <kbd>↑</kbd> y <kbd>↓</kbd> también, o recorren una página
+  que no cabe.
+- En toda la ventana, <kbd>F</kbd> o un doble clic enseña la página entera y <kbd>W</kbd> la pone
+  tan ancha como la ventana. <kbd>+</kbd>, <kbd>-</kbd> y <kbd>0</kbd> cambian el tamaño.
+
+### Ordenar las páginas
+
+Cuando su complemento sabe hacerlo, como el de PDF, un documento en toda la ventana tiene el botón
+**Ordenar las páginas**:
+
+- Arrastra una página a otro sitio. Con <kbd>Ctrl</kbd> y <kbd>Shift</kbd> eliges varias, como con
+  los archivos.
+- <kbd>Supr</kbd> quita las elegidas, dos botones las giran y <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.
+- **Guardar una copia** hace un documento nuevo al lado de este, que no cambia.
+
+### Contenido
+
+Si un documento tiene títulos o marcadores, el botón **Contenido** los muestra, y cada uno lleva a su
+sitio. En un documento por páginas está junto al número de página.
+
+### Rellenar formularios
+
+Un PDF con un formulario muestra **Rellenar el formulario** en el panel, y en toda la ventana sus
+campos están en azul sobre la página:
+
+- Escribe en ellos, marca las casillas y elige en las listas. <kbd>Tab</kbd> va al siguiente y
+  <kbd>Esc</kbd> sale del campo.
+- **Guardar una copia** hace un documento nuevo al lado de este, que no cambia. Si queda vacío un
+  campo obligatorio, primero se marca en rojo; pulsa otra vez para guardar igualmente.
+- Lo escrito se conserva mientras miras otros archivos, hasta que cierras Ferret.
 
 ### Medir una imagen
 

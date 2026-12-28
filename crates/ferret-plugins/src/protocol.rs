@@ -349,6 +349,113 @@ pub(crate) fn sanitize_overlay(overlay: Overlay) -> Option<Overlay> {
     (scale.is_some() || !boxes.is_empty()).then_some(Overlay { scale, boxes })
 }
 
+/// A heading or a bookmark of a document.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct OutlineItem {
+    pub title: String,
+    /// 1 for the main ones.
+    pub level: u8,
+    /// From 1.
+    pub page: u32,
+}
+
+const MAX_OUTLINE: usize = 5000;
+
+pub(crate) fn sanitize_outline(items: Vec<OutlineItem>, pages: Option<u32>) -> Vec<OutlineItem> {
+    let last = pages.unwrap_or(0);
+    let one_line = |title: String| {
+        let words: Vec<&str> = title.split_whitespace().collect();
+        sanitize_text(words.join(" "), 300)
+    };
+    let items = items.into_iter().filter(|i| (1..=last).contains(&i.page));
+    let items = items.map(|i| OutlineItem {
+        title: one_line(i.title),
+        level: i.level.max(1),
+        page: i.page,
+    });
+    items.filter(|i| !i.title.is_empty()).take(MAX_OUTLINE).collect()
+}
+
+/// The form of a document, whose fields are over its pages (capability `fill`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Fill {
+    /// The id of the action that saves a copy with what is written. It gets in `form` the
+    /// fields that have changed, by their id and always as a text.
+    pub action: String,
+    pub fields: Vec<FillField>,
+}
+
+/// A field in one of the places where it is seen: several can have the same id.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FillField {
+    pub id: String,
+    /// From 1.
+    pub page: u32,
+    /// Left, top, width and height, as parts of the page: from 0 to 1.
+    pub area: [f32; 4],
+    #[serde(rename = "type")]
+    pub kind: FillKind,
+    pub label: String,
+    /// What it has. Of a `select`, the id of the option; of a `checkbox` or a `radio`, the
+    /// `option` of the one that is on.
+    pub value: String,
+    /// The value of the field when this checkbox or radio is on.
+    pub option: String,
+    pub options: Vec<FillOption>,
+    pub multiline: bool,
+    pub required: bool,
+    /// The most letters, or 0.
+    pub longest: u32,
+    /// How high its letters are, as a part of the page, or 0 for as they fit.
+    pub size: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FillKind {
+    #[default]
+    Text,
+    Checkbox,
+    Radio,
+    Select,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct FillOption {
+    pub id: String,
+    pub label: String,
+}
+
+const MAX_FILL_FIELDS: usize = 5000;
+/// Of all the fields together.
+const MAX_FILL_OPTIONS: usize = 50_000;
+
+pub(crate) fn sanitize_fill(mut fill: Fill) -> Option<Fill> {
+    let short = |s: &mut String| *s = sanitize_text(std::mem::take(s), 400);
+    let mut options = MAX_FILL_OPTIONS;
+    fill.fields.retain(|f| {
+        let [x, y, w, h] = f.area;
+        let inside = f.area.iter().all(|n| (0.0..=1.0).contains(n)) && x + w <= 1.001 && y + h <= 1.001;
+        inside && w > 0.0 && h > 0.0 && f.page > 0 && !f.id.is_empty() && f.id.len() <= 200
+    });
+    fill.fields.truncate(MAX_FILL_FIELDS);
+    for field in &mut fill.fields {
+        short(&mut field.label);
+        field.value = sanitize_text(std::mem::take(&mut field.value), 64 << 10);
+        field.options.truncate(options.min(MAX_OPTIONS));
+        options -= field.options.len();
+        field.options.iter_mut().for_each(|o| short(&mut o.label));
+        if !(0.0..=1.0).contains(&field.size) {
+            field.size = 0.0;
+        }
+    }
+    (!fill.fields.is_empty()).then_some(fill)
+}
+
 /// A page of a document, or a piece of it, to draw (`preview/page`, API 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Part {
@@ -506,6 +613,15 @@ pub struct Response {
     /// Width and height of each page, in any unit, for a previewer with `lazy_pages`. The
     /// ones missing are as the first (API 4).
     pub page_sizes: Vec<[u32; 2]>,
+    /// The id of the action that saves the pages in another order, for a previewer with
+    /// `lazy_pages` (capability `arrange`). Its `input` is the order: `3,1-2@90`.
+    pub arrange: Option<String>,
+    /// The fields to fill in over the pages, for a previewer with `lazy_pages` (capability
+    /// `fill`).
+    pub fill: Option<Fill>,
+    /// The headings of the document, to go to their pages, for a previewer with `lazy_pages`
+    /// (capability `outline`).
+    pub outline: Vec<OutlineItem>,
     /// Controls for the header of the preview, in place of those in the manifest (API 4).
     pub controls: Vec<Control>,
     /// Rows of a `datagrid` (`data/query`, API 4).

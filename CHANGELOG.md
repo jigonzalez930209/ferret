@@ -6,6 +6,37 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-28
+
+### Added
+
+- Documents in the whole window have buttons for the size, to see the whole page
+  (<kbd>F</kbd>, or a double click) and to fit the width (<kbd>W</kbd>), which follow the window.
+  Pictures have them too.
+- **Put the pages in order**: the pages of a PDF, small, to drag them to another place, take them
+  away or turn them. A copy is saved, and the original does not change. It needs the PDF plugin
+  0.10.0; other plugins can offer it too (`arrange`).
+- **Fill in the forms of a PDF** over its own pages, at full window, and save a copy. What was
+  written is kept on the way to other files. It needs the PDF plugin 0.10.0 (`fill`).
+- **Contents**: a button with the headings of a document, to go to each one. For long texts in
+  blocks, as those of Markdown, with any version of their plugin; for documents by pages, when
+  the plugin says them (`outline`: PDF, Word and diagrams 0.10.0).
+- What a plugin offers with a document that is only pages, as checking its signatures, is over them.
+
+### Changed
+
+- A document in the whole window takes all of it, on a background of the theme, without the
+  black bands over and under the page nor the narrow column when it was enlarged. It opens at the
+  page of the panel, and each place keeps its own size.
+- <kbd>↑</kbd> and <kbd>↓</kbd> go through a page that does not fit, and not to the next one.
+- Going to a page is immediate and does not move it sideways.
+
+### Fixed
+
+- <kbd>Ctrl</kbd> and the wheel keep what is under the pointer in its place, in documents and
+  pictures, also at their edges and when a page is narrower than the window. On pictures in the
+  whole window it did nothing.
+
 ## [0.34.0] - 2026-12-27
 
 With all that 0.31, 0.32 and 0.33 were going to bring, which were not published on their own.
@@ -787,7 +818,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...HEAD
+[0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4

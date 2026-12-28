@@ -12,7 +12,7 @@ use ferret_core::worker::{self, Job, Waker};
 use ferret_plugins::{Options, Part, Plugin};
 
 use crate::button::Button;
-use crate::picture::GAP;
+use crate::picture::{GAP, Pages};
 use crate::preview::DecodedFrame;
 
 /// A whole page is not drawn wider or higher than this: from there on, in tiles.
@@ -112,10 +112,9 @@ pub struct LazyPages {
     tiles: BTreeMap<Tile, TextureHandle>,
     /// Pages that could not be drawn, and why.
     failed: BTreeMap<usize, String>,
+    /// The pages on screen, and where.
+    pub(crate) placed: Vec<(usize, Rect)>,
     job: Option<Job<Answer>>,
-    /// The page that was gone to. It is the one being read until the user moves, also when
-    /// it is so small that the next ones are in the middle.
-    landed: Option<usize>,
     texts: Vec<String>,
     text_bytes: usize,
     /// No more text will come.
@@ -172,8 +171,8 @@ impl LazyPages {
             whole: BTreeMap::new(),
             tiles: BTreeMap::new(),
             failed: BTreeMap::new(),
+            placed: Vec::new(),
             job: None,
-            landed: None,
             texts: Vec::new(),
             text_bytes: 0,
             all_text: false,
@@ -366,11 +365,11 @@ impl LazyPages {
     }
 
     /// Forgets the pages that are farther from `current`, and the tiles not in use.
-    fn forget(&mut self, current: usize, seen: std::ops::Range<usize>, used: &[Tile]) {
+    fn forget(&mut self, current: usize, seen: impl Fn(usize) -> bool, used: &[Tile]) {
         let pixels = |t: &TextureHandle| t.resolution()[0] * t.resolution()[1];
         let mut all: usize = self.whole.values().map(|w| pixels(&w.picture)).sum();
         while all > MAX_PIXELS {
-            let far = self.whole.keys().filter(|p| !seen.contains(p));
+            let far = self.whole.keys().filter(|p| !seen(**p));
             let Some(page) = far.max_by_key(|p| p.abs_diff(current)).copied() else {
                 break;
             };
@@ -385,20 +384,51 @@ impl LazyPages {
         }
     }
 
+    /// Brings these pages, that are seen `width` points wide in any order.
+    pub(crate) fn small(&mut self, ctx: &egui::Context, pages: &[usize], width: f32) {
+        self.poll(ctx);
+        let side = ctx.input(|i| i.max_texture_side) as f32;
+        let needed = width * ctx.pixels_per_point();
+        let missing = pages
+            .iter()
+            .filter(|p| !self.whole.contains_key(p) && !self.failed.contains_key(p));
+        let wanted = missing.take(8).map(|page| Wanted::Whole {
+            page: *page,
+            width: whole_width(self.source.sizes[*page], needed, side),
+        });
+        let wanted: Vec<_> = wanted.collect();
+        let near = pages.first().copied().unwrap_or(0);
+        self.forget(near, |page| pages.contains(&page), &[]);
+        if !wanted.is_empty() {
+            self.ask(wanted);
+        }
+    }
+
+    pub(crate) fn picture(&self, page: usize) -> Option<egui::TextureId> {
+        self.whole.get(&page).map(|w| w.picture.id())
+    }
+
+    pub(crate) fn size(&self, page: usize) -> [f32; 2] {
+        self.source.sizes.get(page).map_or([1.0, 1.0], |s| s.map(|v| v as f32))
+    }
+
     /// Draws what is seen and asks for what is missing. True when a page is double-clicked.
-    pub(crate) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        current: &mut usize,
-        go: &mut Option<usize>,
-        zoom: &mut f32,
-    ) -> bool {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, at: Pages<'_>) -> bool {
+        let Pages {
+            current,
+            go,
+            zoom,
+            room: base,
+            top,
+            stage,
+            ..
+        } = at;
         self.poll(ui.ctx());
         let total = self.len();
         let room = ui.available_width();
-        let scale = room * *zoom / self.widest;
+        let scale = base * zoom / self.widest;
         // In 64 bits: a long document is millions of points high.
-        let top_of = |page: usize| self.tops[page] * f64::from(scale) + page as f64 * f64::from(GAP);
+        let top_of = |page: usize| self.tops[page] * f64::from(scale) + page as f64 * f64::from(GAP) + f64::from(top);
         let whole_size = vec2(room.max(self.widest * scale), top_of(total) as f32);
         let (_, area) = ui.allocate_space(whole_size);
         // Under the pages and what they have to press.
@@ -425,26 +455,29 @@ impl LazyPages {
             low
         };
         let seen = at(view.top())..(at(view.bottom()) + 1).min(total);
-        let moved = ui.input(|i| {
-            let pressed = i.pointer.any_down() && i.pointer.interact_pos().is_some_and(|p| view.contains(p));
-            pressed || i.smooth_scroll_delta != egui::Vec2::ZERO
-        });
-        if moved || self.landed.is_some_and(|page| page >= total) {
-            self.landed = None;
-        }
+        stage.moved(ui, total);
         match go.take() {
             Some(page) => {
                 let page = page.min(total.saturating_sub(1));
-                ui.scroll_to_rect(rect_of(page), Some(egui::Align::Min));
+                crate::picture::go_to(ui, rect_of(page).top() - top);
                 *current = page;
-                self.landed = Some(page);
+                stage.landed = Some(page);
                 ui.ctx().request_repaint();
             }
             None => {
                 let middle = || at(view.center().y).min(total.saturating_sub(1));
-                *current = self.landed.unwrap_or_else(middle);
+                *current = stage.landed.unwrap_or_else(middle);
             }
         }
+
+        stage.wide = self.widest * scale;
+        stage.high = whole_size.y;
+        stage.fixed = top + total as f32 * GAP;
+        stage.page = rect_of(*current).size();
+        let ends = |page| (rect_of(page).bottom() - area.top(), top + page as f32 * GAP);
+        stage.seen = seen.clone().map(ends).collect();
+
+        self.placed = seen.clone().map(|page| (page, rect_of(page))).collect();
 
         let dense = ui.ctx().pixels_per_point();
         let side = ui.ctx().input(|i| i.max_texture_side) as f32;
@@ -566,9 +599,9 @@ impl LazyPages {
             self.failed.remove(&page);
             ui.ctx().request_repaint();
         }
-        self.forget(*current, seen, &used);
+        self.forget(*current, |page| seen.contains(&page), &used);
         self.ask(wanted);
-        crate::picture::hand(ui, &over, area, zoom);
+        crate::picture::drag(ui, &over, area);
         opened
     }
 }

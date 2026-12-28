@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   servers:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:

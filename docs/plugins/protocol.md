@@ -196,6 +196,26 @@ over the form. Check that a page exists: Ferret does not know how many there are
 not kept or written anywhere by Ferret; take the same care, and do not put it in the arguments of
 another program, where everyone can see it. Actions with a form are not offered in Automation Rules.
 
+### Forms over the pages (API 4)
+
+A previewer with `lazy_pages` can say in `fill` where the fields of a document are (capability
+`fill`, Ferret 0.34.1). The user fills them in over the pages, at full window:
+
+```json
+{"action":"fill","fields":[
+ {"id":"name","page":1,"area":[0.1,0.2,0.5,0.03],"type":"text","label":"Your name","value":"","required":true},
+ {"id":"size","page":1,"area":[0.1,0.3,0.03,0.02],"type":"radio","value":"","option":"small"}]}
+```
+
+`area` is the left, top, width and height as parts of the page, from 0 to 1. `type` is `text`,
+`checkbox`, `radio` or `select`. A field that is seen in several places, as a `radio`, is there once for
+each, with the same `id`. `value` is what it has: of a `select`, the `id` of one of its `options`; of a
+`checkbox` or a `radio`, the `option` of the one that is on, or empty. A text can also have `multiline`,
+`longest` (the most letters) and `size` (how high its letters are, as a part of the page).
+
+**Save a copy** runs `action` (declared with `when = "result"`) and sends in `form` only the fields that
+have changed, by their `id` and always as a text. The action writes a new file.
+
 ### `[[previewers]]`
 
 | Key | Type | Meaning |
@@ -368,6 +388,9 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
 | `total_pages` | integer, optional | The pages of the document, when `frames` has only some |
 | `page_sizes` | array, optional | The size of each page, with `lazy_pages` (API 4) |
+| `arrange` | string, optional | With `lazy_pages`, the id of the action that saves the pages in the order the user gives them (capability `arrange`, Ferret 0.34.1). It gets the order in `input`: `3,1-2@90` is the third page, and then the first two turned 90° to the right. It writes a new file |
+| `fill` | object, optional | With `lazy_pages`, the [form](#forms-over-the-pages-api-4) of the document (capability `fill`, Ferret 0.34.1) |
+| `outline` | array, optional | With `lazy_pages`, the headings of the document: `{"title": "Chapter one", "level": 1, "page": 3}`, with pages from 1 (capability `outline`, Ferret 0.34.1) |
 | `controls` | array, optional | [Controls](#controls-api-4) for the header of the preview (API 4) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |
 

@@ -2,7 +2,6 @@
 //! picture, arrow keys through the folder's pictures, wheel zoom and drag to pan,
 //! fit / fill, and a slideshow. Sound and video are played here too.
 use ferret_core::i18n::tr;
-use ferret_core::trf;
 use std::path::{Path, PathBuf};
 
 use crate::button::Button;
@@ -13,6 +12,7 @@ use ferret_core::preview::Image;
 use ferret_core::worker::{self, Job};
 
 use crate::app::App;
+use crate::picture::Fit;
 
 /// Longest side of the full-size picture.
 const FULL_SIZE: u32 = 2560;
@@ -36,6 +36,17 @@ pub struct Lightbox {
     pub(crate) found: Option<(PathBuf, crate::ruler::Texts)>,
     /// The width and height of the file.
     pixels: Option<[f64; 2]>,
+    /// How far the keys have moved a document.
+    keys: Vec2,
+}
+
+/// The bar over what is shown.
+const BAR: f32 = 44.0;
+
+/// Moves a picture so that the point under the pointer stays there when it grows `by` times.
+/// `at` is the pointer from the middle of the window.
+fn anchored(pan: Vec2, at: Vec2, by: f32) -> Vec2 {
+    at + (pan - at) * by
 }
 
 /// Pictures the lightbox can show.
@@ -56,6 +67,28 @@ fn copies(ctx: &egui::Context) -> bool {
 fn same_kind(a: &Path, b: &Path) -> bool {
     let kind = |p: &Path| p.extension().map(|e| e.to_ascii_lowercase());
     kind(a).is_some() && kind(a) == kind(b)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    In,
+    Out,
+    Back,
+}
+
+/// The keys of the size, with Ctrl or without it.
+fn zoom_keys(ctx: &egui::Context) -> Option<Way> {
+    let keys = [
+        (Key::Plus, Way::In),
+        (Key::Equals, Way::In),
+        (Key::Minus, Way::Out),
+        (Key::Num0, Way::Back),
+    ];
+    let with = [egui::Modifiers::NONE, egui::Modifiers::COMMAND];
+    ctx.input_mut(|i| {
+        let pressed = |&(key, _): &(Key, Way)| with.iter().any(|m| i.consume_key(*m, key));
+        keys.into_iter().find(pressed).map(|(_, way)| way)
+    })
 }
 
 impl App {
@@ -174,8 +207,19 @@ impl App {
             }
             return between;
         }
+        // A question over it has the keys.
+        if self.plugin_consent.is_some() || self.plugin_ask.is_some() || self.plugin_form.is_some() {
+            return true;
+        }
+        // So does a field of the form over the pages.
+        let shown = &self.preview.shown;
+        if shown.arrange.as_ref().is_none_or(|a| !a.open) && shown.fill.as_ref().is_some_and(|f| f.is_writing()) {
+            return true;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
-        if self.lightbox.ruler.is_writing() {
+        if let Some((arrange, _)) = self.preview.shown.arranging() {
+            arrange.keys(ctx);
+        } else if self.lightbox.ruler.is_writing() {
             // The keys are for its field.
             if pressed(Key::Escape) {
                 self.lightbox.ruler.back();
@@ -219,13 +263,20 @@ impl App {
         } else if pressed(Key::S) {
             self.lightbox.slideshow = !self.lightbox.slideshow;
             self.lightbox.next_at = 0.0;
-        } else if pressed(Key::Plus) || pressed(Key::Equals) {
-            self.lightbox.zoom = (self.lightbox.zoom * 1.25).min(16.0);
-        } else if pressed(Key::Minus) {
-            self.lightbox.zoom = (self.lightbox.zoom / 1.25).max(0.1);
-        } else if pressed(Key::Num0) {
-            self.lightbox.zoom = 1.0;
-            self.lightbox.pan = Vec2::ZERO;
+        } else if let Some(way) = zoom_keys(ctx) {
+            let lb = &mut self.lightbox;
+            let zoom = match way {
+                Way::In => (lb.zoom * 1.25).min(16.0),
+                Way::Out => (lb.zoom / 1.25).max(0.1),
+                Way::Back => 1.0,
+            };
+            // The middle of the window stays.
+            lb.pan = if way == Way::Back {
+                Vec2::ZERO
+            } else {
+                lb.pan * (zoom / lb.zoom)
+            };
+            lb.zoom = zoom;
         }
         // Other keys must not reach the file list underneath.
         true
@@ -260,20 +311,28 @@ impl App {
         let pressed = |k: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
         let shown = &mut self.preview.shown;
         let page = shown.current;
-        if pressed(Key::ArrowDown) || pressed(Key::PageDown) {
+        if pressed(Key::ArrowDown) {
+            self.lightbox.keys.y += shown.read_on(true).unwrap_or(0.0);
+        } else if pressed(Key::ArrowUp) {
+            self.lightbox.keys.y += shown.read_on(false).unwrap_or(0.0);
+        } else if pressed(Key::PageDown) {
             shown.turn_to(page + 1);
-        } else if pressed(Key::ArrowUp) || pressed(Key::PageUp) {
+        } else if pressed(Key::PageUp) {
             shown.turn_to(page.saturating_sub(1));
         } else if pressed(Key::Home) {
             shown.turn_to(0);
         } else if pressed(Key::End) {
             shown.turn_to(usize::MAX);
-        } else if pressed(Key::Plus) || pressed(Key::Equals) {
-            shown.zoom = (shown.zoom * 1.25).min(crate::picture::MAX_ZOOM);
-        } else if pressed(Key::Minus) {
-            shown.zoom = (shown.zoom / 1.25).max(crate::picture::MIN_ZOOM);
-        } else if pressed(Key::Num0) {
-            shown.zoom = 1.0;
+        } else if pressed(Key::F) {
+            shown.fit_to(Fit::Page);
+        } else if pressed(Key::W) {
+            shown.fit_to(Fit::Width);
+        } else if let Some(way) = zoom_keys(ctx) {
+            shown.zoom = match way {
+                Way::In => crate::picture::step(shown.zoom, true),
+                Way::Out => crate::picture::step(shown.zoom, false),
+                Way::Back => 1.0,
+            };
         } else {
             return false;
         }
@@ -325,7 +384,7 @@ impl App {
                     overlay: Some(overlay), ..
                 }) = &loaded.body
             {
-                lb.texts = crate::ruler::Texts::new(Some(overlay.clone()));
+                lb.texts = crate::ruler::Texts::new(Some((**overlay).clone()));
             }
         }
         let measurable = self.measurable();
@@ -366,6 +425,19 @@ impl App {
         let mut close = false;
         let mut toggle = false;
         let mut asked = None;
+        // The plugin and the action that save its pages in another order.
+        let arrange = self.preview.loaded.as_ref().and_then(|l| match &l.body {
+            Ok(crate::preview::Body::Plugin {
+                plugin,
+                arrange: Some(action),
+                ..
+            }) => Some((plugin.clone(), action.clone())),
+            _ => None,
+        });
+        let can_arrange = arrange.is_some();
+        let arranging = self.preview.shown.arranging().is_some();
+        let mut save = None;
+        let mut save_form = false;
         let mut step = 0isize;
         let song = self
             .preview
@@ -383,22 +455,30 @@ impl App {
                     None => title,
                 })
             });
-        egui::Area::new(egui::Id::unique("ferret-image-lightbox"))
-            .order(egui::Order::Foreground)
+        // Over the files, and under the notices and the questions.
+        let area = egui::Area::new(egui::Id::unique("ferret-image-lightbox"))
+            .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
-                ui.painter().rect_filled(rect, 0, Color32::from_black_alpha(250));
+                let theme = crisol::theme::current(ui.ctx());
+                // A document is on a desk of the colors of the theme; a picture, in the dark.
+                let back = if pages {
+                    theme.sunken
+                } else {
+                    Color32::from_black_alpha(250)
+                };
+                ui.painter().rect_filled(rect, 0, back);
                 let lb = &mut self.lightbox;
+                let keys = std::mem::take(&mut lb.keys);
                 if pages {
-                    // As wide as a sheet is comfortable to read.
-                    let width = (rect.width() - 140.0).min(1000.0);
-                    let area = Rect::from_center_size(rect.center(), vec2(width, rect.height() - 96.0));
+                    // From side to side, and from the bar to the bottom.
+                    let area = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR), rect.max);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                        egui::ScrollArea::both()
-                            .id_salt("lightbox-pages")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| self.preview.shown.ui_pages(ui));
+                        match self.preview.shown.arranging() {
+                            Some((arrange, pages)) => arrange.show(ui, pages),
+                            None => self.preview.shown.ui_full(ui, keys),
+                        }
                     });
                 } else if let Some(solid) = &mut self.preview.shown.solid {
                     let area = rect.shrink2(vec2(60.0, 52.0));
@@ -429,10 +509,15 @@ impl App {
                         (_, true) => fit,
                         _ => fit.min(1.0),
                     };
-                    // Scroll zooms; dragging pans.
-                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-                    if resp.hovered() && scroll != 0.0 {
-                        lb.zoom = (lb.zoom * (1.0 + scroll * 0.0015)).clamp(0.1, 16.0);
+                    // The wheel, with Ctrl or not, zooms where the pointer is; dragging moves.
+                    let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+                    let by = pinch * (scroll * 0.0015).exp();
+                    if by != 1.0
+                        && let Some(at) = resp.hover_pos()
+                    {
+                        let before = lb.zoom;
+                        lb.zoom = (before * by).clamp(0.1, 16.0);
+                        lb.pan = anchored(lb.pan, at - area.center(), lb.zoom / before);
                     }
                     let mut shown = Rect::from_center_size(area.center() + lb.pan, size * base * lb.zoom);
                     let measures = lb.ruler.on && measurable;
@@ -493,8 +578,21 @@ impl App {
                     );
                 }
                 // Top bar.
-                let bar = Rect::from_min_size(rect.min, vec2(rect.width(), 44.0));
-                ui.painter().rect_filled(bar, 0, Color32::from_black_alpha(120));
+                let bar = Rect::from_min_size(rect.min, vec2(rect.width(), BAR));
+                let (strong, weak) = if pages {
+                    (theme.text, theme.text_muted)
+                } else {
+                    (Color32::WHITE, Color32::from_gray(170))
+                };
+                if pages {
+                    // What is pressed on the bar is not for the page under it.
+                    ui.interact(bar, ui.scope_id().with("lb-bar"), Sense::click_and_drag());
+                    ui.painter().rect_filled(bar, 0, theme.surface);
+                    let line = egui::Stroke::new(1.0, theme.border);
+                    ui.painter().hline(bar.x_range(), bar.bottom(), line);
+                } else {
+                    ui.painter().rect_filled(bar, 0, Color32::from_black_alpha(120));
+                }
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -504,28 +602,44 @@ impl App {
                     .unwrap_or_default();
                 ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(12.0, 6.0))), |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new(&name).color(Color32::WHITE).strong());
-                        ui.label(RichText::new(&counter).color(Color32::from_gray(170)));
+                        ui.add(egui::Label::new(RichText::new(&name).color(strong).strong()).truncate());
+                        ui.label(RichText::new(&counter).color(weak));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if Button::new(tr("Close"))
                                 .size(Size::Sm)
                                 .variant(ButtonVariant::Ghost)
-                                .text_color(Color32::WHITE)
+                                .text_color(strong)
                                 .show(ui)
                                 .clicked()
                             {
                                 close = true;
                             }
                             if pages {
-                                let color = Color32::from_gray(170);
-                                ui.label(
-                                    RichText::new(trf!(
-                                        "Page {x} of {total}",
-                                        x = self.preview.shown.current + 1,
-                                        total = self.preview.shown.total
-                                    ))
-                                    .color(color),
-                                );
+                                let shown = &mut self.preview.shown;
+                                ui.separator();
+                                if let Some((arrange, _)) = shown.arranging() {
+                                    if arrange.bar(ui, &mut self.icons) {
+                                        save = Some(arrange.order());
+                                    }
+                                    return;
+                                }
+                                if can_arrange
+                                    && IconButton::new("layout-grid", tr("Put the pages in order"))
+                                        .show(ui, &mut self.icons)
+                                        .clicked()
+                                {
+                                    shown.start_arranging();
+                                }
+                                if let Some(fill) = &mut shown.fill {
+                                    save_form = fill.bar(ui, &mut self.icons);
+                                    ui.separator();
+                                }
+                                shown.ui_fit(ui, &mut self.icons);
+                                shown.ui_zoom(ui, &mut self.icons);
+                                ui.separator();
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    shown.ui_page_bar(ui, &mut self.icons);
+                                });
                                 return;
                             }
                             if plays || is_solid {
@@ -572,10 +686,24 @@ impl App {
                                 lb.zoom = 1.0;
                                 lb.pan = Vec2::ZERO;
                             }
-                            ui.label(
-                                RichText::new(format!("{}%", (lb.zoom * 100.0).round() as u32))
-                                    .color(Color32::from_gray(170)),
-                            );
+                            let now = format!("{}%", (lb.zoom * 100.0).round() as u32);
+                            let sizes = [
+                                ("+", tr("Zoom in"), (lb.zoom * 1.25).min(16.0)),
+                                (now.as_str(), tr("Back to 100%"), 1.0),
+                                ("−", tr("Zoom out"), (lb.zoom / 1.25).max(0.1)),
+                            ];
+                            for (text, tip, zoom) in sizes {
+                                let button = Button::new(text).size(Size::Sm).variant(ButtonVariant::Ghost);
+                                let button = button.text_color(Color32::WHITE).show(ui).on_hover_text(tip);
+                                if button.clicked() {
+                                    lb.pan = if text == now {
+                                        Vec2::ZERO
+                                    } else {
+                                        lb.pan * (zoom / lb.zoom)
+                                    };
+                                    lb.zoom = zoom;
+                                }
+                            }
                         });
                     });
                 });
@@ -592,7 +720,14 @@ impl App {
                     });
                 }
                 // Side arrows.
+                let pointer = ui.ctx().pointer_latest_pos();
+                let covered = pages && self.preview.shown.is_wider_than(rect.width() - 120.0);
                 for (dir, x) in [(-1isize, rect.left() + 28.0), (1, rect.right() - 28.0)] {
+                    // Not over the text, unless the pointer goes for them.
+                    let near = pointer.is_some_and(|p| (p.x - x).abs() < 60.0);
+                    if items.len() < 2 || arranging || (covered && !near) {
+                        continue;
+                    }
                     let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(40.0, 64.0));
                     let hit = ui.interact(r, ui.scope_id().with(("lb-arrow", dir)), Sense::click());
                     let alpha = if hit.hovered() { 200 } else { 90 };
@@ -623,7 +758,8 @@ impl App {
                 } else if is_solid {
                     tr("Drag to turn · wheel to zoom · right button to move · Left / Right other files · Esc close")
                 } else if pages {
-                    tr("Up / Down pages · Left / Right other documents · Ctrl+wheel zoom · Esc close")
+                    // The buttons of the bar say it, and nothing is over the page.
+                    ""
                 } else {
                     tr("Left / Right browse · wheel zoom · drag pan · F fit/fill · M measure · S slideshow · Esc close")
                 };
@@ -635,11 +771,25 @@ impl App {
                     Color32::from_gray(150),
                 );
             });
+        ctx.move_to_top(area.response.layer_id);
         if step != 0 {
             self.lightbox_step(step);
         }
         if toggle {
             self.toggle_play(&path);
+        }
+        if let (Some(order), Some((plugin, action))) = (save, arrange) {
+            let mut call = crate::plugin_v3::Pending::new(&plugin, &action, vec![path.clone()]);
+            call.input = Some(order);
+            self.handle(ctx, crate::commands::Command::RunPluginOn(Box::new(call)));
+        }
+        if let (true, Some(fill)) = (save_form, &self.preview.shown.fill)
+            && let Some(loaded) = &self.preview.loaded
+        {
+            let (action, form) = fill.answer();
+            let mut call = crate::plugin_v3::Pending::new(&loaded.asked, &action, vec![path.clone()]);
+            call.form = Some(form);
+            self.handle(ctx, crate::commands::Command::RunPluginOn(Box::new(call)));
         }
         match asked {
             Some(crate::ruler::Asked::Copy) => self.copy_texts(ctx),
@@ -650,5 +800,19 @@ impl App {
             self.close_lightbox();
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_grows_under_the_pointer() {
+        // The point that was 100 to the right of the middle of the picture stays at `at`.
+        let (pan, at) = (vec2(20.0, 10.0), vec2(120.0, 10.0));
+        let after = anchored(pan, at, 2.0);
+        assert_eq!(after + vec2(200.0, 0.0), at);
+        assert_eq!(anchored(after, at, 0.5), pan);
     }
 }

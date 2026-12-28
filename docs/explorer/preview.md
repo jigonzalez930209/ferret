@@ -22,8 +22,37 @@ They all move in the same way:
 - The pages of a PDF, a Word document or a presentation are one under another. The bar tells
   the page you are on and goes to the next one, and a search goes to the page of the word.
 - <kbd>Shift</kbd>+<kbd>Space</kbd>, or a double click, opens it in the whole window. There,
-  <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>↑</kbd> and
-  <kbd>↓</kbd> to the other pages.
+  <kbd>←</kbd> and <kbd>→</kbd> go to the other files of its kind, and <kbd>PgUp</kbd> and
+  <kbd>PgDn</kbd> to the other pages. <kbd>↑</kbd> and <kbd>↓</kbd> do too, or go through a page
+  that does not fit.
+- In the whole window, <kbd>F</kbd> or a double click shows the whole page and <kbd>W</kbd> makes
+  it as wide as the window. <kbd>+</kbd>, <kbd>-</kbd> and <kbd>0</kbd> change the size.
+
+### Putting pages in order
+
+When its plugin can do it, as that of PDF, a document in the whole window has the button **Put the
+pages in order**:
+
+- Drag a page to another place. <kbd>Ctrl</kbd> and <kbd>Shift</kbd> choose several, as with files.
+- <kbd>Del</kbd> takes away the chosen ones, two buttons turn them, and <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+  undoes.
+- **Save a copy** makes a new document next to this one, which does not change.
+
+### Contents
+
+When a document has headings or bookmarks, the button **Contents** shows them, and each one takes to
+its place. In a document by pages it is next to the number of the page.
+
+### Filling in forms
+
+A PDF with a form says **Fill in the form** in the panel, and at full window its fields are in blue
+over the page:
+
+- Write in them, tick the boxes and choose from the lists. <kbd>Tab</kbd> goes to the next one and
+  <kbd>Esc</kbd> leaves it.
+- **Save a copy** makes a new document next to this one, which does not change. If a field that
+  cannot be left empty is empty, it is marked in red first; press again to save anyway.
+- What is written stays while you look at other files, until Ferret is closed.
 
 ### Measuring a picture
 

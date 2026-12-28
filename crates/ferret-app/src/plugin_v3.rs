@@ -613,6 +613,7 @@ impl App {
                     menu: &menu,
                     event: None,
                     source,
+                    go: None,
                 };
                 event = graph.buttons(ui, &window.actions);
                 egui::ScrollArea::vertical()

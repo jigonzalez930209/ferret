@@ -147,7 +147,7 @@ impl App {
                     }
                 }
                 if has_image && self.preview.shown.pages() == 0 && self.preview.shown.solid.is_none() {
-                    self.preview.shown.ui_zoom(ui);
+                    self.preview.shown.ui_zoom(ui, &mut self.icons);
                 }
                 if is_animated {
                     let label = if self.preview.shown.paused {
@@ -261,12 +261,44 @@ impl App {
                     .size(crate::fonts::size(ui.ctx(), 11.0)),
             );
         }
+        let graph_menu = self.preview_graph_menu(loaded);
         if self.preview.shown.pages() > 0 {
             ui.horizontal(|ui| {
                 self.preview.shown.ui_page_bar(ui, &mut self.icons);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui));
+                ui.with_layout(right, |ui| self.preview.shown.ui_zoom(ui, &mut self.icons));
             });
+            if let Some(fill) = &self.preview.shown.fill {
+                let text = trf!("Fill in the form ({n} fields)", n = fill.len());
+                if Button::new(&text).size(Size::Sm).show(ui).clicked() {
+                    let first = fill.first_page();
+                    self.preview.shown.turn_to(first);
+                    self.preview.lightbox_open = true;
+                }
+            }
+            // What the plugin offers for a document that is only pages.
+            if let Ok(Body::Plugin {
+                plugin,
+                actions,
+                blocks,
+                ..
+            }) = &loaded.body
+                && blocks.is_empty()
+                && !actions.is_empty()
+            {
+                let mut graph = GraphUi {
+                    icons: &mut self.icons,
+                    state: &mut self.preview.graph,
+                    menu: &graph_menu,
+                    event: None,
+                    source: None,
+                    go: None,
+                };
+                if let Some(event) = graph.buttons(ui, actions) {
+                    self.preview.graph.chosen = Some((plugin.clone(), loaded.props.path.clone(), event));
+                    ui.ctx().request_repaint();
+                }
+            }
             // A match in the text takes to its page.
             if self.preview.shown.lazy.is_some() {
                 if let Some(page) = self.preview_tools.scroll_to_line.take() {
@@ -280,6 +312,12 @@ impl App {
                 self.preview.shown.turn_to(page.count());
             }
         }
+        // The headings of a text take to them.
+        let headings = match &loaded.body {
+            Ok(Body::Plugin { blocks, .. }) => crate::contents::of_blocks(blocks),
+            _ => Vec::new(),
+        };
+        let go = crate::contents::menu(ui, &mut self.icons, &headings, None).map(|i| i as usize);
         let rows = 1.0 + f32::from(u8::from(p.read_only)) + 2.0 * f32::from(u8::from(p.link_target.is_some()));
         // In a narrow panel the buttons take two lines.
         let buttons = if ui.available_width() < 250.0 { 100.0 } else { 68.0 };
@@ -289,7 +327,6 @@ impl App {
         let mut to_plugins = None;
         let mut action: Option<PreviewAction> = None;
         let mut expand = false;
-        let graph_menu = self.preview_graph_menu(loaded);
         let light = !self.is_dark();
         let is_folder_preview = matches!(&loaded.body, Ok(Body::Core(Preview::Folder { .. })));
         egui::Frame::new()
@@ -305,7 +342,12 @@ impl App {
                     egui::ScrollArea::both()
                 };
                 let width = ui.available_width();
-                scroll.auto_shrink([false, false]).show(ui, |ui| {
+                let reads = self.preview.shown.pages() > 0 && !self.preview.lightbox_open;
+                let mut scroll = scroll.auto_shrink([false, false]);
+                if reads {
+                    scroll = self.preview.shown.begin_scroll(ui, false, scroll);
+                }
+                let out = scroll.show(ui, |ui| {
                     match &loaded.body {
                         Err(e) => {
                             ui.label(RichText::new(e).color(t.text_muted));
@@ -359,6 +401,7 @@ impl App {
                                         &loaded.props.path,
                                         &self.waker,
                                     ),
+                                    go,
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, find.as_mut(), Some(&mut graph));
@@ -458,6 +501,9 @@ impl App {
                         media_details(ui, &mut self.icons, info, width);
                     }
                 });
+                if reads {
+                    self.preview.shown.end_scroll(out.inner_rect, out.state);
+                }
             });
         if expand {
             commands.push(Command::TogglePreviewLightbox);
@@ -558,6 +604,10 @@ impl App {
         };
         let t = theme::current(ctx);
         let light = !self.is_dark();
+        let headings = match &loaded.body {
+            Ok(Body::Plugin { blocks, .. }) => crate::contents::of_blocks(blocks),
+            _ => Vec::new(),
+        };
         let mut open = true;
         let width = (ctx.content_rect().width() - 80.0).clamp(480.0, 1040.0);
         let height = (ctx.content_rect().height() - 140.0).clamp(320.0, 720.0);
@@ -569,6 +619,7 @@ impl App {
             .width(width)
             .show(ctx, |ui| {
                 ui.set_max_height(height);
+                let go = crate::contents::menu(ui, &mut self.icons, &headings, None).map(|i| i as usize);
                 let scroll = if is_folder_preview {
                     egui::ScrollArea::vertical()
                 } else {
@@ -620,6 +671,7 @@ impl App {
                                         &loaded.props.path,
                                         &self.waker,
                                     ),
+                                    go,
                                 };
                                 let pressed = graph.buttons(ui, actions);
                                 show_plugin_blocks(ui, blocks, &t, None, Some(&mut graph));
