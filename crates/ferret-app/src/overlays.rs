@@ -445,6 +445,10 @@ impl App {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
                         if selected {
+                            // The field keeps the keyboard, and this is what is said.
+                            ui.ctx().accesskit_node_builder(edit.id, |field| {
+                                field.set_active_descendant(resp.id.accesskit_id());
+                            });
                             ui.painter().rect_filled(rect, 4.0, t.selection);
                         } else if resp.hovered() {
                             ui.painter().rect_filled(rect, 4.0, t.hover);

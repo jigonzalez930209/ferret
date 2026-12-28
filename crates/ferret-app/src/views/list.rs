@@ -294,6 +294,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         if self.tab().cursor == Some(row) && ui.memory(|m| m.focused().is_none()) {
+            crate::states::say(ui, &response);
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);

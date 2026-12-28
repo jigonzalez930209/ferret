@@ -137,3 +137,48 @@ fn everything_that_is_reached_has_a_name() {
     let list: Vec<_> = found.into_iter().collect();
     assert!(list.is_empty(), "{} without a name:\n{}", list.len(), list.join("\n"));
 }
+
+/// What a screen reader has in focus.
+fn told(h: &Harness<'_, App>) -> String {
+    let all: Vec<_> = h.root().children_recursive().collect();
+    let on = all.iter().find(|n| n.accesskit_node().is_focused());
+    let node = on.map(|n| n.accesskit_node());
+    node.and_then(|n| n.label().or(n.value())).unwrap_or_default()
+}
+
+#[test]
+fn the_file_of_the_cursor_and_the_command_of_the_palette_are_said() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("files");
+    fs::create_dir_all(&root).unwrap();
+    for n in ["alpha.txt", "beta.txt"] {
+        fs::write(root.join(n), n).unwrap();
+    }
+    let cfg = tmp.path().join("cfg");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 900.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(root), Some(cfg)));
+    settle(&mut h);
+    for file in ["alpha.txt", "beta.txt"] {
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert!(told(&h).contains(file), "{file}: {}", told(&h));
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::CommandPalette);
+    settle(&mut h);
+    let first = told(&h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    assert!(
+        !first.is_empty() && !told(&h).is_empty() && told(&h) != first,
+        "{first}"
+    );
+}
+
+/// The tests have it by themselves, so only this sees that the program lost it.
+#[test]
+fn the_program_is_built_with_what_screen_readers_read() {
+    let manifest = include_str!("../Cargo.toml");
+    assert!(manifest.contains(r#"features = ["accesskit"]"#));
+}

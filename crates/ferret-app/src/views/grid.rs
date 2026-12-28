@@ -317,6 +317,7 @@ impl App {
         self.paint_row_state(ui, rect, &entry.path, selected, response.hovered());
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 4.0, rect.center().y), 3.0);
         if row.is_some() && self.tab().cursor == row && ui.memory(|m| m.focused().is_none()) {
+            crate::states::say(ui, &response);
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         let ui_now = ui.input(|i| i.time);

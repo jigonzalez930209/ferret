@@ -73,15 +73,27 @@ pub fn name(ui: &egui::Ui, response: &egui::Response, name: &str) {
         .accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-/// The buttons of crisol that close something say `×`, which is nothing when it is read.
-pub struct CloseIsSaid;
+fn spoken_id() -> egui::Id {
+    egui::Id::unique("ferret-spoken")
+}
 
-impl egui::Plugin for CloseIsSaid {
+/// The file the cursor is on is what screen readers say while nothing has the focus: the
+/// arrows move the cursor, and not the focus.
+pub fn say(ui: &egui::Ui, row: &egui::Response) {
+    let now = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|d| d.insert_temp(spoken_id(), (row.id, now)));
+}
+
+/// What goes to screen readers, before they get it. The buttons of crisol that close something
+/// say `×`, which is nothing when it is read.
+pub struct Spoken;
+
+impl egui::Plugin for Spoken {
     fn debug_name(&self) -> &'static str {
-        "ferret-close-is-said"
+        "ferret-spoken"
     }
 
-    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
         let Some(update) = &mut output.platform_output.accesskit_update else {
             return;
         };
@@ -89,6 +101,16 @@ impl egui::Plugin for CloseIsSaid {
             if node.label() == Some("×") {
                 node.set_label(tr("Close"));
             }
+        }
+        if ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        if let Some((row, pass)) = ctx.data(|d| d.get_temp::<(egui::Id, u64)>(spoken_id()))
+            // The one of a list that is not drawn any more is not.
+            && pass + 1 >= ctx.cumulative_pass_nr()
+            && update.nodes.iter().any(|(id, _)| *id == row.accesskit_id())
+        {
+            update.focus = row.accesskit_id();
         }
     }
 }

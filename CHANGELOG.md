@@ -28,6 +28,8 @@ All notable changes to Ferret are listed here. The format follows
   ruler and the texts of a picture work with the keys, the menus of a graph open with
   <kbd>Shift</kbd>+<kbd>F10</kbd>, and the edges of the panels move with the arrows. Screen readers
   hear the name of each field, and what is wrong in a form.
+- **Screen readers can read Ferret.** The program was built without what they need, and they did not
+  see it at all. They also say the file the arrows are on, and the command of the palette.
 - **Tabs saved with a name**, to change to them from the Command Palette.
 - Instant search can also remember **what is inside the files**, so that `content:` only opens those
   that may have the text.
