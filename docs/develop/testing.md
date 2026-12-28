@@ -27,6 +27,18 @@ FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --tests
 CI does this on Linux and Windows (macOS is paused) and uploads the images as artifacts. The
 pictures in this documentation come from it.
 
+## Files between Ferret and other programs
+
+| | X11 | Wayland | Windows |
+|---|---|---|---|
+| Copy or cut in Ferret, paste in another | Tried with Thunar | Tried with `wl-paste` on Sway | Test in CI, read by PowerShell |
+| Copy or cut in another, paste in Ferret | Tried with Thunar and `xclip` | Tried with `wl-copy` on Sway | Not tried with the Explorer |
+| Drag from Ferret to another | Tried with Thunar | Not tried again since 0.35 | Not tried again since 0.35 |
+| Drag from another to a folder of Ferret | Tried with Thunar | Not tried again since 0.35 | Not tried with the pointer of 0.38 |
+
+It is tried by hand, in a container with its own screen (Xvfb and `xdotool`, or Sway and `wtype`):
+tests do not touch the clipboard nor the pointer of whoever runs them.
+
 ## Also in CI
 
 - `tests/drift.rs` compares the layout of each view with `tests/drift/*.txt`. After an

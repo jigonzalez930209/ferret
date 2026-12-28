@@ -8,6 +8,8 @@ use crate::app::Clip;
 mod formats;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(target_os = "linux")]
+mod x11_drag;
 
 /// Puts files on the clipboard, and their paths as text. False when the system cannot.
 #[cfg(target_os = "linux")]
@@ -30,6 +32,22 @@ pub fn read() -> Option<Clip> {
     } else {
         formats::read(x11::read)
     }
+}
+
+/// Starts dragging files out of the window on X11. False when there is no X11.
+#[cfg(target_os = "linux")]
+pub fn drag_x11(paths: &[PathBuf], badge: Option<&winit::platform::wayland::DragIcon>) -> bool {
+    let mut formats = formats::all(paths, false);
+    // What a target of X11 looks for, and no more than three.
+    formats.retain(|(f, _)| f.starts_with("text/"));
+    let badge = badge.and_then(|b| {
+        Some(x11_drag::Badge {
+            width: b.width.try_into().ok()?,
+            height: b.height.try_into().ok()?,
+            pixels: b.argb8888.clone(),
+        })
+    });
+    x11_drag::start(formats, badge)
 }
 
 #[cfg(windows)]

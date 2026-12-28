@@ -17,20 +17,21 @@ use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
 type Formats = Vec<(String, Vec<u8>)>;
-type Offered = Vec<(Atom, Vec<u8>)>;
+pub(super) type Offered = Vec<(Atom, Vec<u8>)>;
 
 /// A program that does not answer does not stop the window for longer.
 const PATIENCE: Duration = Duration::from_millis(400);
 
-struct Client {
-    conn: RustConnection,
-    window: Window,
+pub(super) struct Client {
+    pub conn: RustConnection,
+    pub window: Window,
+    pub root: Window,
     clipboard: Atom,
     targets: Atom,
 }
 
 impl Client {
-    fn new() -> Result<Self, ReplyOrIdError> {
+    pub fn new() -> Result<Self, ReplyOrIdError> {
         let (conn, screen) = x11rb::connect(None).map_err(|e| {
             log::debug!("no X11 clipboard: {e}");
             ReplyOrIdError::IdsExhausted
@@ -55,17 +56,18 @@ impl Client {
         Ok(Self {
             conn,
             window,
+            root,
             clipboard,
             targets,
         })
     }
 
-    fn atom(&self, name: &str) -> Result<Atom, ReplyOrIdError> {
+    pub fn atom(&self, name: &str) -> Result<Atom, ReplyOrIdError> {
         Ok(self.conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
     }
 
     /// Answers a program that wants the content in a format.
-    fn give(&self, asked: &SelectionRequestEvent, offered: Option<&Offered>) -> Result<(), ReplyOrIdError> {
+    pub fn give(&self, asked: &SelectionRequestEvent, offered: Option<&Offered>) -> Result<(), ReplyOrIdError> {
         // Old programs do not say where.
         let property = if asked.property == NONE {
             asked.target

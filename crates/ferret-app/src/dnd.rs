@@ -442,7 +442,10 @@ pub struct DndState {
     local_copy: bool,
     last_heartbeat: Option<Instant>,
     handoff_session: Option<BusSession>,
-    wayland_drag_paths: Option<Vec<PathBuf>>,
+    native_drag_paths: Option<Vec<PathBuf>>,
+    /// The window is a real one.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    native: bool,
     pub pending_external: Option<PendingExternal>,
     pub remote_session: Option<BusSession>,
     remote_rx: Receiver<Option<BusSession>>,
@@ -461,7 +464,8 @@ impl DndState {
             local_copy: false,
             last_heartbeat: None,
             handoff_session: None,
-            wayland_drag_paths: None,
+            native_drag_paths: None,
+            native: watch_enabled,
             pending_external: None,
             remote_session: None,
             remote_rx,
@@ -601,14 +605,14 @@ impl DndState {
 
         let has_drop = !dropped_files.is_empty();
         if has_drop {
-            self.wayland_drag_paths = None;
+            self.native_drag_paths = None;
             let paths: Vec<PathBuf> = dropped_files.into_iter().map(|f| f.path().to_path_buf()).collect();
             if !paths.is_empty() {
                 self.pending_external = Some(PendingExternal { paths, copy, pointer });
             }
         }
         if hovered_files.is_empty() && !has_drop && ctx.input(|i| i.pointer.primary_pressed()) {
-            self.wayland_drag_paths = None;
+            self.native_drag_paths = None;
         }
 
         // If we already handed off a drag on Alt+Tab, watch for the implicit pointer-grab
@@ -696,7 +700,7 @@ impl DndState {
                 .filter_map(|f| f.path.filter(|p| !p.as_os_str().is_empty()))
                 .collect();
             if paths.is_empty()
-                && let Some(local) = &self.wayland_drag_paths
+                && let Some(local) = &self.native_drag_paths
             {
                 paths = local.clone();
             }
@@ -834,9 +838,20 @@ impl DndState {
                         let _ = frame;
                         let canonical: Vec<PathBuf> =
                             payload.paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
-                        let icon = render_wayland_drag_badge(ctx, &payload.paths);
-                        if !canonical.is_empty() && winit::platform::wayland::start_file_drag(canonical, copy, icon) {
-                            self.wayland_drag_paths = Some(payload.paths.clone());
+                        let icon = render_drag_badge(ctx, &payload.paths);
+                        let start = || {
+                            if canonical.is_empty() {
+                                return false;
+                            }
+                            if winit::platform::wayland::has_clipboard() {
+                                winit::platform::wayland::start_file_drag(canonical, copy, icon)
+                            } else {
+                                // Not in tests, that do not have the pointer.
+                                self.native && crate::file_clipboard::drag_x11(&canonical, icon.as_ref())
+                            }
+                        };
+                        if start() {
+                            self.native_drag_paths = Some(payload.paths.clone());
                             true
                         } else {
                             false
@@ -1094,7 +1109,7 @@ fn paint_drag_badge(ctx: &Context, pointer: Pos2, drag: &ActiveDrag, target: Opt
 }
 
 #[cfg(target_os = "linux")]
-fn render_wayland_drag_badge(ctx: &Context, paths: &[PathBuf]) -> Option<winit::platform::wayland::DragIcon> {
+fn render_drag_badge(ctx: &Context, paths: &[PathBuf]) -> Option<winit::platform::wayland::DragIcon> {
     if paths.is_empty() {
         return None;
     }

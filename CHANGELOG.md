@@ -22,6 +22,8 @@ All notable changes to Ferret are listed here. The format follows
 - **Files copied or cut in Ferret paste in other programs** as files, and not only as the text of
   their paths, and the ones cut in others are moved. On Windows, files copied in the Explorer paste
   in Ferret.
+- **Files dragged from Ferret to other programs on X11** too, as on Wayland and Windows, and what is
+  dragged from others falls in the folder below the pointer. <kbd>Esc</kbd> cancels it.
 - **Tabs saved with a name**, to change to them from the Command Palette.
 - Instant search can also remember **what is inside the files**, so that `content:` only opens those
   that may have the text.
