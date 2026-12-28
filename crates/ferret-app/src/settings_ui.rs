@@ -154,7 +154,8 @@ fn labelled_switch(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
         let response = ui.add(
             egui::Label::new(RichText::new(label).size(crate::fonts::size(ui.ctx(), 13.0)))
                 .wrap_mode(egui::TextWrapMode::Wrap)
-                .sense(Sense::click()),
+                // The switch is reached with Tab, and has the same name.
+                .sense(Sense::CLICK),
         );
         spotlight(ui, &response.clone().with_new_rect(response.rect.union(from)), label);
         if response.clicked() {
@@ -175,6 +176,7 @@ impl App {
         let scale = crisol::style::get(ctx).text_scale().max(1.0);
         let width = (780.0 * scale).min(ctx.content_rect().width() - 32.0);
         Dialog::new("ferret-settings", tr("Settings"), &mut open)
+            .close(tr("Close"))
             .width(width)
             .show(ctx, |ui| {
                 ui.horizontal_top(|ui| {

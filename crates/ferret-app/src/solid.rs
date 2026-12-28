@@ -36,6 +36,8 @@ pub struct Solid {
     /// What the texture shows.
     drawn: Option<Asked>,
     job: Option<(Job<ColorImage>, Asked)>,
+    /// It has the keyboard.
+    pub(crate) focused: bool,
 }
 
 /// A picture of the model.
@@ -70,7 +72,32 @@ impl Solid {
             texture: None,
             drawn: None,
             job: None,
+            focused: false,
         }
+    }
+
+    /// The same as with the mouse.
+    fn keys(&mut self, keys: crate::states::Moves, zoom: &mut f32) {
+        let by = keys.by * 0.06;
+        if by != Vec2::ZERO {
+            self.turning = false;
+            if keys.shift {
+                self.camera.pan = [self.camera.pan[0] + by.x, self.camera.pan[1] + by.y];
+            } else {
+                self.camera.drag(by.x, by.y);
+            }
+        }
+        *zoom = (*zoom * keys.zoom).clamp(MIN_ZOOM, MAX_ZOOM);
+        if keys.home {
+            self.first_view(zoom);
+        }
+        self.camera.zoom = *zoom;
+    }
+
+    fn first_view(&mut self, zoom: &mut f32) {
+        self.camera = Camera::default();
+        *zoom = 1.0;
+        self.turning = false;
     }
 
     /// Something of it is on screen already.
@@ -111,6 +138,10 @@ impl Solid {
                 (self.camera.yaw + passed / TURN * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU);
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
         }
+        if let Some(keys) = crate::states::moves(ui, &resp) {
+            self.keys(keys, zoom);
+        }
+        self.focused = resp.has_focus();
         let moving = before != self.camera;
         self.redraw(ui, rect, moving, &around);
         if let Some(tex) = &self.texture {
@@ -123,6 +154,12 @@ impl Solid {
         }
         let opened = resp.double_clicked();
         self.tell_size(ui, rect);
+        if resp.has_focus() {
+            let help = tr("Arrows turn it, with Shift they move it, + and - change its size, and Home goes back");
+            let size = self.size.as_ref().and_then(|(_, m)| m.as_ref());
+            let size = size.map_or(String::new(), |m| told(m, &self.scene.unit) + ". ");
+            crate::states::describe(ui, &resp, size + help);
+        }
         if self.listed {
             self.list(ui, rect, around.icons);
         }
@@ -216,7 +253,7 @@ impl Solid {
             all.min(rect.height() - 60.0).max(ROW * 2.0),
         );
         let area = Rect::from_min_size(rect.min + Vec2::splat(8.0), size);
-        ui.interact(area, ui.scope_id().with("solid-parts"), egui::Sense::click_and_drag());
+        ui.interact(area, ui.scope_id().with("solid-parts"), crate::states::BEHIND);
         ui.painter().rect_filled(area, 8, t.surface);
         let mut hidden = self.view.hidden.clone();
         hidden.resize(parts.len(), false);
@@ -281,7 +318,7 @@ impl Solid {
         let t = crisol::theme::current(ui.ctx());
         let width = (rect.width() - 16.0).min(330.0);
         let area = Rect::from_min_size(rect.right_bottom() - vec2(width + 8.0, 80.0), vec2(width, 34.0));
-        ui.interact(area, ui.scope_id().with("solid-cut"), egui::Sense::click_and_drag());
+        ui.interact(area, ui.scope_id().with("solid-cut"), crate::states::BEHIND);
         ui.painter().rect_filled(area, 8, t.surface);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         let inner = egui::UiBuilder::new()
@@ -322,7 +359,7 @@ impl Solid {
         let area = Rect::from_min_size(rect.right_bottom() - vec2(width + 8.0, 40.0), vec2(width, 34.0));
         let t = crisol::theme::current(ui.ctx());
         // Clicks between the buttons are not for the model.
-        ui.interact(area, ui.scope_id().with("solid-bar"), egui::Sense::click_and_drag());
+        ui.interact(area, ui.scope_id().with("solid-bar"), crate::states::BEHIND);
         ui.painter().rect_filled(area, 8, t.surface);
         let layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.scope_builder(
@@ -372,9 +409,7 @@ impl Solid {
                     .show(ui, around.icons)
                     .clicked()
                 {
-                    self.camera = Camera::default();
-                    *zoom = 1.0;
-                    self.turning = false;
+                    self.first_view(zoom);
                 }
                 let (icon, tip) = if self.turning {
                     ("pause", tr("Stop turning"))

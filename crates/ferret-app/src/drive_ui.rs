@@ -171,6 +171,7 @@ impl App {
             trf!("Rename {name}", name = tool.volume.label)
         };
         Dialog::new("ferret-drive-tool", &title, &mut open)
+            .close(tr("Close"))
             .width(460.0)
             .show(ctx, |ui| {
                 if let Some(target) = &tool.target {

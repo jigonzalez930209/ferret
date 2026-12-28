@@ -255,11 +255,12 @@ impl App {
             egui::ScrollArea::vertical()
                 .max_height(sheet::room(ui.ctx(), 440.0) - 60.0)
                 .show(ui, |ui| {
-                    ui.add(
+                    let field = ui.add(
                         egui::TextEdit::multiline(&mut report)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY),
                     );
+                    crate::states::name(ui, &field, tr("Diagnostic Report"));
                 });
             footer(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

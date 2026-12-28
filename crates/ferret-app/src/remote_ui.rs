@@ -391,7 +391,7 @@ impl App {
                         let p = &mut dialog.profile;
                         let mut edited = false;
                         ui.label(tr("Type"));
-                        egui::ComboBox::from_id_salt("connect-protocol")
+                        let list = egui::ComboBox::from_id_salt("connect-protocol")
                             .width(300.0)
                             .selected_text(p.protocol.label())
                             .show_ui(ui, |ui| {
@@ -399,6 +399,7 @@ impl App {
                                     edited |= ui.selectable_value(&mut p.protocol, proto, proto.label()).changed();
                                 }
                             });
+                        crate::states::name(ui, &list.response, tr("Type"));
                         ui.end_row();
                         ui.label(tr("Server"));
                         edited |= ui
@@ -407,7 +408,9 @@ impl App {
                         ui.end_row();
                         ui.label(tr("Port"));
                         let mut port = if p.port == 0 { p.protocol.default_port() } else { p.port };
-                        if ui.add(egui::DragValue::new(&mut port).range(1..=65535)).changed() {
+                        let field = ui.add(egui::DragValue::new(&mut port).range(1..=65535));
+                        crate::states::name(ui, &field, tr("Port"));
+                        if field.changed() {
                             p.port = port;
                             edited = true;
                         }
@@ -417,12 +420,15 @@ impl App {
                             .add(crate::fonts::field(&mut p.user).hint_text(tr("empty for guest")))
                             .changed();
                         ui.end_row();
-                        ui.label(if p.protocol == Protocol::Smb {
+                        let folder = if p.protocol == Protocol::Smb {
                             tr("Share / folder")
                         } else {
                             tr("Folder")
-                        });
-                        edited |= ui.add(crate::fonts::field(&mut p.path)).changed();
+                        };
+                        ui.label(folder);
+                        let field = ui.add(crate::fonts::field(&mut p.path));
+                        crate::states::name(ui, &field, folder);
+                        edited |= field.changed();
                         ui.end_row();
                         ui.label(tr("Password"));
                         let r = ui.add(crate::fonts::field(&mut dialog.password).password(true).hint_text(
@@ -432,13 +438,15 @@ impl App {
                                 ""
                             },
                         ));
+                        crate::states::name(ui, &r, tr("Password"));
                         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             go = true;
                         }
                         ui.end_row();
                         ui.label(tr("Name"));
                         let hint = p.title();
-                        ui.add(crate::fonts::field(&mut p.name).hint_text(hint));
+                        let field = ui.add(crate::fonts::field(&mut p.name).hint_text(hint));
+                        crate::states::name(ui, &field, tr("Name"));
                         ui.end_row();
                         if edited {
                             dialog.address = p.uri();

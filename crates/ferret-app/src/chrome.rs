@@ -492,8 +492,9 @@ impl App {
         if drag_resp.hovered() || drag_resp.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
-        if drag_resp.dragged() {
-            let new_w = (f32::from(self.settings.sidebar_width) + drag_resp.drag_delta().x)
+        let (by, ended) = crate::states::divider(ui, &drag_resp, tr("Width of the sidebar"));
+        if by != 0.0 {
+            let new_w = (f32::from(self.settings.sidebar_width) + by)
                 .round()
                 .clamp(160.0, 560.0) as u16;
             self.settings.sidebar_width = new_w;
@@ -501,7 +502,7 @@ impl App {
         if drag_resp.double_clicked() {
             self.settings.sidebar_width = DEFAULT_SIDEBAR_WIDTH;
             self.save_settings();
-        } else if drag_resp.drag_stopped() {
+        } else if ended {
             self.save_settings();
         }
 
@@ -1454,7 +1455,7 @@ impl App {
         }
         let area = ui.max_rect();
         let menu = self.status_menu();
-        ui.interact(area, ui.scope_id().with("ferret-status-menu"), Sense::click())
+        ui.interact(area, ui.scope_id().with("ferret-status-menu"), Sense::CLICK)
             .context_menu(|ui| commands.extend(menu.show(ui, &mut self.icons)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             commands.extend(self.ui_listener_pills(ui));

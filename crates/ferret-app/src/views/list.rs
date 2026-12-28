@@ -119,8 +119,12 @@ impl App {
             };
             ui.painter().vline(x, rect.y_range().shrink(3.0), stroke);
             let mut widths = self.list_widths();
-            if response.dragged() {
-                let dx = response.drag_delta().x;
+            let called = [
+                tr("Width of the name and the size"),
+                tr("Width of the size and the date"),
+            ][i];
+            let (dx, ended) = crate::states::divider(ui, &response, called);
+            if dx != 0.0 {
                 if i == 0 {
                     // Name | Size: the name takes what the size gives up.
                     widths[0] -= dx;
@@ -133,7 +137,7 @@ impl App {
                         .round() as u16
                 }));
             }
-            if response.drag_stopped() {
+            if ended {
                 self.save_settings();
             }
             if response.double_clicked() {

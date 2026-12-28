@@ -64,6 +64,9 @@ En toda la ventana, pulsa <kbd>M</kbd> o **Medir**:
 - Se mide en píxeles hasta que hay una escala. Dibuja una línea sobre algo que conozcas, pulsa
   **Fijar la escala…** y escribe cuánto mide, como `25 mm`. Algunos complementos ya dan la escala.
 
+Sin el ratón, las flechas llevan el punto, más deprisa con <kbd>Mayús</kbd>, <kbd>Espacio</kbd> lo pone
+e <kbd>Intro</kbd> termina la línea.
+
 <kbd>Esc</kbd> quita la línea y después la regla.
 
 ### Textos en una imagen

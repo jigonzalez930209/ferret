@@ -319,8 +319,8 @@ impl App {
                         },
                     ),
                 );
-                let delta = response.drag_delta().x;
-                (response.drag_stopped(), if response.dragged() { delta } else { 0.0 })
+                let (by, ended) = crate::states::divider(ui, &response, tr("Between the two folders"));
+                (ended, by)
             };
             if dragged != 0.0 {
                 self.split_ratio = (self.split_ratio + dragged / avail.x.max(1.0)).clamp(0.22, 0.78);
@@ -409,6 +409,12 @@ impl App {
         };
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, focused, trf!("Side: {name}", name = title))
+        });
+        if response.has_focus() {
+            crate::states::paint_focus_ring(ui, rect, 2);
+        }
         if focused {
             ui.painter()
                 .rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, t.accent);

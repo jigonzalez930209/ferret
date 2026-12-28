@@ -405,6 +405,7 @@ impl App {
         let mut open = true;
         let t = theme::current(ctx);
         Dialog::new("ferret-command-palette", tr("Command Palette"), &mut open)
+            .close(tr("Close"))
             .width(460.0)
             .show(ctx, |ui| {
                 let edit = ui.add(

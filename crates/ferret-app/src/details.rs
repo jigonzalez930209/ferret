@@ -207,6 +207,7 @@ impl App {
         let light = !self.theme.is_dark();
         let icons = &mut self.icons;
         Dialog::new("ferret-details", title, &mut open)
+            .close(tr("Close"))
             .width(480.0)
             .show(ctx, |ui| {
                 let t = theme::current(ui.ctx());
@@ -357,7 +358,14 @@ impl App {
                             for bit in [4u32, 2, 1] {
                                 let mask = bit << shift;
                                 let mut on = details.mode & mask != 0;
-                                if ui.checkbox(&mut on, "").changed() {
+                                let what = match bit {
+                                    4 => tr("Read"),
+                                    2 => tr("Write"),
+                                    _ => tr("Execute"),
+                                };
+                                let check = ui.checkbox(&mut on, "");
+                                crate::states::name(ui, &check, &format!("{who}: {what}"));
+                                if check.changed() {
                                     details.mode = if on { details.mode | mask } else { details.mode & !mask };
                                 }
                             }

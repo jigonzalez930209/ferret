@@ -24,6 +24,10 @@ All notable changes to Ferret are listed here. The format follows
   in Ferret.
 - **Files dragged from Ferret to other programs on X11** too, as on Wayland and Windows, and what is
   dragged from others falls in the folder below the pointer. <kbd>Esc</kbd> cancels it.
+- **Everything can be reached and named without the mouse**: 3D models turn with the arrows, the
+  ruler and the texts of a picture work with the keys, the menus of a graph open with
+  <kbd>Shift</kbd>+<kbd>F10</kbd>, and the edges of the panels move with the arrows. Screen readers
+  hear the name of each field, and what is wrong in a form.
 - **Tabs saved with a name**, to change to them from the Command Palette.
 - Instant search can also remember **what is inside the files**, so that `content:` only opens those
   that may have the text.

@@ -66,6 +66,21 @@ exports and imports your shortcuts as a file.
 | <kbd>Shift</kbd> + any of the above | Extend the selection |
 | <kbd>Esc</kbd> | Close a prompt, cancel a rename or path edit |
 
+## Without the mouse
+
+<kbd>Tab</kbd> goes to each button, field and part of the window, and screen readers say its name.
+Then:
+
+| What | Keys |
+|---|---|
+| 3D model | Arrows turn it, with <kbd>Shift</kbd> they move it, <kbd>+</kbd> and <kbd>-</kbd> change its size, <kbd>Home</kbd> goes back |
+| Picture | <kbd>+</kbd>, <kbd>-</kbd> and the arrows |
+| Texts in a picture, in the whole window | <kbd>Shift</kbd> and the arrows go from one to another, <kbd>Shift</kbd>+<kbd>Space</kbd> selects it |
+| Two pictures compared | Arrows move the curtain, with <kbd>Shift</kbd> the pictures |
+| Table of a plugin | Arrows, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Page Up</kbd>, <kbd>Page Down</kbd> |
+| Commit or branch in a graph | <kbd>Enter</kbd> opens it, <kbd>Shift</kbd>+<kbd>F10</kbd> its menu |
+| Edge of a panel or a column | <kbd>←</kbd> and <kbd>→</kbd>, faster with <kbd>Shift</kbd> |
+
 ## Mouse
 
 | Action | Effect |

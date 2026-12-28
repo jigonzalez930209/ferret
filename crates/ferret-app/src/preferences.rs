@@ -323,7 +323,17 @@ impl App {
                 let grip = ui.dnd_drag_source(egui::Id::unique(("ferret-toolbar-row", id)), i, |ui| {
                     ui.label(RichText::new("⠿").color(t.text_muted));
                 });
-                grip.response.on_hover_cursor(egui::CursorIcon::Grab);
+                let grip = grip.response.on_hover_cursor(egui::CursorIcon::Grab);
+                // The arrows of the row do the same without the mouse, and these too.
+                let called = trf!("Move {name}", name = name);
+                grip.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &called));
+                if let Some(keys) = crate::states::moves(ui, &grip) {
+                    if keys.by.y < 0.0 && i > 0 {
+                        moved = Some((i, i - 1));
+                    } else if keys.by.y > 0.0 && i + 1 < n {
+                        moved = Some((i, i + 1));
+                    }
+                }
                 let mut value = shown;
                 if ui
                     .add_enabled(id != "path", egui::Checkbox::new(&mut value, name))
@@ -661,6 +671,7 @@ impl App {
         let mut open = true;
         let mut reset = false;
         Dialog::new("ferret-place-icon", tr("Icon and Color"), &mut open)
+            .close(tr("Close"))
             .width(460.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new(path.display().to_string()).color(t.text_muted));
