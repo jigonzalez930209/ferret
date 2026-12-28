@@ -7,7 +7,7 @@ use std::path::Path;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, vec2};
 use crisol::theme;
-use ferret_core::settings::{Bundle, Settings, Typing, Workspace};
+use ferret_core::settings::{Bundle, Settings, TabGroup, Typing, Workspace};
 
 use crate::app::{App, Prompt, PromptKind, SettingsPage};
 use crate::button::Button;
@@ -416,7 +416,45 @@ impl App {
             self.settings.workspaces.remove(i);
             self.save_settings();
         }
+        self.tab_groups_section(ui);
         ui.add_space(8.0);
+    }
+
+    fn tab_groups_section(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        ui.label(tr("Tabs saved with a name:"));
+        let (mut open, mut remove) = (None, None);
+        ui.horizontal_wrapped(|ui| {
+            for (i, group) in self.settings.tab_groups.iter().enumerate() {
+                if Button::new(&group.name).size(Size::Sm).show(ui).clicked() {
+                    open = Some(group.clone());
+                }
+                if IconButton::new("x", &trf!("Remove {name}", name = group.name))
+                    .size(IconButtonSize::Small)
+                    .show(ui, &mut self.icons)
+                    .clicked()
+                {
+                    remove = Some(i);
+                }
+            }
+            if Button::new(tr("Save These Tabs…"))
+                .size(Size::Sm)
+                .variant(ButtonVariant::Ghost)
+                .show(ui)
+                .clicked()
+            {
+                self.settings_open = false;
+                self.ask(PromptKind::SaveTabGroup, String::new());
+            }
+        });
+        if let Some(group) = open {
+            self.settings_open = false;
+            self.open_tab_group(&group);
+        }
+        if let Some(i) = remove {
+            self.settings.tab_groups.remove(i);
+            self.save_settings();
+        }
     }
 
     pub(crate) fn apply_workspace(&mut self, ctx: &egui::Context, w: &Workspace) {
@@ -435,6 +473,9 @@ impl App {
         let ctx = ui.ctx().clone();
         ui.add_space(10.0);
         heading(ui, tr("Export and import"));
+        if let Some(dir) = ferret_core::settings::portable_dir() {
+            ui.label(trf!("Portable: everything is kept in {path}", path = dir.display()));
+        }
         ui.label(tr(
             "Themes, shortcuts, layout and options in one file, for another computer.",
         ));
@@ -543,6 +584,18 @@ impl App {
                     self.settings.workspaces.push(new);
                     self.save_settings();
                     Ok(tr("Layout saved: find it in the View menu").to_owned())
+                }
+            }
+            PromptKind::SaveTabGroup => {
+                if text.is_empty() {
+                    Err(tr("Write a name").to_owned())
+                } else {
+                    self.sync_session_state();
+                    let new = TabGroup::of(&self.settings, &text);
+                    self.settings.tab_groups.retain(|g| g.name != text);
+                    self.settings.tab_groups.push(new);
+                    self.save_settings();
+                    Ok(trf!("Saved {path}", path = text))
                 }
             }
             PromptKind::ExportSettings => Bundle::collect(&self.settings, self.themes_dir().as_deref())

@@ -89,3 +89,59 @@ fn tearing_a_tab_off_asks_for_a_new_window_on_its_folder() {
     h.state_mut().handle(&ctx, Command::TearOffTab(1));
     assert_eq!(h.state().last_window_launch, Some(a));
 }
+
+/// The open tabs are saved with a name, and changing to others can be taken back.
+#[test]
+fn tabs_saved_with_a_name_come_back() {
+    use egui_kittest::kittest::Queryable;
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let dir = tmp.path().join(name);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let (a, b, c, gone) = (folder("a"), folder("b"), folder("c"), folder("gone"));
+    let mut h = make_app(a.clone(), tmp.path().join("config/ferret-rs"));
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    for dir in [&b, &gone] {
+        h.state_mut().handle(&ctx, Command::NewTab);
+        h.state_mut().navigate(Location::Dir(dir.clone()));
+    }
+    h.state_mut().handle(&ctx, Command::SelectTab(1));
+    h.state_mut().handle(&ctx, Command::SaveTabGroup);
+    settle(&mut h);
+    h.state_mut().prompt.as_mut().unwrap().text = "Work".into();
+    h.state_mut().submit_prompt();
+    settle(&mut h);
+
+    // Now other tabs, with two halves.
+    h.state_mut().handle(&ctx, Command::CloseOtherTabs);
+    h.state_mut().navigate(Location::Dir(c.clone()));
+    h.state_mut().handle(&ctx, Command::ToggleSplit);
+    fs::remove_dir(&gone).unwrap();
+    settle(&mut h);
+    let here = |h: &Harness<'_, App>| {
+        let dirs: Vec<PathBuf> = h
+            .state()
+            .tabs
+            .iter()
+            .filter_map(|t| t.location.dir())
+            .map(Into::into)
+            .collect();
+        (dirs, h.state().active, h.state().other.is_some())
+    };
+    let before = here(&h);
+    assert_eq!(before, (vec![c], 0, true));
+
+    // From the palette, by its name.
+    h.state_mut().palette_open = true;
+    h.state_mut().palette_query = "work".into();
+    settle(&mut h);
+    h.get_by_label("Tabs: Work").click();
+    settle(&mut h);
+    assert_eq!(here(&h), (vec![a, b], 1, false));
+    h.get_by_label("Back").click();
+    settle(&mut h);
+    assert_eq!(here(&h), before);
+}

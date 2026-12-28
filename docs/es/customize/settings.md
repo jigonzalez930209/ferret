@@ -32,6 +32,14 @@ fábrica del mismo modo.
 Si `settings.toml` tiene un error, Ferret dice en qué línea, usa los valores de fábrica y
 conserva tu archivo como `settings.toml.broken`.
 
+## Ferret en una memoria USB
+
+Crea una carpeta llamada `ferret-portable-data` junto al programa (o junto a la AppImage) y Ferret
+lo guardará todo en ella: ajustes, temas, complementos y sus datos, y lo que recuerda de las
+carpetas. Nada de eso queda en el ordenador, salvo las contraseñas que le pidas recordar, que las
+guarda el sistema. **Ajustes › General** dice cuándo Ferret es portátil. Quita la carpeta y
+volverá a usar los ajustes del ordenador.
+
 ## Barras y distribuciones
 
 Haz clic derecho en la barra de herramientas, la barra lateral, la cabecera de la lista o la
@@ -39,6 +47,10 @@ barra de estado para elegir qué muestran. **Ajustes › General › Barra de he
 cambia el orden arrastrando. Los títulos de la barra lateral pliegan su sección, y su menú la
 mueve. Haz clic derecho en una carpeta de ahí para **Icono y color…**. **Ver › Guardar
 distribución…** conserva los paneles abiertos y sus anchos.
+
+**Ver › Guardar estas pestañas…** guarda las carpetas abiertas con un nombre. Escríbelo en la
+paleta de comandos (<kbd>Ctrl</kbd>+<kbd>K</kbd>) para cambiar a ellas; **Atrás** vuelve a las de
+antes.
 
 ## Tamaño del texto y escala
 

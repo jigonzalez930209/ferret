@@ -854,6 +854,8 @@ impl App {
             Command::PlaceIcon(path) => self.icon_picker = Some((path, String::new())),
             Command::ApplyWorkspace(w) => self.apply_workspace(ctx, &w),
             Command::SaveWorkspace => self.ask(PromptKind::SaveWorkspace, tr("My layout").into()),
+            Command::SaveTabGroup => self.ask(PromptKind::SaveTabGroup, String::new()),
+            Command::OpenTabGroup(group) => self.open_tab_group(&group),
             Command::Welcome => self.welcome_step = Some(0),
             Command::Guide => self.guide_open = Some(crate::help::Guide::default()),
             Command::WhatsNew => {

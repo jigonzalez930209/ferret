@@ -113,6 +113,12 @@ impl App {
                 tr("Save"),
                 tr("Keeps which panels are open and how wide they are."),
             ),
+            PromptKind::SaveTabGroup => (
+                tr("Save These Tabs"),
+                tr("Name"),
+                tr("Save"),
+                tr("Keeps the open folders, to come back to them from the Command Palette."),
+            ),
             PromptKind::ExportSettings => (
                 tr("Export Settings"),
                 tr("File"),
@@ -325,6 +331,7 @@ impl App {
             (tr("Diagnostic Report…"), "", Command::Diagnostics),
             (tr("Customize Toolbar…"), "", Command::CustomizeToolbar),
             (tr("Save Layout…"), "", Command::SaveWorkspace),
+            (tr("Save These Tabs…"), "", Command::SaveTabGroup),
             (tr("Export Settings…"), "", Command::ExportSettings),
             (tr("Import Settings…"), "", Command::ImportSettings),
             (tr("Swap the Two Folders"), "", Command::SwapPanes),
@@ -349,6 +356,18 @@ impl App {
             (tr("Test Archive"), "", Command::TestArchive),
             (tr("Compare Two Files"), "Alt+D", Command::CompareFiles),
         ];
+        let groups: Vec<(String, Command)> = self
+            .settings
+            .tab_groups
+            .iter()
+            .map(|g| {
+                (
+                    trf!("Tabs: {name}", name = g.name),
+                    Command::OpenTabGroup(Box::new(g.clone())),
+                )
+            })
+            .collect();
+        entries.extend(groups.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         let tools = self.settings.cleanup_tools;
         let offered = |c: &Command| tools || !matches!(c, Command::Cleanup(tab) if *tab != CleanupTab::Trash);

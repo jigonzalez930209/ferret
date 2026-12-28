@@ -53,6 +53,7 @@ pub enum PromptKind {
     ResizeImages,
     ConvertImages,
     SaveWorkspace,
+    SaveTabGroup,
     ExportSettings,
     ImportSettings,
     ExportKeys,
@@ -321,17 +322,7 @@ impl App {
             let view = settings.view_for(&dir);
             (vec![Tab::new(Location::Dir(dir), view)], 0)
         } else if !settings.open_tabs.is_empty() {
-            let restored: Vec<Tab> = settings
-                .open_tabs
-                .iter()
-                .filter(|t| t.location.is_dir())
-                .map(|t| {
-                    let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
-                    tab.pinned = t.pinned;
-                    tab.color = t.color.clone();
-                    tab
-                })
-                .collect();
+            let restored = navigation::tabs_of(&settings.open_tabs);
             if restored.is_empty() {
                 let view = settings.view_for(&home);
                 (vec![Tab::new(Location::Dir(home), view)], 0)

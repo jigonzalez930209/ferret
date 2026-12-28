@@ -196,6 +196,10 @@ pub enum Command {
     PlaceIcon(PathBuf),
     ApplyWorkspace(Box<ferret_core::settings::Workspace>),
     SaveWorkspace,
+    /// Keeps the open tabs with a name.
+    SaveTabGroup,
+    /// Changes the open tabs for those of a group.
+    OpenTabGroup(Box<ferret_core::settings::TabGroup>),
     Welcome,
     Guide,
     WhatsNew,

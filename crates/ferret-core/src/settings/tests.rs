@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::entry::{SortDir, SortKey};
 
+use super::io::portable_next_to;
 use super::*;
 
 #[test]
@@ -303,4 +304,23 @@ fn view_is_inherited_by_subfolders_until_they_choose() {
     s.folder_views.insert("/photos/2024".into(), ViewMode::Columns);
     assert_eq!(s.view_for(Path::new("/photos/2024")), ViewMode::Columns);
     assert_eq!(s.view_for(Path::new("/photos/2023")), ViewMode::Grid);
+}
+
+#[test]
+fn a_folder_next_to_the_program_makes_it_portable() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stick, mount) = (dir.path().join("stick"), dir.path().join("mount"));
+    let data = stick.join(PORTABLE);
+    fs::create_dir_all(&stick).unwrap();
+    let exe = stick.join("ferret-rs");
+    assert_eq!(portable_next_to(&exe, None), None);
+    fs::create_dir(&data).unwrap();
+    assert_eq!(portable_next_to(&exe, None), Some(data.clone()));
+    // An AppImage: next to its file, and only when it is this one.
+    let image = Some((mount.clone(), stick.join("Ferret.AppImage")));
+    assert_eq!(
+        portable_next_to(&mount.join("usr/bin/ferret-rs"), image.clone()),
+        Some(data)
+    );
+    assert_eq!(portable_next_to(Path::new("/usr/bin/ferret-rs"), image), None);
 }

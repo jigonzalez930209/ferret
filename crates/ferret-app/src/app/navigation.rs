@@ -8,7 +8,7 @@ use crossbeam_channel::Receiver;
 use ferret_core::format;
 use ferret_core::i18n::tr;
 use ferret_core::places::{self, Volume};
-use ferret_core::settings::{self, ViewMode};
+use ferret_core::settings::{self, TabGroup, ViewMode};
 use ferret_core::trf;
 use ferret_core::worker::{self, Waker};
 
@@ -16,6 +16,18 @@ use crate::commands::Command;
 use crate::tab::{Location, Tab};
 
 use super::{App, OpDone, SidePane};
+
+/// The saved tabs whose folder is still there.
+pub(super) fn tabs_of(saved: &[settings::SavedTab]) -> Vec<Tab> {
+    let there = saved.iter().filter(|t| t.location.is_dir());
+    let open = |t: &settings::SavedTab| {
+        let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
+        tab.pinned = t.pinned;
+        tab.color.clone_from(&t.color);
+        tab
+    };
+    there.map(open).collect()
+}
 
 impl App {
     /// Opens a plugged-in device that is not mounted yet: mounts it in the background,
@@ -169,16 +181,7 @@ impl App {
             .current_dir()
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")));
         let saved = self.settings.other_tabs.clone();
-        let mut tabs: Vec<Tab> = saved
-            .iter()
-            .filter(|t| t.location.is_dir())
-            .map(|t| {
-                let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
-                tab.pinned = t.pinned;
-                tab.color = t.color.clone();
-                tab
-            })
-            .collect();
+        let mut tabs = tabs_of(&saved);
         if tabs.is_empty() {
             let view = self.settings.view_for(&fallback);
             tabs.push(Tab::new(Location::Dir(fallback), view));
@@ -191,6 +194,46 @@ impl App {
         };
         side.reload(&self.settings, &self.history, &self.waker);
         self.other = Some(side);
+    }
+
+    /// Changes the open tabs for those of `group`. The ones that were open can come back.
+    pub(crate) fn open_tab_group(&mut self, group: &TabGroup) {
+        let tabs = tabs_of(&group.tabs);
+        if tabs.is_empty() {
+            self.toast_result(Err(trf!("The folders of {name} are not there now", name = group.name)));
+            return;
+        }
+        self.sync_session_state();
+        let before = TabGroup::of(&self.settings, tr("The tabs before"));
+        let all = group.tabs.len() + group.other_tabs.len();
+        let there = |t: &&settings::SavedTab| t.location.is_dir();
+        let missing = all - group.tabs.iter().chain(&group.other_tabs).filter(there).count();
+        self.active = group.active.min(tabs.len() - 1);
+        self.tabs = tabs;
+        self.focused_right = false;
+        self.path_edit = None;
+        self.other = None;
+        self.settings.split_open = group.split;
+        self.settings.other_tabs.clone_from(&group.other_tabs);
+        self.settings.other_active = group.other_active;
+        self.restore_other_pane();
+        self.reload_current();
+        self.sync_session_state();
+        self.save_settings();
+        let text = if missing == 0 {
+            group.name.clone()
+        } else {
+            trf!(
+                "{name}: folders that are not there now: {n}",
+                name = group.name,
+                n = missing
+            )
+        };
+        if !before.tabs.is_empty() {
+            let toast = Toast::new(ToastKind::Info, text).action(tr("Back")).duration(8.0);
+            let id = self.toasts.add(toast);
+            self.toast_actions.push((id, Command::OpenTabGroup(Box::new(before))));
+        }
     }
 
     /// The remembered view mode of the folder now shown.

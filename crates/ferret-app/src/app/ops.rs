@@ -251,6 +251,7 @@ impl App {
             PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
             PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
             PromptKind::SaveWorkspace
+            | PromptKind::SaveTabGroup
             | PromptKind::ExportSettings
             | PromptKind::ImportSettings
             | PromptKind::ExportKeys

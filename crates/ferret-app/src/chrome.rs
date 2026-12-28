@@ -322,6 +322,7 @@ impl App {
             )
             .separator()
             .item("layout-panel-left", tr("Save Layout…"), "", Command::SaveWorkspace)
+            .item("square-plus", tr("Save These Tabs…"), "", Command::SaveTabGroup)
             .item("zoom-in", tr("Zoom In"), "Ctrl++", Command::ZoomIn)
             .item("zoom-out", tr("Zoom Out"), "Ctrl+-", Command::ZoomOut)
             .item("scan", tr("Actual Size"), "Ctrl+0", Command::ZoomReset)

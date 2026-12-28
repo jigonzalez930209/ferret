@@ -497,8 +497,8 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Rich query & index filters**: media duration/dimensions filters and instant matching-line previews from the background index.
 
 #### `v0.38.0` — Portable Mode 2.0, Saved Workspaces & Linux/Windows DnD Matrix
-- [ ] **USB Portable Mode**: automatic `ferret-portable-data/` directory detection next to the binary for self-contained settings, themes, plugins, and `plugin-data`.
-- [ ] **Named tab-group workspaces** switchable from the Command Palette.
+- [x] **USB Portable Mode**: automatic `ferret-portable-data/` directory detection next to the binary for self-contained settings, themes, plugins, and `plugin-data`.
+- [x] **Named tab-group workspaces** switchable from the Command Palette.
 - [ ] **Certified Wayland / X11 / Windows 10 & 11 Drag-and-Drop and clipboard interoperability matrix**.
 
 #### `v0.39.0` — Graphics Stack Upgrade, Full Accessibility & Usability Pass

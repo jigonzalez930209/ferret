@@ -223,9 +223,8 @@ fn sanitized_asset_name(asset: &UpdateAsset) -> &str {
 
 /// Destination path where a verified update archive is cached.
 pub fn update_cache_path(asset: &UpdateAsset) -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join(ferret_core::settings::APP)
+    ferret_core::settings::cache_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join(ferret_core::settings::APP))
         .join("updates")
         .join(sanitized_asset_name(asset))
 }

@@ -111,7 +111,7 @@ pub fn facts_for(index: &Path) -> PathBuf {
 
 /// The folder with the indexes.
 pub fn default_dir() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join(crate::settings::APP).join("index"))
+    Some(crate::settings::cache_dir()?.join("index"))
 }
 
 fn stamp_of(path: &Path) -> Option<u128> {
