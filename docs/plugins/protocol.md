@@ -110,9 +110,10 @@ Ferret 0.24. The Git plugin uses all of it.
   - Without bubblewrap, plugins run as before. Settings → Plugins says so.
 - **Sandbox on Windows** (Ferret 0.35). The program has no privileges and its memory is capped
   with that of all it starts, which ends with Ferret.
-  - Without `write` it has low integrity: it can only change the folder of its data and that of
+  - Without `write` nor `exec` it has low integrity: it can only change the folder of its data and that of
     `TEMP`, which is one for the plugins. Its own folder is read-only.
-  - Without `exec` it cannot start other programs, and it has no console.
+  - Without `exec` it cannot start other programs, and it has no console. With it, what it runs
+    can do what the user can, and so change files too.
   - The network is not cut.
 - **Toolbar buttons** (`toolbar = true` and `icon = "<lucide name>"` on an action).
 - **Batch actions** (`batch = true`): with several files selected, Ferret calls the

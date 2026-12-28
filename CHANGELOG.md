@@ -14,13 +14,16 @@ All notable changes to Ferret are listed here. The format follows
 - On Windows, when a drive cannot be ejected Ferret says **which program is using it**. Before, it
   said that it could be taken out even when Windows had refused.
 
-## [0.35.0] - 2026-12-28
+## [0.35.1] - 2026-12-28
+
+0.35.0 was not published: these are its changes too.
 
 ### Added
 
 - **Plugins run in a sandbox on Windows too**: without permission they cannot change files or start
   other programs, their memory has a limit, and all they start ends with Ferret. The internet
-  cannot be taken away from them there.
+  cannot be taken away from them there, and those that may run other programs can change files with
+  them.
 - **Pictures in their place** in what plugins show, as the plots of a notebook under their cells
   (`picture`), and in the windows of their actions. Notebooks and Compare Files 0.11.0 use it.
 - **Permissions of all plugins in a table**, in Settings › Plugins: what each one may do, a memory
@@ -31,7 +34,8 @@ All notable changes to Ferret are listed here. The format follows
 ### Changed
 
 - In the sandbox, a plugin **without permission to run other programs cannot start them**. Before, it
-  was only not called for its previews. A plugin that starts programs has to ask for `exec`.
+  was only not called for its previews. A plugin that starts programs has to ask for `exec`. The CAD
+  plugin has to be 0.11.0 or later to open DWG plans.
 
 ## [0.34.1] - 2026-12-28
 
@@ -845,8 +849,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.0...HEAD
-[0.35.0]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.0
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.1
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
