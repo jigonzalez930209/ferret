@@ -11,6 +11,9 @@ All notable changes to Ferret are listed here. The format follows
 - Documents in the whole window have buttons for the size, to see the whole page
   (<kbd>F</kbd>, or a double click) and to fit the width (<kbd>W</kbd>), which follow the window.
   Pictures have them too.
+- **Put the pages in order**: the pages of a PDF, small, to drag them to another place, take them
+  away or turn them. A copy is saved, and the original does not change. It needs the PDF plugin
+  0.10.0; other plugins can offer it too (`arrange`).
 
 ### Changed
 

@@ -29,6 +29,16 @@ Todos se mueven igual:
 - En toda la ventana, <kbd>F</kbd> o un doble clic enseña la página entera y <kbd>W</kbd> la pone
   tan ancha como la ventana. <kbd>+</kbd>, <kbd>-</kbd> y <kbd>0</kbd> cambian el tamaño.
 
+### Ordenar las páginas
+
+Cuando su complemento sabe hacerlo, como el de PDF, un documento en toda la ventana tiene el botón
+**Ordenar las páginas**:
+
+- Arrastra una página a otro sitio. Con <kbd>Ctrl</kbd> y <kbd>Shift</kbd> eliges varias, como con
+  los archivos.
+- <kbd>Supr</kbd> quita las elegidas, dos botones las giran y <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.
+- **Guardar una copia** hace un documento nuevo al lado de este, que no cambia.
+
 ### Medir una imagen
 
 En toda la ventana, pulsa <kbd>M</kbd> o **Medir**:

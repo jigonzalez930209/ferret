@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod app;
 pub mod archive_ui;
+pub mod arrange;
 pub mod attributes_ui;
 pub mod automation_ui;
 pub mod batch_rename;

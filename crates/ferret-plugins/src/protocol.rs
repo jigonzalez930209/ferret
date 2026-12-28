@@ -506,6 +506,9 @@ pub struct Response {
     /// Width and height of each page, in any unit, for a previewer with `lazy_pages`. The
     /// ones missing are as the first (API 4).
     pub page_sizes: Vec<[u32; 2]>,
+    /// The id of the action that saves the pages in another order, for a previewer with
+    /// `lazy_pages` (capability `arrange`). Its `input` is the order: `3,1-2@90`.
+    pub arrange: Option<String>,
     /// Controls for the header of the preview, in place of those in the manifest (API 4).
     pub controls: Vec<Control>,
     /// Rows of a `datagrid` (`data/query`, API 4).

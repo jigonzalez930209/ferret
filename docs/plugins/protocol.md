@@ -368,6 +368,7 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `changes` | array, optional | Files to rename or move once the user agrees: `[{"from":"/a/x.txt","to":"/a/Notes/x.txt"}]` (Ferret 0.28) |
 | `total_pages` | integer, optional | The pages of the document, when `frames` has only some |
 | `page_sizes` | array, optional | The size of each page, with `lazy_pages` (API 4) |
+| `arrange` | string, optional | With `lazy_pages`, the id of the action that saves the pages in the order the user gives them (capability `arrange`, Ferret 0.34.1). It gets the order in `input`: `3,1-2@90` is the third page, and then the first two turned 90° to the right. It writes a new file |
 | `controls` | array, optional | [Controls](#controls-api-4) for the header of the preview (API 4) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |
 

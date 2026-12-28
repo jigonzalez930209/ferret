@@ -362,11 +362,11 @@ impl LazyPages {
     }
 
     /// Forgets the pages that are farther from `current`, and the tiles not in use.
-    fn forget(&mut self, current: usize, seen: std::ops::Range<usize>, used: &[Tile]) {
+    fn forget(&mut self, current: usize, seen: impl Fn(usize) -> bool, used: &[Tile]) {
         let pixels = |t: &TextureHandle| t.resolution()[0] * t.resolution()[1];
         let mut all: usize = self.whole.values().map(|w| pixels(&w.picture)).sum();
         while all > MAX_PIXELS {
-            let far = self.whole.keys().filter(|p| !seen.contains(p));
+            let far = self.whole.keys().filter(|p| !seen(**p));
             let Some(page) = far.max_by_key(|p| p.abs_diff(current)).copied() else {
                 break;
             };
@@ -379,6 +379,34 @@ impl LazyPages {
             };
             all -= self.tiles.remove(&tile).map_or(0, |t| pixels(&t));
         }
+    }
+
+    /// Brings these pages, that are seen `width` points wide in any order.
+    pub(crate) fn small(&mut self, ctx: &egui::Context, pages: &[usize], width: f32) {
+        self.poll(ctx);
+        let side = ctx.input(|i| i.max_texture_side) as f32;
+        let needed = width * ctx.pixels_per_point();
+        let missing = pages
+            .iter()
+            .filter(|p| !self.whole.contains_key(p) && !self.failed.contains_key(p));
+        let wanted = missing.take(8).map(|page| Wanted::Whole {
+            page: *page,
+            width: whole_width(self.source.sizes[*page], needed, side),
+        });
+        let wanted: Vec<_> = wanted.collect();
+        let near = pages.first().copied().unwrap_or(0);
+        self.forget(near, |page| pages.contains(&page), &[]);
+        if !wanted.is_empty() {
+            self.ask(wanted);
+        }
+    }
+
+    pub(crate) fn picture(&self, page: usize) -> Option<egui::TextureId> {
+        self.whole.get(&page).map(|w| w.picture.id())
+    }
+
+    pub(crate) fn size(&self, page: usize) -> [f32; 2] {
+        self.source.sizes.get(page).map_or([1.0, 1.0], |s| s.map(|v| v as f32))
     }
 
     /// Draws what is seen and asks for what is missing. True when a page is double-clicked.
@@ -566,7 +594,7 @@ impl LazyPages {
             self.failed.remove(&page);
             ui.ctx().request_repaint();
         }
-        self.forget(*current, seen, &used);
+        self.forget(*current, |page| seen.contains(&page), &used);
         self.ask(wanted);
         crate::picture::drag(ui, &over, area);
         opened

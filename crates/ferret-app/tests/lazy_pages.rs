@@ -29,7 +29,10 @@ for line in sys.stdin:
     options = p.get("options", {})
     out = {}
     with open("asked.log", "a") as log:
-        log.write(json.dumps([req["method"], p.get("parts"), p.get("text"), options]) + "\n")
+        log.write(json.dumps([req["method"], p.get("parts"), p.get("text"), options, p.get("input")]) + "\n")
+    if req["method"] == "action/run":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"message": "Saved", "refresh": True}}), flush=True)
+        continue
     if options.get("find") == "bad":
         print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "error": {"code": 1, "message": "bad search"}}), flush=True)
         continue
@@ -38,6 +41,7 @@ for line in sys.stdin:
     elif req["method"] == "preview/render":
         out["total_pages"] = 3000
         out["page_sizes"] = [[100, 140], [200, 140]]
+        out["arrange"] = "order"
     elif "text" in p:
         t = p["text"]
         out["text"] = "\f".join("Page %d\n%s" % (n, "a Needle" if n in (30, 2500) else "") for n in range(t["first"], t["first"] + t["count"]))
@@ -61,6 +65,11 @@ for line in sys.stdin:
 "#;
 
 const CONTROLS: &str = r#"
+[[actions]]
+id = "order"
+title = "Order"
+when = "result"
+
 [[previewers]]
 extensions = ["tab"]
 
@@ -144,7 +153,13 @@ fn kept(h: &Harness<'_, App>) -> (Vec<usize>, usize) {
         .kept()
 }
 
-type Asked = (String, serde_json::Value, serde_json::Value, serde_json::Value);
+type Asked = (
+    String,
+    serde_json::Value,
+    serde_json::Value,
+    serde_json::Value,
+    serde_json::Value,
+);
 
 fn asked(tmp: &Path, id: &str) -> Vec<Asked> {
     let log = fs::read_to_string(tmp.join(id).join("asked.log")).unwrap_or_default();
@@ -408,4 +423,83 @@ fn a_narrow_panel_has_room_for_the_page_and_the_size() {
     let (page, smaller) = (h.get_by_label("1201 / 3000").rect(), h.get_by_label("Zoom out").rect());
     let next = h.get_by_label("Next page").rect();
     assert!(page.right() <= next.left() && next.right() <= smaller.left());
+}
+
+#[test]
+fn the_pages_are_put_in_order_by_hand() {
+    let (tmp, mut h) = setup("book-order");
+    select(&mut h, "long.book");
+    h.state_mut().preview.lightbox_open = true;
+    settle(&mut h);
+    h.get_by_label("Put the pages in order").click();
+    settle(&mut h);
+    let place = |h: &Harness<'_, App>, page: usize| h.get_by_label(&format!("Page {page}")).rect();
+    let order = |h: &Harness<'_, App>| h.state().preview.shown.arrange.as_ref().unwrap().order();
+    assert_eq!(order(&h), "1-3000");
+
+    // The first two, before the fifth.
+    h.get_by_label("Page 1").click();
+    h.run_steps(2);
+    h.get_by_label("Page 2").click_modifiers(egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    let to = place(&h, 5).left_center() + egui::vec2(4.0, 0.0);
+    h.drag_at(place(&h, 2).center());
+    h.run_steps(2);
+    h.hover_at(to - egui::vec2(20.0, 0.0));
+    h.run_steps(2);
+    h.hover_at(to);
+    h.run_steps(2);
+    shot(&mut h, "arrange-drag");
+    h.drop_at(to);
+    settle(&mut h);
+    assert_eq!(order(&h), "3-4,1-2,5-3000");
+    // They are where they were left.
+    assert!(place(&h, 3).left() < place(&h, 1).left() && place(&h, 2).left() < place(&h, 5).left());
+
+    // They go on being the chosen ones.
+    h.get_by_label("Turn right").click();
+    h.run_steps(3);
+    h.get_by_label("Page 6").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Delete);
+    settle(&mut h);
+    assert_eq!(order(&h), "3-4,1-2@90,5,7-3000");
+    shot(&mut h, "arrange");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(order(&h), "3-4,1-2@90,5-3000");
+
+    // The plugin saves it. The first time, it asks to write, over the pages.
+    let write = ferret_plugins::Permission::Write;
+    h.state_mut().plugins[0].manifest.permissions.push(write);
+    h.get_by_label("Save a copy").click();
+    h.run_steps(5);
+    shot(&mut h, "arrange-permission");
+    h.get_by_label("Allow").click();
+    let begun = Instant::now();
+    let saved = |tmp: &Path| asked(tmp, "book-order").into_iter().find(|a| a.0 == "action/run");
+    while saved(tmp.path()).is_none() && begun.elapsed() < Duration::from_secs(20) {
+        h.run_steps(5);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(saved(tmp.path()).unwrap().4, "3-4,1-2@90,5-3000");
+
+    let begun = Instant::now();
+    while h.query_by_label_contains("Saved").is_none() && begun.elapsed() < Duration::from_secs(20) {
+        h.run_steps(2);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The notice is over the pages, which are still there.
+    assert!(h.query_by_label_contains("Saved").is_some());
+    shot(&mut h, "arrange-saved");
+    settle(&mut h);
+    assert!(h.state().preview.shown.arrange.as_ref().unwrap().open);
+
+    // Back to reading, and what was done is still there.
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.query_by_label("Save a copy").is_none() && h.state().preview.lightbox_open);
+    h.get_by_label("Put the pages in order").click();
+    settle(&mut h);
+    assert_eq!(order(&h), "3-4,1-2@90,5-3000");
 }

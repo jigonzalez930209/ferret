@@ -28,6 +28,16 @@ They all move in the same way:
 - In the whole window, <kbd>F</kbd> or a double click shows the whole page and <kbd>W</kbd> makes
   it as wide as the window. <kbd>+</kbd>, <kbd>-</kbd> and <kbd>0</kbd> change the size.
 
+### Putting pages in order
+
+When its plugin can do it, as that of PDF, a document in the whole window has the button **Put the
+pages in order**:
+
+- Drag a page to another place. <kbd>Ctrl</kbd> and <kbd>Shift</kbd> choose several, as with files.
+- <kbd>Del</kbd> takes away the chosen ones, two buttons turn them, and <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+  undoes.
+- **Save a copy** makes a new document next to this one, which does not change.
+
 ### Measuring a picture
 
 In the whole window, press <kbd>M</kbd> or **Measure**:

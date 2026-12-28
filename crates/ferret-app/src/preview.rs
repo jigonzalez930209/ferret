@@ -62,12 +62,14 @@ pub enum Body {
         /// A 3D model.
         scene: Option<Arc<Scene>>,
         /// What goes over its picture.
-        overlay: Option<ferret_plugins::Overlay>,
+        overlay: Option<Box<ferret_plugins::Overlay>>,
         total_pages: Option<u32>,
         /// What can be chosen in the header.
         controls: Vec<Control>,
         /// The document is read page by page; `frames` has only the first ones.
         lazy: Option<Arc<LazySource>>,
+        /// The action that saves its pages in another order.
+        arrange: Option<String>,
     },
 }
 
@@ -328,9 +330,12 @@ fn load(
             blocks: r.blocks,
             frames,
             scene: r.scene.and_then(|p| read_scene(&p)),
-            overlay: r.overlay,
+            overlay: r.overlay.map(Box::new),
             total_pages: r.total_pages,
             controls,
+            arrange: r
+                .arrange
+                .filter(|a| lazy.is_some() && p.manifest.actions.iter().any(|b| b.id == *a)),
             lazy,
         }
     };
@@ -381,6 +386,7 @@ fn load(
                 total_pages: None,
                 controls: Vec::new(),
                 lazy: None,
+                arrange: None,
             }),
             None => body,
         },
@@ -453,7 +459,14 @@ impl App {
         if target == self.preview.path && dark == self.preview.dark {
             return;
         }
-        let changing = std::mem::take(&mut self.preview.changing);
+        // The same file, read again because something has been saved or allowed: what there is
+        // stays until then, and where it was.
+        let again = self
+            .preview
+            .loaded
+            .as_ref()
+            .is_some_and(|l| Some(&l.props.path) == target.as_ref());
+        let changing = std::mem::take(&mut self.preview.changing) || (again && self.preview.shown.pages() > 0);
         if target != self.preview.path && !std::mem::take(&mut self.preview.keep_opts) {
             self.preview.opts = preview::LoadOptions::default();
             self.preview.chosen = Chosen::default();
@@ -660,7 +673,7 @@ impl App {
         self.preview.loaded = Some(loaded);
         self.upload_preview_textures(ctx);
         if changed {
-            self.preview.shown.go_on_from(&before);
+            self.preview.shown.go_on_from(before);
         }
     }
 }

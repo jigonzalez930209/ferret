@@ -207,8 +207,14 @@ impl App {
             }
             return between;
         }
+        // A question over it has the keys.
+        if self.plugin_consent.is_some() || self.plugin_ask.is_some() || self.plugin_form.is_some() {
+            return true;
+        }
         let plays = self.preview.path.clone().filter(|p| playable(p));
-        if self.lightbox.ruler.is_writing() {
+        if let Some((arrange, _)) = self.preview.shown.arranging() {
+            arrange.keys(ctx);
+        } else if self.lightbox.ruler.is_writing() {
             // The keys are for its field.
             if pressed(Key::Escape) {
                 self.lightbox.ruler.back();
@@ -373,7 +379,7 @@ impl App {
                     overlay: Some(overlay), ..
                 }) = &loaded.body
             {
-                lb.texts = crate::ruler::Texts::new(Some(overlay.clone()));
+                lb.texts = crate::ruler::Texts::new(Some((**overlay).clone()));
             }
         }
         let measurable = self.measurable();
@@ -414,6 +420,18 @@ impl App {
         let mut close = false;
         let mut toggle = false;
         let mut asked = None;
+        // The plugin and the action that save its pages in another order.
+        let arrange = self.preview.loaded.as_ref().and_then(|l| match &l.body {
+            Ok(crate::preview::Body::Plugin {
+                plugin,
+                arrange: Some(action),
+                ..
+            }) => Some((plugin.clone(), action.clone())),
+            _ => None,
+        });
+        let can_arrange = arrange.is_some();
+        let arranging = self.preview.shown.arranging().is_some();
+        let mut save = None;
         let mut step = 0isize;
         let song = self
             .preview
@@ -431,8 +449,9 @@ impl App {
                     None => title,
                 })
             });
-        egui::Area::new(egui::Id::unique("ferret-image-lightbox"))
-            .order(egui::Order::Foreground)
+        // Over the files, and under the notices and the questions.
+        let area = egui::Area::new(egui::Id::unique("ferret-image-lightbox"))
+            .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
@@ -450,7 +469,10 @@ impl App {
                     // From side to side, and from the bar to the bottom.
                     let area = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR), rect.max);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                        self.preview.shown.ui_full(ui, keys);
+                        match self.preview.shown.arranging() {
+                            Some((arrange, pages)) => arrange.show(ui, pages),
+                            None => self.preview.shown.ui_full(ui, keys),
+                        }
                     });
                 } else if let Some(solid) = &mut self.preview.shown.solid {
                     let area = rect.shrink2(vec2(60.0, 52.0));
@@ -589,6 +611,19 @@ impl App {
                             if pages {
                                 let shown = &mut self.preview.shown;
                                 ui.separator();
+                                if let Some((arrange, _)) = shown.arranging() {
+                                    if arrange.bar(ui, &mut self.icons) {
+                                        save = Some(arrange.order());
+                                    }
+                                    return;
+                                }
+                                if can_arrange
+                                    && IconButton::new("layout-grid", tr("Put the pages in order"))
+                                        .show(ui, &mut self.icons)
+                                        .clicked()
+                                {
+                                    shown.start_arranging();
+                                }
                                 shown.ui_fit(ui, &mut self.icons);
                                 shown.ui_zoom(ui, &mut self.icons);
                                 ui.separator();
@@ -680,7 +715,7 @@ impl App {
                 for (dir, x) in [(-1isize, rect.left() + 28.0), (1, rect.right() - 28.0)] {
                     // Not over the text, unless the pointer goes for them.
                     let near = pointer.is_some_and(|p| (p.x - x).abs() < 60.0);
-                    if items.len() < 2 || (covered && !near) {
+                    if items.len() < 2 || arranging || (covered && !near) {
                         continue;
                     }
                     let r = Rect::from_center_size(pos2(x, rect.center().y), vec2(40.0, 64.0));
@@ -726,11 +761,17 @@ impl App {
                     Color32::from_gray(150),
                 );
             });
+        ctx.move_to_top(area.response.layer_id);
         if step != 0 {
             self.lightbox_step(step);
         }
         if toggle {
             self.toggle_play(&path);
+        }
+        if let (Some(order), Some((plugin, action))) = (save, arrange) {
+            let mut call = crate::plugin_v3::Pending::new(&plugin, &action, vec![path.clone()]);
+            call.input = Some(order);
+            self.handle(ctx, crate::commands::Command::RunPluginOn(Box::new(call)));
         }
         match asked {
             Some(crate::ruler::Asked::Copy) => self.copy_texts(ctx),

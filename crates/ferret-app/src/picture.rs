@@ -301,6 +301,8 @@ pub struct Shown {
     pub paused: bool,
     started: f64,
     stage: Stage,
+    /// The pages being put in another order.
+    pub arrange: Option<crate::arrange::Arrange>,
     /// The pages are at full window, where they have a size of their own.
     full: bool,
     /// The size in the other place.
@@ -322,6 +324,7 @@ impl Default for Shown {
             paused: false,
             started: 0.0,
             stage: Stage::default(),
+            arrange: None,
             full: false,
             other_zoom: 1.0,
             fit: None,
@@ -365,13 +368,15 @@ impl Shown {
 
     /// After a change in its controls: as large as it was, and at the same page when it still
     /// has as many.
-    pub(crate) fn go_on_from(&mut self, before: &Self) {
+    pub(crate) fn go_on_from(&mut self, before: Self) {
         self.zoom = before.zoom;
         self.other_zoom = before.other_zoom;
         self.full = before.full;
         self.fit = before.fit;
         if self.pages() > 0 && self.total == before.total {
             self.turn_to(before.current);
+            // Also after a copy is saved, when the folder is read again.
+            self.arrange = before.arrange;
         }
     }
 
@@ -498,6 +503,20 @@ impl Shown {
             Some(lazy) => lazy.show(ui, at),
             None => show_pages(ui, &self.pictures, at),
         }
+    }
+
+    /// The pages are being put in order, on screen.
+    pub(crate) fn arranging(&mut self) -> Option<(&mut crate::arrange::Arrange, &mut crate::lazy_pages::LazyPages)> {
+        let arrange = self.arrange.as_mut().filter(|a| a.open)?;
+        Some((arrange, self.lazy.as_mut()?))
+    }
+
+    /// Starts to put them in order, or goes on.
+    pub fn start_arranging(&mut self) {
+        let pages = self.pages();
+        self.arrange
+            .get_or_insert_with(|| crate::arrange::Arrange::new(pages))
+            .open = true;
     }
 
     /// The pages at full window. `keys` is how far the keyboard has moved them.

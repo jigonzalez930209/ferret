@@ -142,7 +142,9 @@ impl App {
         };
         let asked = plugin.manifest.consent_needed();
         let mut decision: Option<Vec<Permission>> = None;
-        egui::Window::new(tr("Permission needed"))
+        let window = egui::Window::new(tr("Permission needed"))
+            // Also over a document at full window.
+            .order(egui::Order::Foreground)
             .id(egui::Id::unique("ferret-plugin-consent"))
             .frame(crisol::dialog_frame(ctx))
             .collapsible(false)
@@ -185,6 +187,9 @@ impl App {
                     }
                 });
             });
+        if let Some(window) = window {
+            ctx.move_to_top(window.response.layer_id);
+        }
         if let Some(granted) = decision {
             self.plugin_consent = None;
             self.set_plugin_grants(&id, &granted);
@@ -305,6 +310,7 @@ impl App {
         let Some(b) = &self.batch else { return };
         let mut cancel = false;
         egui::Window::new(b.title.clone())
+            .order(egui::Order::Foreground)
             .id(egui::Id::unique("ferret-plugin-batch"))
             .frame(crisol::dialog_frame(ctx))
             .collapsible(false)
