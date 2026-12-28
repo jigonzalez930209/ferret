@@ -8,8 +8,8 @@
 //! neither tool exists the plugin runs as before, without confinement.
 //!
 //! On Windows (`ferret-confine`) it has no privileges, a cap for its memory and that of what it
-//! starts, and ends with Ferret. Without `write` it can only change its data and a temporary
-//! folder of its own, and without `exec` it cannot start other programs. The network is not
+//! starts, and ends with Ferret. Without `write` nor `exec` it can only change its data and a
+//! temporary folder of its own, and without `exec` it cannot start other programs. The network is not
 //! cut there: [`cuts_network`].
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -146,7 +146,10 @@ impl Policy {
         if !self.sandbox {
             return None;
         }
-        let write = self.granted.contains(&Permission::Write);
+        // What it runs works for the user: with less, Docker does not listen to it.
+        let write = [Permission::Write, Permission::Exec]
+            .iter()
+            .any(|p| self.granted.contains(p));
         if !write {
             for own in [Some(temp_dir()), data.map(Path::to_path_buf)].into_iter().flatten() {
                 open_up(&own);
