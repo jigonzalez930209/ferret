@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2025]
         variant: [fix, no-repaint, no-fix]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -67,12 +67,12 @@ jobs:
 
       # A zip to hand to someone with the affected machine: no Mesa, the real driver.
       - name: Tester bundle
-        if: matrix.os == 'windows-2022' && matrix.variant == 'fix'
+        if: matrix.os == 'windows-2025' && matrix.variant == 'fix'
         run: |
           New-Item -ItemType Directory bundle | Out-Null
           Copy-Item target\release\ferret-rs.exe, scripts\windows\* bundle\
       - uses: actions/upload-artifact@v7
-        if: matrix.os == 'windows-2022' && matrix.variant == 'fix'
+        if: matrix.os == 'windows-2025' && matrix.variant == 'fix'
         with:
           name: frame-debug-bundle
           path: bundle/
