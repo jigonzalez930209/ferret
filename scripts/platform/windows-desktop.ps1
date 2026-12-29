@@ -52,6 +52,9 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 }
 '@
 [void][Desk]::SetProcessDPIAware()
@@ -126,6 +129,14 @@ function Drag($from, $to) {
     Start-Sleep -Milliseconds 400; Button $false; Start-Sleep -Milliseconds 300
 }
 function Keys($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 250 }
+function OnClipboard($when) {
+    $process = [uint32]0
+    [void][Desk]::GetWindowThreadProcessId([Desk]::GetClipboardOwner(), [ref]$process)
+    $who = if ($process) { (Get-Process -Id $process -ErrorAction SilentlyContinue).ProcessName } else { 'no window' }
+    $data = [Windows.Forms.Clipboard]::GetDataObject()
+    $what = if ($data) { $data.GetFormats() -join ', ' }
+    Write-Host "clipboard $when, number $([Desk]::GetClipboardSequenceNumber()), of ${who}: $what; text '$([Windows.Forms.Clipboard]::GetText())'"
+}
 function Heard($name) {
     [void](Until "the keyboard on $name" {
         $now = [Windows.Automation.AutomationElement]::FocusedElement
@@ -172,11 +183,15 @@ try {
         Keys '{ESC}'; Heard 'beta.txt'
     }
     Tried 'copied out' {
-        Click (Middle 'beta.txt'); Keys '^c'
-        try {
-            $got = Until 'files on the clipboard' { [Windows.Forms.Clipboard]::GetFileDropList() }
-        } catch {
-            throw "$_, but $([Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', ')"
+        Click (Middle 'beta.txt')
+        OnClipboard 'before'
+        [Windows.Forms.SendKeys]::SendWait('^c')
+        $script:seen = 0
+        $got = Until 'files on the clipboard' {
+            # Each change is told: something else may be put over the files.
+            $number = [Desk]::GetClipboardSequenceNumber()
+            if ($number -ne $script:seen) { $script:seen = $number; OnClipboard 'now' }
+            [Windows.Forms.Clipboard]::GetFileDropList()
         }
         if ("$got" -ne "$files\beta.txt") { throw "it has $got" }
     }
