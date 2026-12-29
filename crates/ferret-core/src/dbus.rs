@@ -106,14 +106,23 @@ impl Line {
         self.call(at, "GetManagedObjects", &(), Duration::from_secs(10))
     }
 
+    /// Whether a service is running now.
+    pub fn runs(&self, service: &str) -> bool {
+        self.listed(service, &["ListNames"])
+    }
+
     /// Whether a service is running, or begins when it is called.
     pub fn offers(&self, service: &str) -> bool {
+        self.listed(service, &["ListActivatableNames", "ListNames"])
+    }
+
+    fn listed(&self, service: &str, lists: &[&str]) -> bool {
         let at = At {
             service: "org.freedesktop.DBus",
             path: "/org/freedesktop/DBus",
             interface: "org.freedesktop.DBus",
         };
-        ["ListActivatableNames", "ListNames"].iter().any(|list| {
+        lists.iter().any(|list| {
             let names: Result<Vec<String>, _> = self.call(at, list, &(), Duration::from_secs(3));
             names.is_ok_and(|n| n.iter().any(|n| n == service))
         })

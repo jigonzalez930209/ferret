@@ -1114,9 +1114,18 @@ impl App {
         radius: egui::CornerRadius,
         commands: &mut Vec<Command>,
     ) {
-        if !self.volumes.is_empty() && self.settings.sidebar_sections.devices {
+        let some = !self.volumes.is_empty() || !self.phones.list.is_empty();
+        if some && self.settings.sidebar_sections.devices {
             let (_, open) = self.section_title(ui, "devices", tr("DEVICES"), commands);
             ui.add_space(2.0);
+            for phone in self.phones.list.clone().iter().filter(|_| open) {
+                let row = place_row(ui, &mut self.icons, "smartphone", &phone.name, false);
+                let row = row.on_hover_text(tr("Show the files of the phone (KDE Connect)"));
+                self.sidebar_hot |= row.hovered();
+                if row.clicked() {
+                    commands.push(Command::OpenPhone(phone.id.clone()));
+                }
+            }
             let volumes = self.volumes.clone();
             for v in volumes.iter().filter(|_| open) {
                 let resp = self.volume_card(ui, v, current.map(PathBuf::as_path), commands);

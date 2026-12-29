@@ -152,6 +152,10 @@ pub enum Command {
     SortBy(SortKey),
     GroupBy(ferret_core::group::GroupBy),
     PhotosBy(ferret_core::photos::Period),
+    /// The program that opens folders on this desktop.
+    MakeDefaultManager,
+    OpenPhone(String),
+    SendToPhone(String),
     ToggleHidden,
     /// Hides these files in Ferret (true), or stops hiding them.
     SetHidden(Vec<PathBuf>, bool),

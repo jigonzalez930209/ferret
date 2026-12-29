@@ -408,6 +408,9 @@ impl App {
                 )
             })
             .collect();
+        if cfg!(target_os = "linux") {
+            entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
+        }
         entries.extend(groups.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         let tools = self.settings.cleanup_tools;

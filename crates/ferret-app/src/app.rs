@@ -354,6 +354,8 @@ pub struct App {
     pub dnd: crate::dnd::DndState,
     pub drawer: crate::drawer_ui::DrawerState,
     pub photos: crate::views::PhotoState,
+    pub(crate) peek: crate::peek::Peek,
+    pub(crate) phones: crate::phones_ui::Phones,
     pub(crate) menu_search: crate::menu::MenuSearch,
 }
 
@@ -570,6 +572,8 @@ impl App {
             dnd,
             drawer: Default::default(),
             photos: Default::default(),
+            peek: Default::default(),
+            phones: Default::default(),
             menu_search: Default::default(),
         };
         crate::fonts::install(ctx);

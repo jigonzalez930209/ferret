@@ -5,6 +5,7 @@ use crisol::egui;
 use ferret_core::entry::Entry;
 use ferret_core::i18n::tr;
 use ferret_core::image_ops::ImageOp;
+use ferret_core::trf;
 
 use crate::app::App;
 use crate::commands::Command;
@@ -161,6 +162,10 @@ impl App {
                 Command::SetHidden(chosen, true),
             )
         };
+        for phone in &self.phones.list {
+            let label = trf!("Send to {name}", name = phone.name);
+            m = m.item("smartphone", label, "", Command::SendToPhone(phone.id.clone()));
+        }
         m = m.separator();
         if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
             m = m

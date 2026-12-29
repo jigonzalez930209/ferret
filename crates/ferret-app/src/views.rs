@@ -645,6 +645,9 @@ impl App {
             self.start_item_drag(ui.ctx(), &entry.path);
         }
         self.item_menu(response, entry, commands);
+        if entry.is_dir() && response.hovered() {
+            self.peek_over(ui, &entry.path);
+        }
     }
 }
 

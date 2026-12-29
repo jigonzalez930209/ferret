@@ -232,6 +232,13 @@ impl App {
             "filter" => {
                 ui.add_space(6.0);
                 self.filter_field(ui, in_folder);
+                let listed = in_folder || !self.tab().entries.is_empty();
+                let some = !ferret_core::query::filters(&self.tab().filter).is_empty();
+                let funnel = IconButton::new("list-filter", tr("Filter by kind, date, size…"))
+                    .enabled(listed)
+                    .active(some)
+                    .show(ui, &mut self.icons);
+                self.filter_menu(&funnel, commands);
             }
             "new" => {
                 let enabled = in_folder || self.tab().location.server().is_some();

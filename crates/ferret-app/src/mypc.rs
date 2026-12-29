@@ -96,6 +96,14 @@ fn quick_places(app: &App) -> Vec<(String, PathBuf, &'static str)> {
     out
 }
 
+fn section(ui: &mut egui::Ui, title: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        Label::new(title).size(Size::Sm).tone(Tone::Muted).show(ui);
+    });
+    ui.add_space(4.0);
+}
+
 fn format_pct(used: u64, total: u64) -> String {
     if total == 0 {
         return "0%".to_owned();
@@ -195,6 +203,7 @@ impl App {
                     ui.add_space(6.0);
                 }
 
+                self.home_extras(ui, dark, commands);
                 // Devices and Drives section.
                 ui.horizontal(|ui| {
                     ui.add_space(4.0);
@@ -234,6 +243,63 @@ impl App {
                 self.ui_widgets(ui);
                 self.ui_network_locations(ui, commands);
             });
+    }
+
+    /// Starred folders, the last files, and the tabs that were saved.
+    fn home_extras(&mut self, ui: &mut egui::Ui, dark: bool, commands: &mut Vec<Command>) {
+        if !self.settings.home_extras {
+            return;
+        }
+        let starred = self.settings.favorites.clone();
+        if !starred.is_empty() {
+            section(ui, tr("STARRED"));
+            let (gap, avail) = (8.0, (ui.available_width() - 8.0).max(160.0));
+            let cols = ((avail + gap) / (168.0 + gap)).floor().max(1.0);
+            let size = vec2(((avail - gap * (cols - 1.0)) / cols).floor(), 48.0);
+            for chunk in starred.chunks(cols as usize) {
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for path in chunk {
+                        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                        self.mypc_quick_card(ui, &name, path, "star", size, dark, commands);
+                    }
+                });
+                ui.add_space(gap);
+            }
+        }
+        let recent: Vec<PathBuf> = self.history.recent_files().into_iter().take(6).collect();
+        if !recent.is_empty() {
+            section(ui, tr("RECENT FILES"));
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(4.0);
+                for path in recent {
+                    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                    let button = Button::new(name.as_ref())
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Secondary);
+                    if button.show(ui).on_hover_text(path.to_string_lossy()).clicked() {
+                        commands.push(Command::Open(path));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+        if !self.settings.tab_groups.is_empty() {
+            section(ui, tr("SAVED TABS"));
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(4.0);
+                for group in &self.settings.tab_groups {
+                    let button = Button::new(&group.name)
+                        .size(Size::Sm)
+                        .variant(ButtonVariant::Secondary);
+                    if button.show(ui).clicked() {
+                        commands.push(Command::OpenTabGroup(Box::new(group.clone())));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

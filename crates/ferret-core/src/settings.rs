@@ -129,6 +129,17 @@ pub struct RenamePreset {
 /// The settings file format. Files written before it existed count as version 1.
 pub const SCHEMA: u32 = 2;
 
+/// Where a new tab opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTab {
+    /// The folder in front, again.
+    #[default]
+    Same,
+    Home,
+    MyPc,
+}
+
 /// A saved query: a smart collection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Collection {
@@ -522,6 +533,14 @@ pub struct Settings {
     /// The headings of the photos view, and how tall its rows are.
     pub photo_period: crate::photos::Period,
     pub photo_height: u16,
+    /// Shows what is in a folder while the mouse rests on it.
+    pub peek_folders: bool,
+    /// Shows the phones paired with KDE Connect.
+    pub phones: bool,
+    /// Where a new tab opens.
+    pub new_tab: NewTab,
+    /// Starred folders, recent files and saved tabs in My PC.
+    pub home_extras: bool,
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
@@ -707,6 +726,10 @@ impl Default for Settings {
             group_by: Default::default(),
             photo_period: Default::default(),
             photo_height: 170,
+            peek_folders: true,
+            phones: true,
+            new_tab: NewTab::Same,
+            home_extras: true,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
             folder_view_inherit: BTreeSet::new(),

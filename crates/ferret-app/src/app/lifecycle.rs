@@ -99,6 +99,7 @@ impl App {
         self.poll_automation();
         self.poll_drawer(ctx);
         self.poll_photos();
+        self.poll_phones();
         if let Some(job) = &self.device_info_job
             && let Some(info) = job.drain().pop()
         {

@@ -9,6 +9,7 @@ pub mod cloud;
 pub mod compare;
 #[cfg(target_os = "linux")]
 pub mod dbus;
+pub mod default_manager;
 pub mod desktop;
 pub mod devices;
 pub mod diff;
@@ -35,6 +36,7 @@ pub mod net_client;
 pub mod network_drives;
 pub mod ops;
 pub mod os_servers;
+pub mod phones;
 pub mod photos;
 pub mod places;
 pub mod platform;

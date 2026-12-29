@@ -151,7 +151,13 @@ impl App {
             Command::Find => self.focus_filter = true,
             Command::CompareFiles => self.open_diff(),
             Command::NewTab => {
-                let location = self.tab().location.clone();
+                use ferret_core::settings::NewTab;
+                let same = self.tab().location.clone();
+                let location = match self.settings.new_tab {
+                    NewTab::Same => same,
+                    NewTab::Home => dirs::home_dir().map_or(same, Location::Dir),
+                    NewTab::MyPc => Location::MyPc,
+                };
                 self.open_tab(location);
             }
             Command::TogglePinTab => self.handle(ctx, Command::TogglePinTabAt(self.active)),
@@ -769,6 +775,17 @@ impl App {
                 self.resort_all();
                 self.save_settings();
             }
+            Command::MakeDefaultManager => self.run_op(|| {
+                let done = ferret_core::default_manager::make_default();
+                OpDone {
+                    result: done.map(|()| tr("Folders open with Ferret from now on").to_owned()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                }
+            }),
+            Command::OpenPhone(id) => self.open_phone(&id),
+            Command::SendToPhone(id) => self.send_to_phone(&id),
             Command::PhotosBy(period) => {
                 self.settings.photo_period = period;
                 self.save_settings();
