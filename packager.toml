@@ -47,5 +47,17 @@ SectionEnd
 """
 
 [wix]
-fragmentPaths = ["packaging/windows/folders-back.wxs"]
+# The same for the .msi, asked while the program is still there and as the user. Written here and
+# not in a file: WiX does not take the path that the packager gives it for one.
+fragments = ['''
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="GiveFoldersBack" FileKey="Path" ExeCommand="--uninstalling" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="GiveFoldersBack" After="InstallValidate"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>
+''']
 customActionRefs = ["GiveFoldersBack"]
