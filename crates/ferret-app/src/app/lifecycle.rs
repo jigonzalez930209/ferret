@@ -510,16 +510,21 @@ impl WorkbenchApp for App {
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         crate::fonts::area(ui, self.settings.list_text, |ui| {
             let height = self.drawer_height(ui.ctx());
-            if height == 0.0 {
-                return self.ui_central(ui);
-            }
             let whole = ui.available_rect_before_wrap();
             let cut = (whole.bottom() - height).max(whole.top());
             let mut commands = Vec::new();
             let above = egui::Rect::from_min_max(whole.min, egui::pos2(whole.right(), cut));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(above), |ui| {
+            // The files keep who they are when the drawer comes and goes: it does in the middle
+            // of a drag, and those who read the window lose them otherwise.
+            let files = egui::UiBuilder::new()
+                .max_rect(above)
+                .scope_id(egui::Id::unique("ferret-files"));
+            ui.scope_builder(files, |ui| {
                 commands.extend(self.ui_central(ui));
             });
+            if height == 0.0 {
+                return commands;
+            }
             let below = egui::Rect::from_min_max(egui::pos2(whole.left(), cut), whole.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
                 commands.extend(self.ui_drawer(ui));

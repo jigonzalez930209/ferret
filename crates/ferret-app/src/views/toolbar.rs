@@ -232,6 +232,10 @@ impl App {
             "filter" => {
                 ui.add_space(6.0);
                 self.filter_field(ui, in_folder);
+                // Without room the path matters more: what the menu does can be written.
+                if ui.available_width() < 110.0 {
+                    return;
+                }
                 let listed = in_folder || !self.tab().entries.is_empty();
                 let some = !ferret_core::query::filters(&self.tab().filter).is_empty();
                 let funnel = IconButton::new("list-filter", tr("Filter by kind, date, size…"))

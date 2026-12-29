@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crisol::egui::{self, Pos2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use ferret_app::App;
 use ferret_app::commands::Command;
 use ferret_app::tab::Location;
@@ -277,4 +277,36 @@ fn a_pinned_action_goes_first() {
     h.get_by_label("Unpin Compress…").click();
     settle(&mut h);
     assert!(h.state().settings.menu_pins.is_empty());
+}
+
+/// A reader of the screen, or a program that moves the mouse, has a hold of the rows.
+#[test]
+fn the_rows_are_the_same_when_the_drawer_comes_and_goes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    let row = |h: &Harness<'_, App>| h.get_by_label("one.txt").accesskit_node().id();
+    let before = row(&h);
+    h.state_mut().settings.drawer_open = true;
+    settle(&mut h);
+    assert_eq!(row(&h), before);
+    h.state_mut().settings.drawer_open = false;
+    settle(&mut h);
+    assert_eq!(row(&h), before);
+}
+
+#[test]
+fn the_buttons_do_not_run_into_each_other_in_a_narrow_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path(), tmp.path());
+    h.state_mut().settings.show_preview = true;
+    for width in [720.0, 800.0, 900.0, 1000.0, 1280.0] {
+        h.set_size(egui::vec2(width, 700.0));
+        settle(&mut h);
+        let new = h.get_by_label("New").rect();
+        if let Some(menu) = h.query_by_label("Filter by kind, date, size…") {
+            assert!(menu.rect().left() >= new.right(), "{width}: {:?} {new:?}", menu.rect());
+        }
+    }
 }
