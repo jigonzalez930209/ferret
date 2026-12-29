@@ -423,3 +423,24 @@ fn the_status_bar_has_no_text_over_another() {
     }
     assert!(there[0] && !there[6], "{there:?}");
 }
+
+#[test]
+fn the_keyboard_goes_into_the_settings() {
+    let (_tmp, _root, mut h) = setup();
+    run(&mut h, Command::Settings);
+    type_text(&mut h, "motion");
+    settle(&mut h);
+    assert!(h.query_by_label("Reduce motion").is_some());
+    assert!(h.query_by_label("Follow the system light / dark mode").is_none());
+}
+
+#[test]
+fn what_is_done_with_files_is_in_the_palette() {
+    let (_tmp, root, mut h) = setup();
+    run(&mut h, Command::CommandPalette);
+    type_text(&mut h, "new fol");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "from the palette");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    until(&mut h, "the folder", |_| root.join("from the palette").is_dir());
+}

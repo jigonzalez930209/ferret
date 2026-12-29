@@ -27,7 +27,7 @@ class Voice(socketserver.StreamRequestHandler):
                     text += part
                 LAST[0] += 1
                 n = LAST[0]
-                SAID.write(re.sub(r"<[^>]*>|\s+", " ", text.decode(errors="replace")).strip() + "\n")
+                SAID.write(" ".join(re.sub(r"<[^>]*>", " ", text.decode(errors="replace")).split()) + "\n")
                 self.answer(f"225-{n}", "225 OK MESSAGE QUEUED")
                 self.answer(f"701-{n}", "701-1", "701 BEGIN")
                 self.answer(f"702-{n}", "702-1", "702 END")

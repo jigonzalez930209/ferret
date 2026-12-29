@@ -228,6 +228,18 @@ impl App {
             (tr("Move Tab Left"), "", Command::MoveTabLeft),
             (tr("Move Tab Right"), "", Command::MoveTabRight),
             (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
+            (tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder),
+            (tr("New File…"), "Ctrl+Alt+N", Command::NewFile),
+            (tr("Cut"), "Ctrl+X", Command::Cut),
+            (tr("Copy"), "Ctrl+C", Command::Copy),
+            (tr("Paste"), "Ctrl+V", Command::Paste),
+            (tr("Copy to…"), "F5", Command::CopyTo),
+            (tr("Move to…"), "F6", Command::MoveTo),
+            (tr("Rename"), "F2", Command::Rename),
+            (tr("Move to Trash"), "Delete", Command::Trash),
+            (tr("Delete Permanently…"), "Shift+Delete", Command::DeletePermanently),
+            (tr("Select All"), "Ctrl+A", Command::SelectAll),
+            (tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath),
             (tr("View as List"), "Ctrl+1", Command::SetView(ViewMode::List)),
             (tr("View as Grid"), "Ctrl+2", Command::SetView(ViewMode::Grid)),
             (tr("Toggle Gallery (Large Thumbnails)"), "", Command::ToggleGallery),
@@ -448,7 +460,7 @@ impl App {
                         let selected = idx == self.palette_selected;
                         let row_w = ui.available_width();
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
+                        crate::views::tell_item(&resp, selected, label);
                         if selected {
                             // The field keeps the keyboard, and this is what is said.
                             ui.ctx().accesskit_node_builder(edit.id, |field| {

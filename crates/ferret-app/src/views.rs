@@ -697,6 +697,15 @@ pub(crate) fn touch_scroll(ui: &egui::Ui, scroll: egui::ScrollArea) -> egui::Scr
     })
 }
 
+/// Tells a screen reader of a file, or of another row. That it is selected, and not that it is checked, which is
+/// what egui says of all that can be on or off.
+pub(crate) fn tell_item(response: &egui::Response, selected: bool, name: &str) {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, name));
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,13 +737,4 @@ mod tests {
             assert_eq!(c.len(), 2);
         }
     }
-}
-
-/// Tells a screen reader of a file. That it is selected, and not that it is checked, which is
-/// what egui says of all that can be on or off.
-fn tell_item(response: &egui::Response, selected: bool, name: &str) {
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, name));
-    response
-        .ctx
-        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
 }

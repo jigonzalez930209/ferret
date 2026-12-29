@@ -6,9 +6,11 @@
 # - Startup budget: building the window state stays under 8 seconds.
 # - Opening another window records the folder (the test process does not spawn a second one).
 #
-# Still needs a real desktop session, so this workflow does not claim them:
-# - Icon atlas LRU, memory profiles, moving tabs between live windows,
-#   tearing a tab off the strip, and native drag-and-drop on each window system.
+# - In the desktop of the machine, with a real mouse and keyboard: the names that a screen
+#   reader is told, and files dragged and copied to and from another program.
+#
+# Not claimed here: icon atlas LRU, memory profiles, moving tabs between live windows and
+# tearing a tab off the strip.
 name: Windows and macOS
 
 on:
@@ -52,6 +54,14 @@ jobs:
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/shots
         run: cargo test -p ferret-app --test platforms --test split -- --test-threads=1
+      - name: Desktop (names, dragging, clipboard)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cargo build --release -p ferret-app
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -Sta -ExecutionPolicy Bypass -File scripts\platform\windows-desktop.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\shots\desktop"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: always()
         with:

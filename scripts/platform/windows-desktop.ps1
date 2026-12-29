@@ -1,0 +1,203 @@
+# Ferret in the desktop of Windows, with a real mouse and keyboard: what a screen reader finds
+# (UI Automation is what Narrator and NVDA read), and files that go to and come from another
+# program, by dragging and with the clipboard.
+#
+#   powershell -Sta -File scripts\platform\windows-desktop.ps1 <ferret-rs.exe> <folder for the pictures>
+#
+# It moves the pointer and takes the clipboard: not on a computer in use.
+param([string]$Ferret, [string]$Logs, [string]$Give)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+
+if ($Give) {
+    # The other program: its upper half gives a file, and the lower one says what falls on it.
+    $form = New-Object Windows.Forms.Form
+    $form.Text = 'Peer'
+    $form.StartPosition = 'Manual'
+    $form.TopMost = $true
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $form.Bounds = New-Object Drawing.Rectangle ($area.Right - 300), 0, 300, ($area.Height)
+    $source = New-Object Windows.Forms.Label
+    $source.Text = 'Drag me'
+    $source.Dock = 'Top'
+    $source.Height = [int]($area.Height / 2)
+    $source.BackColor = 'LightBlue'
+    $source.Add_MouseDown({
+        $data = New-Object Windows.Forms.DataObject
+        $files = New-Object Collections.Specialized.StringCollection
+        [void]$files.Add($Give)
+        $data.SetFileDropList($files)
+        [void]$source.DoDragDrop($data, 'Copy, Move')
+    })
+    $target = New-Object Windows.Forms.Label
+    $target.Text = 'Drop here'
+    $target.Dock = 'Fill'
+    $target.AllowDrop = $true
+    $target.Add_DragEnter({ $_.Effect = 'Copy' })
+    $target.Add_DragDrop({
+        $_.Data.GetData('FileDrop') | Set-Content "$Logs\dropped.txt"
+    })
+    $form.Controls.Add($target)
+    $form.Controls.Add($source)
+    [Windows.Forms.Application]::Run($form)
+    exit
+}
+
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Desk {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
+}
+'@
+[void][Desk]::SetProcessDPIAware()
+$Logs = (New-Item -ItemType Directory -Force $Logs).FullName
+$work = Join-Path ([IO.Path]::GetTempPath()) "ferret-desktop-$PID"
+$files = "$work\files"
+$outside = "$work\outside"
+New-Item -ItemType Directory -Force "$work\ferret-portable-data", "$files\folder", $outside | Out-Null
+foreach ($n in 'alpha.txt', 'beta.txt', 'gamma.txt') { Set-Content "$files\$n" $n }
+foreach ($n in 'dragged.txt', 'copied.txt', 'cut.txt') { Set-Content "$outside\$n" $n }
+# With its settings next to it, and not those of whoever runs this.
+Copy-Item $Ferret "$work\ferret-rs.exe"
+Set-Content "$work\ferret-portable-data\settings.toml" 'welcomed = true'
+
+$bad = @()
+function Until($what, $test, $seconds = 15) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) {
+        $got = & $test
+        if ($got) { return $got }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "never: $what"
+}
+function Shot($name) {
+    $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = New-Object Drawing.Bitmap $all.Width, $all.Height
+    $paint = [Drawing.Graphics]::FromImage($picture)
+    $paint.CopyFromScreen($all.Location, [Drawing.Point]::Empty, $all.Size)
+    $picture.Save("$Logs\$name.png")
+    $paint.Dispose(); $picture.Dispose()
+}
+function Tried($what, $do) {
+    try {
+        & $do
+        Write-Host "ok      $what"
+    } catch {
+        Write-Host "FAILED  ${what}: $_"
+        $script:bad += $what
+    }
+    try { Shot ($what -replace ' ', '-') } catch { Write-Host "no picture: $_" }
+}
+function Named($name) {
+    $is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
+    $window.FindFirst('Descendants', $is)
+}
+function Middle($name) {
+    $r = (Until "$name on the screen" { Named $name }).Current.BoundingRectangle
+    # Over the name: further to the right it is a box that is drawn.
+    [pscustomobject]@{ X = [int]($r.X + 50); Y = [int]($r.Y + $r.Height / 2) }
+}
+function Button($down) { [Desk]::mouse_event($(if ($down) { 2 } else { 4 }), 0, 0, 0, [UIntPtr]::Zero) }
+function Click($at) {
+    [void][Desk]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 80
+    Button $true; Start-Sleep -Milliseconds 40; Button $false; Start-Sleep -Milliseconds 200
+}
+function Drag($from, $to) {
+    [void][Desk]::SetCursorPos($from.X, $from.Y); Start-Sleep -Milliseconds 100
+    Button $true; Start-Sleep -Milliseconds 150
+    foreach ($i in 1..30) {
+        $x = [int]($from.X + ($to.X - $from.X) * $i / 30)
+        $y = [int]($from.Y + ($to.Y - $from.Y) * $i / 30)
+        [void][Desk]::SetCursorPos($x, $y)
+        # One that is not where it was: SetCursorPos alone does not always count as moving.
+        [Desk]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 25
+    }
+    Start-Sleep -Milliseconds 400; Button $false; Start-Sleep -Milliseconds 300
+}
+function Keys($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 250 }
+function Heard($name) {
+    [void](Until "the keyboard on $name" {
+        $now = [Windows.Automation.AutomationElement]::FocusedElement
+        $now -and $now.Current.Name -like "*$name*"
+    })
+}
+
+$program = $null; $peer = $null
+try {
+    $program = Start-Process "$work\ferret-rs.exe" $files -PassThru
+    $handle = Until 'the window' { $program.Refresh(); $program.MainWindowHandle -ne 0 -and $program.MainWindowHandle } 40
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [void][Desk]::MoveWindow($handle, 0, 0, $area.Width - 304, $area.Height, $true)
+    [void][Desk]::SetForegroundWindow($handle)
+    $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    [void](Until 'something in the window' { Named 'File' } 30)
+    Shot 'start'
+
+    [void](Until 'the files' { Named 'alpha.txt' })
+    Tried 'names' {
+        $can = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty), $true
+        $all = $window.FindAll('Descendants', $can)
+        $without = @($all | Where-Object { -not $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -ne 'ControlType.ScrollBar' })
+        foreach ($w in $without) { Write-Host "no name: $($w.Current.ControlType.ProgrammaticName) at $($w.Current.BoundingRectangle)" }
+        if ($all.Count -lt 20) { throw "only $($all.Count) things are told" }
+        if ($without.Count) { throw "$($without.Count) without a name" }
+    }
+    Tried 'keyboard' {
+        Click (Middle 'folder'); Heard 'folder'
+        Keys '{DOWN}'; Heard 'alpha.txt'
+        Keys '{DOWN}'; Heard 'beta.txt'
+        Keys '^k'; Keys 'new fol'; Heard 'New Folder'
+        Keys '{ESC}'
+        Keys '^,'; Heard 'Search settings'
+        Keys '{ESC}'
+    }
+    Tried 'copied out' {
+        Click (Middle 'beta.txt'); Keys '^c'
+        $got = Until 'files on the clipboard' { [Windows.Forms.Clipboard]::GetFileDropList() }
+        if ("$got" -ne "$files\beta.txt") { throw "it has $got" }
+    }
+    foreach ($way in 'copied', 'cut') {
+        Tried "$way in" {
+            $data = New-Object Windows.Forms.DataObject
+            $list = New-Object Collections.Specialized.StringCollection
+            [void]$list.Add("$outside\$way.txt")
+            $data.SetFileDropList($list)
+            $effect = if ($way -eq 'cut') { 2 } else { 5 }
+            $data.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [BitConverter]::GetBytes([int]$effect))))
+            [Windows.Forms.Clipboard]::SetDataObject($data, $true)
+            Click (Middle 'gamma.txt'); Keys '^v'
+            [void](Until "$way.txt here" { Test-Path "$files\$way.txt" })
+            Start-Sleep -Milliseconds 400
+            if ((Test-Path "$outside\$way.txt") -ne ($way -eq 'copied')) { throw 'what is left outside is not right' }
+        }
+    }
+    $self = $MyInvocation.MyCommand.Path
+    $peer = Start-Process powershell "-Sta -ExecutionPolicy Bypass -File `"$self`" -Logs `"$Logs`" -Give `"$outside\dragged.txt`"" -PassThru
+    [void](Until 'the other window' { $peer.Refresh(); $peer.MainWindowHandle -ne 0 } 30)
+    Start-Sleep -Seconds 1
+    $x = $area.Right - 150
+    Tried 'dragged out' {
+        Drag (Middle 'alpha.txt') ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.75) })
+        $got = Until 'a file on the other window' { if (Test-Path "$Logs\dropped.txt") { Get-Content "$Logs\dropped.txt" } }
+        if ((Split-Path $got -Leaf) -ne 'alpha.txt') { throw "it got $got" }
+    }
+    Tried 'dragged in' {
+        Drag ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.25) }) (Middle 'folder')
+        [void](Until 'the file in the folder' { Test-Path "$files\folder\dragged.txt" })
+    }
+} catch {
+    Write-Host "FAILED  $_"
+    $bad += "$_"
+    try { Shot 'failed' } catch { Write-Host "no picture: $_" }
+} finally {
+    foreach ($p in $peer, $program) { if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() } }
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+if ($bad) { exit 1 }

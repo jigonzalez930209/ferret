@@ -513,6 +513,14 @@ impl DndState {
             return;
         }
         let copy = copy_modifier_held(ctx);
+        // Not in tests, that do not have the pointer.
+        #[cfg(target_os = "linux")]
+        if self.native {
+            let canonical: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+            if !canonical.is_empty() {
+                crate::file_clipboard::prepare_x11(&canonical);
+            }
+        }
         egui::DragAndDrop::set_payload(
             ctx,
             DragItems {
@@ -846,8 +854,7 @@ impl DndState {
                             if winit::platform::wayland::has_clipboard() {
                                 winit::platform::wayland::start_file_drag(canonical, copy, icon)
                             } else {
-                                // Not in tests, that do not have the pointer.
-                                self.native && crate::file_clipboard::drag_x11(&canonical, icon.as_ref())
+                                self.native && crate::file_clipboard::drag_x11(icon.as_ref())
                             }
                         };
                         if start() {
@@ -879,6 +886,10 @@ impl DndState {
         let _ = frame;
 
         let released = ctx.input(|i| i.pointer.any_released());
+        #[cfg(target_os = "linux")]
+        if self.native && (released || !egui::DragAndDrop::has_any_payload(ctx)) {
+            crate::file_clipboard::forget_x11();
+        }
         if egui::DragAndDrop::has_any_payload(ctx) && released {
             if let Some(payload) = egui::DragAndDrop::take_payload::<DragItems>(ctx) {
                 let copy = copy_modifier_held(ctx);

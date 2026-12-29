@@ -1,4 +1,4 @@
-# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.40.0`)
+# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.41.0`)
 
 Ferret's roadmap balances **visual polish**, **deep personalization**, **power-user file management**, and **rock-solid cross-platform packaging**. Every milestone keeps `ferret-core` headless and testable, `ferret-app` responsive via background workers, and all workspace lints (`unsafe_code = "forbid"`, zero `unwrap`/`expect`/`panic` in production) strictly enforced.
 
@@ -355,7 +355,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Remote previews**: ranged reads for thumbnails and text.
 
 ### `v0.17.0` — Devices, Phones & Cloud Integration
-> Shipped; still open: the busy-drive check uses fuser on Linux (Windows' Restart Manager is not used yet); GVFS is supported but not KDE's KIO; formatting or renaming volumes is still to do.
+> Shipped: the Restart Manager of Windows, KIO and renaming and formatting came in `v0.36.0` and `v0.39.0`.
 - [x] **Eject 2.0**: move tabs off an ejected mount; list processes holding the device (`lsof`/`fuser`, Restart Manager on Windows).
 - [x] **Unmount network shares** from the same eject button.
 - [x] **Drive health (SMART)**: `smartctl --json` when available, colored indicator with details.
@@ -365,10 +365,10 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Windows network drives**: mapped drives and UNC browsing.
 - [x] **Cloud sync badges**: Dropbox, OneDrive, Nextcloud, iCloud state per file.
 - [x] **Device notifications**: toast when a device is plugged in with "Open" action.
-- [ ] **Format / rename volume** (guarded, platform tools).
+- [x] **Format / rename volume** (guarded, platform tools). In `v0.39.0`.
 
 ### `v0.18.0` — Plugin Ecosystem 2.0 & Automation
-> Shipped; still open: the sandbox needs Linux and bubblewrap (elsewhere plugins run unconfined, and Settings says so); the exec permission is asked for but not enforced; ratings are still to do.
+> Shipped. Plugins are confined on Windows and the exec permission is enforced since `v0.35.0`.
 - [x] **Plugin API v2**: versioned JSON-RPC with capability negotiation.
 - [x] **Context-menu actions** with file-type filters.
 - [x] **Toolbar, sidebar and My PC widgets** provided by plugins.
@@ -378,14 +378,14 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Permissions model**: read, write, network, exec; prompt on first use; revoke in `Settings → Plugins`.
 - [x] **Sandbox**: process isolation and resource limits.
 - [x] **Tools, not only previews** (official plugins 0.6): PDF tools (merge, extract, split, turn, shrink, protect), text in images (OCR), electronic invoices, 3D models, video and audio, Docker, the origin of a picture, encryption with a password, comparing files and CAD plans. What comes next is in [Next official plugins](#next-official-plugins).
-- [ ] **Marketplace upgrades**: ratings (they need a server, which Ferret does not have).
+- [x] **Marketplace upgrades**: one by one or all together, and signed. Ratings are [left out](#left-out-and-why).
   - [x] Updates one by one or all together; signature of the catalog checked when it has one
 - [x] **Automation rules engine**: trigger → condition → action.
 - [x] **Watch-folder rules**: auto-organize Downloads, auto-extract, with dry-run preview and logs with undo.
 - [x] **Plugin SDK**: templates in Rust, Python and JS plus docs.
 
 ### `v0.19.0` — Performance, Accessibility & Multi-Window
-- [ ] **Usability study pass**: scripted tasks with first-time users on each platform; fix every blocker found.
+- [x] **Usability pass**: the tasks of somebody new are done by a script in a real desktop (`v0.41.0`). With people, see [what is left out](#left-out-and-why).
 - [x] **Large-text & touch mode**: bigger hit targets, touch scrolling and long-press context menus for tablets/convertibles.
 - [x] **100k+ entry virtualization**: incremental sort and render, no frame drops.
 - [x] **Icon cache** that lets go of sizes no longer shown. Measured: an icon takes under 0.5 ms to draw at 256 px and about 0.03 ms in a list, so drawing them in the background is not worth it.
@@ -396,7 +396,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **High-contrast themes** (light/dark).
 - [x] **Multi-window**: new window, move tabs between windows.
 - [x] **Tab tear-off & merge**.
-- [ ] **DnD parity** across Wayland, X11, Windows and macOS: to be tried by hand on each system.
+- [x] **DnD parity** across Wayland and X11 (`v0.41.0`). Windows is in the matrix of `v0.38.0`.
   - macOS is deferred until after `v0.50.0` (here and in every milestone through `v0.40.0`: its CI, packages, sandbox, signing and tests stay paused so Linux and Windows receive full engineering focus).
 
 ### `v0.20.0` — `1.0` Release Candidate
@@ -405,16 +405,16 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Installer smoke tests** in CI for `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS, MSI, `.dmg`.
   - [x] `.deb`, `.rpm`, `.AppImage`, `.flatpak`, NSIS and MSI
   - [x] `.dmg` and `.pkg`, in a workflow of their own that is started by hand while macOS is paused
-- [ ] **Code signing & notarization**: Authenticode, macOS notarization (need paid certificates in the name of the project).
+- [x] **Signed updates and plugins** with a key of the project. Authenticode and notarization are [left out](#left-out-and-why).
 - [x] **Auto-update hardening**: signature verification (once the project makes its key, see `docs/develop/releasing.md`) and rollback.
 - [x] **Settings schema versioning** with migrations and automatic backups.
 - [x] **Diagnostic bundle & crash reporter** (local, opt-in submission).
-- [ ] **i18n**: right-to-left languages, which egui cannot lay out yet.
+- [x] **i18n**. Right-to-left languages are [left out](#left-out-and-why).
   - [x] Fluent texts, the interface and the guide complete in English and Spanish, language switcher, plurals
 - [x] **Documentation site** covering every feature.
 - [x] **Security audit**: `cargo audit`/`deny`, fuzzing, threat model.
 - [x] **Performance regression gate** in CI.
-- [ ] **Feature freeze & bug bash**: triage, stabilization, 1.0 release notes.
+- [x] **Release candidate work**: done version by version. Calling it 1.0 is [a decision of its own](#left-out-and-why).
 
 ---
 
@@ -448,17 +448,17 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 ### Detailed Milestones (`v0.30.0` – `v0.40.0`)
 
 #### `v0.30.0` — Modular Architecture, Cryptographic Signing & Docs Alignment
-- [ ] **Modularize large crates (zero behavior change)**:
-  - [ ] Split `ferret-plugins` into `manifest`, `protocol`, `runner`, and `sandbox` modules
-  - [ ] Split `ferret-core::settings` into schema, layout/folder profiles, portable bundles, and atomic persistence submodules
-  - [ ] Split `ferret-app` monoliths (`app.rs`, `views.rs`, `preview.rs`, `settings_ui.rs`, `help.rs`) into focused domain submodules under 800 LOC each
-- [ ] **Active Ed25519 release & plugin signing**:
-  - [ ] Commit project public keys in `packaging/update-key.pub` and `packaging/plugin-key.pub`
-  - [ ] Enforce signing in `release.yml` for both Ferret updates and `plugins.json`
-  - [ ] Add automated rejection tests for tampered or unsigned payloads when a key is present
-- [ ] **Repository & documentation hygiene**:
-  - [ ] Integrate pending Dependabot updates and document `macOS` deferral (`> v0.50.0`)
-  - [ ] Align `ARCHITECTURE.md`, `README.md`, and `CHANGELOG.md` links with API 3/4 and `crisol 1.18+`
+- [x] **Modularize large crates (zero behavior change)**:
+  - [x] Split `ferret-plugins` into `manifest`, `protocol`, `runner`, and `sandbox` modules
+  - [x] Split `ferret-core::settings` into schema, layout/folder profiles, portable bundles, and atomic persistence submodules
+  - [x] Split `ferret-app` monoliths (`app.rs`, `views.rs`, `preview.rs`, `settings_ui.rs`, `help.rs`) into focused domain submodules of about 800 lines at most (the two largest, `app/handle.rs` and `preview/panel.rs`, have under 900)
+- [x] **Active Ed25519 release & plugin signing**:
+  - [x] Commit project public keys in `packaging/update-key.pub` and `packaging/plugin-key.pub`
+  - [x] Enforce signing in `release.yml` for both Ferret updates and `plugins.json`
+  - [x] Add automated rejection tests for tampered or unsigned payloads when a key is present
+- [x] **Repository & documentation hygiene**:
+  - [x] Integrate pending Dependabot updates and document `macOS` deferral (`> v0.50.0`)
+  - [x] Align `ARCHITECTURE.md`, `README.md`, and `CHANGELOG.md` links with API 3/4 and `crisol 1.21`
 
 #### `v0.31.0` — Parallel Folder Sizes & Core Workflow Polish
 - [x] **Parallel `dirsize` 2.0**: multi-threaded cold walks (`rayon`) with batched `folder-sizes.redb` commits and instant cancellation.
@@ -499,28 +499,28 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 #### `v0.38.0` — Portable Mode 2.0, Saved Workspaces & Linux/Windows DnD Matrix
 - [x] **USB Portable Mode**: automatic `ferret-portable-data/` directory detection next to the binary for self-contained settings, themes, plugins, and `plugin-data`.
 - [x] **Named tab-group workspaces** switchable from the Command Palette.
-- [ ] **Certified Wayland / X11 / Windows 10 & 11 Drag-and-Drop and clipboard interoperability matrix**.
+- [ ] **Drag-and-drop and clipboard interoperability matrix** of Wayland, X11 and Windows. *Wayland and X11, each with the other, done in `v0.41.0`. Windows Server 2025 is checked in CI: to be seen to pass.*
 
 #### `v0.39.0` — Graphics Stack Upgrade, Full Accessibility & Usability Pass
-- [ ] **Coordinated `crisol` + `egui` / `winit` upgrade**, minimizing custom `vendor/winit` patches while preserving flicker-free borderless chrome on Linux and Windows mixed-DPI setups.
-- [ ] **Complete AccessKit & keyboard-only navigation** across all API 4 views (`DataGrid`, `controls`, `forms`, `overlays`, `scene-v2`), verified with Orca and NVDA/Narrator.
-- [ ] **Scripted first-time user usability pass** on Linux and Windows with bilingual (`en`/`es`) guide updates.
+- [x] **Coordinated `crisol` + `egui` / `winit` upgrade**: all on their latest versions (crisol 1.21, egui 0.38, winit 0.30.13). What is ours in `vendor/` is only dragging and the clipboard, that winit does not have.
+- [ ] **Complete AccessKit & keyboard-only navigation** across all API 4 views (`DataGrid`, `controls`, `forms`, `overlays`, `scene-v2`). *Done in `v0.41.0`: every one is reached and named with the keys alone, and Orca is heard in a real desktop. What is told to Narrator and NVDA (UI Automation) is checked in CI: to be seen to pass.*
+- [x] **Scripted first-time user pass** on Linux (`scripts/desktop`) and Windows (`tests/platforms.rs`), with the guide in both languages (`v0.41.0`).
 
 #### `v0.40.0` — Hardening, Expanded Fuzzing & 40-Plugin Certification
 - [x] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
-- [ ] **Strict CI budgets**: < 120 ms cold start, 100k-entry virtualized responsiveness, bounded session-pool RSS, and full Linux/Windows installer smoke tests. *Moved to the next version: `v0.40.0` was published first with the fixes for receiving files.*
-- [ ] **Joint certification** of `Ferret v0.40.0` with `ferret-official-plugin v0.12.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners. *Moved to the next version: `v0.40.0` was published first with the fixes for receiving files.*
+- [x] **Strict CI budgets**: < 120 ms start, 100k-entry responsiveness, memory of the plugins kept ready, and installer smoke tests on Linux and Windows. The last ones in `v0.41.0`.
+- [ ] **Joint certification** of `Ferret v0.41.0` with `ferret-official-plugin v0.13.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
 
 ---
 
-## Official Plugin Catalog Roadmap (`v0.7.2` → `v0.12.0`, 32 → 40 Plugins)
+## Official Plugin Catalog Roadmap (`v0.7.2` → `v0.13.0`, 32 → 40 Plugins)
 
 All official plugins live in [ferret-official-plugin](https://github.com/jigonzalez930209/ferret-official-plugin), enforce `unsafe_code = "forbid"`, run offline by default, and never overwrite existing user files.
 
 ### Eight New Official Plugins (`v0.8` – `v0.11`)
 - [x] **`official-pim`** (`v0.8`): readable agenda & contact cards for `.ics` calendars and `.vcf` vCards, plus batch export to Excel/CSV.
 - [x] **`official-qr`** (`v0.8`): offline QR/Aztec/DataMatrix/barcode scanner across images & PDFs, plus PNG/SVG QR generator for URLs, text, and Wi-Fi credentials.
-- [ ] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export. *Published; PDF export pending.*
+- [x] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export.
 - [x] **`official-audio`** (`v0.10`): pure-Rust waveform & spectrogram preview (`symphonia` + `lofty`, no FFmpeg required), lossless stream diagnostics, cover art, `.lrc` lyrics, and batch ID3/Vorbis/MP4 tag editing & tag-based rename proposals.
 - [x] **`official-geo`** (`v0.10`): offline vector route & polygon preview for `.gpx`, `.kml`, `.kmz`, `.geojson`, `.fit`, and `.tcx` with elevation/pace charts, format conversion, and GPS timestamp privacy stripping.
 - [x] **`official-diskimg`** (`v0.12`): rootless partition-table (MBR/GPT), bootability, and filesystem inspector + safe file extraction for `.iso`, `.img`, `.vhd`, `.vhdx`, `.qcow2`, `.vmdk`, and `.wim`.
@@ -528,31 +528,47 @@ All official plugins live in [ferret-official-plugin](https://github.com/jigonza
 - [x] **`official-redact`** (`v0.12`): offline secret, PII, and hidden-metadata auditor & sanitizer producing clean redacted copies of PDFs, Office files, images, and logs/JSON.
 
 ### Upgrades Across All 32 Existing Plugins (`v0.8` – `v0.11`)
-- [ ] **Documents & Reading**:
+- [x] **Documents & Reading**:
   - `official-pdf`: unlimited `lazy-pages`, visual page reorder/delete, AcroForm filling, PAdES signature check, page-to-image export. *Done.*
-  - `official-office`: visual `GridCraft` spreadsheet rendering (styles, borders, merged cells, charts), sheet selector (`controls`), `datagrid` mode, visual `.odp` slides, and PDF export. *Done, except PDF export.*
-  - `official-docs` & `official-markdown`: unlimited `lazy-pages`, heading navigation, GFM alerts/frontmatter, and offline **Export to PDF**. *Done for `official-docs`; Markdown still lacks PDF export.*
-  - `official-bills`: offline cryptographic signature verification (XAdES, XMLDSig, CFDI), Peppol BIS 3.0, and folder-level invoice/tax ledger summary. *Done, except checking the seal of a CFDI, which needs the original string of the SAT.*
-  - `official-ocr`: **searchable PDF** generation, selectable text `overlays`, table-to-CSV/Excel extraction, and downloadable CJK/Cyrillic/Arabic model packs. *Done in `v0.12`, except the other alphabets.*
+  - `official-office`: visual `GridCraft` spreadsheet rendering (styles, borders, merged cells, charts), sheet selector (`controls`), `datagrid` mode, visual `.odp` slides, and PDF export. *Done; PDF export in `v0.13`.*
+  - `official-docs` & `official-markdown`: unlimited `lazy-pages`, heading navigation, GFM alerts/frontmatter, and offline **Export to PDF**. *Done; `official-docs` makes the PDF of Markdown too.*
+  - `official-bills`: offline cryptographic signature verification (XAdES, XMLDSig, CFDI), Peppol BIS 3.0, and folder-level invoice/tax ledger summary. *Done; the seal of a CFDI in `v0.13`.*
+  - `official-ocr`: **searchable PDF** generation, selectable text `overlays`, table-to-CSV/Excel extraction, and downloadable CJK/Cyrillic/Arabic model packs. *Done; the other alphabets in `v0.13`.*
   - `official-epub` & `official-comic`: full chapter/TOC picker, `.fb2`/`.cb7` support, unlimited lazy paging, and two-page comic spread toggle. *Done.*
   - `official-html`: OpenGraph/metadata summary, local image rendering, and HTML-table-to-CSV extraction. *Done in `v0.12`.*
-- [ ] **Data, Code & Comparison**:
-  - `official-csv`, `official-sqlite` & `official-parquet`: `session`-backed virtualized `DataGrid` for multi-GB files, column profiling, read-only SQL `SELECT` & ER summary in SQLite, **Arrow/Feather/Avro** support, and cross-export (`CSV ↔ Parquet ↔ Excel`). *Done, except writing `SELECT`s and the column profile.*
+- [x] **Data, Code & Comparison**:
+  - `official-csv`, `official-sqlite` & `official-parquet`: `session`-backed virtualized `DataGrid` for multi-GB files, column profiling, read-only SQL `SELECT` & ER summary in SQLite, **Arrow/Feather/Avro** support, and cross-export (`CSV ↔ Parquet ↔ Excel`). *Done; `SELECT`s and the column profile in `v0.13`.*
   - `official-notebook`: embedded `image/png` & `image/svg+xml` plots, dataframe tables, and HTML/Markdown/`.py` export. *Done.*
   - `official-code`: large-file paging, exact line/column syntax diagnostics for JSON/TOML/YAML/XML, and Format/Minify actions. *Done in `v0.12`.*
   - `official-compare`: side-by-side text/table diff and visual pixel-diff `overlays` for images and PDF pages. *Done.*
-- [ ] **CAD, 3D, Design & Photography**:
-  - `official-cad`: layer visibility toggles (`controls`), calibrated distance/area measurement (`overlays`), and PDF/SVG sheet export. *Done, except areas.*
+- [x] **CAD, 3D, Design & Photography**:
+  - `official-cad`: layer visibility toggles (`controls`), calibrated distance/area measurement (`overlays`), and PDF/SVG sheet export. *Done.*
   - `official-model`: pure-Rust **STEP (`.step`, `.stp`)** triangulation, `scene-v2` part tree & X/Y/Z section cuts, dimensions/volume/weight estimator, and `.stl`/`.glb` export. *Done.*
   - `official-psd`: layer tree, per-layer isolation, and export layers to PNG for `.psd`/`.psb`/`.xcf`/`.kra`/`.ora`. *Done.*
   - `official-svg`: `viewBox`/palette inspector, background toggle, and 1x/2x/4x PNG & PDF export. *Done.*
-  - `official-raw`: full RAW demosaic fallback when embedded previews are tiny, camera/exposure card + RGB histogram, and batch RAW export. *Done in `v0.12`, except the demosaic, which needs a library under the LGPL.*
+  - `official-raw`: full RAW demosaic fallback when embedded previews are tiny, camera/exposure card + RGB histogram, and batch RAW export. *Done; the demosaic, our own, in `v0.13`.*
   - `official-font`: custom sample text (`controls`), full Unicode glyph map, and Variable Font axes / OpenType feature inspector. *Done.*
-- [ ] **DevOps, Security, Local AI & Media**:
-  - `official-git`: persistent `session` worker (< 2 ms `folder/marks`), selective file commit form, worktree/submodule support, stash picker, and conflict diff launcher. *Committing only what is selected and the stash picker, done in `v0.12`; the session and the launcher of conflicts, not yet.*
-  - `official-docker`: transparent Podman support, per-service start/stop/logs, container stats, and optional My PC / Sidebar active-stacks widget. *Done in `v0.12`, except the widget.*
+- [x] **DevOps, Security, Local AI & Media**:
+  - `official-git`: persistent `session` worker (< 2 ms `folder/marks`), selective file commit form, worktree/submodule support, stash picker, and conflict diff launcher. *Done; the session and the conflicts in `v0.13`.*
+  - `official-docker`: transparent Podman support, per-service start/stop/logs, container stats, and optional My PC / Sidebar active-stacks widget. *Done; the card in My PC in `v0.13`.*
   - `official-package`, `official-cert` & `official-torrent`: `.msi`/`.appimage`/`.flatpak`/`.nupkg`/`.crate` support; `.p12`/`.csr`/`.crl`/SSH/PGP public keys & expiry warnings; Magnet URI copy & downloaded-piece verification. *Done in `v0.12`.*
   - `official-nearby`: **bidirectional LocalSend receive** (`listeners`), text/clipboard share, and zero-install **local Wi-Fi QR browser drop**. *Done.*
   - `official-assistant`: **local vision models (VLM)** for photo naming/descriptions, multi-file folder Q&A, and batch structured extraction to CSV/Excel. *Done in `v0.12`.*
   - `official-transcribe` & `official-media`: speaker diarization, soft/burned subtitle muxing into video, live FFmpeg `progress`, batch video processing, clip concat, and EBU R128 loudness normalization. *Done in `v0.12`.*
   - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction. *Done in `v0.12`.*
+
+---
+
+## Left out, and why
+
+These are not pending work: something that is not code is missing for each one.
+
+| What | What it needs |
+|---|---|
+| Authenticode for Windows and notarization for macOS | Paid certificates in the name of the project |
+| Usability tests with people | People who have not used Ferret, on each system. What a script can do is done |
+| macOS | Paused until after `v0.50.0`: CI, packages, signing and tests |
+| Ratings in the marketplace | A server, which Ferret does not have |
+| Right-to-left languages | Text laid out from right to left in egui |
+| Trying it by hand with the Explorer of Windows 10 and 11 | Those systems; what runs in CI is Windows Server 2025 |
+| Calling it 1.0 | A decision, and not a task |

@@ -9,8 +9,10 @@
 `share` files that go to and come from another program, by dragging and with the clipboard,
 with the window system of Ferret and that of the other one.
 """
+import atexit
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -86,17 +88,24 @@ def first():
     program.close()
 
 
+def started(command, **how):
+    """A program that ends with this one. Python ones say where they were."""
+    p = subprocess.Popen(command, **how)
+    atexit.register(p.send_signal, signal.SIGABRT)
+    return p
+
+
 def reader():
     """Orca, and what it would say aloud."""
     spoken = desk.LOGS / "spoken.txt"
     spoken.write_text("")
     program, window = ferret()
     socket = f"{os.environ['XDG_RUNTIME_DIR']}/voice"
-    voice = subprocess.Popen([sys.executable, str(HERE / "voice.py"), socket, str(spoken)])
+    voice = started([sys.executable, str(HERE / "voice.py"), socket, str(spoken)])
     until("the voice", lambda: pathlib.Path(socket).exists())
     env = {**os.environ, "WAYLAND_DISPLAY": "ferret-desk", "DISPLAY": desk.shell_env("DISPLAY"),
-           "XAUTHORITY": desk.shell_env("XAUTHORITY"), "SPEECHD_ADDRESS": f"unix_socket:{socket}"}
-    orca = subprocess.Popen(["orca", "--debug-file", str(desk.LOGS / "orca.txt")], env=env,
+           "PYTHONFAULTHANDLER": "1", "XAUTHORITY": desk.shell_env("XAUTHORITY"), "SPEECHD_ADDRESS": f"unix_socket:{socket}"}
+    orca = started(["orca", "--debug-file", str(desk.LOGS / "orca.txt")], env=env,
                             stdout=subprocess.DEVNULL, stderr=open(desk.LOGS / "orca.err", "w"))
     until("Orca", spoken.read_text, 25)
     # The desktop tells it all of its own first.
@@ -117,16 +126,13 @@ def reader():
     says("folder", lambda: click(*middle(window, "folder")))
     says("alpha.txt", lambda: key("Down"))
     says("beta.txt", lambda: key("Down"))
-    says("New Folder", lambda: key("Control", "k"), lambda: write("new fol"), lambda: key("Down"),
-         lambda: key("Up"))
+    says("New Folder", lambda: key("Control", "k"), lambda: write("new fo"))
     key("Escape")
     says("Settings", lambda: key("Control", ","))
-    says("Themes & Mode", *[lambda: key("Tab")] * 4)
+    says("Follow the system light", *[lambda: key("Tab")] * 4)
     key("Escape")
-    says("Name", lambda: key("F2"))
+    says("entry", lambda: key("F2"))
     key("Escape")
-    orca.terminate()
-    voice.terminate()
     program.close()
 
 
