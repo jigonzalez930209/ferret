@@ -154,6 +154,7 @@ function Heard($name) {
 
 $program = $null; $peer = $null
 try {
+    $env:RUST_LOG = 'warn,ferret_app::dnd=debug'
     $program = Start-Process "$work\ferret-rs.exe" $files -PassThru -RedirectStandardError "$Logs\ferret.log"
     # Not the first one it has: while it starts there is another, to try the graphics card.
     $its = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $program.Id
@@ -223,10 +224,20 @@ try {
     [void](Until 'the other window' { Titled 'Peer' } 30)
     Start-Sleep -Seconds 1
     $x = $area.Right - 150
-    Tried 'dragged out' {
-        Drag (Middle 'alpha.txt') ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.75) })
-        $got = Until 'a file on the other window' { if (Test-Path "$Logs\dropped.txt") { Get-Content "$Logs\dropped.txt" } }
-        if ((Split-Path $got -Leaf) -ne 'alpha.txt') { throw "it got $got" }
+    # Many times: once in a while the drag did not begin.
+    foreach ($n in 1..8) {
+        Tried "dragged out $n" {
+            Remove-Item "$Logs\dropped.txt" -ErrorAction SilentlyContinue
+            # Another one is chosen first, and the other window has the keyboard as at the beginning.
+            if ($n % 2 -eq 0) { Click (Middle 'gamma.txt') }
+            [void][Desk]::SetForegroundWindow([IntPtr](Titled 'Peer').Current.NativeWindowHandle)
+            Start-Sleep -Milliseconds 300
+            $from = Middle 'alpha.txt'
+            Add-Content "$Logs\drags.txt" "$n from $($from.X),$($from.Y) at $(Get-Date -Format o)"
+            Drag $from ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.75) })
+            $got = Until 'a file on the other window' { if (Test-Path "$Logs\dropped.txt") { Get-Content "$Logs\dropped.txt" } } 5
+            if ((Split-Path $got -Leaf) -ne 'alpha.txt') { throw "it got $got" }
+        }
     }
     Tried 'dragged in' {
         Drag ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.25) }) (Middle 'folder')

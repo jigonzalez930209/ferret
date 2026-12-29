@@ -593,6 +593,27 @@ impl DndState {
 
     pub fn begin_frame(&mut self, ctx: &Context) {
         self.targets.clear();
+        if log::log_enabled!(log::Level::Debug) {
+            let payload = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
+            ctx.input(|i| {
+                let told = |e: &&egui::Event| {
+                    matches!(
+                        e,
+                        egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::WindowFocused(_)
+                    )
+                };
+                let events: Vec<_> = i.events.iter().filter(told).collect();
+                if !events.is_empty() || i.pointer.any_down() {
+                    log::debug!(
+                        "at {:.2}: {events:?}, pointer {:?}, from {:?}, focused {}, dragged {payload}",
+                        i.time,
+                        i.pointer.latest_pos(),
+                        i.pointer.press_origin(),
+                        i.raw.focused
+                    );
+                }
+            });
+        }
         let (hovered_files, dropped_files, pointer, copy, focused) = ctx.input(|i| {
             let pointer = i.pointer.hover_pos().or_else(|| i.pointer.latest_pos());
             let copy = if cfg!(target_os = "macos") {
@@ -1015,9 +1036,7 @@ fn start_native_outbound_drag(frame: &eframe::Frame, paths: &[PathBuf]) -> bool 
         |_, _| {},
         drag::Options::default(),
     );
-    if let Err(e) = &res {
-        log::debug!("native outbound drag not started: {e:?}");
-    }
+    log::debug!("native outbound drag: {res:?}");
     res.is_ok()
 }
 
