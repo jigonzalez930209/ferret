@@ -729,3 +729,12 @@ mod tests {
         }
     }
 }
+
+/// Tells a screen reader of a file. That it is selected, and not that it is checked, which is
+/// what egui says of all that can be on or off.
+fn tell_item(response: &egui::Response, selected: bool, name: &str) {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListItem, true, name));
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
+}

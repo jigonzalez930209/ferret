@@ -209,7 +209,7 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!("{}\n{}", entry.name, size_text(entry)))
         };
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        super::tell_item(&response, selected, &entry.name);
         self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
     }
@@ -370,7 +370,7 @@ impl App {
         } else {
             response
         };
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        super::tell_item(&response, selected, &entry.name);
         match row {
             Some(row) => {
                 if self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path) {

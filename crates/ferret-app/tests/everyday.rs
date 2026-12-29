@@ -381,3 +381,45 @@ fn rename_rules_are_saved_and_names_edited_as_text() {
     settle(&mut h);
     assert!(root.join("one.txt").exists() && root.join("two.txt").exists());
 }
+
+#[test]
+fn a_folder_is_not_pasted_inside_itself() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().tab_mut().selected = [root.join("target"), root.join("alpha.txt")].into_iter().collect();
+    run(&mut h, Command::Copy);
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::PasteInto(root.join("target/deep")));
+    // Before it goes away.
+    h.run_steps(2);
+    assert!(
+        h.query_all_by_label_contains("cannot be put inside itself")
+            .next()
+            .is_some()
+    );
+    until(&mut h, "the file is copied", |_| {
+        root.join("target/deep/alpha.txt").is_file()
+    });
+    // The rest is copied, and nothing starts when there is no rest.
+    let copies = h.state().copies.len();
+    h.state_mut().tab_mut().selected = [root.join("target")].into_iter().collect();
+    run(&mut h, Command::Copy);
+    run(&mut h, Command::PasteInto(root.join("target")));
+    assert!(h.state().copies.len() <= copies);
+    assert!(!root.join("target/target").exists());
+}
+
+#[test]
+fn the_status_bar_has_no_text_over_another() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().tab_mut().selected = [root.join("alpha.txt")].into_iter().collect();
+    let mut there = Vec::new();
+    for width in [1600.0, 1000.0, 900.0, 820.0, 740.0, 660.0, 600.0] {
+        h.set_size(egui::vec2(width, 700.0));
+        settle(&mut h);
+        let selected = h.get_by_label_contains("1 selected").rect();
+        let hints = h.query_by_label_contains("Ctrl+K Commands").map(|n| n.rect());
+        assert!(hints.is_none_or(|r| selected.right() < r.left()), "{width}");
+        there.push(hints.is_some());
+    }
+    assert!(there[0] && !there[6], "{there:?}");
+}

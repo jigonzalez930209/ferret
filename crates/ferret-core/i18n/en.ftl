@@ -42,6 +42,7 @@ t-50-mb-s-d2b24189 = 50 MB/s
 a-fast-native-file-explorer-08bb9968 = A fast, native file explorer for Linux, Windows and macOS, written in Rust.
 a-file-e605c452 = A file
 a-file-that-failed-keeps-9c2bcc10 = A file that failed keeps its partial copy; copying it again continues it
+a-folder-cannot-be-put-f2a1f10e = A folder cannot be put inside itself
 a-plugin-has-an-update-01442dbf = A plugin has an update
 a-problem-an-idea-or-843737d5 = A problem, an idea or a question
 about-ferret-4eb263b2 = About Ferret

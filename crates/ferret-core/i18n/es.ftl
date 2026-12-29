@@ -1,4 +1,5 @@
 # Ferret in Spanish. The name of each message comes from the English text: see en.ftl.
+a-folder-cannot-be-put-f2a1f10e = Una carpeta no se puede poner dentro de sí misma
 apply-the-changes-n-6bf8e99a = Hacer los cambios ({ $n })
 column-to-filter-ce3a700e = Columna que se filtra
 double-click-to-open-its-ec5e1096 = { "\u000A" }Doble clic para abrir su mapa

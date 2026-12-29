@@ -79,6 +79,18 @@ impl App {
         if self.server_transfer(&sources, &dest) {
             return;
         }
+        // Said before, and not in a window that ends with nothing done.
+        let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let to = whole(&dest);
+        let (inside, sources): (Vec<_>, Vec<_>) = sources
+            .into_iter()
+            .partition(|p| p.is_dir() && !p.is_symlink() && to.starts_with(whole(p)));
+        if !inside.is_empty() {
+            self.toasts.warning(tr("A folder cannot be put inside itself"));
+        }
+        if sources.is_empty() {
+            return;
+        }
         let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
         let c = &self.settings.copy;
         spec.verify = c.verify.then_some(c.hash);

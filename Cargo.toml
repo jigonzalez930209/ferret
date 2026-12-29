@@ -90,3 +90,4 @@ codegen-units = 1
 
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+smithay-clipboard = { path = "vendor/smithay-clipboard" }

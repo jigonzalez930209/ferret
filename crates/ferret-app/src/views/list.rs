@@ -476,7 +476,7 @@ impl App {
         } else {
             response
         };
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &entry.name));
+        super::tell_item(&response, selected, &entry.name);
         let solid = Rect::from_x_y_ranges(rect.left() + 4.0..=name_end, rect.y_range());
         self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
