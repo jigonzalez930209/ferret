@@ -98,6 +98,10 @@ function Named($name) {
     $is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
     $window.FindFirst('Descendants', $is)
 }
+function Titled($name) {
+    $is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
+    [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', $is)
+}
 function Middle($name) {
     $r = (Until "$name on the screen" { Named $name }).Current.BoundingRectangle
     # Over the name: further to the right it is a box that is drawn.
@@ -132,7 +136,7 @@ function Heard($name) {
 $program = $null; $peer = $null
 try {
     $program = Start-Process "$work\ferret-rs.exe" $files -PassThru
-    $handle = Until 'the window' { $program.Refresh(); $program.MainWindowHandle -ne 0 -and $program.MainWindowHandle } 40
+    $handle = Until 'the window' { $program.Refresh(); if ($program.MainWindowHandle -ne 0) { $program.MainWindowHandle } } 40
     $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [void][Desk]::MoveWindow($handle, 0, 0, $area.Width - 304, $area.Height, $true)
     [void][Desk]::SetForegroundWindow($handle)
@@ -179,8 +183,8 @@ try {
         }
     }
     $self = $MyInvocation.MyCommand.Path
-    $peer = Start-Process powershell "-Sta -ExecutionPolicy Bypass -File `"$self`" -Logs `"$Logs`" -Give `"$outside\dragged.txt`"" -PassThru
-    [void](Until 'the other window' { $peer.Refresh(); $peer.MainWindowHandle -ne 0 } 30)
+    $peer = Start-Process powershell "-Sta -ExecutionPolicy Bypass -File `"$self`" -Logs `"$Logs`" -Give `"$outside\dragged.txt`"" -NoNewWindow -PassThru
+    [void](Until 'the other window' { Titled 'Peer' } 30)
     Start-Sleep -Seconds 1
     $x = $area.Right - 150
     Tried 'dragged out' {
