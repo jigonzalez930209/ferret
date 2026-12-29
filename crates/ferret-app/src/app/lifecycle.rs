@@ -208,6 +208,23 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        if log::log_enabled!(log::Level::Debug) {
+            // Only shortcuts: what is written is nobody's business.
+            ctx.input(|i| {
+                for event in &i.events {
+                    if let egui::Event::Key {
+                        key,
+                        pressed,
+                        modifiers,
+                        ..
+                    } = event
+                        && (modifiers.command || modifiers.alt)
+                    {
+                        log::debug!("{:.2}: {key:?} pressed {pressed} with {modifiers:?}", i.time);
+                    }
+                }
+            });
+        }
         // While Settings › Shortcuts waits for a new key, the key belongs to it alone:
         // take it out of the input so neither the dialog (Esc) nor anything else sees it.
         let capture_id = egui::Id::unique("shortcut-capture");

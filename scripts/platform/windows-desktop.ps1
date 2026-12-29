@@ -52,6 +52,7 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint what, UIntPtr extra);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -136,6 +137,14 @@ function Drag($from, $to) {
     Start-Sleep -Milliseconds 400; Button $false; Start-Sleep -Milliseconds 300
 }
 function Keys($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 250 }
+# Ctrl and a key, as a keyboard sends them. SendKeys has ways of its own, and on Windows 10
+# not all of it arrives.
+function Ctrl($key) {
+    [Desk]::keybd_event(0x11, 0x1D, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::keybd_event(0x11, 0x1D, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250
+}
 function OnClipboard($when) {
     $process = [uint32]0
     [void][Desk]::GetWindowThreadProcessId([Desk]::GetClipboardOwner(), [ref]$process)
@@ -158,7 +167,7 @@ function Heard($name) {
 
 $program = $null; $peer = $null
 try {
-    $env:RUST_LOG = 'warn,ferret_app::dnd=debug'
+    $env:RUST_LOG = 'warn,ferret_app::dnd=debug,ferret_app::app::lifecycle=debug'
     $program = Start-Process "$work\ferret-rs.exe" $files -PassThru -RedirectStandardError "$Logs\ferret.log"
     # Not the first one it has: while it starts there is another, to try the graphics card.
     $its = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $program.Id
@@ -189,9 +198,9 @@ try {
         Click (Middle 'folder'); Heard 'folder'
         Keys '{DOWN}'; Heard 'alpha.txt'
         Keys '{DOWN}'; Heard 'beta.txt'
-        Keys '^k'; Keys 'new fol'; Heard 'New Folder'
+        Ctrl 0x4B; Shot 'palette'; Keys 'new fol'; Heard 'New Folder'
         Keys '{ESC}'; Heard 'beta.txt'
-        Keys '^,'; Heard 'Search settings'
+        Ctrl 0xBC; Heard 'Search settings'
         Keys '{ESC}'; Heard 'beta.txt'
     }
     Tried 'copied out' {
@@ -232,6 +241,9 @@ try {
         Start-Sleep -Seconds 1
     }
     $x = $area.Right - 150
+    # The window of the last copy is in front of the files until it goes by itself, and what is
+    # pressed on it moves it.
+    [void](Until 'the copies to go' { -not ((Named 'Transfer complete') -or (Named 'Moving 1 item') -or (Named 'Copying 1 item')) })
     # Again and again: the button is let go over the other program, and the window has to know it.
     foreach ($n in 1..6) {
         Tried "dragged out $n" {
