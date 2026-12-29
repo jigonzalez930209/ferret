@@ -27,17 +27,38 @@ FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --tests
 CI does this on Linux and Windows (macOS is paused) and uploads the images as artifacts. The
 pictures in this documentation come from it.
 
-## Files between Ferret and other programs
+## In a real desktop
 
-| | X11 | Wayland | Windows |
+`scripts/desktop` starts a GNOME of its own, that nobody sees: with its own home, its own buses,
+a mouse and a keyboard, and no way out to the internet. It does not touch the desktop of whoever
+runs it.
+
+```bash
+cargo build --release -p ferret-app
+scripts/desktop/all.sh target/release/ferret-rs      # pictures and logs in target/desktop
+```
+
+| Check | What it does |
+|---|---|
+| `first` | The first quarter of an hour of somebody new: the welcome, a folder, copy and paste into it, undo, search |
+| `reader` | Orca, and what it says aloud, going through the files, the command palette and the settings with the keyboard. Only one Orca runs at a time |
+| `share` | Files that go to and come from another program, by dragging and with the clipboard |
+
+It needs `gnome-shell`, `orca`, Xwayland, `python3-gi` and GTK 3. On Windows,
+`scripts/platform/windows-desktop.ps1` does the same with UI Automation, which is what Narrator and
+NVDA read. It moves the pointer and takes the clipboard: not on a computer in use.
+
+### Files between Ferret and other programs
+
+| | Ferret on Wayland | Ferret on X11 | Windows Server 2025 |
 |---|---|---|---|
-| Copy or cut in Ferret, paste in another | Tried with Thunar | Tried with `wl-paste` on Sway | Test in CI, read by PowerShell |
-| Copy or cut in another, paste in Ferret | Tried with Thunar and `xclip` | Tried with `wl-copy` on Sway | Not tried with the Explorer |
-| Drag from Ferret to another | Tried with Thunar | Not tried again since 0.35 | Not tried again since 0.35 |
-| Drag from another to a folder of Ferret | Tried with Thunar | Not tried again since 0.35 | Not tried with the pointer of 0.38 |
+| Drag from Ferret to another program | ✓ | ✓ | ✓ |
+| Drag from another program to a folder of Ferret | ✓ | ✓ | ✓ |
+| Copy in Ferret, paste in another | ✓ | ✓ | ✓ |
+| Copy or cut in another, paste in Ferret | ✓ | ✓ | ✓ |
 
-It is tried by hand, in a container with its own screen (Xvfb and `xdotool`, or Sway and `wtype`):
-tests do not touch the clipboard nor the pointer of whoever runs them.
+Under GNOME, each with the other program on Wayland and on X11. Before, by hand: Thunar on X11, and
+`wl-copy` and `wl-paste` on Sway. Not tried: the Explorer of Windows 10 and 11.
 
 ## Also in CI
 

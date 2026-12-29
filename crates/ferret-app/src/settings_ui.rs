@@ -168,9 +168,13 @@ fn labelled_switch(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
 
 impl App {
     pub fn ui_settings(&mut self, ctx: &egui::Context) {
+        let shown = egui::Id::unique("ferret-settings-shown");
         if !self.settings_open {
+            ctx.data_mut(|d| d.remove::<bool>(shown));
             return;
         }
+        // The keyboard goes in with it: a screen reader says where it is only then.
+        let opens = !ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default(shown), true));
         let mut open = true;
         // Wider with larger text, but never wider than the window.
         let scale = crisol::style::get(ctx).text_scale().max(1.0);
@@ -208,7 +212,7 @@ impl App {
                     ui.vertical(|ui| {
                         let content = ui.available_width();
                         ui.set_max_height(size.y);
-                        if self.settings_search(ui) {
+                        if self.settings_search(ui, opens) {
                             return;
                         }
                         egui::ScrollArea::vertical()

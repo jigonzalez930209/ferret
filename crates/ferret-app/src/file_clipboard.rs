@@ -34,12 +34,27 @@ pub fn read() -> Option<Clip> {
     }
 }
 
-/// Starts dragging files out of the window on X11. False when there is no X11.
+/// Files start being dragged on X11, inside the window.
 #[cfg(target_os = "linux")]
-pub fn drag_x11(paths: &[PathBuf], badge: Option<&winit::platform::wayland::DragIcon>) -> bool {
+pub fn prepare_x11(paths: &[PathBuf]) {
+    if winit::platform::wayland::has_clipboard() {
+        return;
+    }
     let mut formats = formats::all(paths, false);
     // What a target of X11 looks for, and no more than three.
     formats.retain(|(f, _)| f.starts_with("text/"));
+    x11_drag::prepare(formats);
+}
+
+/// They were let go inside the window.
+#[cfg(target_os = "linux")]
+pub fn forget_x11() {
+    x11_drag::forget();
+}
+
+/// They go out of the window. False when there is no X11.
+#[cfg(target_os = "linux")]
+pub fn drag_x11(badge: Option<&winit::platform::wayland::DragIcon>) -> bool {
     let badge = badge.and_then(|b| {
         Some(x11_drag::Badge {
             width: b.width.try_into().ok()?,
@@ -47,12 +62,14 @@ pub fn drag_x11(paths: &[PathBuf], badge: Option<&winit::platform::wayland::Drag
             pixels: b.argb8888.clone(),
         })
     });
-    x11_drag::start(formats, badge)
+    x11_drag::start(badge)
 }
 
 #[cfg(windows)]
 pub fn write(paths: &[PathBuf], cut: bool) -> bool {
-    match ferret_confine::clipboard::write(paths, cut) {
+    // Many programs do not take them with `\\?\`.
+    let paths: Vec<PathBuf> = paths.iter().map(|p| ferret_core::places::strip_verbatim(p)).collect();
+    match ferret_confine::clipboard::write(&paths, cut) {
         Ok(()) => true,
         Err(e) => {
             log::warn!("the files were not put on the clipboard: {e}");

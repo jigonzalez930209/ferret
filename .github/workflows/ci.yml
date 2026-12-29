@@ -56,6 +56,36 @@ jobs:
             cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=60 -rss_limit_mb=4096
           done
 
+  # GNOME with a mouse and a keyboard, Orca, and another program: scripts/desktop.
+  desktop:
+    name: desktop (GNOME)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers \
+            libgl1-mesa-dri gnome-shell xwayland orca at-spi2-core dbus-x11 python3-gi gir1.2-gtk-3.0 \
+            gir1.2-atspi-2.0 fonts-ubuntu libxkbcommon-x11-0
+      - run: cargo build --release -p ferret-app
+      - name: First steps, screen reader, dragging and clipboard
+        # Without a graphics card, two desktops at once are too slow.
+        env:
+          DESK_AT_ONCE: 1
+        run: scripts/desktop/all.sh target/release/ferret-rs "${{ runner.temp }}/desktop"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop
+          path: ${{ runner.temp }}/desktop/
+          retention-days: 14
+
   test:
     name: test (${{ matrix.name }})
     strategy:
@@ -63,7 +93,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, name: linux }
-          - { os: windows-latest, name: windows }
+          - { os: windows-2025, name: windows }
           # macOS is deferred until after v0.50.0 (see ROADMAP.md).
           # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
@@ -118,6 +148,7 @@ jobs:
         run: |
           cargo test --release -p ferret-core --test budget -- --ignored --nocapture
           cargo test --release -p ferret-app --test budget -- --ignored --nocapture
+          cargo test --release -p ferret-plugins --lib budget -- --ignored --nocapture
       - name: Update E2E test (previous -> newly built release)
         shell: bash
         run: |

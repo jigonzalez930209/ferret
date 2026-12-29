@@ -2,6 +2,7 @@
 //!
 //! The window where the button was pressed keeps the pointer, so another thread looks where it
 //! is, tells the window below what is coming, and gives it the files when the button is let go.
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection;
@@ -18,6 +19,8 @@ use super::x11::{Client, Offered};
 
 const VERSION: u32 = 5;
 const EVERY: Duration = Duration::from_millis(12);
+/// To ask again one that says no.
+const AGAIN: Duration = Duration::from_millis(60);
 /// For a program that does not answer.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// For one that is taking the files.
@@ -66,18 +69,42 @@ struct Drag {
     asked: Option<Instant>,
     finished: bool,
     last: (i16, i16, Atom),
+    /// When the last position was told.
+    told: Instant,
+    /// The button is up, and it has been asked again since then.
+    asked_at_end: bool,
 }
 
-/// Starts dragging, if the button is down.
-pub fn start(files: Vec<(String, Vec<u8>)>, badge: Option<Badge>) -> bool {
-    let mut drag = match Drag::new(files, badge) {
-        Ok(Some(drag)) => drag,
-        Ok(None) => return false,
+/// The drag that has not left the window yet.
+static INSIDE: Mutex<Option<Drag>> = Mutex::new(None);
+
+/// Says that these files are being dragged, while they are still over the window. GNOME takes
+/// a drag of X11 to the windows of Wayland only when it hears of it with the pointer there.
+pub fn prepare(files: Vec<(String, Vec<u8>)>) {
+    let drag = Drag::new(files).unwrap_or_else(|e| {
+        log::warn!("the files cannot be dragged out: {e}");
+        None
+    });
+    *INSIDE.lock().unwrap_or_else(PoisonError::into_inner) = drag;
+}
+
+/// It has ended inside.
+pub fn forget() {
+    INSIDE.lock().unwrap_or_else(PoisonError::into_inner).take();
+}
+
+/// Takes them out of the window, if the button is down.
+pub fn start(badge: Option<Badge>) -> bool {
+    let inside = INSIDE.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let Some(mut drag) = inside else { return false };
+    match drag.leave(badge) {
+        Ok(true) => {}
+        Ok(false) => return false,
         Err(e) => {
             log::warn!("the files cannot be dragged out: {e}");
             return false;
         }
-    };
+    }
     let run = move || {
         if let Err(e) = drag.run() {
             log::warn!("dragging stopped: {e}");
@@ -87,7 +114,7 @@ pub fn start(files: Vec<(String, Vec<u8>)>, badge: Option<Badge>) -> bool {
 }
 
 impl Drag {
-    fn new(files: Vec<(String, Vec<u8>)>, badge: Option<Badge>) -> Result<Option<Self>, ReplyOrIdError> {
+    fn new(files: Vec<(String, Vec<u8>)>) -> Result<Option<Self>, ReplyOrIdError> {
         let client = Client::new()?;
         let root = client.root;
         let pointer = client.conn.query_pointer(root)?.reply()?;
@@ -114,7 +141,8 @@ impl Drag {
         client
             .conn
             .set_selection_owner(client.window, atoms.selection, CURRENT_TIME)?;
-        let mut drag = Self {
+        client.conn.flush()?;
+        Ok(Some(Self {
             atoms,
             root,
             offered: offered?,
@@ -126,11 +154,21 @@ impl Drag {
             asked: None,
             finished: false,
             last: (i16::MIN, 0, NONE),
+            told: Instant::now(),
+            asked_at_end: false,
             client,
-        };
+        }))
+    }
+
+    /// The pointer goes out: from here on this follows it. False when the button is up.
+    fn leave(&mut self, badge: Option<Badge>) -> Result<bool, ReplyOrIdError> {
+        let pointer = self.client.conn.query_pointer(self.root)?.reply()?;
+        if !pointer.mask.contains(KeyButMask::BUTTON1) {
+            return Ok(false);
+        }
         // Without them it works just the same.
-        drag.escape = drag.escape_key().unwrap_or_default();
-        if let Some(escape) = drag.escape {
+        self.escape = self.escape_key().unwrap_or_default();
+        if let Some(escape) = self.escape {
             // Every press comes here until the end, that closes this connection. Not with all
             // the modifiers: window managers have Alt+Escape, and then none would be given.
             let locks = [
@@ -140,16 +178,16 @@ impl Drag {
                 ModMask::LOCK | ModMask::M2,
             ];
             for held in locks.into_iter().flat_map(|m| [m, m | ModMask::CONTROL]) {
-                drag.client
+                self.client
                     .conn
-                    .grab_key(false, root, held, escape, GrabMode::ASYNC, GrabMode::ASYNC)?
+                    .grab_key(false, self.root, held, escape, GrabMode::ASYNC, GrabMode::ASYNC)?
                     .ignore_error();
             }
         }
         if let Some(badge) = badge {
-            drag.badge = drag.draw(&badge, (pointer.root_x, pointer.root_y)).unwrap_or_default();
+            self.badge = self.draw(&badge, (pointer.root_x, pointer.root_y)).unwrap_or_default();
         }
-        Ok(Some(drag))
+        Ok(true)
     }
 
     fn escape_key(&self) -> Result<Option<u8>, ReplyOrIdError> {
@@ -347,10 +385,20 @@ impl Drag {
             let copy = p.mask.contains(KeyButMask::CONTROL);
             let now = (at.0, at.1, if copy { self.atoms.copy } else { self.atoms.r#move });
             let waiting = self.asked.is_some_and(|t| t.elapsed() < PATIENCE);
+            // GNOME answers for the windows of Wayland before they have said anything: a no is
+            // asked again, also with the pointer still, and once more when the button is up.
+            let again = !self.accepted
+                && if held {
+                    self.told.elapsed() > AGAIN
+                } else {
+                    !self.asked_at_end
+                };
             if let Some(target) = self.target
-                && now != self.last
+                && (now != self.last || again)
                 && !waiting
             {
+                self.asked_at_end = !held;
+                self.told = Instant::now();
                 let place = (at.0 as u16 as u32) << 16 | at.1 as u16 as u32;
                 self.tell(target, self.atoms.position, [0, place, CURRENT_TIME, now.2])?;
                 (self.last, self.asked) = (now, Some(Instant::now()));

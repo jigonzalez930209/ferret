@@ -279,6 +279,7 @@ impl App {
         });
         for event in clip_events {
             match event {
+                egui::Event::Copy | egui::Event::Cut if crate::copy_key::is_for_text(ctx) => {}
                 egui::Event::Copy => self.handle(ctx, Command::Copy),
                 egui::Event::Cut => self.handle(ctx, Command::Cut),
                 egui::Event::Paste(text) => self.paste_text(ctx, &text),
@@ -395,6 +396,10 @@ impl eframe::App for App {
         self.listeners.end();
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.dnd.tell_let_go(input);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.theme.sync_system(ctx) {
             crate::fonts::snap_text_styles(ctx);
@@ -405,6 +410,11 @@ impl eframe::App for App {
         self.dnd.poll_remote();
         self.keyboard(ctx);
         self.preview_follow_selection();
+        let file = match self.tab().selected_paths().as_slice() {
+            [one] => Some(one.clone()),
+            _ => None,
+        };
+        crate::copy_key::shown(ctx, file);
         self.sync_window_geometry(ctx);
         self.sync_labels();
     }

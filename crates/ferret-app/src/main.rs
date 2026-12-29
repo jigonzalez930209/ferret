@@ -48,7 +48,8 @@ fn main() -> eframe::Result {
     let start = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
-        .and_then(|p| p.canonicalize().ok());
+        .and_then(|p| p.canonicalize().ok())
+        .map(|p| ferret_core::places::strip_verbatim(&p));
     let initial_settings = ferret_core::settings::load();
     {
         use ferret_core::i18n::{self, Language};

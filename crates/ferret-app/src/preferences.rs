@@ -140,15 +140,18 @@ impl App {
 
     /// The search box over the pages and, while it has text, what it finds. True when
     /// the results take the place of the page.
-    pub(crate) fn settings_search(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(crate) fn settings_search(&mut self, ui: &mut egui::Ui, opens: bool) -> bool {
         let id = egui::Id::unique("ferret-settings-query");
         let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
         ui.horizontal(|ui| {
-            ui.add(
+            let field = ui.add(
                 crate::fonts::field(&mut query)
                     .hint_text(tr("Search settings"))
                     .desired_width(230.0),
             );
+            if opens {
+                field.request_focus();
+            }
             if switch_grid(ui, &mut [(&mut self.settings.advanced_settings, tr("All settings"))]) {
                 self.save_settings();
             }

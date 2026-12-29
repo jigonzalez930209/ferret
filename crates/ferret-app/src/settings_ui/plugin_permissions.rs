@@ -98,10 +98,8 @@ impl App {
                 .clicked()
             {
                 for id in std::mem::take(&mut chosen) {
-                    self.settings.plugin_grants.insert(id, Vec::new());
+                    self.set_plugin_grants(&id, &[]);
                 }
-                self.save_settings();
-                self.apply_plugin_policies();
             }
         });
         ui.add_space(6.0);
@@ -150,6 +148,7 @@ impl App {
             name_place.response.on_hover_text(tr("Switched off"));
         }
         let decided = self.settings.plugin_grants.get(&m.id).cloned();
+        let waiting = self.not_asked(plugin);
         let has = |p: Permission| decided.iter().flatten().any(|g| g == permission_name(p));
         for (permission, title) in columns() {
             if !asked.contains(&permission) {
@@ -158,10 +157,10 @@ impl App {
                 continue;
             }
             let mut on = has(permission);
-            let label = match (&decided, on) {
-                (None, _) => tr("Will ask"),
-                (Some(_), true) => tr("Allowed"),
-                (Some(_), false) => tr("Not allowed"),
+            let label = match on {
+                _ if waiting.contains(&permission) => tr("Will ask"),
+                true => tr("Allowed"),
+                false => tr("Not allowed"),
             };
             let hint = format!("{}: {title}", m.name);
             if ui.checkbox(&mut on, label).on_hover_text(hint).changed() {

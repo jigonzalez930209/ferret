@@ -4,7 +4,7 @@ members = ["crates/*", "examples"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.40.0"
+version = "0.41.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -90,3 +90,4 @@ codegen-units = 1
 
 [patch.crates-io]
 winit = { path = "vendor/winit" }
+smithay-clipboard = { path = "vendor/smithay-clipboard" }

@@ -408,3 +408,50 @@ fn what_plugins_may_do_is_in_a_table_and_can_be_taken_away() {
         (256, 4096)
     );
 }
+
+#[test]
+fn a_permission_that_an_update_adds_is_asked() {
+    let (tmp, mut h) = setup();
+    let action = "[[actions]]\nid = \"a\"\ntitle = \"A\"\nwhen = \"file\"\n";
+    let with = |asks: &str| format!("permissions = [{asks}]\n{action}");
+    add_plugin(&mut h, tmp.path(), "tool", "Tool", &with("\"write\""));
+    let file = tmp.path().join("files/a.pic");
+    let run = |h: &mut Harness<'_, App>| {
+        let ctx = h.ctx.clone();
+        let pending = ferret_app::plugin_v3::Pending::new("tool", "a", vec![file.clone()]);
+        let command = ferret_app::commands::Command::RunPluginOn(Box::new(pending));
+        h.state_mut().handle(&ctx, command);
+        settle(h);
+    };
+    run(&mut h);
+    assert!(h.query_by_label("Before it runs, Tool asks to:").is_some());
+    h.get_by_label("Allow").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.plugin_grants["tool"], ["write"]);
+    run(&mut h);
+    assert!(h.query_by_label("Don't allow").is_none(), "asked twice");
+
+    // The next version also goes online: only that is asked, and a no takes nothing away.
+    let updated = |h: &mut Harness<'_, App>, asks: &str| {
+        h.state_mut().plugins.clear();
+        add_plugin(h, tmp.path(), "tool", "Tool", &with(asks));
+        h.state_mut().apply_plugin_policies();
+    };
+    updated(&mut h, "\"write\", \"network\"");
+    run(&mut h);
+    assert!(h.query_by_label("Since it was updated, Tool also asks to:").is_some());
+    assert_eq!(h.query_all_by_label_contains("• ").count(), 1);
+    shot(&mut h, "plugin-asks-again");
+    h.get_by_label("Don't allow").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.plugin_grants["tool"], ["write"]);
+    run(&mut h);
+    assert!(h.query_by_label("Don't allow").is_none(), "asked again after a no");
+
+    // Answers from before the questions were kept.
+    h.state_mut().settings.plugin_asked.clear();
+    let tool = |h: &Harness<'_, App>| h.state().plugins[0].clone();
+    assert_eq!(h.state().not_asked(&tool(&h)), [Permission::Network]);
+    h.state_mut().settings.plugin_grants.insert("tool".into(), Vec::new());
+    assert!(!h.state().needs_consent(&tool(&h)), "it was a no to everything");
+}

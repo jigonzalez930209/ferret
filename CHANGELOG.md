@@ -6,6 +6,36 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-29
+
+### Added
+
+- **The command palette has what is done with files**: new folder, copy, cut, paste, rename, move to
+  the trash… They were only in the menus.
+- **When an update of a plugin asks for something more**, Ferret says what is new and asks. Until then
+  the plugin goes on without it.
+
+### Fixed
+
+- **On GNOME with Wayland, files dragged or copied from other programs come in.** They were not even
+  noticed. Text too goes through the same clipboard now.
+- **Files dragged from Ferret on X11 to a program on Wayland** arrive: the program was not found below
+  the pointer.
+- **On Windows and on Wayland, files can be dragged to another program again and again.** After each
+  time, the next one did not begin.
+- **On Windows, when Ferret was opened with a folder**, the paths had `\\?\` before them, and other
+  programs did not take the files copied in it.
+- **On Windows, Ctrl+V pressed quickly** pastes the files copied in the Explorer: sometimes nothing
+  happened.
+- **Ctrl+C after a click in the previewer** copies the file, as it says: other programs got only its
+  name. With text selected there, it copies that text and does not say that the file was copied.
+- **A folder pasted inside itself** said that it had been copied, and nothing was. Now it says why not.
+- **The status bar** does not write one thing over another when the window is narrow.
+- **Screen readers** say the name of a file and not that it is "checked", hear where the keyboard is
+  when the settings open, and have a name for the root folder and for the filter of the tables of
+  plugins, which is gone through with the keys from its first cell.
+- The plugins kept ready to answer at once do not take more memory the more there are.
+
 ## [0.40.0] - 2026-12-28
 
 ### Added
@@ -898,12 +928,51 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/jigonzalez930209/ferret/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...v0.39.0
 [0.35.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.1...v0.35.1
 [0.34.1]: https://github.com/jigonzalez930209/ferret/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/jigonzalez930209/ferret/compare/v0.30.1...v0.34.0
+[0.30.1]: https://github.com/jigonzalez930209/ferret/compare/v0.30.0...v0.30.1
+[0.30.0]: https://github.com/jigonzalez930209/ferret/compare/v0.29.0...v0.30.0
+[0.29.0]: https://github.com/jigonzalez930209/ferret/compare/v0.28.2...v0.29.0
+[0.28.2]: https://github.com/jigonzalez930209/ferret/compare/v0.28.1...v0.28.2
+[0.28.1]: https://github.com/jigonzalez930209/ferret/compare/v0.28.0...v0.28.1
+[0.28.0]: https://github.com/jigonzalez930209/ferret/compare/v0.27.1...v0.28.0
+[0.27.1]: https://github.com/jigonzalez930209/ferret/compare/v0.27.0...v0.27.1
+[0.27.0]: https://github.com/jigonzalez930209/ferret/compare/v0.26.0...v0.27.0
+[0.26.0]: https://github.com/jigonzalez930209/ferret/compare/v0.25.0...v0.26.0
+[0.25.0]: https://github.com/jigonzalez930209/ferret/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/jigonzalez930209/ferret/compare/v0.23.0...v0.24.0
+[0.23.0]: https://github.com/jigonzalez930209/ferret/compare/v0.22.0...v0.23.0
+[0.22.0]: https://github.com/jigonzalez930209/ferret/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/jigonzalez930209/ferret/compare/v0.20.0...v0.21.0
+[0.20.0]: https://github.com/jigonzalez930209/ferret/compare/v0.19.5...v0.20.0
+[0.19.5]: https://github.com/jigonzalez930209/ferret/compare/v0.19.4...v0.19.5
+[0.19.4]: https://github.com/jigonzalez930209/ferret/compare/v0.19.3...v0.19.4
+[0.19.3]: https://github.com/jigonzalez930209/ferret/compare/v0.19.2...v0.19.3
+[0.19.2]: https://github.com/jigonzalez930209/ferret/compare/v0.19.1...v0.19.2
+[0.19.1]: https://github.com/jigonzalez930209/ferret/compare/v0.19.0...v0.19.1
+[0.19.0]: https://github.com/jigonzalez930209/ferret/compare/v0.18.2...v0.19.0
+[0.18.2]: https://github.com/jigonzalez930209/ferret/compare/v0.18.1...v0.18.2
+[0.18.1]: https://github.com/jigonzalez930209/ferret/compare/v0.18.0...v0.18.1
+[0.18.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.17.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.16.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.15.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.14.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.13.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.12.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.11.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.10.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.9.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.8.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.7.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.6.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.5.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
+[0.4.0]: https://github.com/jigonzalez930209/ferret/compare/v0.3.0...v0.18.0
 [0.3.0]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.3.0
 [0.2.4]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.4
 [0.2.3]: https://github.com/jigonzalez930209/ferret/releases/tag/v0.2.3

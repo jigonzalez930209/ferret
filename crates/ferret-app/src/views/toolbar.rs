@@ -402,6 +402,12 @@ impl App {
                             let text = RichText::new(&label).color(if last { t.text } else { t.text_muted });
                             let text = if last { text.strong() } else { text };
                             let btn = ui.add(egui::Button::new(text).frame(false));
+                            if label == "/" {
+                                // A screen reader has no word for a "/".
+                                btn.widget_info(|| {
+                                    egui::WidgetInfo::labeled(egui::Role::Button, true, tr("File System"))
+                                });
+                            }
                             if last && editable && btn.clicked() {
                                 commands.push(Command::EditPath);
                             }

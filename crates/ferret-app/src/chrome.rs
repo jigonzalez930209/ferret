@@ -1013,6 +1013,7 @@ impl App {
     fn section_widgets(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let widgets: Vec<_> = self
             .enabled_plugins()
+            .filter(|p| self.may_preview(p))
             .flat_map(|p| {
                 p.manifest
                     .widgets
@@ -1432,9 +1433,19 @@ impl App {
         let running = self.copies.iter().filter(|c| !c.finished()).count();
         let mut right = Vec::new();
         if st.hints {
-            right.push(StatusItem::new(tr(
-                "Space Preview · F5 Copy · Ctrl+K Commands · Ctrl+, Settings",
-            )));
+            let hints = tr("Space Preview · F5 Copy · Ctrl+K Commands · Ctrl+, Settings");
+            // What is going on goes first: they are only there when they fit.
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let wide = |text: &str| {
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE);
+                galley.size().x + 16.0
+            };
+            let taken: f32 = left.iter().map(|i| wide(&i.text)).sum();
+            if taken + wide(hints) < ui.available_width() {
+                right.push(StatusItem::new(hints));
+            }
         }
         if st.transfers && running > 0 {
             let p = self

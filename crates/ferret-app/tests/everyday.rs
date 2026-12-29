@@ -381,3 +381,136 @@ fn rename_rules_are_saved_and_names_edited_as_text() {
     settle(&mut h);
     assert!(root.join("one.txt").exists() && root.join("two.txt").exists());
 }
+
+#[test]
+fn a_folder_is_not_pasted_inside_itself() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().tab_mut().selected = [root.join("target"), root.join("alpha.txt")].into_iter().collect();
+    run(&mut h, Command::Copy);
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::PasteInto(root.join("target/deep")));
+    // Before it goes away.
+    h.run_steps(2);
+    assert!(
+        h.query_all_by_label_contains("cannot be put inside itself")
+            .next()
+            .is_some()
+    );
+    until(&mut h, "the file is copied", |_| {
+        root.join("target/deep/alpha.txt").is_file()
+    });
+    // The rest is copied, and nothing starts when there is no rest.
+    let copies = h.state().copies.len();
+    h.state_mut().tab_mut().selected = [root.join("target")].into_iter().collect();
+    run(&mut h, Command::Copy);
+    run(&mut h, Command::PasteInto(root.join("target")));
+    assert!(h.state().copies.len() <= copies);
+    assert!(!root.join("target/target").exists());
+}
+
+#[test]
+fn the_status_bar_has_no_text_over_another() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().tab_mut().selected = [root.join("alpha.txt")].into_iter().collect();
+    let mut there = Vec::new();
+    for width in [1600.0, 1000.0, 900.0, 820.0, 740.0, 660.0, 600.0] {
+        h.set_size(egui::vec2(width, 700.0));
+        settle(&mut h);
+        let selected = h.get_by_label_contains("1 selected").rect();
+        let hints = h.query_by_label_contains("Ctrl+K Commands").map(|n| n.rect());
+        assert!(hints.is_none_or(|r| selected.right() < r.left()), "{width}");
+        there.push(hints.is_some());
+    }
+    assert!(there[0] && !there[6], "{there:?}");
+}
+
+#[test]
+fn the_keyboard_goes_into_the_settings() {
+    let (_tmp, _root, mut h) = setup();
+    run(&mut h, Command::Settings);
+    type_text(&mut h, "motion");
+    settle(&mut h);
+    assert!(h.query_by_label("Reduce motion").is_some());
+    assert!(h.query_by_label("Follow the system light / dark mode").is_none());
+}
+
+#[test]
+fn what_is_done_with_files_is_in_the_palette() {
+    let (_tmp, root, mut h) = setup();
+    run(&mut h, Command::CommandPalette);
+    type_text(&mut h, "new fol");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    type_text(&mut h, "from the palette");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    until(&mut h, "the folder", |_| root.join("from the palette").is_dir());
+}
+
+#[test]
+fn the_copy_key_takes_the_selected_text_or_the_files() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().settings.show_preview = true;
+    select(&mut h, &root, &["beta.txt"]);
+    settle(&mut h);
+    // Here each press and each release takes a quarter of a second.
+    h.ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.6);
+    // The rightmost one is in the previewer, and not in the list.
+    let title = |h: &Harness<'_, App>, name: &str| {
+        let all = h.query_all_by_label(name).map(|n| n.rect());
+        all.max_by(|a, b| a.left().total_cmp(&b.left())).unwrap()
+    };
+    let button = |h: &mut Harness<'_, App>, pos: egui::Pos2, pressed: bool| {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    };
+    let click = |h: &mut Harness<'_, App>, at: egui::Pos2, times: usize| {
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        for _ in 0..times {
+            button(h, at, true);
+            button(h, at, false);
+            h.step();
+        }
+    };
+    // Whether text was copied with the key.
+    let copy = |h: &mut Harness<'_, App>| {
+        h.state_mut().clipboard = None;
+        h.event(egui::Event::Copy);
+        let mut text = false;
+        for _ in 0..5 {
+            h.step();
+            let commands = &h.output().platform_output.commands;
+            // Without the clipboard of the system, the files go as their paths.
+            text |= commands
+                .iter()
+                .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if !t.contains("files")));
+        }
+        (text, h.state().clipboard.is_some())
+    };
+    assert_eq!(copy(&mut h), (false, true), "nothing selected");
+    let at = title(&h, "beta.txt").left_center() + egui::vec2(8.0, 0.0);
+    click(&mut h, at, 2);
+    assert_eq!(copy(&mut h), (true, false), "a word selected");
+    settle(&mut h);
+    click(&mut h, at, 1);
+    assert_eq!(copy(&mut h), (false, true), "only the cursor in it");
+    settle(&mut h);
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    button(&mut h, at, true);
+    h.step();
+    let end = at + egui::vec2(30.0, 0.0);
+    h.event(egui::Event::PointerMoved(end));
+    h.step();
+    button(&mut h, end, false);
+    h.step();
+    assert_eq!(copy(&mut h), (true, false), "some letters, by dragging");
+    settle(&mut h);
+    click(&mut h, at, 2);
+    select(&mut h, &root, &["alpha.txt"]);
+    settle(&mut h);
+    assert_eq!(copy(&mut h), (false, true), "another file");
+}

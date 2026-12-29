@@ -718,4 +718,60 @@ mod tests {
             .unwrap();
         assert_eq!(pool.count(), 1);
     }
+
+    /// In release, as the other budgets: `cargo test --release -p ferret-plugins --lib budget -- --ignored`
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "timing: meant for a release build"]
+    fn budget_of_the_programs_kept_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        // The memory asked for is written, so it is really taken.
+        let script = "import sys, json\nkept = b''\nfor line in sys.stdin:\n    r = json.loads(line)\n    \
+                      mb = r['params'].get('mb')\n    kept = b'x' * (mb << 20) if mb else kept\n    \
+                      print(json.dumps({'jsonrpc': '2.0', 'id': r['id'], 'result': {}}), flush=True)\n";
+        let launch = launch(dir.path(), script);
+        let pool = Pool::new(IDLE);
+        let t = Duration::from_secs(20);
+        let ask = |id: &str, mb: u64| {
+            let begun = Instant::now();
+            pool.call(id, &launch, "x", &serde_json::json!({ "mb": mb }), t, &mut |_| true)
+                .unwrap();
+            begun.elapsed()
+        };
+        ask("small", 0);
+        let mut warm: Vec<Duration> = (0..200).map(|_| ask("small", 0)).collect();
+        warm.sort_unstable();
+        println!(
+            "a call to one that is ready: {:?}, the slowest {:?}",
+            warm[100], warm[199]
+        );
+        assert!(warm[100] < Duration::from_millis(2), "{:?}", warm[100]);
+
+        // Six of 300 MiB, one of 600 and the small one: more than what may stay.
+        for i in 0..6 {
+            ask(&format!("p{i}"), 300);
+        }
+        ask("big", 600);
+        ask("small", 0);
+        let memory = || {
+            let pids: Vec<u32> = lock(&pool.shared.workers).all.iter().map(|w| w.pid).collect();
+            memory_of(&pids).iter().map(|(_, bytes)| bytes).sum::<u64>()
+        };
+        let before = memory();
+        assert!(before > 2 * MAX_ALL_IDLE_BYTES, "{before}");
+        let begun = Instant::now();
+        while memory() > MAX_ALL_IDLE_BYTES && begun.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let after = memory();
+        println!("{} MiB, and {} after {:?}", before >> 20, after >> 20, begun.elapsed());
+        assert!(after <= MAX_ALL_IDLE_BYTES, "{after}");
+        let left: Vec<String> = lock(&pool.shared.workers)
+            .all
+            .iter()
+            .map(|w| w.plugin.clone())
+            .collect();
+        assert!(left.contains(&"small".to_owned()), "{left:?}");
+        assert!(!left.contains(&"big".to_owned()), "{left:?}");
+    }
 }
