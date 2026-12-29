@@ -261,8 +261,10 @@ function CheckIcon([string] $Kind, [string] $File) {
 
 # A clean Windows does not have the library of Visual C++, and the machines of GitHub do.
 function CheckAlone([string] $Kind, [string] $File) {
+  # With a zero after it, as in the list of what it loads: the news of Ferret, that are inside too,
+  # also name it.
   $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($File))
-  $needs = @([regex]::Matches($text, '(?i)(vcruntime|msvcp)\d+(_\d)?\.dll') | ForEach-Object Value | Sort-Object -Unique)
+  $needs = @([regex]::Matches($text, '(?i)(vcruntime|msvcp)\d+(_\d)?\.dll\0') | ForEach-Object { $_.Value.TrimEnd([char]0) } | Sort-Object -Unique)
   Record "$Kind`: opens without other libraries" ($needs.Count -eq 0) ($needs -join ' ')
 }
 
