@@ -443,6 +443,8 @@ pub struct DndState {
     last_heartbeat: Option<Instant>,
     handoff_session: Option<BusSession>,
     native_drag_paths: Option<Vec<PathBuf>>,
+    /// Files were taken to another program, and the button was let go there.
+    let_go: bool,
     /// The window is a real one.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     native: bool,
@@ -465,6 +467,7 @@ impl DndState {
             last_heartbeat: None,
             handoff_session: None,
             native_drag_paths: None,
+            let_go: false,
             native: watch_enabled,
             pending_external: None,
             remote_session: None,
@@ -472,6 +475,23 @@ impl DndState {
             bus_dir,
             tab_hover: None,
         }
+    }
+
+    /// Windows and Wayland do not tell the window that the button was let go over another program.
+    /// Without this egui goes on as if it was held, and the next drag does not begin.
+    pub fn tell_let_go(&mut self, input: &mut egui::RawInput) {
+        if !std::mem::take(&mut self.let_go) {
+            return;
+        }
+        let released = egui::Event::PointerButton {
+            // Over nothing of the window.
+            pos: pos2(-1.0, -1.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Before what has come after it.
+        input.events.splice(0..0, [released, egui::Event::PointerGone]);
     }
 
     pub fn is_active(&self) -> bool {
@@ -594,7 +614,7 @@ impl DndState {
     pub fn begin_frame(&mut self, ctx: &Context) {
         self.targets.clear();
         if log::log_enabled!(log::Level::Debug) {
-            let payload = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
+            let dragged = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
             ctx.input(|i| {
                 let told = |e: &&egui::Event| {
                     matches!(
@@ -604,13 +624,8 @@ impl DndState {
                 };
                 let events: Vec<_> = i.events.iter().filter(told).collect();
                 if !events.is_empty() || i.pointer.any_down() {
-                    log::debug!(
-                        "at {:.2}: {events:?}, pointer {:?}, from {:?}, focused {}, dragged {payload}",
-                        i.time,
-                        i.pointer.latest_pos(),
-                        i.pointer.press_origin(),
-                        i.raw.focused
-                    );
+                    let (at, from) = (i.pointer.latest_pos(), i.pointer.press_origin());
+                    log::debug!("{:.2}: {events:?}, at {at:?} from {from:?}, dragged {dragged}", i.time);
                 }
             });
         }
@@ -892,6 +907,15 @@ impl DndState {
                     }
                 };
                 if started {
+                    // From here the system has the mouse. X11 does tell it.
+                    #[cfg(target_os = "windows")]
+                    let untold = true;
+                    #[cfg(target_os = "macos")]
+                    let untold = false;
+                    #[cfg(target_os = "linux")]
+                    let untold = winit::platform::wayland::has_clipboard();
+                    self.let_go = untold;
+                    ctx.request_repaint();
                     let _ = egui::DragAndDrop::take_payload::<DragItems>(ctx);
                     if let (Some(dir), Some(id)) = (&self.bus_dir, self.local_session_id.take()) {
                         remove_bus_session(dir, &id);
@@ -1326,6 +1350,47 @@ fn render_drag_badge(ctx: &Context, paths: &[PathBuf]) -> Option<winit::platform
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn a_second_drag_begins_after_one_that_ended_in_another_program() {
+        let mut dnd = DndState::new(None, false, Arc::new(|| {}));
+        let ctx = Context::default();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: pos2(20.0, 20.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let moved = |x| egui::Event::PointerMoved(pos2(x, 20.0));
+        // How many times the row begins to be dragged.
+        let drag = |dnd: &mut DndState| {
+            let mut began = 0;
+            for events in [
+                vec![moved(20.0)],
+                vec![button(true)],
+                vec![moved(60.0)],
+                vec![moved(90.0)],
+            ] {
+                let mut input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                dnd.tell_let_go(&mut input);
+                let mut output = ctx.run_ui(input, |ui| {
+                    let row = Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 40.0));
+                    let row = ui.interact(row, egui::Id::unique("row"), egui::Sense::click_and_drag());
+                    began += usize::from(row.drag_started());
+                });
+                output.textures_delta.clear();
+            }
+            began
+        };
+        assert_eq!(drag(&mut dnd), 1);
+        dnd.let_go = true;
+        assert_eq!(drag(&mut dnd), 1, "the second one");
+        assert!(!dnd.let_go);
+        assert_eq!(drag(&mut dnd), 0, "egui needs to be told");
+    }
 
     #[test]
     fn plan_move_validates_and_deduplicates() {

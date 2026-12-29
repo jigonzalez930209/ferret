@@ -21,6 +21,8 @@ All notable changes to Ferret are listed here. The format follows
   noticed. Text too goes through the same clipboard now.
 - **Files dragged from Ferret on X11 to a program on Wayland** arrive: the program was not found below
   the pointer.
+- **On Windows and on Wayland, files can be dragged to another program again and again.** After each
+  time, the next one did not begin.
 - **On Windows, when Ferret was opened with a folder**, the paths had `\\?\` before them, and other
   programs did not take the files copied in it.
 - **On Windows, Ctrl+V pressed quickly** pastes the files copied in the Explorer: sometimes nothing

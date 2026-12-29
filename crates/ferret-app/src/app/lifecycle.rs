@@ -396,6 +396,10 @@ impl eframe::App for App {
         self.listeners.end();
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.dnd.tell_let_go(input);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.theme.sync_system(ctx) {
             crate::fonts::snap_text_styles(ctx);

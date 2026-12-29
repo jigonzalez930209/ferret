@@ -166,6 +166,11 @@ def share(mine, other):
         assert peer.hears("dropped")["uris"] == [uri(FILES / "alpha.txt")]
         assert (FILES / "alpha.txt").is_file()
 
+    def again():
+        # The button was let go over the other program: the window has to know it.
+        out()
+        out()
+
     def into():
         peer.ask(give=uri(outside / "dragged.txt"))
         peer.hears("ready")
@@ -196,6 +201,7 @@ def share(mine, other):
         assert (outside / name).is_file() == (way == "copy"), "what was cut is still there"
 
     tried("dragged out", out)
+    tried("dragged out again", again)
     tried("dragged in", into)
     tried("copied out", copy)
     tried("copied in", lambda: paste("copy", "copied.txt"))
