@@ -145,11 +145,15 @@ function OnClipboard($when) {
     Write-Host "clipboard $when, number $([Desk]::GetClipboardSequenceNumber()), of ${who}: $what; text '$([Windows.Forms.Clipboard]::GetText())'"
 }
 function Heard($name) {
-    [void](Until "the keyboard on $name" {
-        $now = [Windows.Automation.AutomationElement]::FocusedElement
-        # The hint of a field is told as help.
-        $now -and ("$($now.Current.Name) $($now.Current.HelpText)" -like "*$name*")
-    })
+    $script:on = ''
+    try {
+        [void](Until "the keyboard on $name" {
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($now) { $script:on = "'$($now.Current.Name)' of $((Get-Process -Id $now.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName)" }
+            # The hint of a field is told as help.
+            $now -and ("$($now.Current.Name) $($now.Current.HelpText)" -like "*$name*")
+        })
+    } catch { throw "$_; it was on $script:on" }
 }
 
 $program = $null; $peer = $null

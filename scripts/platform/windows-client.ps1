@@ -21,10 +21,6 @@ try {
   Get-Process msedge, OneDrive, OneDriveSetup, WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
   powercfg /change monitor-timeout-ac 0
-  # FFmpeg and Python, for the checks of the previews.
-  $env:PATH = "$here\ffmpeg;$here\python;$env:PATH"
-  $env:GALLIUM_DRIVER = 'llvmpipe'
-
   # As it comes, without a driver: Ferret goes to Direct3D by itself.
   Say 'desktop: names, keyboard, clipboard and dragging'
   Expand-Archive "$here\ferret.zip" "$out\zip" -Force
@@ -35,6 +31,10 @@ try {
   Say "desktop: exit $code"
   if ($code) { $ok = $false }
 
+  # FFmpeg and Python, for the checks of the previews. Not before: Python brings the library of
+  # Visual C++, and Ferret has to open without it.
+  $env:PATH = "$here\ffmpeg;$here\python;$env:PATH"
+  $env:GALLIUM_DRIVER = 'llvmpipe'
   Say 'installers, .zip, icon, folders and uninstalling'
   $log = "$out\installers.txt"
   & "$here\pwsh\pwsh.exe" -NoProfile -ExecutionPolicy Bypass -File "$here\windows-installers.ps1" `

@@ -4,3 +4,8 @@ incremental = false
 
 [term]
 progress.when = "auto"
+
+# With the library of Visual C++ inside: a clean Windows does not have it, and there Ferret
+# did not even open.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

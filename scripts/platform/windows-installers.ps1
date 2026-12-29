@@ -259,6 +259,13 @@ function CheckIcon([string] $Kind, [string] $File) {
   Record "$Kind`: has the icon inside" ($count -ge 1) "$(Split-Path $File -Leaf): $count"
 }
 
+# A clean Windows does not have the library of Visual C++, and the machines of GitHub do.
+function CheckAlone([string] $Kind, [string] $File) {
+  $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($File))
+  $needs = @([regex]::Matches($text, '(?i)(vcruntime|msvcp)\d+(_\d)?\.dll') | ForEach-Object Value | Sort-Object -Unique)
+  Record "$Kind`: opens without other libraries" ($needs.Count -eq 0) ($needs -join ' ')
+}
+
 function FolderVerbs() {
   $found = foreach ($k in 'Directory', 'Drive') {
     $key = "HKCU:\Software\Classes\$k\shell"
@@ -586,6 +593,7 @@ $exe = FindInstalledExe
 Record 'MSI: ferret-rs.exe installed' ([bool] $exe) "$exe"
 if ($exe) {
   CheckIcon 'MSI' $exe
+  CheckAlone 'MSI' $exe
   TitleBarDrag 'MSI' $exe
   RunPostInstallE2E 'MSI' $exe
   CheckFolders 'MSI' $exe
@@ -609,6 +617,7 @@ $exe = FindInstalledExe
 Record 'setup.exe: ferret-rs.exe installed' ([bool] $exe) "$exe"
 if ($exe) {
   CheckIcon 'setup.exe' $exe
+  CheckAlone 'setup.exe' $exe
   TitleBarDrag 'setup.exe' $exe
   RunPostInstallE2E 'setup.exe' $exe
   CheckFolders 'setup.exe' $exe
@@ -634,6 +643,7 @@ if ($Zip) {
   Expand-Archive $Zip $dir -Force
   $exe = Join-Path $dir 'ferret-rs.exe'
   CheckIcon 'zip' $exe
+  CheckAlone 'zip' $exe
   TitleBarDrag 'zip' $exe
   CheckFolders 'zip' $exe
   $code = RunInstaller $exe @('--give-back-folders') 30

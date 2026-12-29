@@ -31,6 +31,8 @@ All notable changes to Ferret are listed here. The format follows
 ### Fixed
 
 - **On Windows, a drive is called by its letter** in the tab and the path, and not "/".
+- **Ferret opens on a clean Windows.** It needed the library of Visual C++ (`VCRUNTIME140.dll`), that a computer
+  without other programs does not have.
 - **On Windows, Ferret has its icon** in the taskbar, the shortcuts and Settings > Apps. The published
   programs did not carry it inside.
 

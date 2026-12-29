@@ -525,6 +525,8 @@ The behaviour is taken from [Cajonera](https://github.com/javicordero/cajonera);
 - [x] **Default file manager** on Linux and Windows, where a new tab opens, and a fuller My PC.
 - [x] **Two more families of icons** (Neon and Classic) and a **see-through window**.
 - [x] **The icon of Ferret on Windows**, checked in the program, the installers and the window.
+- [x] **Windows 10 and 11, just installed**: the installers, the `.zip`, the desktop and the default manager are checked in both.
+- [x] **Ferret opens without the library of Visual C++**, that a clean Windows does not have.
 
 Left as it was on purpose: web bookmarks and pictures as the background of the window.
 Languages other than English and Spanish are not in this version.

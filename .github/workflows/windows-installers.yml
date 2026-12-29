@@ -156,9 +156,10 @@ jobs:
         run: |
           cp scripts/platform/windows-client.* scripts/platform/windows-installers.ps1 scripts/platform/windows-desktop.ps1 oem/
           mv oem/windows-client.bat oem/install.bat
-          gh release download v7.7.1 --repo PowerShell/PowerShell --pattern PowerShell-7.7.1-win-x64.zip
-          echo "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48  PowerShell-7.7.1-win-x64.zip" | sha256sum -c
-          unzip -q PowerShell-7.7.1-win-x64.zip -d oem/pwsh
+          # The newer ones do not start on a Windows 10 without its updates.
+          gh release download v7.4.22 --repo PowerShell/PowerShell --pattern PowerShell-7.4.22-win-x64.zip
+          echo "5f89f51860a1a3b07937945663afd7cbd44387361ff9985f5758939cb9bd6359  PowerShell-7.4.22-win-x64.zip" | sha256sum -c
+          unzip -q PowerShell-7.4.22-win-x64.zip -d oem/pwsh
           curl -fsSLo python.zip https://www.python.org/ftp/python/3.13.1/python-3.13.1-embed-amd64.zip
           unzip -q python.zip -d oem/python
           gh release download latest --repo BtbN/FFmpeg-Builds --pattern ffmpeg-master-latest-win64-gpl.zip
