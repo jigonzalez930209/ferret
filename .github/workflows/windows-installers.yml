@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/windows-installers.yml
       - scripts/platform/windows-installers.ps1
+      - scripts/platform/windows-client.*
       - packager.toml
       - packaging/windows/**
       - crates/ferret-app/src/main.rs
@@ -55,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = '${{ inputs.tag }}'
-          gh release download $tag --pattern '*windows-x86_64.msi' --pattern '*windows-x86_64-setup.exe' --dir "$env:RUNNER_TEMP\dist"
+          gh release download $tag --pattern '*windows-x86_64.msi' --pattern '*windows-x86_64-setup.exe' --pattern 'ferret-rs-*windows-x86_64.zip' --dir "$env:RUNNER_TEMP\dist"
           Get-ChildItem "$env:RUNNER_TEMP\dist"
       - uses: dtolnay/rust-toolchain@master
         if: inputs.tag == ''
@@ -72,6 +73,11 @@ jobs:
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\dist" | Out-Null
           Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\"
           Copy-Item target/packages/*-setup.exe "$env:RUNNER_TEMP\dist\"
+          $stage = "$env:RUNNER_TEMP\stage"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target/release/ferret-rs.exe, README.md, LICENSE-MIT, LICENSE-APACHE $stage
+          Copy-Item -Recurse plugins, themes $stage
+          Compress-Archive "$stage\*" "$env:RUNNER_TEMP\dist\ferret-windows-x86_64.zip"
           Get-ChildItem "$env:RUNNER_TEMP\dist"
       - name: Ensure FFmpeg is available for no-console-window E2E check
         run: |
@@ -88,6 +94,19 @@ jobs:
           $hash = (Get-FileHash "$env:RUNNER_TEMP\$asset" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
           7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
+      - name: Keep all of it for Windows 10 and 11
+        run: |
+          $kit = "$env:RUNNER_TEMP\kit"
+          New-Item -ItemType Directory -Force $kit | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\dist\*.msi" "$kit\ferret.msi"
+          Copy-Item "$env:RUNNER_TEMP\dist\*-setup.exe" "$kit\ferret-setup.exe"
+          Copy-Item "$env:RUNNER_TEMP\dist\*.zip" "$kit\ferret.zip"
+          Copy-Item -Recurse "$env:RUNNER_TEMP\mesa\x64" "$kit\mesa"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-kit
+          path: ${{ runner.temp }}/kit
+          retention-days: 3
       - name: Tell how far the check gets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,9 +124,71 @@ jobs:
           ./scripts/platform/windows-installers.ps1
           -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
           -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
+          -Zip (Get-ChildItem "$env:RUNNER_TEMP\dist\*.zip").FullName
           -Out "$env:RUNNER_TEMP\installers" -GlDir "$env:RUNNER_TEMP\mesa\x64"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: installers-${{ matrix.os }}
           path: ${{ runner.temp }}/installers
+
+  # GitHub has no machine with Windows 10, nor with an 11 for x86-64: each one is installed here
+  # from the evaluation disc of Microsoft, in a virtual machine, and thrown away.
+  client:
+    needs: installers
+    if: ${{ !cancelled() }}
+    name: Windows ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["10", "11"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-kit
+          path: oem
+      - name: What the machine needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp scripts/platform/windows-client.* scripts/platform/windows-installers.ps1 scripts/platform/windows-desktop.ps1 oem/
+          mv oem/windows-client.bat oem/install.bat
+          gh release download v7.7.1 --repo PowerShell/PowerShell --pattern PowerShell-7.7.1-win-x64.zip
+          echo "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48  PowerShell-7.7.1-win-x64.zip" | sha256sum -c
+          unzip -q PowerShell-7.7.1-win-x64.zip -d oem/pwsh
+          curl -fsSLo python.zip https://www.python.org/ftp/python/3.13.1/python-3.13.1-embed-amd64.zip
+          unzip -q python.zip -d oem/python
+          gh release download latest --repo BtbN/FFmpeg-Builds --pattern ffmpeg-master-latest-win64-gpl.zip
+          mkdir oem/ffmpeg
+          unzip -qj ffmpeg-master-latest-win64-gpl.zip '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' -d oem/ffmpeg
+          rm ./*.zip
+          mkdir -p shared machine
+          chmod -R a+rwX shared oem
+          df -h . ; ls -l /dev/kvm ; ls oem
+      - name: Install Windows ${{ matrix.version }} and check
+        run: |
+          docker run -d --name windows -e VERSION=${{ matrix.version }}e -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=50G \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN --stop-timeout 30 \
+            -v "$PWD/machine:/storage" -v "$PWD/oem:/oem" -v "$PWD/shared:/shared" \
+            dockurr/windows@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+          said=0
+          for _ in $(seq 1 530); do
+            if [ -f shared/progress.txt ]; then
+              lines=$(wc -l < shared/progress.txt)
+              if [ "$lines" -gt "$said" ]; then sed -n "$((said + 1)),${lines}p" shared/progress.txt; said=$lines; fi
+            fi
+            [ -f shared/done.txt ] && break
+            [ "$(docker inspect -f '{{.State.Running}}' windows)" = true ] || break
+            sleep 10
+          done
+          docker logs windows 2>&1 | tail -40
+          docker rm -f windows >/dev/null
+          grep -q '^ok' shared/done.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-${{ matrix.version }}
+          path: shared

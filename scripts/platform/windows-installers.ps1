@@ -9,6 +9,8 @@ param(
   [Parameter(Mandatory)] [string] $Msi,
   [Parameter(Mandatory)] [string] $Setup,
   [Parameter(Mandatory)] [string] $Out,
+  # The portable one, to check it too.
+  [string] $Zip = '',
   # Software OpenGL DLLs (Mesa) copied next to the exe on a runner without a GPU.
   [string] $GlDir = ''
 )
@@ -624,6 +626,21 @@ if ($uninstaller) {
   Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$code"
   $verbs = FolderVerbs
   Record 'setup.exe: uninstalling gives the folders back' ($verbs.Count -eq 0) ($verbs -join ' ')
+}
+
+# --- .zip --------------------------------------------------------------------------------------
+if ($Zip) {
+  $dir = Join-Path ([IO.Path]::GetTempPath()) 'ferret portable'
+  Expand-Archive $Zip $dir -Force
+  $exe = Join-Path $dir 'ferret-rs.exe'
+  CheckIcon 'zip' $exe
+  TitleBarDrag 'zip' $exe
+  CheckFolders 'zip' $exe
+  $code = RunInstaller $exe @('--give-back-folders') 30
+  $verbs = FolderVerbs
+  Record 'zip: leaves nothing in the registry' ($verbs.Count -eq 0) ($verbs -join ' ')
+  WaitFerretGone 'zip'
+  Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
 
 Mark 'script done'
