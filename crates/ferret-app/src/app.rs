@@ -554,6 +554,7 @@ impl App {
         };
         crate::fonts::install(ctx);
         ctx.add_plugin(crate::states::Spoken);
+        ctx.add_plugin(crate::copy_key::CopyKey::default());
         app.apply_appearance(ctx);
         app.apply_plugin_policies();
         app.reload_current();

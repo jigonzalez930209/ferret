@@ -23,6 +23,8 @@ All notable changes to Ferret are listed here. The format follows
   the pointer.
 - **On Windows, Ctrl+V pressed quickly** pastes the files copied in the Explorer: sometimes nothing
   happened.
+- **Ctrl+C after a click in the previewer** copies the file, as it says: other programs got only its
+  name. With text selected there, it copies that text and does not say that the file was copied.
 - **A folder pasted inside itself** said that it had been copied, and nothing was. Now it says why not.
 - **The status bar** does not write one thing over another when the window is narrow.
 - **Screen readers** say the name of a file and not that it is "checked", hear where the keyboard is

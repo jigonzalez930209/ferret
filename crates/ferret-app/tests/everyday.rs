@@ -444,3 +444,73 @@ fn what_is_done_with_files_is_in_the_palette() {
     key(&mut h, Modifiers::NONE, Key::Enter);
     until(&mut h, "the folder", |_| root.join("from the palette").is_dir());
 }
+
+#[test]
+fn the_copy_key_takes_the_selected_text_or_the_files() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().settings.show_preview = true;
+    select(&mut h, &root, &["beta.txt"]);
+    settle(&mut h);
+    // Here each press and each release takes a quarter of a second.
+    h.ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.6);
+    // The rightmost one is in the previewer, and not in the list.
+    let title = |h: &Harness<'_, App>, name: &str| {
+        let all = h.query_all_by_label(name).map(|n| n.rect());
+        all.max_by(|a, b| a.left().total_cmp(&b.left())).unwrap()
+    };
+    let button = |h: &mut Harness<'_, App>, pos: egui::Pos2, pressed: bool| {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    };
+    let click = |h: &mut Harness<'_, App>, at: egui::Pos2, times: usize| {
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        for _ in 0..times {
+            button(h, at, true);
+            button(h, at, false);
+            h.step();
+        }
+    };
+    // Whether text was copied with the key.
+    let copy = |h: &mut Harness<'_, App>| {
+        h.state_mut().clipboard = None;
+        h.event(egui::Event::Copy);
+        let mut text = false;
+        for _ in 0..5 {
+            h.step();
+            let commands = &h.output().platform_output.commands;
+            // Without the clipboard of the system, the files go as their paths.
+            text |= commands
+                .iter()
+                .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if !t.contains("files")));
+        }
+        (text, h.state().clipboard.is_some())
+    };
+    assert_eq!(copy(&mut h), (false, true), "nothing selected");
+    let at = title(&h, "beta.txt").left_center() + egui::vec2(8.0, 0.0);
+    click(&mut h, at, 2);
+    assert_eq!(copy(&mut h), (true, false), "a word selected");
+    settle(&mut h);
+    click(&mut h, at, 1);
+    assert_eq!(copy(&mut h), (false, true), "only the cursor in it");
+    settle(&mut h);
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    button(&mut h, at, true);
+    h.step();
+    let end = at + egui::vec2(30.0, 0.0);
+    h.event(egui::Event::PointerMoved(end));
+    h.step();
+    button(&mut h, end, false);
+    h.step();
+    assert_eq!(copy(&mut h), (true, false), "some letters, by dragging");
+    settle(&mut h);
+    click(&mut h, at, 2);
+    select(&mut h, &root, &["alpha.txt"]);
+    settle(&mut h);
+    assert_eq!(copy(&mut h), (false, true), "another file");
+}

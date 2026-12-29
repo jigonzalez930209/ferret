@@ -16,6 +16,7 @@ pub mod commands;
 pub mod compare_ui;
 mod contents;
 pub mod copier;
+mod copy_key;
 pub mod data_grid;
 pub mod details;
 pub mod diagnostics;

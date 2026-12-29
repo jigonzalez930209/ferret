@@ -106,7 +106,12 @@ function Titled($name) {
     [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', $is)
 }
 function Middle($name) {
-    $r = (Until "$name on the screen" { Named $name }).Current.BoundingRectangle
+    # The leftmost one: the previewer says the name of the file too, and shows its text.
+    $is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
+    $r = Until "$name on the screen" {
+        $window.FindAll('Descendants', $is) | ForEach-Object { $_.Current.BoundingRectangle } |
+            Where-Object { $_.Width -gt 0 } | Sort-Object X | Select-Object -First 1
+    }
     # Over the name: further to the right it is a box that is drawn.
     [pscustomobject]@{ X = [int]($r.X + 50); Y = [int]($r.Y + $r.Height / 2) }
 }
@@ -124,7 +129,9 @@ function Drag($from, $to) {
         [void][Desk]::SetCursorPos($x, $y)
         # One that is not where it was: SetCursorPos alone does not always count as moving.
         [Desk]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 25
+        # Still over where it begins, as a hand does: these machines draw slowly, and all of it
+        # could be over before the window sees that something is dragged.
+        Start-Sleep -Milliseconds $(if ($i -eq 3) { 600 } else { 25 })
     }
     Start-Sleep -Milliseconds 400; Button $false; Start-Sleep -Milliseconds 300
 }
