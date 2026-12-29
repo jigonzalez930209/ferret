@@ -196,6 +196,7 @@ impl App {
 
     /// Labels and hidden items go with what is renamed or moved.
     pub(crate) fn follow_move(&mut self, from: &Path, to: &Path) {
+        self.drawer_moved(from, to);
         ferret_core::labels::follow_move(&mut self.settings.file_labels, from, to);
         ferret_core::hidden::follow_move(&mut self.settings.hidden_items, from, to);
         ferret_core::hidden::sync(&self.settings.hidden_items);

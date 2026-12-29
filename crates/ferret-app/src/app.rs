@@ -341,6 +341,8 @@ pub struct App {
     pub palette_query: String,
     pub palette_selected: usize,
     pub dnd: crate::dnd::DndState,
+    pub drawer: crate::drawer_ui::DrawerState,
+    pub(crate) menu_search: crate::menu::MenuSearch,
 }
 
 impl App {
@@ -551,6 +553,8 @@ impl App {
             palette_query: String::new(),
             palette_selected: 0,
             dnd,
+            drawer: Default::default(),
+            menu_search: Default::default(),
         };
         crate::fonts::install(ctx);
         ctx.add_plugin(crate::states::Spoken);

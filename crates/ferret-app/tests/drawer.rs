@@ -1,0 +1,280 @@
+//! The drawer, the folders that open while dragging, and the search in the file menus.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crisol::egui::{self, Pos2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use ferret_app::App;
+use ferret_app::commands::Command;
+use ferret_app::tab::Location;
+
+fn settle(h: &mut Harness<'_, App>) {
+    for _ in 0..12 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    let start = Instant::now();
+    while !done(h.state()) {
+        assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn open(tmp: &Path, dir: &Path) -> Harness<'static, App> {
+    let (dir, config) = (dir.to_path_buf(), tmp.join("config/ferret-rs"));
+    let mut settings = ferret_core::settings::load_from(&config.join("settings.toml"));
+    settings.show_preview = false;
+    settings.welcomed = true;
+    ferret_core::settings::save_to(&settings, &config.join("settings.toml")).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 760.0))
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(dir), Some(config)));
+    settle(&mut h);
+    h
+}
+
+fn write(path: PathBuf, text: &str) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn go(h: &mut Harness<'_, App>, dir: &Path) {
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .handle(&ctx, Command::Go(Location::Dir(dir.to_path_buf())));
+    settle(h);
+}
+
+fn run(h: &mut Harness<'_, App>, command: Command) {
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, command);
+    settle(h);
+}
+
+fn select(h: &mut Harness<'_, App>, path: &Path) {
+    let tab = h.state_mut().tab_mut();
+    tab.selected.clear();
+    tab.selected.insert(path.to_path_buf());
+}
+
+fn at(h: &Harness<'_, App>, label: &str) -> Pos2 {
+    h.get_by_label(label).rect().center()
+}
+
+fn button(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
+    h.input_mut().events.push(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+}
+
+fn to(h: &mut Harness<'_, App>, pos: Pos2) {
+    h.input_mut().events.push(egui::Event::PointerMoved(pos));
+    h.step();
+}
+
+/// Presses on a file and begins to drag it.
+fn drag(h: &mut Harness<'_, App>, label: &str) {
+    // By its name: from the empty part of the row a box is drawn to select.
+    let from = h.get_by_label(label).rect().left_center() + egui::vec2(40.0, 0.0);
+    to(h, from);
+    button(h, from, true);
+    to(h, from + egui::vec2(12.0, 6.0));
+    to(h, from + egui::vec2(20.0, 10.0));
+    assert!(h.state().dnd.is_active(), "{label} is dragged");
+}
+
+#[test]
+fn gathered_from_two_folders_and_copied_to_another() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    let one = write(work.join("a/one.txt"), "one");
+    let two = write(work.join("b/two.txt"), "two");
+    let dest = work.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let mut h = open(tmp.path(), &work.join("a"));
+    select(&mut h, &one);
+    run(&mut h, Command::AddToDrawer);
+    go(&mut h, &work.join("b"));
+    select(&mut h, &two);
+    run(&mut h, Command::AddToDrawer);
+    // Twice is once.
+    run(&mut h, Command::AddToDrawer);
+    assert_eq!(h.state().settings.drawer, [one.clone(), two.clone()]);
+    go(&mut h, &dest);
+    h.get_by_label("Copy All Here").click();
+    until(&mut h, "both copied", |_| {
+        dest.join("one.txt").exists() && dest.join("two.txt").exists()
+    });
+    until(&mut h, "the copy ends", |a| a.copies.iter().all(|c| c.finished()));
+    assert!(one.exists() && two.exists());
+    assert_eq!(h.state().settings.drawer.len(), 2, "a copy leaves them there");
+
+    // It is there in the next session.
+    let again = open(tmp.path(), &dest);
+    assert_eq!(again.state().settings.drawer.len(), 2);
+    assert!(again.query_by_label("In the drawer: one.txt").is_some());
+}
+
+#[test]
+fn what_is_moved_leaves_the_drawer_and_a_rename_is_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    let one = write(work.join("a/one.txt"), "one");
+    let two = write(work.join("a/two.txt"), "two");
+    let dest = work.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let mut h = open(tmp.path(), &work.join("a"));
+    for path in [&one, &two] {
+        select(&mut h, path);
+        run(&mut h, Command::AddToDrawer);
+    }
+    h.get_by_label("Take two.txt out of the drawer").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.drawer, [one.clone()]);
+    go(&mut h, &dest);
+    run(&mut h, Command::DrawerMoveHere);
+    until(&mut h, "it leaves the drawer", |a| a.settings.drawer.is_empty());
+    assert!(!one.exists() && dest.join("one.txt").exists());
+    assert!(two.exists());
+}
+
+#[test]
+fn files_dropped_on_the_drawer_stay_where_they_are() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    let one = write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    assert!(!h.state().settings.drawer_open);
+    drag(&mut h, "one.txt");
+    settle(&mut h);
+    // It offers itself below the files.
+    let drawer = egui::pos2(700.0, 712.0);
+    to(&mut h, drawer);
+    to(&mut h, drawer);
+    button(&mut h, drawer, false);
+    settle(&mut h);
+    assert_eq!(h.state().settings.drawer, [one.clone()]);
+    assert!(h.state().settings.drawer_open && one.exists());
+}
+
+#[test]
+fn held_over_a_folder_it_opens_until_the_one_wanted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    let deep = work.join("alpha/beta/gamma");
+    fs::create_dir_all(&deep).unwrap();
+    let one = write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    drag(&mut h, "one.txt");
+    let alpha = at(&h, "alpha");
+    to(&mut h, alpha);
+    until(&mut h, "alpha opens", |a| a.dnd.open_folders() == [work.join("alpha")]);
+    settle(&mut h);
+    // Its only folder is its first row; the next one opens beside it.
+    let row = h.state().dnd.place_of(&work.join("alpha/beta")).expect("beta is shown");
+    to(&mut h, row);
+    until(&mut h, "beta opens", |a| a.dnd.open_folders().len() == 2);
+    settle(&mut h);
+    let row = h.state().dnd.place_of(&deep).expect("gamma is shown");
+    to(&mut h, row);
+    to(&mut h, row);
+    button(&mut h, row, false);
+    until(&mut h, "it is moved", |_| deep.join("one.txt").exists());
+    assert!(!one.exists());
+    settle(&mut h);
+    assert!(h.state().dnd.open_folders().is_empty(), "all closes");
+}
+
+#[test]
+fn folders_do_not_open_when_it_is_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(work.join("alpha/beta")).unwrap();
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    h.state_mut().settings.spring_ms = 0;
+    drag(&mut h, "one.txt");
+    let alpha = at(&h, "alpha");
+    to(&mut h, alpha);
+    for _ in 0..12 {
+        h.step();
+    }
+    assert!(h.state().dnd.open_folders().is_empty());
+}
+
+fn menu_of(h: &mut Harness<'_, App>, label: &str) {
+    h.get_by_label(label).click_secondary();
+    settle(h);
+}
+
+fn type_text(h: &mut Harness<'_, App>, text: &str) {
+    h.input_mut().events.push(egui::Event::Text(text.into()));
+    settle(h);
+}
+
+#[test]
+fn typing_in_a_file_menu_finds_an_action() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    write(work.join("paper.txt"), "two");
+    let mut h = open(tmp.path(), &work);
+    menu_of(&mut h, "one.txt");
+    assert!(h.query_by_label("Compress…").is_some());
+    type_text(&mut h, "drawer");
+    assert!(h.query_by_label("Compress…").is_none());
+    assert!(h.query_by_label("Add to the Drawer").is_some());
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().settings.drawer, [work.join("one.txt")]);
+    // What was typed was not for the list, and the next menu begins without it.
+    assert!(h.state().tab().selected.contains(&work.join("one.txt")));
+    menu_of(&mut h, "paper.txt");
+    assert!(h.query_by_label("Compress…").is_some());
+    type_text(&mut h, "zzz");
+    assert!(h.query_by_label("No action with that name").is_some());
+}
+
+#[test]
+fn a_pinned_action_goes_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    let first = |h: &Harness<'_, App>| {
+        let entry = h.state().tab().visible_entry(0).cloned().unwrap();
+        let menu = h
+            .state()
+            .item_menu_def(&entry)
+            .pinned_first(&h.state().settings.menu_pins);
+        match &menu.entries[0] {
+            ferret_app::menu::Entry::Item { label, .. } => label.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_ne!(first(&h), "Compress…");
+    menu_of(&mut h, "one.txt");
+    let compress = at(&h, "Compress…");
+    to(&mut h, compress);
+    settle(&mut h);
+    h.get_by_label("Pin Compress… at the top").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.menu_pins, ["CompressTo"]);
+    assert_eq!(first(&h), "Compress…");
+    menu_of(&mut h, "one.txt");
+    h.get_by_label("Unpin Compress…").click();
+    settle(&mut h);
+    assert!(h.state().settings.menu_pins.is_empty());
+}

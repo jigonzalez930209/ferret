@@ -93,6 +93,7 @@ impl App {
         self.poll_drive_tool();
         self.poll_widgets();
         self.poll_automation();
+        self.poll_drawer(ctx);
         if let Some(job) = &self.device_info_job
             && let Some(info) = job.drain().pop()
         {
@@ -234,6 +235,9 @@ impl App {
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
         let modal = modal || self.plugin_form.is_some();
         if modal {
+            return;
+        }
+        if self.menu_search.take_keys(ctx) {
             return;
         }
         if let Some(command) = self.global_keys.command_cloned(ctx) {
@@ -434,6 +438,8 @@ impl eframe::App for App {
         {
             self.install_theme_files(&ctx, &ext.paths);
         }
+        let (light, wait) = (!self.is_dark(), self.settings.spring_ms);
+        self.dnd.cascade(&ctx, &mut self.icons, light, wait, &self.waker);
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             self.execute_drop(completed);
         }
@@ -493,7 +499,24 @@ impl WorkbenchApp for App {
         self.ui_tab_strip(ui)
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        crate::fonts::area(ui, self.settings.list_text, |ui| self.ui_central(ui))
+        crate::fonts::area(ui, self.settings.list_text, |ui| {
+            let height = self.drawer_height(ui.ctx());
+            if height == 0.0 {
+                return self.ui_central(ui);
+            }
+            let whole = ui.available_rect_before_wrap();
+            let cut = (whole.bottom() - height).max(whole.top());
+            let mut commands = Vec::new();
+            let above = egui::Rect::from_min_max(whole.min, egui::pos2(whole.right(), cut));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(above), |ui| {
+                commands.extend(self.ui_central(ui));
+            });
+            let below = egui::Rect::from_min_max(egui::pos2(whole.left(), cut), whole.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
+                commands.extend(self.ui_drawer(ui));
+            });
+            commands
+        })
     }
     fn right_panel(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         crate::fonts::area(ui, self.settings.preview_text, |ui| self.ui_preview(ui))

@@ -494,6 +494,15 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     pub pinned_places: Vec<PathBuf>,
     pub places_order: Vec<PathBuf>,
+    /// Files gathered in the drawer, and whether it is open.
+    pub drawer: Vec<PathBuf>,
+    pub drawer_open: bool,
+    /// The drawer offers itself while files are dragged.
+    pub drawer_on_drag: bool,
+    /// Folders open below the pointer while files are dragged, after these milliseconds. 0 never.
+    pub spring_ms: u16,
+    /// Entries of the file menus that go first, by the name of their command.
+    pub menu_pins: Vec<String>,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -656,6 +665,11 @@ impl Default for Settings {
             favorites: Vec::new(),
             pinned_places: Vec::new(),
             places_order: Vec::new(),
+            drawer: Vec::new(),
+            drawer_open: false,
+            drawer_on_drag: true,
+            spring_ms: 500,
+            menu_pins: Vec::new(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),

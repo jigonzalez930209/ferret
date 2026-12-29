@@ -653,6 +653,30 @@ impl App {
                     self.toasts.add(Toast::new(ToastKind::Success, tr("Path copied")));
                 }
             }
+            Command::ToggleDrawer => {
+                self.settings.drawer_open = !self.settings.drawer_open;
+                self.save_settings();
+            }
+            Command::AddToDrawer => {
+                let paths = self.tab().selected_paths();
+                self.gather(&paths);
+            }
+            Command::ClearDrawer => {
+                self.settings.drawer.clear();
+                self.save_settings();
+            }
+            Command::DrawerCopyHere => self.empty_drawer_here(ferret_copy::Op::Copy),
+            Command::DrawerMoveHere => self.empty_drawer_here(ferret_copy::Op::Move),
+            Command::PinMenuEntry(id) => {
+                let pins = &mut self.settings.menu_pins;
+                match pins.iter().position(|p| *p == id) {
+                    Some(i) => {
+                        pins.remove(i);
+                    }
+                    None => pins.push(id),
+                }
+                self.save_settings();
+            }
             Command::ToggleFavorite(path) => {
                 self.settings.toggle_favorite(&path);
                 self.save_settings();

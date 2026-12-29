@@ -123,6 +123,14 @@ pub enum Command {
     PasteInto(PathBuf),
     CopyTo,
     MoveTo,
+    ToggleDrawer,
+    /// Gathers the selection in the drawer.
+    AddToDrawer,
+    ClearDrawer,
+    DrawerCopyHere,
+    DrawerMoveHere,
+    /// Puts an entry of the file menus first, or back in its place.
+    PinMenuEntry(String),
     Trash,
     DeletePermanently,
     CopyPath,
@@ -410,6 +418,22 @@ pub fn bindings() -> Vec<Binding> {
             none,
             Key::F4,
             Command::OpenInTerminal(None),
+        ),
+        b(
+            "drawer",
+            tr("Open or close the drawer"),
+            G,
+            ca,
+            Key::B,
+            Command::ToggleDrawer,
+        ),
+        b(
+            "add_to_drawer",
+            tr("Add to the drawer"),
+            G,
+            cs,
+            Key::B,
+            Command::AddToDrawer,
         ),
         b(
             "sidebar",

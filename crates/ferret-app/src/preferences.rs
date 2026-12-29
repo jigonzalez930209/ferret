@@ -243,8 +243,22 @@ impl App {
                     &mut self.settings.open_media_here,
                     tr("Open sound, video and pictures in Ferret"),
                 ),
+                (
+                    &mut self.settings.drawer_on_drag,
+                    tr("Offer the drawer while files are dragged"),
+                ),
             ],
         );
+        ui.add_space(8.0);
+        let waits = [
+            (0u16, tr("Never").to_owned()),
+            (250, tr("At once").to_owned()),
+            (500, tr("After a moment").to_owned()),
+            (1000, tr("After a second").to_owned()),
+        ];
+        let spring = tr("Open folders when files are held over them");
+        ui.label(spring);
+        changed |= select(ui, spring, &mut self.settings.spring_ms, &waits);
         if first != self.settings.folders_first {
             self.resort_all();
         }
@@ -833,6 +847,8 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         SettingsPage::Behavior => &[
             "single_click",
             "open_media_here",
+            "drawer_on_drag",
+            "spring_ms",
             "folders_first",
             "typing",
             "backspace_back",

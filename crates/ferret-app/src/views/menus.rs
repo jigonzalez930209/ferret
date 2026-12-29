@@ -99,6 +99,7 @@ impl App {
         m = m
             .item("zap", tr("Copy to…"), "F5", Command::CopyTo)
             .item("folder-input", tr("Move to…"), "F6", Command::MoveTo)
+            .item("archive", tr("Add to the Drawer"), "Ctrl+Shift+B", Command::AddToDrawer)
             .separator()
             .item("pencil", tr("Rename"), "F2", Command::Rename)
             .enabled(single)
@@ -246,9 +247,9 @@ impl App {
         if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
-        let menu = self.item_menu_def(entry);
-        let icons = &mut self.icons;
-        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+        let menu = self.item_menu_def(entry).pinned_first(&self.settings.menu_pins);
+        let (icons, search) = (&mut self.icons, &mut self.menu_search);
+        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 
     pub(crate) fn has_own_order(&self) -> bool {
@@ -346,8 +347,9 @@ impl App {
             Location::Server(..) => self.server_background_menu(),
             _ => return,
         };
-        let icons = &mut self.icons;
-        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+        let menu = menu.pinned_first(&self.settings.menu_pins);
+        let (icons, search) = (&mut self.icons, &mut self.menu_search);
+        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 }
 

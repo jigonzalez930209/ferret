@@ -13,6 +13,7 @@ pub mod desktop;
 pub mod devices;
 pub mod diff;
 pub mod dirsize;
+pub mod drawer;
 pub mod drive_tools;
 pub mod dupes;
 pub mod entry;

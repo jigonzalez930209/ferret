@@ -3,6 +3,8 @@
 //! as wide as its rows.
 use crisol::egui::{self, Align2, Sense, Stroke, pos2, vec2};
 use crisol::{Icons, theme};
+use ferret_core::i18n::tr;
+use ferret_core::trf;
 
 use crate::commands::Command;
 
@@ -14,6 +16,8 @@ const PAD_RIGHT: f32 = 10.0;
 const KEY_GAP: f32 = 28.0;
 const CHECK: f32 = 20.0;
 const MIN_WIDTH: f32 = 170.0;
+/// The room of the pin at the end of an entry.
+const PIN: f32 = 20.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
@@ -32,6 +36,8 @@ pub enum Entry {
 #[derive(Default)]
 pub struct Menu {
     pub entries: Vec<Entry>,
+    /// The names of the pinned entries, in the menus that have them.
+    pins: Option<Vec<String>>,
 }
 
 impl Menu {
@@ -147,19 +153,135 @@ impl Menu {
             .max((style.font_size(LABEL_SIZE) * 1.9).round())
     }
 
+    /// Puts the pinned entries first, over a line.
+    pub fn pinned_first(mut self, pins: &[String]) -> Self {
+        let pinned = |e: &Entry| matches!(e, Entry::Item { command, .. } if pins.contains(&command_id(command)));
+        self.pins = Some(pins.to_vec());
+        if !self.entries.iter().any(pinned) {
+            return self;
+        }
+        let (mut first, rest): (Vec<Entry>, Vec<Entry>) = self.entries.into_iter().partition(pinned);
+        // In the order they were pinned.
+        let place = |e: &Entry| match e {
+            Entry::Item { command, .. } => {
+                let id = command_id(command);
+                pins.iter().position(|p| *p == id)
+            }
+            Entry::Separator => None,
+        };
+        first.sort_by_key(place);
+        first.push(Entry::Separator);
+        // Without the lines that have nothing left between them.
+        for entry in rest {
+            if entry != Entry::Separator || first.last() != Some(&Entry::Separator) {
+                first.push(entry);
+            }
+        }
+        if first.last() == Some(&Entry::Separator) {
+            first.pop();
+        }
+        self.entries = first;
+        self
+    }
+
     /// Paints the menu inside a popup `ui`; returns the clicked command and closes it.
     pub fn show(self, ui: &mut egui::Ui, icons: &mut Icons) -> Option<Command> {
+        self.paint(ui, icons, None)
+    }
+
+    /// Like [`Self::show`]: typing looks for an entry, the arrows choose one, and the pin at
+    /// the end of each puts it first.
+    pub fn show_search(mut self, ui: &mut egui::Ui, icons: &mut Icons, search: &mut MenuSearch) -> Option<Command> {
+        let frame = ui.ctx().cumulative_frame_nr();
+        if frame > search.seen + 1 {
+            *search = MenuSearch::default();
+        }
+        search.seen = frame;
+        let width = self.width(ui.ctx()) + PIN;
+        if !search.text.is_empty() {
+            let words = search.text.to_lowercase();
+            let fits = |e: &Entry| match e {
+                Entry::Item { label, .. } => words.split_whitespace().all(|w| label.to_lowercase().contains(w)),
+                Entry::Separator => false,
+            };
+            self.entries.retain(fits);
+        }
+        let can = |e: &Entry| matches!(e, Entry::Item { enabled: true, .. });
+        let usable: Vec<usize> = (0..self.entries.len()).filter(|i| can(&self.entries[*i])).collect();
+        let step = std::mem::take(&mut search.step);
+        if step != 0 && !usable.is_empty() {
+            let len = usable.len() as i32;
+            let now = search.chosen.and_then(|c| usable.iter().position(|u| *u == c));
+            let next = match now {
+                Some(now) => (now as i32 + step).rem_euclid(len),
+                None if step > 0 => 0,
+                None => len - 1,
+            };
+            search.chosen = usable.get(next as usize).copied();
+        } else if !search.text.is_empty() && !search.chosen.is_some_and(|c| usable.contains(&c)) {
+            // The first one found is the one Enter takes.
+            search.chosen = usable.first().copied();
+        }
+        if std::mem::take(&mut search.go)
+            && let Some(Entry::Item { command, .. }) = search.chosen.and_then(|i| self.entries.get(i))
+        {
+            let command = command.clone();
+            ui.close();
+            return Some(command);
+        }
+        self.paint(ui, icons, Some((search, width)))
+    }
+
+    fn paint(self, ui: &mut egui::Ui, icons: &mut Icons, search: Option<(&mut MenuSearch, f32)>) -> Option<Command> {
         crisol::compact_menu(ui);
         ui.spacing_mut().item_spacing.y = 0.0;
         let ctx = ui.ctx().clone();
         let t = theme::current(&ctx);
         let style = crisol::style::get(&ctx);
-        let width = self.width(&ctx);
+        let width = search.as_ref().map_or_else(|| self.width(&ctx), |(_, w)| *w);
         ui.set_min_width(width);
         ui.set_max_width(width);
         let height = Self::row_height(&ctx);
         let mut clicked = None;
-        for entry in self.entries {
+        let chosen = search.as_ref().and_then(|(s, _)| s.chosen);
+        if let Some((search, _)) = &search {
+            let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            icons.paint(
+                ui,
+                "search",
+                pos2(rect.left() + 15.0, rect.center().y),
+                ICON,
+                t.text_muted,
+            );
+            let (text, color) = if search.text.is_empty() {
+                (tr("Type to find an action"), t.text_muted)
+            } else {
+                (search.text.as_str(), t.text)
+            };
+            ui.painter().text(
+                pos2(rect.left() + PAD_LEFT, rect.center().y),
+                Align2::LEFT_CENTER,
+                text,
+                style.font(LABEL_SIZE),
+                color,
+            );
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            ui.painter()
+                .hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, t.border));
+            if self.entries.is_empty() {
+                let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+                let none = tr("No action with that name");
+                ui.painter().text(
+                    pos2(rect.left() + PAD_LEFT, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    none,
+                    style.font(LABEL_SIZE),
+                    t.text_muted,
+                );
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, none));
+            }
+        }
+        for (i, entry) in self.entries.into_iter().enumerate() {
             match entry {
                 Entry::Separator => {
                     let (rect, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
@@ -177,8 +299,12 @@ impl Menu {
                 } => {
                     let sense = if enabled { Sense::click() } else { Sense::hover() };
                     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-                    if enabled && response.hovered() {
+                    let over = ui.rect_contains_pointer(rect);
+                    if enabled && (over || chosen == Some(i)) {
                         ui.painter().rect_filled(rect, style.item(), t.hover);
+                    }
+                    if chosen == Some(i) {
+                        crate::states::paint_focus_ring(ui, rect, 4);
                     }
                     let color = if !enabled {
                         t.text_muted.gamma_multiply(0.6)
@@ -197,6 +323,29 @@ impl Menu {
                         color,
                     );
                     let mut right = rect.right() - PAD_RIGHT;
+                    if let Some(pins) = &self.pins {
+                        let id = command_id(&command);
+                        let pinned = pins.contains(&id);
+                        let at = egui::Rect::from_center_size(pos2(right - 6.0, rect.center().y), vec2(20.0, height));
+                        if over || pinned {
+                            // Over the row, so that it takes the click.
+                            let pin = ui.interact(at, response.id.with("pin"), Sense::click());
+                            let text = if pinned {
+                                trf!("Unpin {name}", name = label)
+                            } else {
+                                trf!("Pin {name} at the top", name = label)
+                            };
+                            pin.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+                            let color = if pin.hovered() { t.text } else { t.text_muted };
+                            let glyph = if pinned && pin.hovered() { "pin-off" } else { "pin" };
+                            icons.paint(ui, glyph, at.center(), 12.0, color);
+                            if pin.on_hover_text(&text).clicked() {
+                                clicked = Some(Command::PinMenuEntry(id));
+                                ui.close();
+                            }
+                        }
+                        right -= PIN;
+                    }
                     if let Some(on) = checked {
                         if on {
                             icons.paint(ui, "check", pos2(right - 7.0, rect.center().y), ICON, t.accent);
@@ -225,6 +374,72 @@ impl Menu {
             }
         }
         clicked
+    }
+}
+
+/// The name of a command whatever it is about, to remember its entry: `CopyTo`, `Open`. Those
+/// that differ by what they do keep all of it.
+pub fn command_id(command: &Command) -> String {
+    let whole = format!("{command:?}");
+    if matches!(command, Command::ImageOp(_) | Command::RunPluginAction { .. }) {
+        return whole;
+    }
+    let end = whole.find(['(', ' ', '{']).unwrap_or(whole.len());
+    whole[..end].to_owned()
+}
+
+/// What is typed while a file menu is open.
+#[derive(Default)]
+pub struct MenuSearch {
+    pub text: String,
+    chosen: Option<usize>,
+    step: i32,
+    go: bool,
+    /// The last picture that had the menu.
+    seen: u64,
+}
+
+impl MenuSearch {
+    /// Takes the keys for the open menu. False when there is none.
+    pub(crate) fn take_keys(&mut self, ctx: &egui::Context) -> bool {
+        let open = self.seen > 0 && ctx.cumulative_frame_nr() <= self.seen + 1;
+        if !open || ctx.egui_wants_keyboard_input() || !egui::Popup::is_any_open(ctx) {
+            return false;
+        }
+        use egui::{Event, Key};
+        ctx.input_mut(|i| {
+            i.events.retain(|event| {
+                match event {
+                    Event::Text(text) => {
+                        // A space first is not a word.
+                        if !(self.text.is_empty() && text.trim().is_empty()) {
+                            self.text.push_str(text);
+                            self.chosen = None;
+                        }
+                    }
+                    Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if !modifiers.command && !modifiers.alt => match key {
+                        Key::ArrowDown => self.step += 1,
+                        Key::ArrowUp => self.step -= 1,
+                        Key::Enter if self.chosen.is_some() => self.go = true,
+                        Key::Backspace => {
+                            self.text.pop();
+                            self.chosen = None;
+                        }
+                        // To close it, or to go through it.
+                        Key::Escape | Key::Tab | Key::Enter | Key::Space => return true,
+                        _ => {}
+                    },
+                    _ => return true,
+                }
+                false
+            });
+        });
+        true
     }
 }
 
