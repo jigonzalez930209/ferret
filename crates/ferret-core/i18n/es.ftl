@@ -1,5 +1,6 @@
 # Ferret in Spanish. The name of each message comes from the English text: see en.ftl.
 apply-the-changes-n-6bf8e99a = Hacer los cambios ({ $n })
+column-to-filter-ce3a700e = Columna que se filtra
 double-click-to-open-its-ec5e1096 = { "\u000A" }Doble clic para abrir su mapa
 double-click-to-open-the-97e6a468 = { "\u000A" }Doble clic para abrir el mapa de esta carpeta
 n-hard-links-046e92df = { "  " }(+{ $n ->

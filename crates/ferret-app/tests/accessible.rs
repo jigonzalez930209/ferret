@@ -1,57 +1,24 @@
 //! What is reached with Tab has a name, on every screen: a screen reader has nothing else to say.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod named;
 use std::collections::BTreeSet;
 use std::fs;
 use std::time::Duration;
 
-use crisol::egui::{self, Role, accesskit::Action};
+use crisol::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::NodeT;
 use ferret_app::App;
 use ferret_app::app::SettingsPage;
 use ferret_app::commands::Command;
 use ferret_app::tab::Location;
 use ferret_core::settings::ViewMode;
+use named::{nameless, told};
 
 fn settle(h: &mut Harness<'_, App>) {
     for _ in 0..12 {
         h.step();
         std::thread::sleep(Duration::from_millis(8));
     }
-}
-
-/// Those of a screen without a name, by what they are and where.
-fn nameless(h: &Harness<'_, App>, screen: &str, found: &mut BTreeSet<String>) {
-    let named = |text: Option<String>| text.is_some_and(|t| t.chars().any(char::is_alphanumeric));
-    let mut seen = 0;
-    for node in h.root().children_recursive() {
-        let n = node.accesskit_node();
-        let data = n.data();
-        let bars = matches!(n.role(), Role::ScrollBar | Role::Window);
-        if !data.supports_action(Action::Focus) || n.is_hidden() || bars {
-            continue;
-        }
-        seen += 1;
-        // The bar of the window, of crisol, has its own way.
-        let title = n.role() == Role::Unknown && node.rect().top() < 4.0;
-        // What a label says is its value.
-        if title || (n.role() == Role::Label && named(n.value())) {
-            continue;
-        }
-        if !named(n.label()) && !named(data.placeholder().map(str::to_owned)) {
-            let r = node.rect();
-            found.insert(format!(
-                "{screen}: {:?} {:?} at {:.0},{:.0} of {:.0}x{:.0}",
-                n.role(),
-                n.label().or(n.value()),
-                r.left(),
-                r.top(),
-                r.width(),
-                r.height()
-            ));
-        }
-    }
-    assert!(seen > 3, "{screen}: nothing to reach");
 }
 
 #[test]
@@ -136,14 +103,6 @@ fn everything_that_is_reached_has_a_name() {
     }
     let list: Vec<_> = found.into_iter().collect();
     assert!(list.is_empty(), "{} without a name:\n{}", list.len(), list.join("\n"));
-}
-
-/// What a screen reader has in focus.
-fn told(h: &Harness<'_, App>) -> String {
-    let all: Vec<_> = h.root().children_recursive().collect();
-    let on = all.iter().find(|n| n.accesskit_node().is_focused());
-    let node = on.map(|n| n.accesskit_node());
-    node.and_then(|n| n.label().or(n.value())).unwrap_or_default()
 }
 
 #[test]

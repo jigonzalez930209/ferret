@@ -281,6 +281,7 @@ codec-858af655 = Codec
 colors-25bb4ed1 = Colors
 colors-fonts-and-sizes-f9cb464a = Colors, fonts and sizes
 colors-light-and-dark-f9036666 = Colors, light and dark
+column-to-filter-ce3a700e = Column to filter
 columns-ea156fdc = Columns
 columns-ctrl-3-6fb7956e = Columns (Ctrl+3)
 columns-view-71acc5cd = Columns view

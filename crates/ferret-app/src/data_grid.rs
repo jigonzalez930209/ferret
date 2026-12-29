@@ -467,7 +467,8 @@ fn scroll_bar(ui: &Ui, id: Id, bar: Rect, across: bool, part: f64, at: f64, t: &
     } else {
         Rect::from_min_size(bar.min + vec2(2.0, begin), vec2(bar.width() - 4.0, handle))
     };
-    let response = ui.interact(bar, id, Sense::click_and_drag());
+    // The table itself has the keyboard, and its arrows move it.
+    let response = ui.interact(bar, id, Sense::CLICK | Sense::DRAG);
     let color = if response.dragged() || response.hovered() {
         t.text_muted
     } else {
@@ -545,7 +546,7 @@ fn filter_bar(ui: &mut Ui, id: Id, grid: &Grid<'_>, state: &mut GridState, width
         let before = state.filter_column;
         let all = tr("All columns");
         let name = |c: Option<usize>| c.and_then(|c| grid.columns.get(c)).map_or(all, |c| c.title.as_str());
-        egui::ComboBox::from_id_salt(id.with("column"))
+        let choice = egui::ComboBox::from_id_salt(id.with("column"))
             .width(130.0)
             .selected_text(name(before))
             .truncate()
@@ -555,6 +556,8 @@ fn filter_bar(ui: &mut Ui, id: Id, grid: &Grid<'_>, state: &mut GridState, width
                     ui.selectable_value(&mut state.filter_column, Some(i), &column.title);
                 }
             });
+        ui.ctx()
+            .accesskit_node_builder(choice.response.id, |node| node.set_label(tr("Column to filter")));
         let waited = state.typed_at.is_some_and(|at| now - at >= PAUSE);
         if entered || waited || before != state.filter_column {
             state.typed_at = None;
@@ -660,6 +663,11 @@ fn table(
         }
     }
     if response.has_focus() && total > 0 {
+        // Reached with the keys, they start from a cell that is seen.
+        if state.selection.is_none() {
+            let first = (state.top as u64, 0);
+            state.selection = Some(Selection { from: first, to: first });
+        }
         let arrows = EventFilter {
             horizontal_arrows: true,
             vertical_arrows: true,
