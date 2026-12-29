@@ -21,6 +21,8 @@ All notable changes to Ferret are listed here. The format follows
   noticed. Text too goes through the same clipboard now.
 - **Files dragged from Ferret on X11 to a program on Wayland** arrive: the program was not found below
   the pointer.
+- **On Windows, Ctrl+V pressed quickly** pastes the files copied in the Explorer: sometimes nothing
+  happened.
 - **A folder pasted inside itself** said that it had been copied, and nothing was. Now it says why not.
 - **The status bar** does not write one thing over another when the window is narrow.
 - **Screen readers** say the name of a file and not that it is "checked", hear where the keyboard is

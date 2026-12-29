@@ -395,28 +395,7 @@ impl App {
 
     /// Whether Ctrl+V was pressed and egui did not tell it.
     pub(super) fn paste_untold(&mut self, ctx: &egui::Context) -> bool {
-        let key = &mut self.paste_key;
-        ctx.input(|i| {
-            if i.modifiers.command {
-                key.command = i.time;
-            }
-            let mut untold = false;
-            for event in &i.events {
-                match event {
-                    egui::Event::Paste(_) => key.told = true,
-                    egui::Event::Key {
-                        key: egui::Key::V,
-                        pressed,
-                        ..
-                    } => {
-                        untold = !*pressed && !key.told && i.time - key.command < 1.0;
-                        key.told = *pressed;
-                    }
-                    _ => {}
-                }
-            }
-            untold
-        })
+        ctx.input(|i| self.paste_key.untold(i))
     }
 
     /// Ctrl+V: our own clipboard when the system text is what we put there; otherwise

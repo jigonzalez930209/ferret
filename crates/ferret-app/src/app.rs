@@ -43,7 +43,35 @@ pub(crate) struct PasteKey {
     /// The key was pressed, and it was told.
     told: bool,
     /// When the command key was last held.
-    command: f64,
+    command: Option<f64>,
+}
+
+impl PasteKey {
+    fn untold(&mut self, i: &egui::InputState) -> bool {
+        if i.modifiers.command {
+            self.command = Some(i.time);
+        }
+        let mut untold = false;
+        for event in &i.events {
+            match event {
+                egui::Event::Paste(_) => self.told = true,
+                egui::Event::Key {
+                    key: egui::Key::V,
+                    pressed,
+                    modifiers,
+                    ..
+                } => {
+                    // All of it may be between two pictures, and then the command key is no
+                    // longer held in this one.
+                    let held = modifiers.command || self.command.is_some_and(|t| i.time - t < 1.0);
+                    untold |= !*pressed && !self.told && held;
+                    self.told = *pressed;
+                }
+                _ => {}
+            }
+        }
+        untold
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -589,4 +617,50 @@ pub(super) fn reload_tab(tab: &mut Tab, settings: &Settings, history: &History, 
         _ => Vec::new(),
     };
     tab.reload(settings.show_hidden, &listed, sort, waker);
+}
+
+#[cfg(test)]
+mod paste_key {
+    use super::*;
+
+    #[test]
+    fn a_paste_that_egui_does_not_tell_is_noticed() {
+        let v = |pressed, modifiers| egui::Event::Key {
+            key: egui::Key::V,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let (none, ctrl) = (egui::Modifiers::NONE, egui::Modifiers::COMMAND);
+        let told = || egui::Event::Paste("text".into());
+        // What is held at the end of each picture, its events, and whether it is noticed.
+        let cases = [
+            // All of it between two pictures.
+            (vec![(none, vec![v(false, ctrl)])], true),
+            // Slowly, with the command key let go first or last.
+            (vec![(ctrl, vec![]), (ctrl, vec![v(false, ctrl)])], true),
+            (vec![(ctrl, vec![]), (none, vec![v(false, none)])], true),
+            // egui has told it.
+            (vec![(ctrl, vec![told()]), (ctrl, vec![v(false, ctrl)])], false),
+            (vec![(none, vec![told(), v(false, ctrl)])], false),
+            // Only a letter.
+            (vec![(none, vec![v(true, none), v(false, none)])], false),
+        ];
+        for (n, (pictures, expected)) in cases.into_iter().enumerate() {
+            let ctx = egui::Context::default();
+            let mut key = PasteKey::default();
+            let mut noticed = false;
+            for (modifiers, mut events) in pictures {
+                events.push(egui::Event::ModifiersChanged(modifiers));
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| noticed |= ui.input(|i| key.untold(i)));
+                output.textures_delta.clear();
+            }
+            assert_eq!(noticed, expected, "{n}");
+        }
+    }
 }

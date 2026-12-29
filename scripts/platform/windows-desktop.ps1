@@ -129,13 +129,14 @@ function Keys($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -M
 function Heard($name) {
     [void](Until "the keyboard on $name" {
         $now = [Windows.Automation.AutomationElement]::FocusedElement
-        $now -and $now.Current.Name -like "*$name*"
+        # The hint of a field is told as help.
+        $now -and ("$($now.Current.Name) $($now.Current.HelpText)" -like "*$name*")
     })
 }
 
 $program = $null; $peer = $null
 try {
-    $program = Start-Process "$work\ferret-rs.exe" $files -PassThru
+    $program = Start-Process "$work\ferret-rs.exe" $files -PassThru -RedirectStandardError "$Logs\ferret.log"
     # Not the first one it has: while it starts there is another, to try the graphics card.
     $its = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $program.Id
     $window = Until 'the window, and something in it' {
@@ -154,7 +155,9 @@ try {
     Tried 'names' {
         $can = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty), $true
         $all = $window.FindAll('Descendants', $can)
-        $without = @($all | Where-Object { -not $_.Current.Name -and $_.Current.ControlType.ProgrammaticName -ne 'ControlType.ScrollBar' })
+        $without = @($all | Where-Object { -not ($_.Current.Name + $_.Current.HelpText) -and $_.Current.ControlType.ProgrammaticName -ne 'ControlType.ScrollBar' -and
+            # The bar of the window has its own way.
+            $_.Current.BoundingRectangle.Top -gt 4 })
         foreach ($w in $without) { Write-Host "no name: $($w.Current.ControlType.ProgrammaticName) at $($w.Current.BoundingRectangle)" }
         if ($all.Count -lt 20) { throw "only $($all.Count) things are told" }
         if ($without.Count) { throw "$($without.Count) without a name" }
@@ -164,13 +167,17 @@ try {
         Keys '{DOWN}'; Heard 'alpha.txt'
         Keys '{DOWN}'; Heard 'beta.txt'
         Keys '^k'; Keys 'new fol'; Heard 'New Folder'
-        Keys '{ESC}'
+        Keys '{ESC}'; Heard 'beta.txt'
         Keys '^,'; Heard 'Search settings'
-        Keys '{ESC}'
+        Keys '{ESC}'; Heard 'beta.txt'
     }
     Tried 'copied out' {
         Click (Middle 'beta.txt'); Keys '^c'
-        $got = Until 'files on the clipboard' { [Windows.Forms.Clipboard]::GetFileDropList() }
+        try {
+            $got = Until 'files on the clipboard' { [Windows.Forms.Clipboard]::GetFileDropList() }
+        } catch {
+            throw "$_, but $([Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', ')"
+        }
         if ("$got" -ne "$files\beta.txt") { throw "it has $got" }
     }
     foreach ($way in 'copied', 'cut') {
@@ -207,6 +214,7 @@ try {
     $bad += "$_"
     try { Shot 'failed' } catch { Write-Host "no picture: $_" }
 } finally {
+    if (Test-Path "$Logs\ferret.log") { Get-Content "$Logs\ferret.log" | ForEach-Object { Write-Host "ferret: $_" } }
     foreach ($p in $peer, $program) { if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() } }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
