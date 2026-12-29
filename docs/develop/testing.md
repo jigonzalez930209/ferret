@@ -52,10 +52,10 @@ NVDA read. It moves the pointer and takes the clipboard: not on a computer in us
 
 | | Ferret on Wayland | Ferret on X11 | Windows Server 2025 |
 |---|---|---|---|
-| Drag from Ferret to another program | ✓ | ✓ | In CI |
-| Drag from another program to a folder of Ferret | ✓ | ✓ | In CI |
-| Copy in Ferret, paste in another | ✓ | ✓ | In CI |
-| Copy or cut in another, paste in Ferret | ✓ | ✓ | In CI |
+| Drag from Ferret to another program | ✓ | ✓ | ✓ |
+| Drag from another program to a folder of Ferret | ✓ | ✓ | ✓ |
+| Copy in Ferret, paste in another | ✓ | ✓ | ✓ |
+| Copy or cut in another, paste in Ferret | ✓ | ✓ | ✓ |
 
 Under GNOME, each with the other program on Wayland and on X11. Before, by hand: Thunar on X11, and
 `wl-copy` and `wl-paste` on Sway. Not tried: the Explorer of Windows 10 and 11.

@@ -499,17 +499,17 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 #### `v0.38.0` — Portable Mode 2.0, Saved Workspaces & Linux/Windows DnD Matrix
 - [x] **USB Portable Mode**: automatic `ferret-portable-data/` directory detection next to the binary for self-contained settings, themes, plugins, and `plugin-data`.
 - [x] **Named tab-group workspaces** switchable from the Command Palette.
-- [ ] **Drag-and-drop and clipboard interoperability matrix** of Wayland, X11 and Windows. *Wayland and X11, each with the other, done in `v0.41.0`. Windows Server 2025 is checked in CI: to be seen to pass.*
+- [x] **Drag-and-drop and clipboard interoperability matrix** of Wayland, X11 and Windows. *Done in `v0.41.0`: Wayland and X11, each with the other, and Windows Server 2025, with a real pointer in CI.*
 
 #### `v0.39.0` — Graphics Stack Upgrade, Full Accessibility & Usability Pass
 - [x] **Coordinated `crisol` + `egui` / `winit` upgrade**: all on their latest versions (crisol 1.21, egui 0.38, winit 0.30.13). What is ours in `vendor/` is only dragging and the clipboard, that winit does not have.
-- [ ] **Complete AccessKit & keyboard-only navigation** across all API 4 views (`DataGrid`, `controls`, `forms`, `overlays`, `scene-v2`). *Done in `v0.41.0`: every one is reached and named with the keys alone, and Orca is heard in a real desktop. What is told to Narrator and NVDA (UI Automation) is checked in CI: to be seen to pass.*
+- [x] **Complete AccessKit & keyboard-only navigation** across all API 4 views (`DataGrid`, `controls`, `forms`, `overlays`, `scene-v2`). *Done in `v0.41.0`: every one is reached and named with the keys alone, and Orca is heard in a real desktop. On Windows, what is told to UI Automation, which Narrator and NVDA read, is checked in CI.*
 - [x] **Scripted first-time user pass** on Linux (`scripts/desktop`) and Windows (`tests/platforms.rs`), with the guide in both languages (`v0.41.0`).
 
 #### `v0.40.0` — Hardening, Expanded Fuzzing & 40-Plugin Certification
 - [x] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
 - [x] **Strict CI budgets**: < 120 ms start, 100k-entry responsiveness, memory of the plugins kept ready, and installer smoke tests on Linux and Windows. The last ones in `v0.41.0`.
-- [ ] **Joint certification** of `Ferret v0.41.0` with `ferret-official-plugin v0.13.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
+- [x] **Joint certification** of `Ferret v0.41.0` with `ferret-official-plugin v0.13.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
 
 ---
 
