@@ -1,4 +1,4 @@
-# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.41.0`)
+# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.42.0`)
 
 Ferret's roadmap balances **visual polish**, **deep personalization**, **power-user file management**, and **rock-solid cross-platform packaging**. Every milestone keeps `ferret-core` headless and testable, `ferret-app` responsive via background workers, and all workspace lints (`unsafe_code = "forbid"`, zero `unwrap`/`expect`/`panic` in production) strictly enforced.
 
@@ -510,6 +510,22 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [x] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
 - [x] **Strict CI budgets**: < 120 ms start, 100k-entry responsiveness, memory of the plugins kept ready, and installer smoke tests on Linux and Windows. The last ones in `v0.41.0`.
 - [x] **Joint certification** of `Ferret v0.41.0` with `ferret-official-plugin v0.13.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
+
+---
+
+## `Ferret v0.42.0`: what other file managers do well
+
+The behaviour is taken from [Cajonera](https://github.com/javicordero/cajonera); the code and the look are Ferret's own.
+
+- [x] **Up to four folders** in a window, in three arrangements.
+- [x] **Drawer** to gather files, and folders that open while files are held over them.
+- [x] **Photos view** by date, and **files under headings** in every view.
+- [x] **Filter menu**, search and pinned entries in the menus of files, and a look into a folder.
+- [x] **Phones of KDE Connect** on Linux, tried against a service that pretends to be one.
+- [x] **Default file manager** on Linux, where a new tab opens, and a fuller My PC.
+
+Left as it was on purpose: icons, web bookmarks, and window backgrounds or transparency.
+Languages other than English and Spanish are not in this version.
 
 ---
 

@@ -26,6 +26,12 @@ history, as in a web browser.
   (<kbd>F3</kbd>), or **outside the window**: another Ferret window under the pointer
   takes it, and if there is none it opens in a new one.
 
+**Settings › Behavior › A new tab opens** chooses the folder in front, Home or My PC.
+My PC also has your starred folders, the last files and the saved tabs.
+
+On Linux, **Open Folders with Ferret** (Command Palette, or Settings › Behavior) makes Ferret the
+file manager of the desktop.
+
 ## Servers and network drives
 
 **My PC › Network Locations** connects to servers and opens them as folders:
@@ -77,6 +83,11 @@ Right-click on one, in the sidebar or in **My PC**:
 Ferret refuses the disks of the computer, the drive it is running from, those with several parts,
 and one that is not the same as when you opened the dialog. On Windows, external disks are left out
 too: only sticks and cards are offered.
+
+## Phones
+
+On Linux, the phones paired with **KDE Connect** appear under Devices while it is running. A click
+opens their files, and **Send to…** in the menu of a file sends it to them.
 
 ## The sidebar
 

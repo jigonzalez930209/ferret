@@ -8,6 +8,9 @@ Al escribir, la carpeta actual se reduce a los nombres que contienen el texto (s
 mayúsculas). Es inmediato incluso con decenas de miles de elementos. Vacía el cuadro o pulsa
 <kbd>Esc</kbd> para verlo todo otra vez.
 
+El botón junto al filtro abre un menú con tipos, fechas, tamaños, las extensiones de la carpeta y
+tus etiquetas: escribe el filtro por ti y puede guardarlo como colección.
+
 ## Buscar en las subcarpetas
 
 Pulsa <kbd>Intro</kbd> en el cuadro para buscar en **todas las subcarpetas** de la actual.

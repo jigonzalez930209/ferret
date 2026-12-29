@@ -1,7 +1,8 @@
 # List, grid, columns and the disk usage map
 
 Switch views with the toolbar buttons, the **View** menu or
-<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd>. Ferret remembers the view
+<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> /
+<kbd>5</kbd>. Ferret remembers the view
 you choose **for each folder**. Folders you have never changed use the default view
 from Settings.
 
@@ -81,6 +82,23 @@ Common interactions across all modes:
 
 The map opens in its own tab (with a chart icon) and is never remembered as a folder's
 view.
+
+## Photos
+
+<kbd>Ctrl</kbd>+<kbd>5</kbd> shows only the pictures and videos of the folder, whole and side by side, under the
+month they were taken (the date of the camera, or else that of the file). Buttons above change to years or days
+and go straight to one; the slider, or <kbd>Ctrl</kbd> with the wheel, changes their size. Folders
+are above, one click away.
+
+## Files under headings
+
+**View › Group by Kind** (or Date, First Letter, Size) puts the files of any view under headings: kind, date, first letter or size.
+A click on a heading selects its files.
+
+## A look into a folder
+
+Rest the mouse on a folder and Ferret shows its first files. **Settings › Behavior › Show what is
+in a folder under the mouse** switches it off.
 
 ## Cloud files
 

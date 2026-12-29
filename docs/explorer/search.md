@@ -8,6 +8,9 @@ Typing narrows the current folder to the names that contain the text (case does 
 matter). It is instant, even in folders with tens of thousands of entries. Clear the
 box or press <kbd>Esc</kbd> to see everything again.
 
+The button beside the filter has a menu with kinds, dates, sizes, the extensions of the folder and
+your labels: it writes the filter for you, and can keep it as a collection.
+
 ## Search subfolders
 
 Press <kbd>Enter</kbd> in the box to search **every subfolder** of the current one.

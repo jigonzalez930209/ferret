@@ -142,7 +142,7 @@ fn what_is_moved_leaves_the_drawer_and_a_rename_is_followed() {
     }
     h.get_by_label("Take two.txt out of the drawer").click();
     settle(&mut h);
-    assert_eq!(h.state().settings.drawer, [one.clone()]);
+    assert_eq!(h.state().settings.drawer, std::slice::from_ref(&one));
     go(&mut h, &dest);
     run(&mut h, Command::DrawerMoveHere);
     until(&mut h, "it leaves the drawer", |a| a.settings.drawer.is_empty());
@@ -165,7 +165,7 @@ fn files_dropped_on_the_drawer_stay_where_they_are() {
     to(&mut h, drawer);
     button(&mut h, drawer, false);
     settle(&mut h);
-    assert_eq!(h.state().settings.drawer, [one.clone()]);
+    assert_eq!(h.state().settings.drawer, std::slice::from_ref(&one));
     assert!(h.state().settings.drawer_open && one.exists());
 }
 

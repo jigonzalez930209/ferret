@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-29
+
+### Added
+
+- **Up to four folders in a window** (Shift+F3): in a row, in two columns or one above the other. A
+  tab dragged to the edge opens one more.
+- **A drawer below the files** (Ctrl+Shift+B) gathers files of several folders, to copy or move them
+  together. It opens by itself while files are dragged.
+- **Files held over a folder open it**, and the ones inside, without letting go.
+- **Photos view** (Ctrl+5): whole pictures and videos by the date they were taken, in years, months or days.
+- **Files under headings**: by kind, date, first letter or size.
+- **A menu beside the filter** for those who do not know its language, and a search and pinned entries in the
+  menus of files.
+- **A look into a folder** while the mouse rests on it.
+- **Phones paired with KDE Connect** (Linux): open their files and send them some.
+- **Where a new tab opens** can be chosen, and My PC has the starred folders, the last files and the saved
+  tabs.
+- **Open Folders with Ferret** makes it the file manager of a Linux desktop.
+
 ## [0.41.0] - 2026-12-29
 
 ### Added
@@ -928,7 +947,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/jigonzalez930209/ferret/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/jigonzalez930209/ferret/compare/v0.35.1...v0.39.0

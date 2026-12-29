@@ -28,7 +28,7 @@ está en **Ajustes › Atajos**.
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Seleccionar todo |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Copiar la ruta |
 | <kbd>Alt</kbd>+<kbd>Intro</kbd> | Detalles |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | Lista / Cuadrícula / Columnas / Mapa de uso del disco |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> / <kbd>5</kbd> | Lista / Cuadrícula / Columnas / Mapa de uso del disco / Fotos |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> | Analizar el uso del disco en otra pestaña |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Mostrar archivos ocultos |
 | <kbd>Espacio</kbd> | Mostrar u ocultar la vista previa |
@@ -38,6 +38,8 @@ está en **Ajustes › Atajos**.
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Salir |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Deshacer / Rehacer |
 | <kbd>F3</kbd> / <kbd>F8</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd> | Dividir en dos carpetas / ir a la otra / intercambiarlas |
+| <kbd>Shift</kbd>+<kbd>F3</kbd> / <kbd>Ctrl</kbd>+<kbd>F3</kbd> | Añadir una carpeta a la división / cerrar la que está delante |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Reunir en el cajón / mostrar el cajón |
 | <kbd>?</kbd> | Todos los atajos |
 
 Los atajos que actúan sobre archivos se ignoran mientras escribes en un cuadro de texto (el

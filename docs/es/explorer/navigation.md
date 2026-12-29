@@ -25,6 +25,12 @@ historial hacia adelante, como en un navegador web.
   dividida (<kbd>F3</kbd>) o **fuera de la ventana**: si hay otra ventana de Ferret bajo el
   puntero la recibe, y si no se abre en una nueva.
 
+**Ajustes › Comportamiento › Una pestaña nueva abre** elige la carpeta actual, la personal o Mi PC.
+Mi PC también tiene tus carpetas favoritas, los últimos archivos y las pestañas guardadas.
+
+En Linux, **Abrir las carpetas con Ferret** (en la paleta de comandos o en Ajustes ›
+Comportamiento) hace de Ferret el gestor de archivos del escritorio.
+
 ## Servidores y unidades de red
 
 **Mi equipo › Ubicaciones de red** conecta con servidores y los abre como carpetas:
@@ -79,6 +85,11 @@ Haz clic derecho en una, en la barra lateral o en **Mi equipo**:
 Ferret se niega con los discos del equipo, con la unidad desde la que funciona, con las que tienen
 varias partes, y con una que no sea la misma que al abrir el diálogo. En Windows tampoco ofrece los
 discos externos: solo memorias y tarjetas.
+
+## Teléfonos
+
+En Linux, los teléfonos vinculados con **KDE Connect** aparecen en Dispositivos mientras está en
+marcha. Un clic abre sus archivos, y **Enviar a…** en el menú de un archivo se lo envía.
 
 ## La barra lateral
 
