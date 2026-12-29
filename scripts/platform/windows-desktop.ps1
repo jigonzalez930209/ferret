@@ -136,12 +136,18 @@ function Heard($name) {
 $program = $null; $peer = $null
 try {
     $program = Start-Process "$work\ferret-rs.exe" $files -PassThru
-    $handle = Until 'the window' { $program.Refresh(); if ($program.MainWindowHandle -ne 0) { $program.MainWindowHandle } } 40
+    # Not the first one it has: while it starts there is another, to try the graphics card.
+    $its = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $program.Id
+    $window = Until 'the window, and something in it' {
+        foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $its)) {
+            try { if (Named 'File') { return $window } } catch { Write-Host "a window that goes: $_" }
+        }
+    } 60
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
     $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [void][Desk]::MoveWindow($handle, 0, 0, $area.Width - 304, $area.Height, $true)
     [void][Desk]::SetForegroundWindow($handle)
-    $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
-    [void](Until 'something in the window' { Named 'File' } 30)
+    Start-Sleep -Seconds 1
     Shot 'start'
 
     [void](Until 'the files' { Named 'alpha.txt' })
