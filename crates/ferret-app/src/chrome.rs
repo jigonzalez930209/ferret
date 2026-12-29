@@ -1013,6 +1013,7 @@ impl App {
     fn section_widgets(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let widgets: Vec<_> = self
             .enabled_plugins()
+            .filter(|p| self.may_preview(p))
             .flat_map(|p| {
                 p.manifest
                     .widgets

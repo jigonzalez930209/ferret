@@ -465,6 +465,8 @@ pub struct Settings {
     pub plugin_memory: BTreeMap<String, u64>,
     /// Permissions answered per plugin id (present = the user was asked).
     pub plugin_grants: BTreeMap<String, Vec<String>>,
+    /// The permissions there were in each of those answers: one that an update adds is asked.
+    pub plugin_asked: BTreeMap<String, Vec<String>>,
     /// What plugins do in the background from the beginning, as `plugin/listener`.
     pub plugin_listeners: Vec<String>,
     /// What previews each kind when several plugins can: a plugin id, or nothing for
@@ -637,6 +639,7 @@ impl Default for Settings {
             plugin_memory_mb: 4096,
             plugin_memory: BTreeMap::new(),
             plugin_grants: Default::default(),
+            plugin_asked: Default::default(),
             plugin_listeners: Vec::new(),
             preview_with: BTreeMap::new(),
             rules: Vec::new(),

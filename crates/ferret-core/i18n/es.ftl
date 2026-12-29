@@ -10,6 +10,7 @@ batch-697dc226 = { " " }(por lotes)
 nothing-changes-until-you-accept-4e1d815b = No cambia nada hasta que aceptes, y se puede deshacer.
 nothing-was-changed-f20ce92b = No se ha cambiado nada
 optional-3f7db380 = { " " }(opcional)
+since-it-was-updated-name-61226c3f = Desde que se actualizó, { $name } pide además poder:
 toolbar-e3968f53 = { " " }(barra de herramientas)
 it-was-kept-as-path-a59274ce = { " " }Se conservó como { $path }.
 and-n-more-37b54759 = { " " }y { $n } más

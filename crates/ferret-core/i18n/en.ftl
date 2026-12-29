@@ -1404,6 +1404,7 @@ side-name-c9c064a9 = Side: { $name }
 sidebar-a2e5d767 = Sidebar
 sidebar-sections-e7b237ad = Sidebar sections
 similar-pictures-008e9911 = Similar pictures
+since-it-was-updated-name-61226c3f = Since it was updated, { $name } also asks to:
 single-f1776509 = Single
 size-a6478e7c = Size
 size-and-places-124eee77 = Size and places

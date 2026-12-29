@@ -113,7 +113,27 @@ impl App {
 
     /// Whether the user still has to answer for this plugin's permissions.
     pub fn needs_consent(&self, plugin: &Plugin) -> bool {
-        !plugin.manifest.consent_needed().is_empty() && !self.settings.plugin_grants.contains_key(&plugin.manifest.id)
+        !self.not_asked(plugin).is_empty()
+    }
+
+    /// What it needs and nobody has answered yet: all of it the first time, and later what
+    /// an update of the plugin has added.
+    pub fn not_asked(&self, plugin: &Plugin) -> Vec<Permission> {
+        let mut needed = plugin.manifest.consent_needed();
+        let id = &plugin.manifest.id;
+        let Some(granted) = self.settings.plugin_grants.get(id) else {
+            return needed;
+        };
+        let asked = self.settings.plugin_asked.get(id);
+        // Answers from before the questions were kept: with nothing allowed, it was a no.
+        if asked.is_none() && granted.is_empty() {
+            return Vec::new();
+        }
+        needed.retain(|p| {
+            let name = permission_name(*p);
+            !granted.iter().chain(asked.into_iter().flatten()).any(|n| n == name)
+        });
+        needed
     }
 
     /// Whether it may run for a preview. Enabling a plugin is enough, until the user
@@ -129,10 +149,12 @@ impl App {
     }
 
     pub fn set_plugin_grants(&mut self, id: &str, granted: &[Permission]) {
-        self.settings.plugin_grants.insert(
-            id.to_owned(),
-            granted.iter().map(|p| permission_name(*p).to_owned()).collect(),
-        );
+        let names = |list: &[Permission]| list.iter().map(|p| permission_name(*p).to_owned()).collect();
+        if let Some(plugin) = self.plugins.iter().find(|p| p.manifest.id == id) {
+            let asked = names(&plugin.manifest.consent_needed());
+            self.settings.plugin_asked.insert(id.to_owned(), asked);
+        }
+        self.settings.plugin_grants.insert(id.to_owned(), names(granted));
         self.save_settings();
         self.apply_plugin_policies();
     }
@@ -148,7 +170,10 @@ impl App {
             self.plugin_consent = None;
             return commands;
         };
-        let asked = plugin.manifest.consent_needed();
+        let asked = self.not_asked(&plugin);
+        // Those it has already, which stay whatever is answered now.
+        let before: Vec<Permission> = plugin.policy.granted.iter().copied().collect();
+        let updated = self.settings.plugin_grants.contains_key(&id);
         let mut decision: Option<Vec<Permission>> = None;
         let window = egui::Window::new(tr("Permission needed"))
             // Also over a document at full window.
@@ -160,7 +185,12 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 let t = theme::current(ui.ctx());
-                ui.label(trf!("Before it runs, {name} asks to:", name = plugin.manifest.name));
+                let name = &plugin.manifest.name;
+                ui.label(if updated {
+                    trf!("Since it was updated, {name} also asks to:", name = name)
+                } else {
+                    trf!("Before it runs, {name} asks to:", name = name)
+                });
                 ui.add_space(4.0);
                 for p in &asked {
                     ui.label(RichText::new(format!("• {}", permission_text(*p))).strong());
@@ -188,14 +218,14 @@ impl App {
                         .show(ui)
                         .clicked()
                     {
-                        decision = Some(asked.clone());
+                        decision = Some(before.iter().chain(&asked).copied().collect());
                     }
                     if Button::new(tr("Don't allow"))
                         .variant(ButtonVariant::Secondary)
                         .show(ui)
                         .clicked()
                     {
-                        decision = Some(Vec::new());
+                        decision = Some(before.clone());
                     }
                 });
             });
@@ -369,6 +399,7 @@ impl App {
         }
         let list: Vec<(Plugin, String)> = self
             .enabled_plugins()
+            .filter(|p| self.may_preview(p))
             .flat_map(|p| p.manifest.widgets.iter().map(move |w| (p.clone(), w.id.clone())))
             .collect();
         if list.is_empty() {
@@ -403,6 +434,7 @@ impl App {
     pub fn ui_widgets(&mut self, ui: &mut egui::Ui) {
         let defs: Vec<(String, String, String, Option<String>)> = self
             .enabled_plugins()
+            .filter(|p| self.may_preview(p))
             .flat_map(|p| {
                 p.manifest
                     .widgets

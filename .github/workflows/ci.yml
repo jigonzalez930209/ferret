@@ -63,7 +63,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, name: linux }
-          - { os: windows-latest, name: windows }
+          - { os: windows-2025, name: windows }
           # macOS is deferred until after v0.50.0 (see ROADMAP.md).
           # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
@@ -118,6 +118,7 @@ jobs:
         run: |
           cargo test --release -p ferret-core --test budget -- --ignored --nocapture
           cargo test --release -p ferret-app --test budget -- --ignored --nocapture
+          cargo test --release -p ferret-plugins --lib budget -- --ignored --nocapture
       - name: Update E2E test (previous -> newly built release)
         shell: bash
         run: |
