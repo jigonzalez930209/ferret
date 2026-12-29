@@ -18,6 +18,7 @@ pub mod dupes;
 pub mod entry;
 pub mod error;
 pub mod facts;
+pub mod firewall;
 pub mod format;
 pub mod hidden;
 pub mod history;

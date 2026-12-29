@@ -45,6 +45,6 @@ tests do not touch the clipboard nor the pointer of whoever runs them.
   intended change, `UPDATE_DRIFT=1 cargo test -p ferret-app --test drift` writes them again.
 - `tests/budget.rs` (release, `--ignored`) fails if starting, listing, searching or memory
   go over their budget.
-- `fuzz/` breaks the text and archive readers with random input; `cargo deny check` looks
+- `fuzz/` breaks the readers of text, archives, solids and plugins with random input; `cargo deny check` looks
   for known problems in the dependencies.
 - `scripts/test-keyring.sh` tests saved passwords in a keyring of its own.

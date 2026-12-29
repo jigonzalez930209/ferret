@@ -58,7 +58,8 @@ impl App {
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .max_height(sheet::room(ui.ctx(), 560.0) - 40.0)
-                .auto_shrink([false, true])
+                .min_scrolled_height(sheet::room(ui.ctx(), 560.0) - 40.0)
+                .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width() - 8.0);
                     if query.trim().is_empty() {

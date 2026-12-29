@@ -29,6 +29,8 @@ Ferret 0.32. What needs 0.33 says so.
 
 - **Over a picture** (`overlay`, Ferret 0.34): its [real size and the texts in
   it](#over-a-picture-ferret-0-34), to measure it and to select them.
+- **Cards for listeners** (`listener-cards`, Ferret 0.40): [how far something is, where it was saved
+  and the ports it needs](#listeners-api-4).
 - **Pictures among the blocks** (the block [`picture`](#the-picture-block-ferret-0-35), Ferret 0.35).
 - **Models in parts** (`scene-v2`, Ferret 0.34): the `scene` can end with a tree of named parts.
 
@@ -520,6 +522,21 @@ change. To reach the network it needs `network`. Then it writes lines, with no `
 | `listener/status` | `text` | What it is doing, in one line |
 | `listener/event` | `id`, `title`, `text`, `ask`, `expires_secs` | Something has happened. With `ask`, Ferret asks the user to accept it |
 | `listener/withdraw` | `id` | What it asked about does not matter any more |
+| `listener/ports` | `tcp`, `udp`, `blocked` | Where it waits for others (capability `listener-cards`) |
+
+With the capability `listener-cards` (Ferret 0.40):
+
+- An event with `progress`, from 0 to 1, is a card with a bar and **Cancel**. Send it again with the
+  same `id` to move it, and end it with an event without `progress`, or withdraw it. If the user
+  cancels, the answer is `"accepted":false` with that `id`.
+- An event with `saved`, a file or folder inside `folder`, has a button to go to it.
+- `listener/ports` tells Ferret which ports it needs. If `blocked` is `true`, or on Windows when
+  there is no rule for them, Ferret offers to let the user's own network through the firewall. The
+  system asks for the permission. Leave `blocked` out if you cannot know it.
+- An action can answer with `"actions":["listener:receive"]`: a button that turns that listener on
+  and then runs the same action again.
+
+Other versions ignore these.
 
 Ferret writes these to its input:
 

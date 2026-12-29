@@ -507,9 +507,9 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 - [ ] **Scripted first-time user usability pass** on Linux and Windows with bilingual (`en`/`es`) guide updates.
 
 #### `v0.40.0` — Hardening, Expanded Fuzzing & 40-Plugin Certification
-- [ ] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
-- [ ] **Strict CI budgets**: < 120 ms cold start, 100k-entry virtualized responsiveness, bounded session-pool RSS, and full Linux/Windows installer smoke tests.
-- [ ] **Joint certification** of `Ferret v0.40.0` with `ferret-official-plugin v0.12.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners.
+- [x] **Expanded `cargo-fuzz` suite**: plugin manifest & JSON-RPC parsers, `FERRET3D` `scene-v2`, `query`, and `theme_file`.
+- [ ] **Strict CI budgets**: < 120 ms cold start, 100k-entry virtualized responsiveness, bounded session-pool RSS, and full Linux/Windows installer smoke tests. *Moved to the next version: `v0.40.0` was published first with the fixes for receiving files.*
+- [ ] **Joint certification** of `Ferret v0.40.0` with `ferret-official-plugin v0.12.0` (all 40 official plugins) on clean Ubuntu 22.04/24.04/26.04 and Windows Server 2025 runners. *Moved to the next version: `v0.40.0` was published first with the fixes for receiving files.*
 
 ---
 
@@ -518,41 +518,41 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
 All official plugins live in [ferret-official-plugin](https://github.com/jigonzalez930209/ferret-official-plugin), enforce `unsafe_code = "forbid"`, run offline by default, and never overwrite existing user files.
 
 ### Eight New Official Plugins (`v0.8` – `v0.11`)
-- [ ] **`official-pim`** (`v0.8`): readable agenda & contact cards for `.ics` calendars and `.vcf` vCards, plus batch export to Excel/CSV.
-- [ ] **`official-qr`** (`v0.8`): offline QR/Aztec/DataMatrix/barcode scanner across images & PDFs, plus PNG/SVG QR generator for URLs, text, and Wi-Fi credentials.
-- [ ] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export.
-- [ ] **`official-audio`** (`v0.10`): pure-Rust waveform & spectrogram preview (`symphonia` + `lofty`, no FFmpeg required), lossless stream diagnostics, cover art, `.lrc` lyrics, and batch ID3/Vorbis/MP4 tag editing & tag-based rename proposals.
-- [ ] **`official-geo`** (`v0.10`): offline vector route & polygon preview for `.gpx`, `.kml`, `.kmz`, `.geojson`, `.fit`, and `.tcx` with elevation/pace charts, format conversion, and GPS timestamp privacy stripping.
-- [ ] **`official-diskimg`** (`v0.11`): rootless partition-table (MBR/GPT), bootability, and filesystem inspector + safe file extraction for `.iso`, `.img`, `.vhd`, `.vhdx`, `.qcow2`, `.vmdk`, and `.wim`.
-- [ ] **`official-binary`** (`v0.11`): PE/ELF/WASM inspector for `.exe`, `.dll`, `.so`, `.elf`, `.wasm`, `.a`, and `.rlib` (architecture, missing dynamic libraries, symbols, ASLR/DEP/PIE hardening flags, WASM imports/exports).
-- [ ] **`official-redact`** (`v0.11`): offline secret, PII, and hidden-metadata auditor & sanitizer producing clean redacted copies of PDFs, Office files, images, and logs/JSON.
+- [x] **`official-pim`** (`v0.8`): readable agenda & contact cards for `.ics` calendars and `.vcf` vCards, plus batch export to Excel/CSV.
+- [x] **`official-qr`** (`v0.8`): offline QR/Aztec/DataMatrix/barcode scanner across images & PDFs, plus PNG/SVG QR generator for URLs, text, and Wi-Fi credentials.
+- [ ] **`official-diagram`** (`v0.9`): offline renderer for `.drawio`, `.excalidraw`, `.mmd`/Mermaid, and Graphviz `.dot` with theme/page controls and SVG/PNG/PDF export. *Published; PDF export pending.*
+- [x] **`official-audio`** (`v0.10`): pure-Rust waveform & spectrogram preview (`symphonia` + `lofty`, no FFmpeg required), lossless stream diagnostics, cover art, `.lrc` lyrics, and batch ID3/Vorbis/MP4 tag editing & tag-based rename proposals.
+- [x] **`official-geo`** (`v0.10`): offline vector route & polygon preview for `.gpx`, `.kml`, `.kmz`, `.geojson`, `.fit`, and `.tcx` with elevation/pace charts, format conversion, and GPS timestamp privacy stripping.
+- [x] **`official-diskimg`** (`v0.12`): rootless partition-table (MBR/GPT), bootability, and filesystem inspector + safe file extraction for `.iso`, `.img`, `.vhd`, `.vhdx`, `.qcow2`, `.vmdk`, and `.wim`.
+- [x] **`official-binary`** (`v0.12`): PE/ELF/WASM inspector for `.exe`, `.dll`, `.so`, `.elf`, `.wasm`, `.a`, and `.rlib` (architecture, missing dynamic libraries, symbols, ASLR/DEP/PIE hardening flags, WASM imports/exports).
+- [x] **`official-redact`** (`v0.12`): offline secret, PII, and hidden-metadata auditor & sanitizer producing clean redacted copies of PDFs, Office files, images, and logs/JSON.
 
 ### Upgrades Across All 32 Existing Plugins (`v0.8` – `v0.11`)
 - [ ] **Documents & Reading**:
-  - `official-pdf`: unlimited `lazy-pages`, visual page reorder/delete, AcroForm filling, PAdES signature check, page-to-image export.
-  - `official-office`: visual `GridCraft` spreadsheet rendering (styles, borders, merged cells, charts), sheet selector (`controls`), `datagrid` mode, visual `.odp` slides, and PDF export.
-  - `official-docs` & `official-markdown`: unlimited `lazy-pages`, heading navigation, GFM alerts/frontmatter, and offline **Export to PDF**.
-  - `official-bills`: offline cryptographic signature verification (XAdES, XMLDSig, CFDI), Peppol BIS 3.0, and folder-level invoice/tax ledger summary.
-  - `official-ocr`: **searchable PDF** generation, selectable text `overlays`, table-to-CSV/Excel extraction, and downloadable CJK/Cyrillic/Arabic model packs.
-  - `official-epub` & `official-comic`: full chapter/TOC picker, `.fb2`/`.cb7` support, unlimited lazy paging, and two-page comic spread toggle.
-  - `official-html`: OpenGraph/metadata summary, local image rendering, and HTML-table-to-CSV extraction.
+  - `official-pdf`: unlimited `lazy-pages`, visual page reorder/delete, AcroForm filling, PAdES signature check, page-to-image export. *Done.*
+  - `official-office`: visual `GridCraft` spreadsheet rendering (styles, borders, merged cells, charts), sheet selector (`controls`), `datagrid` mode, visual `.odp` slides, and PDF export. *Done, except PDF export.*
+  - `official-docs` & `official-markdown`: unlimited `lazy-pages`, heading navigation, GFM alerts/frontmatter, and offline **Export to PDF**. *Done for `official-docs`; Markdown still lacks PDF export.*
+  - `official-bills`: offline cryptographic signature verification (XAdES, XMLDSig, CFDI), Peppol BIS 3.0, and folder-level invoice/tax ledger summary. *Done, except checking the seal of a CFDI, which needs the original string of the SAT.*
+  - `official-ocr`: **searchable PDF** generation, selectable text `overlays`, table-to-CSV/Excel extraction, and downloadable CJK/Cyrillic/Arabic model packs. *Done in `v0.12`, except the other alphabets.*
+  - `official-epub` & `official-comic`: full chapter/TOC picker, `.fb2`/`.cb7` support, unlimited lazy paging, and two-page comic spread toggle. *Done.*
+  - `official-html`: OpenGraph/metadata summary, local image rendering, and HTML-table-to-CSV extraction. *Done in `v0.12`.*
 - [ ] **Data, Code & Comparison**:
-  - `official-csv`, `official-sqlite` & `official-parquet`: `session`-backed virtualized `DataGrid` for multi-GB files, column profiling, read-only SQL `SELECT` & ER summary in SQLite, **Arrow/Feather/Avro** support, and cross-export (`CSV ↔ Parquet ↔ Excel`).
-  - `official-notebook`: embedded `image/png` & `image/svg+xml` plots, dataframe tables, and HTML/Markdown/`.py` export.
-  - `official-code`: large-file paging, exact line/column syntax diagnostics for JSON/TOML/YAML/XML, and Format/Minify actions.
-  - `official-compare`: side-by-side text/table diff and visual pixel-diff `overlays` for images and PDF pages.
+  - `official-csv`, `official-sqlite` & `official-parquet`: `session`-backed virtualized `DataGrid` for multi-GB files, column profiling, read-only SQL `SELECT` & ER summary in SQLite, **Arrow/Feather/Avro** support, and cross-export (`CSV ↔ Parquet ↔ Excel`). *Done, except writing `SELECT`s and the column profile.*
+  - `official-notebook`: embedded `image/png` & `image/svg+xml` plots, dataframe tables, and HTML/Markdown/`.py` export. *Done.*
+  - `official-code`: large-file paging, exact line/column syntax diagnostics for JSON/TOML/YAML/XML, and Format/Minify actions. *Done in `v0.12`.*
+  - `official-compare`: side-by-side text/table diff and visual pixel-diff `overlays` for images and PDF pages. *Done.*
 - [ ] **CAD, 3D, Design & Photography**:
-  - `official-cad`: layer visibility toggles (`controls`), calibrated distance/area measurement (`overlays`), and PDF/SVG sheet export.
-  - `official-model`: pure-Rust **STEP (`.step`, `.stp`)** triangulation, `scene-v2` part tree & X/Y/Z section cuts, dimensions/volume/weight estimator, and `.stl`/`.glb` export.
-  - `official-psd`: layer tree, per-layer isolation, and export layers to PNG for `.psd`/`.psb`/`.xcf`/`.kra`/`.ora`.
-  - `official-svg`: `viewBox`/palette inspector, background toggle, and 1x/2x/4x PNG & PDF export.
-  - `official-raw`: full RAW demosaic fallback when embedded previews are tiny, camera/exposure card + RGB histogram, and batch RAW export.
-  - `official-font`: custom sample text (`controls`), full Unicode glyph map, and Variable Font axes / OpenType feature inspector.
+  - `official-cad`: layer visibility toggles (`controls`), calibrated distance/area measurement (`overlays`), and PDF/SVG sheet export. *Done, except areas.*
+  - `official-model`: pure-Rust **STEP (`.step`, `.stp`)** triangulation, `scene-v2` part tree & X/Y/Z section cuts, dimensions/volume/weight estimator, and `.stl`/`.glb` export. *Done.*
+  - `official-psd`: layer tree, per-layer isolation, and export layers to PNG for `.psd`/`.psb`/`.xcf`/`.kra`/`.ora`. *Done.*
+  - `official-svg`: `viewBox`/palette inspector, background toggle, and 1x/2x/4x PNG & PDF export. *Done.*
+  - `official-raw`: full RAW demosaic fallback when embedded previews are tiny, camera/exposure card + RGB histogram, and batch RAW export. *Done in `v0.12`, except the demosaic, which needs a library under the LGPL.*
+  - `official-font`: custom sample text (`controls`), full Unicode glyph map, and Variable Font axes / OpenType feature inspector. *Done.*
 - [ ] **DevOps, Security, Local AI & Media**:
-  - `official-git`: persistent `session` worker (< 2 ms `folder/marks`), selective file commit form, worktree/submodule support, stash picker, and conflict diff launcher.
-  - `official-docker`: transparent Podman support, per-service start/stop/logs, container stats, and optional My PC / Sidebar active-stacks widget.
-  - `official-package`, `official-cert` & `official-torrent`: `.msi`/`.appimage`/`.flatpak`/`.nupkg`/`.crate` support; `.p12`/`.csr`/`.crl`/SSH/PGP public keys & expiry warnings; Magnet URI copy & downloaded-piece verification.
-  - `official-nearby`: **bidirectional LocalSend receive** (`listeners`), text/clipboard share, and zero-install **local Wi-Fi QR browser drop**.
-  - `official-assistant`: **local vision models (VLM)** for photo naming/descriptions, multi-file folder Q&A, and batch structured extraction to CSV/Excel.
-  - `official-transcribe` & `official-media`: speaker diarization, soft/burned subtitle muxing into video, live FFmpeg `progress`, batch video processing, clip concat, and EBU R128 loudness normalization.
-  - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction.
+  - `official-git`: persistent `session` worker (< 2 ms `folder/marks`), selective file commit form, worktree/submodule support, stash picker, and conflict diff launcher. *Committing only what is selected and the stash picker, done in `v0.12`; the session and the launcher of conflicts, not yet.*
+  - `official-docker`: transparent Podman support, per-service start/stop/logs, container stats, and optional My PC / Sidebar active-stacks widget. *Done in `v0.12`, except the widget.*
+  - `official-package`, `official-cert` & `official-torrent`: `.msi`/`.appimage`/`.flatpak`/`.nupkg`/`.crate` support; `.p12`/`.csr`/`.crl`/SSH/PGP public keys & expiry warnings; Magnet URI copy & downloaded-piece verification. *Done in `v0.12`.*
+  - `official-nearby`: **bidirectional LocalSend receive** (`listeners`), text/clipboard share, and zero-install **local Wi-Fi QR browser drop**. *Done.*
+  - `official-assistant`: **local vision models (VLM)** for photo naming/descriptions, multi-file folder Q&A, and batch structured extraction to CSV/Excel. *Done in `v0.12`.*
+  - `official-transcribe` & `official-media`: speaker diarization, soft/burned subtitle muxing into video, live FFmpeg `progress`, batch video processing, clip concat, and EBU R128 loudness normalization. *Done in `v0.12`.*
+  - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction. *Done in `v0.12`.*

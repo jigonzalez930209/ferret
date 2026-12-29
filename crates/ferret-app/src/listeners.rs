@@ -10,9 +10,11 @@ use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, vec2};
 use crisol::theme;
 use crossbeam_channel::Receiver;
+use ferret_core::firewall;
 use ferret_core::i18n::tr;
 use ferret_core::trf;
-use ferret_plugins::{Event, Happened, Listener, Listening, Plugin};
+use ferret_core::worker::{self, Job};
+use ferret_plugins::{Event, Happened, Listener, Listening, Plugin, Ports};
 
 use crate::app::App;
 use crate::button::Button;
@@ -26,6 +28,8 @@ const USUAL_WAIT: u64 = 120;
 /// A question that comes up under the pointer cannot be accepted with a click that was for
 /// something else.
 const SETTLE: Duration = Duration::from_millis(700);
+/// How long what was saved is seen.
+const SAVED: Duration = Duration::from_secs(45);
 
 struct Running {
     /// As it was when this began.
@@ -35,9 +39,29 @@ struct Running {
     listening: Listening,
     heard: Receiver<Happened>,
     asked: Vec<Asked>,
+    /// What is coming now, with how far it is.
+    coming: Vec<Event>,
+    /// What has come, until when it is seen, and where it is.
+    saved: Vec<(Event, Instant, PathBuf)>,
+    ports: Ports,
+    door: Door,
     notice: Option<ToastId>,
     /// While it is held, no other window of Ferret runs the same one.
     _only: Option<File>,
+}
+
+/// Whether the firewall lets others in.
+enum Door {
+    /// It does, or nobody knows.
+    Open,
+    /// The user has to say.
+    Closed,
+    /// It is being looked at.
+    Looking(Job<bool>),
+    /// The system asks for the password.
+    Opening(Job<Result<(), String>>),
+    /// Not now.
+    Left,
 }
 
 struct Asked {
@@ -62,6 +86,98 @@ impl Running {
     }
 }
 
+impl Running {
+    fn has_cards(&self) -> bool {
+        let door = matches!(self.door, Door::Closed | Door::Opening(_));
+        door || !(self.asked.is_empty() && self.coming.is_empty() && self.saved.is_empty())
+    }
+
+    fn see_ports(&mut self, ports: Ports, waker: &worker::Waker) {
+        let blocked = ports.blocked;
+        self.ports = ports;
+        if matches!(self.door, Door::Left | Door::Opening(_) | Door::Looking(_)) {
+            return;
+        }
+        self.door = match (blocked, firewall::here()) {
+            (Some(true), Some(_)) => Door::Closed,
+            // It cannot know it, and Windows tells which rules there are.
+            (None, Some(firewall::Firewall::Windows)) => {
+                let ports = self.ports.clone();
+                Door::Looking(worker::spawn("firewall", waker.clone(), move |out, _| {
+                    out.send(firewall::is_open(&ports.tcp, &ports.udp));
+                }))
+            }
+            _ => Door::Open,
+        };
+    }
+
+    /// What came of it. Why it was not opened, if it was not.
+    fn look_at_door(&mut self) -> Option<String> {
+        match &self.door {
+            Door::Looking(job) => {
+                if let Some(open) = job.drain().pop() {
+                    self.door = if open { Door::Open } else { Door::Closed };
+                }
+                None
+            }
+            Door::Opening(job) => match job.drain().pop()? {
+                Ok(()) => {
+                    self.door = Door::Open;
+                    None
+                }
+                Err(why) => {
+                    self.door = Door::Closed;
+                    Some(why)
+                }
+            },
+            _ => None,
+        }
+    }
+
+    /// Where its program is, for the rules of Windows.
+    fn program(&self) -> Option<PathBuf> {
+        let name = self.plugin.manifest.command.first()?;
+        let path = self.plugin.dir.join(name);
+        let path = if path.extension().is_none() {
+            path.with_extension("exe")
+        } else {
+            path
+        };
+        path.is_file().then_some(path)
+    }
+
+    fn ui_door(&mut self, ui: &mut egui::Ui, who: &str, waker: &worker::Waker) {
+        let t = theme::current(ui.ctx());
+        let small = fonts::size(ui.ctx(), 11.5);
+        ui.label(RichText::new(who).size(small).color(t.text_muted));
+        ui.label(RichText::new(tr("The firewall stops the other devices")).strong());
+        ui.label(tr(
+            "Nothing can reach this computer until it lets them in. Only those of your own network, and only for this.",
+        ));
+        if matches!(self.door, Door::Opening(_)) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tr("Waiting for the administrator's permission…")).size(small));
+            });
+            return;
+        }
+        ui.horizontal(|ui| {
+            if Button::new(tr("Let Them In")).show(ui).clicked()
+                && let Some(wall) = firewall::here()
+            {
+                let (ports, program) = (self.ports.clone(), self.program());
+                self.door = Door::Opening(worker::spawn("firewall", waker.clone(), move |out, _| {
+                    out.send(firewall::open(wall, &ports.tcp, &ports.udp, program.as_deref()));
+                }));
+            }
+            let no = Button::new(tr("Not Now")).variant(ButtonVariant::Secondary);
+            if no.show(ui).clicked() {
+                self.door = Door::Left;
+            }
+        });
+    }
+}
+
 #[derive(Default)]
 pub struct Listeners {
     running: Vec<Running>,
@@ -72,6 +188,12 @@ pub struct Listeners {
 impl Listeners {
     pub fn is_running(&self, plugin: &str, listener: &str) -> bool {
         self.running.iter().any(|r| r.is(plugin, listener))
+    }
+
+    /// It is on, and has said what it does.
+    pub fn is_ready(&self, plugin: &str, listener: &str) -> bool {
+        let mut all = self.running.iter();
+        all.any(|r| r.is(plugin, listener) && !r.status.is_empty())
     }
 
     /// Ends them when Ferret closes, each with a moment to finish.
@@ -164,6 +286,10 @@ impl App {
             listening,
             heard,
             asked: Vec::new(),
+            coming: Vec::new(),
+            saved: Vec::new(),
+            ports: Ports::default(),
+            door: Door::Open,
             notice: None,
             _only: only,
         });
@@ -273,7 +399,13 @@ impl App {
         while let Ok(happened) = running.heard.try_recv() {
             match happened {
                 Happened::Status(text) => running.status = text,
-                Happened::Withdrawn(id) => running.asked.retain(|a| a.event.id != id),
+                Happened::Withdrawn(id) => {
+                    running.asked.retain(|a| a.event.id != id);
+                    running.coming.retain(|c| c.id != id);
+                }
+                Happened::Ports(ports) => {
+                    running.see_ports(ports, &self.waker);
+                }
                 Happened::Event(event) if event.ask => {
                     if running.asked.len() >= MOST_ASKED || running.asked.iter().any(|a| a.event.id == event.id) {
                         running.listening.answer(&event.id, false);
@@ -291,7 +423,31 @@ impl App {
                         ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(attention));
                     }
                 }
+                Happened::Event(event) if event.progress.is_some() => {
+                    let full = running.coming.len() >= MOST_ASKED;
+                    match running.coming.iter_mut().find(|c| c.id == event.id) {
+                        Some(before) => *before = event,
+                        None if !full => running.coming.push(event),
+                        None => {}
+                    }
+                }
+                Happened::Event(event) if event.saved.is_some() => {
+                    running.coming.retain(|c| c.id != event.id);
+                    let downloads = self.downloads_dir();
+                    // Only what is where it was let to write.
+                    let inside = |p: &PathBuf| {
+                        let up = p.components().any(|c| c == std::path::Component::ParentDir);
+                        !up && downloads.as_ref().is_some_and(|d| p.starts_with(d) && p != d)
+                    };
+                    if let Some(path) = event.saved.clone().filter(inside) {
+                        if running.saved.len() >= MOST_ASKED {
+                            running.saved.remove(0);
+                        }
+                        running.saved.push((event, Instant::now() + SAVED, path));
+                    }
+                }
                 Happened::Event(event) => {
+                    running.coming.retain(|c| c.id != event.id);
                     // The last one replaces the one before: many would cover the window.
                     if let Some(before) = running.notice.take() {
                         self.toasts.dismiss(before);
@@ -325,14 +481,20 @@ impl App {
             }
             waits
         });
+        running.saved.retain(|s| s.1 > now);
+        if let Some(why) = running.look_at_door() {
+            self.listener_failed(running.title(), why);
+        }
         true
     }
 
     /// What the listeners ask about. Nothing here is chosen beforehand.
-    pub(crate) fn ui_listener_asks(&mut self, ctx: &egui::Context) {
-        if self.listeners.running.iter().all(|r| r.asked.is_empty()) {
-            return;
+    pub(crate) fn ui_listener_asks(&mut self, ctx: &egui::Context) -> Vec<Command> {
+        let mut commands = Vec::new();
+        if !self.listeners.running.iter().any(Running::has_cards) {
+            return commands;
         }
+        let waker = self.waker.clone();
         ctx.request_repaint_after(Duration::from_millis(250));
         let height = (ctx.content_rect().height() - 160.0).max(160.0);
         egui::Window::new("listener-asks")
@@ -343,7 +505,7 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::RIGHT_TOP, [-16.0, 56.0])
             .show(ctx, |ui| {
-                ui.set_width(330.0);
+                ui.set_width(330.0_f32.min(ctx.content_rect().width() - 72.0));
                 let area = egui::ScrollArea::vertical()
                     .max_height(height)
                     .min_scrolled_height(height);
@@ -351,6 +513,42 @@ impl App {
                     let mut first = true;
                     for running in &mut self.listeners.running {
                         let who = format!("{} · {}", running.plugin.manifest.name, running.title());
+                        if matches!(running.door, Door::Closed | Door::Opening(_)) {
+                            if !std::mem::take(&mut first) {
+                                ui.separator();
+                            }
+                            ui.push_id((&who, "door"), |ui| running.ui_door(ui, &who, &waker));
+                        }
+                        let mut stopped = None;
+                        for event in &running.coming {
+                            if !std::mem::take(&mut first) {
+                                ui.separator();
+                            }
+                            ui.push_id((&who, "coming", &event.id), |ui| {
+                                if ui_coming(ui, event) {
+                                    stopped = Some(event.id.clone());
+                                }
+                            });
+                        }
+                        if let Some(id) = stopped {
+                            running.listening.answer(&id, false);
+                            running.coming.retain(|c| c.id != id);
+                        }
+                        let mut seen = None;
+                        for (i, (event, _, path)) in running.saved.iter().enumerate() {
+                            if !std::mem::take(&mut first) {
+                                ui.separator();
+                            }
+                            ui.push_id((&who, "saved", &event.id), |ui| {
+                                if let Some(show) = ui_saved(ui, event) {
+                                    seen = Some(i);
+                                    commands.extend(show.then(|| Command::Reveal(path.clone())));
+                                }
+                            });
+                        }
+                        if let Some(i) = seen {
+                            running.saved.remove(i);
+                        }
                         let mut answered = None;
                         for asked in &running.asked {
                             if !std::mem::take(&mut first) {
@@ -369,6 +567,7 @@ impl App {
                     }
                 });
             });
+        commands
     }
 
     /// The ones that run, at the end of the status bar: a click on the cross stops one.
@@ -488,4 +687,30 @@ fn ui_ask(ui: &mut egui::Ui, who: &str, asked: &Asked) -> Option<bool> {
         ui.label(RichText::new(trf!("{n} s left", n = left)).size(small).color(color));
     });
     answer
+}
+
+/// Something that is coming. True when the user does not want it any more.
+fn ui_coming(ui: &mut egui::Ui, event: &Event) -> bool {
+    let t = theme::current(ui.ctx());
+    let small = fonts::size(ui.ctx(), 11.5);
+    ui.label(RichText::new(&event.title).strong());
+    let done = event.progress.unwrap_or_default();
+    ui.add(egui::ProgressBar::new(done).show_percentage());
+    ui.add(egui::Label::new(RichText::new(&event.text).size(small).color(t.text_muted)).truncate());
+    let stop = Button::new(tr("Cancel")).variant(ButtonVariant::Secondary);
+    stop.show(ui).clicked()
+}
+
+/// Something that was saved. True to go to it, false to forget it.
+fn ui_saved(ui: &mut egui::Ui, event: &Event) -> Option<bool> {
+    ui.label(RichText::new(&event.title).strong());
+    ui.label(&event.text);
+    ui.horizontal(|ui| {
+        if Button::new(tr("Show in Folder")).show(ui).clicked() {
+            return Some(true);
+        }
+        let close = Button::new(tr("Close")).variant(ButtonVariant::Secondary);
+        close.show(ui).clicked().then_some(false)
+    })
+    .inner
 }

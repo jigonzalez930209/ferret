@@ -52,6 +52,7 @@ pub const CAPABILITIES: &[&str] = &[
     "fill",
     "outline",
     "picture",
+    "listener-cards",
 ];
 /// The manifests of a plugin, the newest first. An older Ferret reads `plugin.toml` and
 /// refuses keys it does not know, so a plugin that wants to work on several leaves the new

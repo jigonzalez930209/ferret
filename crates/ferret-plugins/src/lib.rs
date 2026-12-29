@@ -24,7 +24,7 @@ mod seccomp;
 mod session;
 
 pub use form::{Field, FieldError, FieldKind, FieldStart, Form, FormValue, MAX_FIELD_TEXT, Number};
-pub use listener::{Event, Happened, Listener, Listening};
+pub use listener::{Event, Happened, Listener, Listening, Ports};
 pub use manifest::{
     API_VERSION, Action, CAPABILITIES, MIN_API_VERSION, Manifest, Permission, Place, PluginError, Previewer, Side,
     When, Widget, repository_of,

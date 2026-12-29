@@ -157,19 +157,22 @@ impl App {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         let mut go = None;
         if !words.is_empty() {
-            let mut any = false;
-            for (page, label, advanced) in INDEX {
-                let text = format!("{label} {}", tr(label)).to_lowercase();
-                if words.iter().all(|w| text.contains(w)) {
-                    any = true;
-                    if ui.selectable_label(false, tr(label)).clicked() {
-                        go = Some((page, label, advanced));
+            let list = egui::ScrollArea::vertical().id_salt("ferret-settings-found");
+            list.auto_shrink(false).show(ui, |ui| {
+                let mut any = false;
+                for (page, label, advanced) in INDEX {
+                    let text = format!("{label} {}", tr(label)).to_lowercase();
+                    if words.iter().all(|w| text.contains(w)) {
+                        any = true;
+                        if ui.selectable_label(false, tr(label)).clicked() {
+                            go = Some((page, label, advanced));
+                        }
                     }
                 }
-            }
-            if !any {
-                ui.label(tr("No setting with that name."));
-            }
+                if !any {
+                    ui.label(tr("No setting with that name."));
+                }
+            });
         }
         if let Some((page, label, advanced)) = go {
             if advanced {
@@ -686,7 +689,11 @@ impl App {
                 } else {
                     crisol::Icons::lucide_search(query.trim())
                 };
-                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                let height = crate::sheet::room(ctx, 240.0);
+                let list = egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .min_scrolled_height(height);
+                list.auto_shrink(false).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for name in names.iter().take(140) {
                             if IconButton::new(name, name)

@@ -12,6 +12,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 tempfile = "3"
 ferret-core = { path = "../crates/ferret-core" }
+ferret-plugins = { path = "../crates/ferret-plugins" }
 
 [[bin]]
 name = "text"
@@ -23,6 +24,20 @@ bench = false
 [[bin]]
 name = "archive"
 path = "fuzz_targets/archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scene"
+path = "fuzz_targets/scene.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin"
+path = "fuzz_targets/plugin.rs"
 test = false
 doc = false
 bench = false

@@ -359,6 +359,12 @@ impl Plugin {
                 PluginError::Remote(err.trim().into())
             });
         }
+        self.hear(&line)
+    }
+
+    /// Reads the line it answered with.
+    #[doc(hidden)]
+    pub fn hear(&self, line: &str) -> Result<Response, PluginError> {
         let reply: RpcReply = serde_json::from_str(line.trim()).map_err(|e| PluginError::Protocol(e.to_string()))?;
         self.accept(reply)
     }

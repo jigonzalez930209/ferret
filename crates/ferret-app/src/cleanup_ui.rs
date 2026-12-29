@@ -401,9 +401,9 @@ impl App {
                 if tools {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("In")).color(t.text_muted));
-                        ui.label(RichText::new(self.cleanup.root.display().to_string()).strong());
+                        path_label(ui, &self.cleanup.root, t.text);
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let tabs = [
                             (CleanupTab::Duplicates, tr("Duplicates")),
                             (CleanupTab::Similar, tr("Similar pictures")),
@@ -521,7 +521,7 @@ impl App {
             ))
             .strong(),
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let before = (self.cleanup.rule, self.cleanup.keep_folder.clone());
             ui.label(tr("Keep:"));
             ui.selectable_value(&mut self.cleanup.rule, RuleChoice::Newest, tr("Newest"));
@@ -539,7 +539,7 @@ impl App {
                 self.apply_rule();
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("The other copies:"));
             ui.selectable_value(&mut self.cleanup.resolve, Resolve::Trash, tr("Move to trash"));
             ui.selectable_value(
@@ -598,15 +598,20 @@ impl App {
                             if !f.links.is_empty() {
                                 name.push_str(&trf!("  (+{n} hard links)", n = f.links.len()));
                             }
-                            ui.label(RichText::new(name).color(color));
-                            ui.label(RichText::new(when(f.modified as i64)).color(t.text_muted));
-                            if IconButton::new("folder-open", tr("Show in folder"))
-                                .size(IconButtonSize::Small)
-                                .show(ui, &mut self.icons)
-                                .clicked()
-                            {
-                                show = Some(f.path.clone());
-                            }
+                            // The button and the date first, at the right: the path takes the rest.
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if IconButton::new("folder-open", tr("Show in folder"))
+                                    .size(IconButtonSize::Small)
+                                    .show(ui, &mut self.icons)
+                                    .clicked()
+                                {
+                                    show = Some(f.path.clone());
+                                }
+                                ui.label(RichText::new(when(f.modified as i64)).color(t.text_muted));
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
+                                });
+                            });
                         });
                     }
                 });
@@ -705,7 +710,7 @@ impl App {
 
     fn suggestions_tab(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             Switch::new(&mut self.cleanup.home_caches)
                 .label(tr("Include package caches in the home folder"))
                 .show(ui);
@@ -739,6 +744,7 @@ impl App {
             .sum();
         egui::Grid::new("cleanup-suggestions")
             .num_columns(3)
+            .max_col_width((ui.available_width() - 260.0).max(160.0))
             .spacing([14.0, 4.0])
             .striped(true)
             .show(ui, |ui| {
@@ -812,7 +818,7 @@ impl App {
                 }
             });
             for p in list.iter().take(1000) {
-                ui.label(RichText::new(p.display().to_string()).color(t.text_muted));
+                path_label(ui, p, t.text_muted);
             }
         }
     }
@@ -835,7 +841,7 @@ impl App {
             Some(Ok(items)) => items.clone(),
         };
         let old = cleanup::older_than(&items, self.cleanup.trash_days, now_secs());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(trf!("{x} in the trash.", x = format::items(items.len() as u64)));
             ui.label(tr("Empty items deleted over"));
             ui.add(
@@ -862,22 +868,24 @@ impl App {
         ui.add_space(6.0);
         let mut restore = None;
         let mut purge = None;
+        // The date and the buttons have their place, and the name and the folder share the rest.
+        let half = ((ui.available_width() - 3.0 * 14.0 - 190.0) / 2.0).max(80.0);
         egui::Grid::new("trash-items")
             .num_columns(4)
+            .max_col_width(half.max(130.0))
             .spacing([14.0, 4.0])
             .striped(true)
             .show(ui, |ui| {
                 for item in items.iter().take(2000) {
-                    ui.label(&item.name).on_hover_text(item.original.display().to_string());
-                    ui.label(
-                        RichText::new(
-                            item.original
-                                .parent()
-                                .map(|p| p.display().to_string())
-                                .unwrap_or_default(),
-                        )
-                        .color(t.text_muted),
-                    );
+                    ui.scope(|ui| {
+                        ui.set_max_width(half);
+                        ui.add(egui::Label::new(&item.name).truncate())
+                            .on_hover_text(item.original.display().to_string());
+                    });
+                    ui.scope(|ui| {
+                        ui.set_max_width(half);
+                        path_label(ui, item.original.parent().unwrap_or(Path::new("")), t.text_muted);
+                    });
                     ui.label(RichText::new(when(item.deleted)).color(t.text_muted));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -917,4 +925,11 @@ impl App {
             });
         }
     }
+}
+
+/// A path that never makes the window wider: the rest of it is seen with the pointer over it.
+fn path_label(ui: &mut egui::Ui, path: &Path, color: egui::Color32) {
+    let text = path.display().to_string();
+    ui.add(egui::Label::new(RichText::new(&text).color(color)).truncate())
+        .on_hover_text(text);
 }
