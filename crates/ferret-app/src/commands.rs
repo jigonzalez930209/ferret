@@ -150,6 +150,8 @@ pub enum Command {
     /// The current folder's view applies to every subfolder without its own.
     ApplyViewToSubfolders,
     SortBy(SortKey),
+    GroupBy(ferret_core::group::GroupBy),
+    PhotosBy(ferret_core::photos::Period),
     ToggleHidden,
     /// Hides these files in Ferret (true), or stops hiding them.
     SetHidden(Vec<PathBuf>, bool),
@@ -163,6 +165,16 @@ pub enum Command {
     SwapPanes,
     OpenInOtherPane(PathBuf),
     MoveTabToOtherPane(usize),
+    /// A tab goes to the pane in this place of the split.
+    MoveTabToPane(usize, usize),
+    /// A tab becomes one more pane.
+    TabToNewPane(usize),
+    /// One more folder in the split, up to four.
+    AddPane,
+    /// Closes the pane in this place, or the one in front.
+    ClosePane(Option<usize>),
+    FocusPane(usize),
+    SetPaneLayout(ferret_core::settings::PaneLayout),
     /// Both panes navigate and scroll together.
     ToggleSyncPanes,
     /// Copies to the other pane what is missing or older there, after a preview.
@@ -389,6 +401,14 @@ pub fn bindings() -> Vec<Binding> {
             Command::SetView(ViewMode::Map),
         ),
         b(
+            "view_photos",
+            tr("Photos view"),
+            G,
+            ctrl,
+            Key::Num5,
+            Command::SetView(ViewMode::Photos),
+        ),
+        b(
             "analyze",
             tr("Analyze disk usage in a new tab"),
             G,
@@ -444,20 +464,36 @@ pub fn bindings() -> Vec<Binding> {
             Command::ToggleSidebar,
         ),
         b(
-            "split",
-            tr("Split into two folders"),
-            G,
-            none,
-            Key::F3,
-            Command::ToggleSplit,
-        ),
-        b(
             "other_pane",
             tr("Use the other folder"),
             G,
             none,
             Key::F8,
             Command::FocusOtherPane,
+        ),
+        b(
+            "add_pane",
+            tr("Add another folder to the split"),
+            G,
+            Modifiers::SHIFT,
+            Key::F3,
+            Command::AddPane,
+        ),
+        b(
+            "close_pane",
+            tr("Close this side of the split"),
+            G,
+            ctrl,
+            Key::F3,
+            Command::ClosePane(None),
+        ),
+        b(
+            "split",
+            tr("Split into two folders"),
+            G,
+            none,
+            Key::F3,
+            Command::ToggleSplit,
         ),
         b(
             "swap_panes",

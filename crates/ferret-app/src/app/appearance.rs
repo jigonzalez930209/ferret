@@ -207,7 +207,18 @@ impl App {
         if *self.labels_arc != self.settings.file_labels {
             self.labels_arc = Arc::new(self.settings.file_labels.clone());
         }
-        for tab in &mut self.tabs {
+        let by = self.settings.group_by;
+        let others = self
+            .other
+            .iter_mut()
+            .chain(&mut self.more)
+            .flat_map(|s| s.tabs.iter_mut());
+        for tab in self.tabs.iter_mut().chain(others) {
+            if tab.group_by != by {
+                tab.group_by = by;
+                tab.refilter();
+                tab.scroll_to_cursor = tab.cursor.is_some();
+            }
             if !Arc::ptr_eq(&tab.labels, &self.labels_arc) {
                 tab.labels = self.labels_arc.clone();
                 if !tab.filter.is_empty() {

@@ -40,11 +40,15 @@ pub struct Marquee {
 
 /// How the files are laid out: `per_row` in each row, every one of `item` and a step from the
 /// next one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Layout {
     pub item: Vec2,
     pub step: Vec2,
     pub per_row: usize,
+    /// With headings between them: the top of each line of files, its first one and how many.
+    pub lines: Vec<(f32, usize, usize)>,
+    /// Each one in its own place, when they are not all the same.
+    pub places: Vec<Rect>,
 }
 
 impl Layout {
@@ -53,11 +57,17 @@ impl Layout {
             item: vec2(width, height),
             step: vec2(width, height),
             per_row: 1,
+            lines: Vec::new(),
+            places: Vec::new(),
         }
     }
 
     /// The files that a box touches, also those that are not in sight.
     fn touched(&self, area: Rect, count: usize) -> Vec<usize> {
+        if !self.places.is_empty() {
+            let inside = self.places.iter().enumerate().filter(|(_, r)| r.intersects(area));
+            return inside.map(|(i, _)| i).filter(|i| *i < count).collect();
+        }
         let along = |from: f32, to: f32, item: f32, step: f32, most: usize| {
             let first = ((from - item) / step).ceil().max(0.0) as usize;
             let last = (to / step).floor();
@@ -65,6 +75,15 @@ impl Layout {
             first..end
         };
         let across = along(area.left(), area.right(), self.item.x, self.step.x, self.per_row);
+        if !self.lines.is_empty() {
+            return self
+                .lines
+                .iter()
+                .filter(|(top, ..)| *top <= area.bottom() && top + self.item.y >= area.top())
+                .flat_map(|(_, first, n)| across.clone().take_while(move |c| c < n).map(move |c| first + c))
+                .filter(|i| *i < count)
+                .collect();
+        }
         let lines = count.div_ceil(self.per_row.max(1));
         along(area.top(), area.bottom(), self.item.y, self.step.y, lines)
             .flat_map(|line| across.clone().map(move |c| line * self.per_row + c))
@@ -233,6 +252,8 @@ mod tests {
             item: vec2(100.0, 100.0),
             step: vec2(110.0, 110.0),
             per_row: 3,
+            lines: Vec::new(),
+            places: Vec::new(),
         };
         assert_eq!(grid.touched(of(120.0, 50.0, 230.0, 150.0), 8), [1, 2, 4, 5]);
         // Between two tiles there is nothing, and the last row is not full.

@@ -229,6 +229,19 @@ pub(crate) fn mini_view(ui: &Ui, rect: Rect, view: ViewMode, dense: bool, color:
                 }
             }
         }
+        ViewMode::Photos => {
+            // Rows of whole pictures, each with its shape.
+            let h = r.height() / 2.0;
+            for (line, shapes) in [[0.4, 0.22, 0.38], [0.25, 0.45, 0.3]].into_iter().enumerate() {
+                let (mut x, y) = (r.left(), r.top() + h * line as f32);
+                for (n, share) in shapes.into_iter().enumerate() {
+                    let photo = Rect::from_min_size(pos2(x, y), vec2(r.width() * share, h));
+                    let fill = if (n + line) % 2 == 0 { color } else { tint(color, 0.4) };
+                    p.rect_filled(photo.shrink(1.0), 2.0, fill);
+                    x += r.width() * share;
+                }
+            }
+        }
         ViewMode::Map => {
             let cut = r.left() + r.width() * 0.55;
             let mid = r.top() + r.height() * 0.6;
@@ -256,6 +269,7 @@ fn views(ui: &mut Ui) {
         (ViewMode::Grid, tr("Grid"), "Ctrl+2"),
         (ViewMode::Columns, tr("Columns"), "Ctrl+3"),
         (ViewMode::Map, tr("Disk usage map"), "Ctrl+4"),
+        (ViewMode::Photos, tr("Photos"), "Ctrl+5"),
     ];
     let names: Vec<_> = all.iter().map(|(_, name, keys)| format!("{name} ({keys})")).collect();
     let rect = canvas(ui, 134.0 * s, &names.join(", "));

@@ -250,6 +250,11 @@ impl App {
             ],
         );
         ui.add_space(8.0);
+        let groups = ferret_core::group::GroupBy::ALL.map(|by| (by, by.label().to_owned()));
+        let label = tr("Files under headings");
+        ui.label(label);
+        changed |= select(ui, label, &mut self.settings.group_by, &groups);
+        ui.add_space(8.0);
         let waits = [
             (0u16, tr("Never").to_owned()),
             (250, tr("At once").to_owned()),
@@ -849,6 +854,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "open_media_here",
             "drawer_on_drag",
             "spring_ms",
+            "group_by",
             "folders_first",
             "typing",
             "backspace_back",

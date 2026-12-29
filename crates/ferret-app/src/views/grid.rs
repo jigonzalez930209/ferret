@@ -45,10 +45,25 @@ impl App {
         if std::mem::take(&mut self.tab_mut().scroll_to_cursor)
             && let Some(c) = self.tab().cursor
         {
-            scroll = scroll.vertical_scroll_offset(((c / per_row) as f32 * (tile(ui.ctx()).y + 8.0) - 40.0).max(0.0));
+            let step = tile(ui.ctx()).y + 8.0;
+            let top = if self.tab().groups.is_empty() {
+                (c / per_row) as f32 * step
+            } else {
+                let (lines, _) = self.grouped_lines(per_row, step, list_row(ui.ctx()) + 4.0);
+                let line = lines
+                    .iter()
+                    .find(|(_, first, n)| *n > 0 && (*first..first + n).contains(&c));
+                line.map_or(0.0, |(top, ..)| *top)
+            };
+            scroll = scroll.vertical_scroll_offset((top - 40.0).max(0.0));
         }
         let side = ui.scope_id();
         let scroll = self.marquee_scrolled(side, scroll);
+        if !self.tab().groups.is_empty() {
+            self.grouped_tiles(ui, scroll, side, per_row, light, commands);
+            self.background_menu(&bg, commands);
+            return;
+        }
         let output = scroll.show_rows(ui, tile(ui.ctx()).y + 8.0, rows, |ui, range| {
             for r in range {
                 ui.horizontal(|ui| {
@@ -69,9 +84,79 @@ impl App {
             item,
             step: item + Vec2::splat(8.0),
             per_row,
+            lines: Vec::new(),
+            places: Vec::new(),
         };
         self.follow_marquee(ui, side, tiles, &output);
         self.background_menu(&bg, commands);
+    }
+
+    /// The lines of a grid with headings: where each begins, its first file and how many
+    /// it has. A heading has none, and the row of its group. And how tall it all is.
+    fn grouped_lines(&self, per_row: usize, step: f32, heading: f32) -> (Vec<(f32, usize, usize)>, f32) {
+        let mut lines = Vec::new();
+        let mut top = 0.0;
+        for group in &self.tab().groups {
+            lines.push((top, group.start, 0));
+            top += heading;
+            for at in (0..group.count).step_by(per_row) {
+                lines.push((top, group.start + at, (group.count - at).min(per_row)));
+                top += step;
+            }
+        }
+        (lines, top)
+    }
+
+    fn grouped_tiles(
+        &mut self,
+        ui: &mut egui::Ui,
+        scroll: egui::ScrollArea,
+        side: egui::Id,
+        per_row: usize,
+        light: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let item = tile(ui.ctx());
+        let heading = list_row(ui.ctx()) + 4.0;
+        let (lines, height) = self.grouped_lines(per_row, item.y + 8.0, heading);
+        let groups = self.tab().groups.clone();
+        let output = scroll.show_viewport(ui, |ui, view| {
+            ui.set_height(height);
+            ui.set_width(ui.available_width());
+            let origin = ui.max_rect().min;
+            let first = lines.partition_point(|(top, ..)| top + item.y + 8.0 < view.top());
+            for (top, first, n) in lines.iter().skip(first).take_while(|(top, ..)| *top < view.bottom()) {
+                let size = vec2(ui.available_width(), if *n == 0 { heading } else { item.y });
+                let rect = Rect::from_min_size(origin + vec2(0.0, *top), size);
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(rect).scope_id(side.with("tiles")),
+                    |ui| {
+                        if *n == 0 {
+                            if let Some(group) = groups.iter().find(|g| g.start == *first) {
+                                self.group_heading(ui, group, heading);
+                            }
+                            return;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            for index in *first..first + n {
+                                if let Some(entry) = self.tab().visible_entry(index).cloned() {
+                                    self.tile(ui, index, &entry, light, commands);
+                                }
+                            }
+                        });
+                    },
+                );
+            }
+        });
+        let tiles = marquee::Layout {
+            item,
+            step: item + Vec2::splat(8.0),
+            per_row,
+            lines: lines.into_iter().filter(|(.., n)| *n > 0).collect(),
+            places: Vec::new(),
+        };
+        self.follow_marquee(ui, side, tiles, &output);
     }
 
     fn tile(&mut self, ui: &mut egui::Ui, row: usize, entry: &Entry, light: bool, commands: &mut Vec<Command>) {
@@ -400,7 +485,7 @@ impl App {
     }
 }
 
-fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
+pub(super) fn paint_video_marks(ui: &egui::Ui, r: Rect, duration: Option<f64>) {
     let p = ui.painter();
     let c = r.center();
     let radius = (r.width().min(r.height()) * 0.2).clamp(9.0, 26.0);

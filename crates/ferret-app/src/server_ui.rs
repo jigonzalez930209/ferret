@@ -320,7 +320,11 @@ impl App {
     pub(crate) fn leave_server(&mut self, base: &str) {
         net::disconnect(base);
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let other = self.other.iter_mut().flat_map(|side| side.tabs.iter_mut());
+        let other = self
+            .other
+            .iter_mut()
+            .chain(&mut self.more)
+            .flat_map(|side| side.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             if tab.location.server().is_some_and(|(b, _)| b == base) {
                 tab.location = Location::Dir(home.clone());

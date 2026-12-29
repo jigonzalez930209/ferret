@@ -227,9 +227,9 @@ fn split_folders_compare_update_follow_and_swap() {
     run(&mut h, Command::Up);
     assert_eq!(other(&h), Location::Dir(right.clone()));
 
-    let side = h.state().focused_right;
+    let side = h.state().focused_right();
     key(&mut h, Modifiers::COMMAND, Key::U);
-    assert_ne!(h.state().focused_right, side, "the folders changed sides");
+    assert_ne!(h.state().focused_right(), side, "the folders changed sides");
     assert_eq!(h.state().tab().location, Location::Dir(left));
 
     run(&mut h, Command::NewTab);

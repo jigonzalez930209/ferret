@@ -30,7 +30,11 @@ impl App {
         if !self.sizes.set_exclusions(patterns) {
             return;
         }
-        let other = self.other.iter_mut().flat_map(|side| side.tabs.iter_mut());
+        let other = self
+            .other
+            .iter_mut()
+            .chain(&mut self.more)
+            .flat_map(|side| side.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             tab.sized = false;
             for entry in &mut tab.entries {
@@ -49,7 +53,7 @@ impl App {
         self.sync_exclusions(ctx);
         let (sizes_changed, measured) = self.sizes.poll();
         poll_listings(&mut self.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
-        if let Some(side) = &mut self.other {
+        for side in self.other.iter_mut().chain(&mut self.more) {
             poll_listings(&mut side.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         }
         // Measure the folders of the tab in front once its listing is in.
@@ -94,6 +98,7 @@ impl App {
         self.poll_widgets();
         self.poll_automation();
         self.poll_drawer(ctx);
+        self.poll_photos();
         if let Some(job) = &self.device_info_job
             && let Some(info) = job.drain().pop()
         {
@@ -326,23 +331,26 @@ impl App {
                 i.modifiers.shift,
             )
         });
-        let grid = self.tab().view == ViewMode::Grid;
+        let photos = self.tab().view == ViewMode::Photos;
+        let grid = photos || self.tab().view == ViewMode::Grid;
         let (left, right) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowLeft),
                 i.key_pressed(egui::Key::ArrowRight),
             )
         });
-        let step: isize = if grid {
-            crate::views::grid_columns(ctx).max(1) as isize
-        } else {
-            1
+        let step = |tab: &Tab, down: bool| match (grid, down) {
+            (true, _) => tab.grid_step(crate::views::grid_columns(ctx).max(1), down),
+            (false, true) => 1,
+            (false, false) => -1,
         };
+        let beside = self.tab().cursor.filter(|_| photos && (up || down));
+        let beside = beside.map(|c| (c, self.photos.step(c, down).unwrap_or(c)));
         let tab = self.tab_mut();
-        if up {
-            tab.move_cursor(-step, shift);
-        } else if down {
-            tab.move_cursor(step, shift);
+        if let Some((from, to)) = beside {
+            tab.move_cursor(to as isize - from as isize, shift);
+        } else if up || down {
+            tab.move_cursor(step(tab, down), shift);
         } else if grid && left {
             tab.move_cursor(-1, shift);
         } else if grid && right {

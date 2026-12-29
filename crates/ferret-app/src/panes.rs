@@ -10,12 +10,13 @@ use crisol::egui::{self, Color32, RichText};
 use crisol::theme;
 use ferret_core::compare::{self, Diff, TreePlan};
 use ferret_core::format;
-use ferret_core::settings::ConflictPolicy;
+use ferret_core::settings::{ConflictPolicy, PaneLayout};
 use ferret_core::undo::Step;
 use ferret_core::worker::{self, Job};
 
 use crate::app::{App, OpDone, SidePane};
 use crate::button::Button;
+use crate::commands::Command;
 use crate::tab::{Location, Tab};
 
 /// The differences found, by path, on both sides.
@@ -266,6 +267,8 @@ impl App {
                     tabs: vec![tab],
                     active: 0,
                     closed_tabs: Vec::new(),
+                    slot: 1,
+                    show_preview: false,
                 });
             }
         }
@@ -300,6 +303,330 @@ impl App {
     }
 }
 
+/// Folders in a split, at most.
+pub const MOST: usize = 4;
+/// The line between two of them.
+const GAP: f32 = 5.0;
+
+impl App {
+    /// How many folders the window shows.
+    pub fn pane_count(&self) -> usize {
+        1 + self.other.iter().len() + self.more.len()
+    }
+
+    /// The folder in front goes after the other one.
+    pub fn focused_right(&self) -> bool {
+        self.other.as_ref().is_some_and(|side| self.slot > side.slot)
+    }
+
+    /// Changes places with the third or fourth pane, for a moment or for good.
+    fn swap_with_more(&mut self, i: usize) {
+        let Some(side) = self.more.get_mut(i) else { return };
+        std::mem::swap(&mut self.tabs, &mut side.tabs);
+        std::mem::swap(&mut self.active, &mut side.active);
+        std::mem::swap(&mut self.closed_tabs, &mut side.closed_tabs);
+        std::mem::swap(&mut self.slot, &mut side.slot);
+        std::mem::swap(&mut self.settings.show_preview, &mut side.show_preview);
+    }
+
+    pub(crate) fn focus_pane(&mut self, slot: usize) {
+        if let Some(i) = self.more.iter().position(|side| side.slot == slot) {
+            // The one in front becomes the other one, so that F8, comparing and copying work
+            // between the two used last.
+            self.focus_other();
+            self.swap_with_more(i);
+            self.sync_session_state();
+            self.save_settings();
+        } else if self.other.as_ref().is_some_and(|side| side.slot == slot) {
+            self.focus_other();
+        }
+    }
+
+    /// The next one by its place, and after the last the first.
+    pub(crate) fn focus_next_pane(&mut self) {
+        let next = (self.slot + 1) % self.pane_count();
+        self.focus_pane(next);
+    }
+
+    /// One more folder in the split: a tab, or a copy of the folder in front.
+    pub(crate) fn add_pane(&mut self, tab: Option<usize>) {
+        if self.pane_count() >= MOST {
+            self.toasts.info(tr("The window already has four folders"));
+            return;
+        }
+        let mut side = match tab {
+            Some(_) if self.tabs.len() < 2 => {
+                self.toasts.info(tr("This side needs at least one tab."));
+                return;
+            }
+            Some(i) if i >= self.tabs.len() => return,
+            Some(i) => {
+                let tab = self.tabs.remove(i);
+                if self.active > i || self.active >= self.tabs.len() {
+                    self.active = self.active.saturating_sub(1);
+                }
+                let mut side = SidePane::new(tab.location.clone(), tab.view);
+                side.tabs = vec![tab];
+                side
+            }
+            None => SidePane::new(self.tab().location.clone(), self.tab().view),
+        };
+        side.slot = self.pane_count();
+        side.reload(&self.settings, &self.history, &self.waker);
+        if self.other.is_none() {
+            self.other = Some(side);
+        } else {
+            self.more.push(side);
+        }
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    /// Closes the pane in a place, or the one in front. The last one stays.
+    pub(crate) fn close_pane(&mut self, slot: Option<usize>) {
+        let slot = slot.unwrap_or(self.slot);
+        if self.other.is_none() {
+            return;
+        }
+        if slot == self.slot {
+            self.focus_other();
+        }
+        if let Some(i) = self.more.iter().position(|side| side.slot == slot) {
+            self.more.remove(i);
+        } else {
+            self.other = (!self.more.is_empty()).then(|| self.more.remove(0));
+        }
+        // The places after it move up.
+        let sides = self.other.iter_mut().chain(&mut self.more).map(|side| &mut side.slot);
+        for place in sides.chain([&mut self.slot]).filter(|place| **place > slot) {
+            *place -= 1;
+        }
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    pub(crate) fn move_tab_to_pane(&mut self, i: usize, slot: usize) {
+        let Some(to) = self.more.iter().position(|side| side.slot == slot) else {
+            self.move_tab_to_other(i);
+            return;
+        };
+        // It takes the place of the other one while the tab goes there.
+        if let (Some(other), Some(side)) = (self.other.as_mut(), self.more.get_mut(to)) {
+            std::mem::swap(other, side);
+        }
+        self.move_tab_to_other(i);
+        if let (Some(other), Some(side)) = (self.other.as_mut(), self.more.get_mut(to)) {
+            std::mem::swap(other, side);
+        }
+        self.sync_session_state();
+        self.save_settings();
+    }
+
+    /// The third and fourth panes of the last session, and the place of each one.
+    pub(crate) fn restore_more_panes(&mut self) {
+        self.more = self
+            .settings
+            .more_panes
+            .iter()
+            .take(MOST - 2)
+            .filter_map(|saved| {
+                let tabs = crate::app::navigation::tabs_of(&saved.tabs);
+                let active = saved.active.min(tabs.len().checked_sub(1)?);
+                Some(SidePane {
+                    tabs,
+                    active,
+                    closed_tabs: Vec::new(),
+                    slot: saved.slot,
+                    show_preview: false,
+                })
+            })
+            .collect();
+        for side in &mut self.more {
+            side.reload(&self.settings, &self.history, &self.waker);
+        }
+        let [front, other] = if self.more.is_empty() {
+            let right = self.settings.focused_right;
+            [usize::from(right), usize::from(!right)]
+        } else {
+            self.settings.pane_slots
+        };
+        self.slot = front;
+        if let Some(side) = &mut self.other {
+            side.slot = other;
+        }
+        // Whatever was written, the places are 0, 1, 2…
+        let sides = self.other.iter_mut().chain(&mut self.more).map(|side| &mut side.slot);
+        let mut places: Vec<&mut usize> = std::iter::once(&mut self.slot).chain(sides).collect();
+        places.sort_by_key(|place| **place);
+        for (i, place) in places.into_iter().enumerate() {
+            *place = i;
+        }
+    }
+
+    /// The panes of the split, each one with its toolbar, and the lines between them.
+    pub(crate) fn ui_panes(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        let area = ui.available_rect_before_wrap();
+        let (count, layout) = (self.pane_count(), self.settings.pane_layout);
+        let split = [self.split_ratio, self.split_ratio_down].map(|r| r.clamp(0.22, 0.78));
+        let (rects, lines) = pane_places(area, count, layout, split);
+        self.pane_rects.clear();
+        let mut commands = Vec::new();
+        for (slot, rect) in rects.into_iter().enumerate() {
+            let salt = match slot {
+                0 => "pane-left",
+                1 => "pane-right",
+                2 => "pane-third",
+                _ => "pane-fourth",
+            };
+            if slot != self.slot {
+                self.pane_rects.push((slot, rect));
+            }
+            let extra = self.more.iter().position(|side| side.slot == slot);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(salt), |ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(rect));
+                commands.extend(match extra {
+                    Some(i) => self.show_extra_pane(ui, i),
+                    None => self.show_split_pane(ui, slot == self.slot),
+                });
+            });
+        }
+        for (line, down) in lines {
+            self.pane_divider(ui, area, line, down);
+        }
+        ui.advance_cursor_after_rect(area);
+        commands
+    }
+
+    /// The third or fourth pane. It has no previewer of its own until it is in front.
+    fn show_extra_pane(&mut self, ui: &mut egui::Ui, i: usize) -> Vec<Command> {
+        let mut commands = Vec::new();
+        let Some(side) = self.more.get(i) else { return commands };
+        let (slot, title) = (side.slot, side.tab().location.label());
+        // The same way as the others, so that a click goes on when it becomes the one in front.
+        ui.scope(|ui| {
+            commands.extend(self.pane_heading(ui, slot, &title, false));
+            let rect = ui.available_rect_before_wrap();
+            if pressed_in(ui, rect) {
+                commands.push(Command::FocusPane(slot));
+            }
+            self.swap_with_more(i);
+            self.drawing_other = true;
+            let theirs = self.ui_focused_pane(ui);
+            let ctx = ui.ctx().clone();
+            for command in theirs {
+                self.handle(&ctx, command);
+            }
+            self.drawing_other = false;
+            self.swap_with_more(i);
+            self.sync_session_state();
+        });
+        commands
+    }
+
+    fn pane_divider(&mut self, ui: &mut egui::Ui, area: egui::Rect, line: egui::Rect, down: bool) {
+        let id = ui.scope_id().with(("ferret-pane-line", down));
+        let response = ui.interact(line, id, egui::Sense::drag());
+        let t = theme::current(ui.ctx());
+        let color = if response.hovered() || response.dragged() {
+            t.accent
+        } else {
+            t.border
+        };
+        let stroke = egui::Stroke::new(1.0, color);
+        let (by, ended) = if down {
+            ui.painter().hline(line.x_range(), line.center().y, stroke);
+            crate::states::divider_down(ui, &response, tr("Between the upper and lower folders"))
+        } else {
+            ui.painter().vline(line.center().x, line.y_range(), stroke);
+            crate::states::divider(ui, &response, tr("Between the two folders"))
+        };
+        if by != 0.0 {
+            let (ratio, whole) = if down {
+                (&mut self.split_ratio_down, area.height())
+            } else {
+                (&mut self.split_ratio, area.width())
+            };
+            *ratio = (*ratio + by / whole.max(1.0)).clamp(0.22, 0.78);
+        }
+        if ended {
+            self.sync_session_state();
+            self.save_settings();
+        }
+    }
+}
+
+/// Whether the button was just pressed inside.
+pub(crate) fn pressed_in(ui: &egui::Ui, rect: egui::Rect) -> bool {
+    ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p)))
+}
+
+/// Where each pane goes, and the lines that can be moved: with `true`, up and down.
+fn pane_places(
+    area: egui::Rect,
+    count: usize,
+    layout: PaneLayout,
+    [across, down]: [f32; 2],
+) -> (Vec<egui::Rect>, Vec<(egui::Rect, bool)>) {
+    use egui::{Rect, pos2, vec2};
+    /// Two parts of a rectangle and the line between them.
+    fn cut(rect: Rect, ratio: f32, down: bool) -> [Rect; 3] {
+        let (whole, least) = if down {
+            (rect.height(), 120.0)
+        } else {
+            (rect.width(), 220.0)
+        };
+        let first = ((whole - GAP) * ratio)
+            .clamp(least, (whole - GAP - least).max(least))
+            .round();
+        if down {
+            let y = rect.top() + first;
+            [
+                Rect::from_min_max(rect.min, pos2(rect.right(), y)),
+                Rect::from_min_max(pos2(rect.left(), y), pos2(rect.right(), y + GAP)),
+                Rect::from_min_max(pos2(rect.left(), y + GAP), rect.max),
+            ]
+        } else {
+            let x = rect.left() + first;
+            [
+                Rect::from_min_max(rect.min, pos2(x, rect.bottom())),
+                Rect::from_min_max(pos2(x, rect.top()), pos2(x + GAP, rect.bottom())),
+                Rect::from_min_max(pos2(x + GAP, rect.top()), rect.max),
+            ]
+        }
+    }
+    let rows = layout == PaneLayout::Rows;
+    if count == 2 {
+        let [a, line, b] = cut(area, if rows { down } else { across }, rows);
+        return (vec![a, b], vec![(line, rows)]);
+    }
+    if layout == PaneLayout::Auto {
+        let [left, line, right] = cut(area, across, false);
+        let [upper, second, lower] = cut(right, down, true);
+        if count == 3 {
+            return (vec![left, upper, lower], vec![(line, false), (second, true)]);
+        }
+        let [first, _, third] = cut(left, down, true);
+        let across_all = Rect::from_min_max(pos2(area.left(), second.top()), second.max);
+        return (
+            vec![first, upper, third, lower],
+            vec![(line, false), (across_all, true)],
+        );
+    }
+    // In a line, all the same.
+    let n = count.max(1) as f32;
+    let whole = if rows { area.height() } else { area.width() };
+    let size = (whole - GAP * (n - 1.0)) / n;
+    let place = |i: usize| {
+        let at = i as f32 * (size + GAP);
+        if rows {
+            Rect::from_min_size(area.min + vec2(0.0, at), vec2(area.width(), size))
+        } else {
+            Rect::from_min_size(area.min + vec2(at, 0.0), vec2(size, area.height()))
+        }
+    };
+    ((0..count).map(place).collect(), Vec::new())
+}
+
 fn list(ui: &mut egui::Ui, id: &str, paths: &[PathBuf]) {
     let t = theme::current(ui.ctx());
     egui::ScrollArea::vertical()
@@ -317,4 +644,27 @@ fn list(ui: &mut egui::Ui, id: &str, paths: &[PathBuf]) {
                 ui.label(RichText::new(trf!("… and {x} more", x = paths.len() - 200)).color(t.text_muted));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panes_fill_the_window_without_covering_each_other() {
+        let area = egui::Rect::from_min_size(egui::pos2(230.0, 40.0), egui::vec2(1000.0, 700.0));
+        for layout in [PaneLayout::Auto, PaneLayout::Columns, PaneLayout::Rows] {
+            for count in 2..=MOST {
+                let (rects, _) = pane_places(area, count, layout, [0.6, 0.4]);
+                assert_eq!(rects.len(), count);
+                let mut filled = 0.0;
+                for (i, rect) in rects.iter().enumerate() {
+                    assert!(area.expand(0.01).contains_rect(*rect), "{layout:?} {count}: {rect:?}");
+                    assert!(rects[..i].iter().all(|r| !r.shrink(1.0).intersects(*rect)));
+                    filled += rect.area();
+                }
+                assert!(filled / area.area() > 0.97, "{layout:?} {count}");
+            }
+        }
+    }
 }

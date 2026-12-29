@@ -131,6 +131,21 @@ pub fn divider(ui: &egui::Ui, response: &egui::Response, called: &str) -> (f32, 
     (by_keys + by_mouse, response.drag_stopped() || by_keys != 0.0)
 }
 
+/// The same for the line between what is above and below.
+pub fn divider_down(ui: &egui::Ui, response: &egui::Response, called: &str) -> (f32, bool) {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, called));
+    let by_keys = moves(ui, response).map_or(0.0, |m| m.by.y * if m.shift { 40.0 } else { 10.0 });
+    let by_mouse = if response.dragged() {
+        response.drag_delta().y
+    } else {
+        0.0
+    };
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+    (by_keys + by_mouse, response.drag_stopped() || by_keys != 0.0)
+}
+
 /// More about a widget for screen readers, after its name.
 pub fn describe(ui: &egui::Ui, response: &egui::Response, text: impl Into<String>) {
     ui.ctx()

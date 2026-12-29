@@ -259,15 +259,17 @@ impl App {
             Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::SyncToOther => self.open_sync(),
             Command::SwapPanes => {
-                if self.other.is_some() {
+                if let Some(side) = &mut self.other {
                     // The folders change sides; the keyboard stays with its folder.
-                    self.focused_right = !self.focused_right;
+                    std::mem::swap(&mut self.slot, &mut side.slot);
                     self.sync_session_state();
                     self.save_settings();
                 }
             }
             Command::OpenInOtherPane(dir) => self.open_in_other(dir),
             Command::MoveTabToOtherPane(i) => self.move_tab_to_other(i),
+            Command::MoveTabToPane(i, slot) => self.move_tab_to_pane(i, slot),
+            Command::TabToNewPane(i) => self.add_pane(Some(i)),
             Command::ToggleSyncPanes => {
                 self.settings.sync_panes = !self.settings.sync_panes;
                 self.save_settings();
@@ -714,6 +716,10 @@ impl App {
                 }
             }
             Command::SetView(mode) => {
+                if self.tab().view == ViewMode::Photos {
+                    // The other files come back.
+                    self.tab_mut().refilter();
+                }
                 self.tab_mut().view = mode;
                 // The map needs one level deeper of sizes.
                 self.tab_mut().sized = false;
@@ -763,6 +769,14 @@ impl App {
                 self.resort_all();
                 self.save_settings();
             }
+            Command::PhotosBy(period) => {
+                self.settings.photo_period = period;
+                self.save_settings();
+            }
+            Command::GroupBy(by) => {
+                self.settings.group_by = by;
+                self.save_settings();
+            }
             Command::ToggleHidden => {
                 self.settings.show_hidden = !self.settings.show_hidden;
                 self.save_settings();
@@ -794,7 +808,14 @@ impl App {
                 self.save_settings();
             }
             Command::ToggleSplit => self.toggle_split(),
-            Command::FocusOtherPane => self.focus_other(),
+            Command::FocusOtherPane => self.focus_next_pane(),
+            Command::FocusPane(slot) => self.focus_pane(slot),
+            Command::AddPane => self.add_pane(None),
+            Command::ClosePane(slot) => self.close_pane(slot),
+            Command::SetPaneLayout(layout) => {
+                self.settings.pane_layout = layout;
+                self.save_settings();
+            }
             Command::AnalyzeUsage(path) => {
                 let selected_dir = self
                     .tab()

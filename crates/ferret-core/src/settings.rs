@@ -30,6 +30,8 @@ pub enum ViewMode {
     Columns,
     /// Disk usage map of the folder (a treemap). Never remembered per folder.
     Map,
+    /// The pictures and videos by the date they were taken.
+    Photos,
 }
 
 /// What to do when a copy target already exists.
@@ -231,6 +233,26 @@ impl Workspace {
     }
 }
 
+/// How the folders of a split are laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneLayout {
+    /// Side by side; three and four, in two columns.
+    #[default]
+    Auto,
+    Columns,
+    Rows,
+}
+
+/// The tabs of a third or fourth folder of a split, and its place in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaneTabs {
+    pub slot: usize,
+    pub active: usize,
+    pub tabs: Vec<SavedTab>,
+}
+
 /// The open tabs, saved with a name to come back to them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -242,6 +264,9 @@ pub struct TabGroup {
     pub other_active: usize,
     pub tabs: Vec<SavedTab>,
     pub other_tabs: Vec<SavedTab>,
+    pub slots: [usize; 2],
+    pub more_panes: Vec<PaneTabs>,
+    pub pane_layout: PaneLayout,
 }
 
 impl TabGroup {
@@ -258,6 +283,13 @@ impl TabGroup {
             } else {
                 Vec::new()
             },
+            slots: settings.pane_slots,
+            more_panes: if settings.split_open {
+                settings.more_panes.clone()
+            } else {
+                Vec::new()
+            },
+            pane_layout: settings.pane_layout,
         }
     }
 }
@@ -485,6 +517,11 @@ pub struct Settings {
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
+    /// Headings between the files.
+    pub group_by: crate::group::GroupBy,
+    /// The headings of the photos view, and how tall its rows are.
+    pub photo_period: crate::photos::Period,
+    pub photo_height: u16,
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
@@ -529,6 +566,14 @@ pub struct Settings {
     pub other_tabs: Vec<SavedTab>,
     #[serde(default)]
     pub other_active: usize,
+    pub pane_layout: PaneLayout,
+    /// The places of the folder in front and of the other one, with three or four.
+    pub pane_slots: [usize; 2],
+    /// Share of the height of the upper folders, in percent.
+    #[serde(default = "default_split_ratio")]
+    pub split_ratio_down: u8,
+    /// The third and fourth folders of a split.
+    pub more_panes: Vec<PaneTabs>,
 }
 
 fn default_split_ratio() -> u8 {
@@ -659,6 +704,9 @@ impl Default for Settings {
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,
+            group_by: Default::default(),
+            photo_period: Default::default(),
+            photo_height: 170,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
             folder_view_inherit: BTreeSet::new(),
@@ -687,6 +735,10 @@ impl Default for Settings {
             focused_right: false,
             other_tabs: Vec::new(),
             other_active: 0,
+            pane_layout: PaneLayout::Auto,
+            pane_slots: [0, 1],
+            split_ratio_down: default_split_ratio(),
+            more_panes: Vec::new(),
         }
     }
 }

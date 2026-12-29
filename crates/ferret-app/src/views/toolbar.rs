@@ -220,6 +220,7 @@ impl App {
                     (ViewMode::Grid, "layout-grid", tr("Grid (Ctrl+2)")),
                     (ViewMode::Columns, "columns-3", tr("Columns (Ctrl+3)")),
                     (ViewMode::Map, "chart-pie", tr("Disk usage map (Ctrl+4)")),
+                    (ViewMode::Photos, "images", tr("Photos (Ctrl+5)")),
                 ];
                 if rtl {
                     all.reverse();

@@ -235,7 +235,9 @@ impl App {
     }
 
     pub fn view_menu(&self) -> Menu {
+        use ferret_core::settings::PaneLayout;
         let view = self.tab().view;
+        let by_rows = self.settings.pane_layout == PaneLayout::Rows;
         let menu = Menu::new()
             .toggle(
                 "list",
@@ -265,6 +267,16 @@ impl App {
                 view == ViewMode::Map,
                 Command::SetView(ViewMode::Map),
             )
+            .toggle(
+                "images",
+                tr("Photos"),
+                "Ctrl+5",
+                view == ViewMode::Photos,
+                Command::SetView(ViewMode::Photos),
+            )
+            .separator();
+        let menu = self
+            .group_items(menu)
             .separator()
             .toggle(
                 "eye",
@@ -287,6 +299,31 @@ impl App {
                 "F3",
                 self.other.is_some(),
                 Command::ToggleSplit,
+            )
+            .item_if(
+                self.other.is_some(),
+                "plus",
+                tr("Add Another Folder"),
+                "Shift+F3",
+                Command::AddPane,
+            )
+            .item_if(
+                self.other.is_some(),
+                if by_rows { "columns-2" } else { "rows-2" },
+                if by_rows {
+                    tr("Folders Side by Side")
+                } else {
+                    tr("Folders One Above the Other")
+                },
+                "",
+                Command::SetPaneLayout(if by_rows { PaneLayout::Auto } else { PaneLayout::Rows }),
+            )
+            .item_if(
+                self.pane_count() > 2 && self.settings.pane_layout != PaneLayout::Columns,
+                "columns-3",
+                tr("Folders in a Row of Columns"),
+                "",
+                Command::SetPaneLayout(PaneLayout::Columns),
             )
             .item_if(
                 self.other.is_some(),
@@ -1315,12 +1352,16 @@ impl App {
                 }
             })
             .collect();
+        let room = (self.pane_count() < crate::panes::MOST).then_some(self.central_rect);
         let event = crate::tabbar::show(
             ui,
             &mut self.icons,
             &items,
             self.active,
-            self.other.is_some().then_some(self.other_rect),
+            &crate::tabbar::Around {
+                panes: if self.other.is_some() { &self.pane_rects } else { &[] },
+                room,
+            },
             40.0,
             |ui, icons| {
                 if IconButton::new("plus", tr("New tab (Ctrl+T)"))
@@ -1336,7 +1377,8 @@ impl App {
             Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
             Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
             Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::OfferTab(i)),
-            Some(crate::tabbar::TabBarEvent::ToOther(i)) => commands.push(Command::MoveTabToOtherPane(i)),
+            Some(crate::tabbar::TabBarEvent::ToPane(i, slot)) => commands.push(Command::MoveTabToPane(i, slot)),
+            Some(crate::tabbar::TabBarEvent::NewPane(i)) => commands.push(Command::TabToNewPane(i)),
             Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
             None => {}
         }

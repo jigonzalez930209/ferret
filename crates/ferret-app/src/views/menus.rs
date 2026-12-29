@@ -257,6 +257,22 @@ impl App {
             .is_some_and(|d| self.settings.folder_sorts.contains_key(&*d.to_string_lossy()))
     }
 
+    /// The ways to group the files, with the one in use marked.
+    pub(crate) fn group_items(&self, mut menu: Menu) -> Menu {
+        use ferret_core::group::GroupBy;
+        for by in GroupBy::ALL {
+            let icon = match by {
+                GroupBy::None => "list",
+                GroupBy::Kind => "shapes",
+                GroupBy::Date => "calendar",
+                GroupBy::Letter => "a-large-small",
+                GroupBy::Size => "scale",
+            };
+            menu = menu.toggle(icon, by.label(), "", self.settings.group_by == by, Command::GroupBy(by));
+        }
+        menu
+    }
+
     pub fn background_menu_def(&self) -> Menu {
         let hidden = self.settings.show_hidden;
         let cut = self.clipboard.as_ref().is_some_and(|clip| clip.cut);
