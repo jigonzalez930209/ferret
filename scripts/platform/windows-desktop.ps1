@@ -200,7 +200,8 @@ try {
             if ($number -ne $script:seen) { $script:seen = $number; OnClipboard 'now' }
             [Windows.Forms.Clipboard]::GetFileDropList()
         }
-        if ("$got" -ne "$files\beta.txt") { throw "it has $got" }
+        # The folder may be told with its short name.
+        if ("$got" -notlike '?:\*\files\beta.txt' -or -not (Test-Path "$got")) { throw "it has $got" }
     }
     foreach ($way in 'copied', 'cut') {
         Tried "$way in" {

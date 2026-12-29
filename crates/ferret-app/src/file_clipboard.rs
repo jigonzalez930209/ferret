@@ -67,7 +67,9 @@ pub fn drag_x11(badge: Option<&winit::platform::wayland::DragIcon>) -> bool {
 
 #[cfg(windows)]
 pub fn write(paths: &[PathBuf], cut: bool) -> bool {
-    match ferret_confine::clipboard::write(paths, cut) {
+    // Many programs do not take them with `\\?\`.
+    let paths: Vec<PathBuf> = paths.iter().map(|p| ferret_core::places::strip_verbatim(p)).collect();
+    match ferret_confine::clipboard::write(&paths, cut) {
         Ok(()) => true,
         Err(e) => {
             log::warn!("the files were not put on the clipboard: {e}");

@@ -363,7 +363,9 @@ pub fn volumes() -> Vec<Volume> {
     out
 }
 
-fn strip_verbatim(path: &Path) -> PathBuf {
+/// A path of Windows as people and other programs write it, without the `\\?\` that
+/// `canonicalize` puts before it.
+pub fn strip_verbatim(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{unc}"))
