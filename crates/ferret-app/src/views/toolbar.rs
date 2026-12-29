@@ -391,10 +391,7 @@ impl App {
                                 .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
                                 .on_hover_text(hidden.to_string_lossy());
                             crate::states::name(ui, &btn, &hidden.to_string_lossy());
-                            let parent_label = hidden
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "/".into());
+                            let parent_label = ferret_core::places::folder_name(&hidden);
                             self.dnd.register_rect(
                                 ui,
                                 btn.rect,
@@ -439,7 +436,7 @@ impl App {
                             }
                             // The root is itself a "/".
                             if !last
-                                && path.parent().is_some()
+                                && label != "/"
                                 && let Some(to) = self.crumb_menu(ui, &path, paths.get(i + 1).map(PathBuf::as_path))
                             {
                                 navigated = true;
@@ -463,10 +460,7 @@ impl App {
                         if location.archive().is_some()
                             && let Some(parent) = archive.parent()
                         {
-                            let label = parent
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "/".into());
+                            let label = ferret_core::places::folder_name(parent);
                             crumbs.push((label, Location::Dir(parent.to_path_buf())));
                         }
                         let name = archive

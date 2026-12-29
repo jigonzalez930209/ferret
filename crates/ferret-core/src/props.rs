@@ -108,10 +108,7 @@ pub fn properties(path: &Path) -> Result<Properties> {
     let is_dir = meta.is_dir();
     Ok(Properties {
         path: path.to_path_buf(),
-        name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "/".into()),
+        name: crate::places::folder_name(path),
         is_dir,
         is_symlink,
         link_target,

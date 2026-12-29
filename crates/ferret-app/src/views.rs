@@ -676,7 +676,9 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
             continue;
         }
         let label = match comp {
-            std::path::Component::RootDir => "/".to_owned(),
+            // Alone it is not the drive, but the folder last used in it.
+            std::path::Component::Prefix(_) => continue,
+            std::path::Component::RootDir => ferret_core::places::folder_name(&acc),
             other => other.as_os_str().to_string_lossy().into_owned(),
         };
         out.push((label, acc.clone()));
@@ -725,6 +727,15 @@ mod tests {
             assert!(super::file_icon(&mut icons, &ctx, entry, false, size as f32).is_some());
         }
         assert!(alive() - before <= super::ICON_SIZES, "{}", alive() - before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_is_one_crumb() {
+        let crumbs = breadcrumbs(Path::new(r"C:\Windows\Fonts"));
+        let labels: Vec<_> = crumbs.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["C:", "Windows", "Fonts"]);
+        assert_eq!(crumbs[0].1, PathBuf::from(r"C:\"));
     }
 
     #[test]

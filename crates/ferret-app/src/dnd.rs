@@ -623,6 +623,9 @@ impl DndState {
         self.targets.clear();
         if log::log_enabled!(log::Level::Debug) {
             let dragged = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
+            // Which part of the window egui thinks is held: of a drag that does not begin.
+            let held = ctx.dragged_id();
+            let handed = self.handoff_session.is_some();
             ctx.input(|i| {
                 let told = |e: &&egui::Event| {
                     matches!(
@@ -633,7 +636,7 @@ impl DndState {
                 let events: Vec<_> = i.events.iter().filter(told).collect();
                 if !events.is_empty() || i.pointer.any_down() {
                     let (at, from) = (i.pointer.latest_pos(), i.pointer.press_origin());
-                    log::debug!("{:.2}: {events:?}, at {at:?} from {from:?}, dragged {dragged}", i.time);
+                    log::debug!("{:.2}: {events:?}, at {at:?} from {from:?}, dragged {dragged}, held {held:?}, focused {}, handed {handed}", i.time, i.raw.focused);
                 }
             });
         }

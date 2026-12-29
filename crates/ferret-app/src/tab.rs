@@ -42,9 +42,7 @@ impl Location {
                 if dirs::home_dir().as_deref() == Some(p.as_path()) {
                     tr("Home").into()
                 } else {
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "/".into())
+                    ferret_core::places::folder_name(p)
                 }
             }
             Self::Recent => tr("Recent").into(),
