@@ -10,9 +10,16 @@ export ferret logs
 one() {
     export DESK_LOGS="$logs/${1// /-}"
     mkdir -p "$DESK_LOGS"
-    # shellcheck disable=SC2086
-    if timeout 120 ./session.sh ./check.py "$ferret" $1 >"$DESK_LOGS/result.txt" 2>&1; then
+    try() {
+        # shellcheck disable=SC2086
+        timeout 120 ./session.sh ./check.py "$ferret" $1 >"$DESK_LOGS/result.txt" 2>&1
+    }
+    if try "$1"; then
         echo "ok      $1"
+    # Orca itself stops at times, inside of its own library, while it reads a list that changes.
+    # That says nothing of Ferret: once more, and only then.
+    elif grep -qs '^Fatal Python error' "$DESK_LOGS/orca.err" && mv "$DESK_LOGS/orca.err" "$DESK_LOGS/orca-stopped.err" && try "$1"; then
+        echo "ok      $1 (the second time: Orca stopped in the first)"
     else
         echo "FAILED  $1"
         tail -25 "$DESK_LOGS/result.txt"
