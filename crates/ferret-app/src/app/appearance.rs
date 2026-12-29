@@ -89,6 +89,7 @@ impl App {
         crate::views::set_icon_look(
             ctx,
             crate::views::IconLook {
+                set: self.settings.icon_set,
                 plain: self.settings.plain_icons,
                 filled: self.settings.filled_icons,
                 colors: self.settings.icon_colors.clone(),

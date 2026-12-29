@@ -153,6 +153,7 @@ pub fn grid_columns(ctx: &egui::Context) -> usize {
 /// The color icons of files and folders, or plain ones, as the settings say.
 #[derive(Clone, Default)]
 pub struct IconLook {
+    pub set: crate::icon_sets::IconSet,
     pub plain: bool,
     pub filled: bool,
     /// Colors by extension for the plain ones.
@@ -272,13 +273,25 @@ pub fn file_icon(
             });
         return Some((icons.texture_sized(ctx, plain_icon(entry, look.filled), size)?, tint));
     }
+    Some((
+        color_icon(icons, ctx, &entry.path, entry.is_dir(), light, size)?,
+        Color32::WHITE,
+    ))
+}
+
+/// The color icon of a path, of the family chosen in the settings.
+pub(crate) fn color_icon(
+    icons: &mut Icons,
+    ctx: &egui::Context,
+    path: &Path,
+    folder: bool,
+    light: bool,
+    size: f32,
+) -> Option<TextureHandle> {
+    let look = ctx.data(|d| d.get_temp::<std::sync::Arc<IconLook>>(icon_look_id()));
     forget_old_sizes(icons, ctx, size);
-    let id = if entry.is_dir() {
-        icons.material.folder_icon(&entry.name, false, false, light)
-    } else {
-        icons.material.file_icon(&entry.path, light)
-    };
-    Some((icons.material.texture_sized(ctx, &id, light, size)?, Color32::WHITE))
+    let set = look.map_or_else(Default::default, |l| l.set);
+    crate::icon_sets::icon_in(icons, ctx, set, path, folder, light, size)
 }
 
 fn size_text(entry: &Entry) -> String {

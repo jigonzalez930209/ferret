@@ -784,6 +784,22 @@ impl App {
                     undo: None,
                 }
             }),
+            Command::GiveBackFolders => self.run_op(|| {
+                let done = ferret_core::default_manager::give_back();
+                OpDone {
+                    result: done.map(|()| tr("Folders open as before Ferret").to_owned()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                }
+            }),
+            Command::UseIcons(set) => {
+                self.settings.icon_set = set;
+                self.settings.plain_icons = false;
+                self.settings.filled_icons = false;
+                self.apply_appearance(ctx);
+                self.save_settings();
+            }
             Command::OpenPhone(id) => self.open_phone(&id),
             Command::SendToPhone(id) => self.send_to_phone(&id),
             Command::PhotosBy(period) => {

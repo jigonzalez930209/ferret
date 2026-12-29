@@ -408,8 +408,12 @@ impl App {
                 )
             })
             .collect();
-        if cfg!(target_os = "linux") {
+        if ferret_core::default_manager::CAN {
             entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
+            entries.push((tr("Give Folders Back to the System"), "", Command::GiveBackFolders));
+        }
+        for (set, name) in crate::icon_sets::names() {
+            entries.push((name, "", Command::UseIcons(set)));
         }
         entries.extend(groups.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));

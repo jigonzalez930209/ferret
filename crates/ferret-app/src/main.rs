@@ -26,6 +26,14 @@ fn main() -> eframe::Result {
         let _ = writeln!(std::io::stdout(), "ferret-rs {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // For scripts, and for the uninstallers: without them folders would open with nothing.
+    if let Some(done) = std::env::args_os().nth(1).and_then(|a| folders(&a)) {
+        if let Err(e) = &done {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{e}");
+        }
+        std::process::exit(i32::from(done.is_err()));
+    }
     // Kept in memory too, for the diagnostic report.
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
         .format(|out, record| {
@@ -47,6 +55,7 @@ fn main() -> eframe::Result {
     }
     let start = std::env::args_os()
         .nth(1)
+        .map(whole_drive)
         .map(PathBuf::from)
         .and_then(|p| p.canonicalize().ok())
         .map(|p| ferret_core::places::strip_verbatim(&p));
@@ -61,6 +70,7 @@ fn main() -> eframe::Result {
         let mut viewport = options
             .viewport
             .with_app_id("io.github.jigonzalez930209.ferret")
+            .with_transparent(initial_settings.window_opacity < 100)
             .with_min_inner_size([720.0, 480.0]);
         if let Some([w, h]) = initial_settings.window_size {
             viewport = viewport.with_inner_size([f32::from(w.max(720)), f32::from(h.max(480))]);
@@ -81,4 +91,22 @@ fn main() -> eframe::Result {
         options
     };
     renderer::run(make_options, start)
+}
+
+/// Windows gives a drive as `"C:\"`, where the bar takes the quote with it: `C:"`.
+fn whole_drive(arg: std::ffi::OsString) -> std::ffi::OsString {
+    match arg.to_str().and_then(|a| a.strip_suffix('"')) {
+        Some(drive) if cfg!(windows) => format!("{drive}\\").into(),
+        _ => arg,
+    }
+}
+
+fn folders(arg: &std::ffi::OsStr) -> Option<Result<(), String>> {
+    use ferret_core::default_manager as manager;
+    match arg.to_str()? {
+        "--take-folders" => Some(manager::make_default()),
+        "--give-back-folders" => Some(manager::give_back()),
+        "--uninstalling" => Some(manager::leaving()),
+        _ => None,
+    }
 }

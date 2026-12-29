@@ -141,3 +141,29 @@ fn my_pc_has_what_was_starred_and_saved() {
     run(&mut h, Command::Go(Location::MyPc));
     assert!(h.query_by_label("Photos of June").is_none());
 }
+
+#[test]
+fn the_family_of_icons_is_chosen_and_kept() {
+    use ferret_core::settings::IconSet;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path(), |s| s.plain_icons = true);
+    for set in [IconSet::Neon, IconSet::Classic, IconSet::Material] {
+        run(&mut h, Command::UseIcons(set));
+        let kept = ferret_core::settings::load_from(&tmp.path().join("config/settings.toml"));
+        assert_eq!(kept.icon_set, set);
+        // Choosing a family asks for color.
+        assert!(!kept.plain_icons);
+    }
+}
+
+#[test]
+fn only_a_window_made_for_it_is_seen_through() {
+    use crisol::eframe::App as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path(), |s| s.window_opacity = 60);
+    let visuals = egui::Visuals::dark();
+    assert!(h.state().clear_color(&visuals)[3] > 0.99, "it would be black behind");
+    h.state_mut().see_through = true;
+    settle(&mut h);
+    assert_eq!(h.state().clear_color(&visuals), [0.0; 4]);
+}

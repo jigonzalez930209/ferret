@@ -45,6 +45,8 @@ Section "Ferret"
 SectionEnd
 
 Section "Uninstall"
+  ; Folders open again as before, if they opened with this copy.
+  ExecWait '"$INSTDIR\ferret-rs.exe" --uninstalling'
   Delete "$SMPROGRAMS\Ferret\Ferret.lnk"
   RMDir "$SMPROGRAMS\Ferret"
   Delete "$DESKTOP\Ferret.lnk"

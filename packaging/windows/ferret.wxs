@@ -5,6 +5,10 @@
     <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Ferret is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <CustomAction Id="GiveFoldersBack" FileRef="FerretExe" ExeCommand="--uninstalling" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="GiveFoldersBack" After="InstallValidate" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserProgramsFolder" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="Ferret" />

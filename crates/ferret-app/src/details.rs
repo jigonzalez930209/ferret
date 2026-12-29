@@ -226,12 +226,8 @@ area.max_height(height).min_scrolled_height(height).show(ui, |ui| {
                     Some(Ok(p)) => p.clone(),
                 };
                 ui.horizontal(|ui| {
-                    let id = if props.is_dir {
-                        icons.material.folder_icon(&props.name, false, false, light)
-                    } else {
-                        icons.material.file_icon(&props.path, light)
-                    };
-                    if let Some(tex) = icons.material.texture_sized(ui.ctx(), &id, light, 40.0) {
+                    let icon = crate::views::color_icon(icons, ui.ctx(), &props.path, props.is_dir, light, 40.0);
+                    if let Some(tex) = icon {
                         ui.image((tex.id(), egui::vec2(40.0, 40.0)));
                     }
                     ui.vertical(|ui| {

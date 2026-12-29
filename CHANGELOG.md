@@ -23,7 +23,15 @@ All notable changes to Ferret are listed here. The format follows
 - **Phones paired with KDE Connect** (Linux): open their files and send them some.
 - **Where a new tab opens** can be chosen, and My PC has the starred folders, the last files and the saved
   tabs.
-- **Open Folders with Ferret** makes it the file manager of a Linux desktop.
+- **Open Folders with Ferret** makes it the file manager of the desktop, on Linux and on Windows, where
+  Win+E opens it too. It can be given back, and uninstalling Ferret on Windows does it.
+- **Two more families of icons**, Neon and Classic, beside Material.
+- **A see-through window**: how much of the desktop is seen is chosen in the settings.
+
+### Fixed
+
+- **On Windows, Ferret has its icon** in the taskbar, the shortcuts and Settings > Apps. The published
+  programs did not carry it inside.
 
 ## [0.41.0] - 2026-12-29
 

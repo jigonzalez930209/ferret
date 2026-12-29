@@ -129,6 +129,18 @@ pub struct RenamePreset {
 /// The settings file format. Files written before it existed count as version 1.
 pub const SCHEMA: u32 = 2;
 
+/// The family of the color icons of files and folders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconSet {
+    #[default]
+    Material,
+    /// Of light, over dark glass.
+    Neon,
+    /// Cardboard folders and sheets of paper.
+    Classic,
+}
+
 /// Where a new tab opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -438,6 +450,9 @@ pub struct Settings {
     /// Installed font families; empty = the system's.
     pub ui_font: String,
     pub mono_font: String,
+    pub icon_set: IconSet,
+    /// How solid the window is, in percent.
+    pub window_opacity: u8,
     /// File icons in one color instead of a color per type.
     pub plain_icons: bool,
     /// The plain icons filled in instead of drawn with lines.
@@ -677,6 +692,8 @@ impl Default for Settings {
             preview_text: 100,
             ui_font: String::new(),
             mono_font: String::new(),
+            icon_set: IconSet::Material,
+            window_opacity: 100,
             plain_icons: false,
             filled_icons: false,
             icon_colors: BTreeMap::new(),

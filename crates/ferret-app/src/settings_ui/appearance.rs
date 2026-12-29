@@ -8,6 +8,7 @@ use ferret_core::trf;
 
 use crate::app::App;
 use crate::button::Button;
+use crate::commands::Command;
 use crate::preferences::heading;
 use crate::themes;
 
@@ -352,7 +353,14 @@ impl App {
             });
         }
         ui.add_space(8.0);
+        heading(ui, tr("Window"));
+        self.see_through_section(ui);
+        ui.add_space(8.0);
         heading(ui, tr("File icons"));
+        if let Some(set) = self.icon_family(ui) {
+            self.handle(&ctx, Command::UseIcons(set));
+        }
+        ui.add_space(4.0);
         let filled = self.settings.filled_icons;
         changed |= switch_grid(
             ui,

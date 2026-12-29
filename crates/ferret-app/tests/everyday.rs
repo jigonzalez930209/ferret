@@ -247,7 +247,7 @@ fn search_inside_files_shows_the_folder_and_removable_filters() {
     key(&mut h, Modifiers::NONE, Key::Enter);
     until(&mut h, "search", |a| a.tab().search.as_ref().is_some_and(|s| s.done));
     assert_eq!(h.state().tab().visible.len(), 1);
-    h.get_by_label("ext:txt  ×").click();
+    h.get_by_label(".txt  ×").click();
     settle(&mut h);
     assert_eq!(h.state().tab().filter, "content:needle");
     until(&mut h, "search", |a| a.tab().search.as_ref().is_some_and(|s| s.done));

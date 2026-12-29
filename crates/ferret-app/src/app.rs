@@ -166,6 +166,9 @@ impl SidePane {
 pub struct App {
     pub icons: Icons,
     pub theme: ThemeState,
+    /// The window was made to let the desktop be seen, and whether it could be.
+    pub see_through: bool,
+    pub can_see_through: bool,
     pub settings: Settings,
     pub waker: Waker,
     pub tabs: Vec<Tab>,
@@ -404,6 +407,7 @@ impl App {
         let (plugins, plugin_errors) = plugins::discover();
         let mut icons = Icons::new();
         crate::views::register_filled(&mut icons);
+        crate::icon_sets::register(&mut icons);
         icons.register("logo", include_bytes!("../../../assets/logo.svg").to_vec());
         icons.register(
             "bubbles",
@@ -434,6 +438,8 @@ impl App {
             sizes,
             icons,
             theme,
+            see_through: false,
+            can_see_through: true,
             theme_changes: themes::watch(themes_dir.clone(), waker.clone()),
             waker: waker.clone(),
             tabs,

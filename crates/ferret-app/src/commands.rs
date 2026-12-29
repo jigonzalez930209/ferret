@@ -154,6 +154,8 @@ pub enum Command {
     PhotosBy(ferret_core::photos::Period),
     /// The program that opens folders on this desktop.
     MakeDefaultManager,
+    GiveBackFolders,
+    UseIcons(ferret_core::settings::IconSet),
     OpenPhone(String),
     SendToPhone(String),
     ToggleHidden,

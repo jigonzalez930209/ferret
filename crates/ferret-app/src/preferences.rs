@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 66] = {
+pub const INDEX: [(SettingsPage, &str, bool); 69] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -24,6 +24,9 @@ pub const INDEX: [(SettingsPage, &str, bool); 66] = {
         (A, later("Large text and touch"), false),
         (A, later("Built-in themes"), false),
         (A, later("Custom themes"), true),
+        (A, later("Opacity of the window"), false),
+        (A, later("Family of icons"), false),
+        (B, later("Open Folders with Ferret"), false),
         (A, later("Corners"), true),
         (A, later("Card corners"), true),
         (A, later("Flat (no shadows)"), true),
@@ -265,8 +268,18 @@ impl App {
                 (&mut self.settings.phones, tr("Phones paired with KDE Connect")),
             ],
         );
-        if cfg!(target_os = "linux") && ui.button(tr("Open Folders with Ferret")).clicked() {
-            self.handle(&ui.ctx().clone(), Command::MakeDefaultManager);
+        if ferret_core::default_manager::CAN {
+            let label = tr("Open Folders with Ferret");
+            ui.horizontal(|ui| {
+                let take = ui.button(label);
+                spotlight(ui, &take, label);
+                if take.clicked() {
+                    self.handle(&ui.ctx().clone(), Command::MakeDefaultManager);
+                }
+                if ui.button(tr("Give Folders Back to the System")).clicked() {
+                    self.handle(&ui.ctx().clone(), Command::GiveBackFolders);
+                }
+            });
         }
         ui.add_space(8.0);
         let places = [
@@ -872,6 +885,8 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "preview_text",
             "ui_font",
             "mono_font",
+            "icon_set",
+            "window_opacity",
             "plain_icons",
             "filled_icons",
             "icon_colors",

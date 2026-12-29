@@ -31,6 +31,10 @@ fn attempt(
     slot: &Arc<Mutex<Option<Option<PathBuf>>>>,
 ) -> eframe::Result {
     options.renderer = renderer;
+    // Direct3D gives windows that are always solid.
+    let can_see_through = renderer == Renderer::Glow;
+    let see_through = can_see_through && options.viewport.transparent == Some(true);
+    options.viewport.transparent = Some(see_through);
     let slot = slot.clone();
     eframe::run_native(
         "Ferret",
@@ -43,7 +47,10 @@ fn attempt(
                 .ok_or("the application was already started")?;
             crisol::start_window_frame(cc);
             log::info!("renderer={renderer}");
-            Ok(Box::new(ferret_app::App::new(&cc.egui_ctx, start)))
+            let mut app = ferret_app::App::new(&cc.egui_ctx, start);
+            app.see_through = see_through;
+            app.can_see_through = can_see_through;
+            Ok(Box::new(app))
         }),
     )
 }

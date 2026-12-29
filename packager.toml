@@ -35,3 +35,17 @@ main = true
 
 [nsis]
 installMode = "currentUser"
+installerIcon = "packaging/windows/ferret.ico"
+# Folders open again as before when Ferret is removed. An update runs the uninstaller from its
+# own folder, and then nothing changes; removing it runs a copy from another.
+preinstallSection = """
+Section "un.FoldersBack"
+  ${If} $EXEDIR != $INSTDIR
+    ExecWait '"$INSTDIR\\ferret-rs.exe" --uninstalling'
+  ${EndIf}
+SectionEnd
+"""
+
+[wix]
+fragmentPaths = ["packaging/windows/folders-back.wxs"]
+customActionRefs = ["GiveFoldersBack"]

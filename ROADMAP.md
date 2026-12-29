@@ -522,9 +522,11 @@ The behaviour is taken from [Cajonera](https://github.com/javicordero/cajonera);
 - [x] **Photos view** by date, and **files under headings** in every view.
 - [x] **Filter menu**, search and pinned entries in the menus of files, and a look into a folder.
 - [x] **Phones of KDE Connect** on Linux, tried against a service that pretends to be one.
-- [x] **Default file manager** on Linux, where a new tab opens, and a fuller My PC.
+- [x] **Default file manager** on Linux and Windows, where a new tab opens, and a fuller My PC.
+- [x] **Two more families of icons** (Neon and Classic) and a **see-through window**.
+- [x] **The icon of Ferret on Windows**, checked in the program, the installers and the window.
 
-Left as it was on purpose: icons, web bookmarks, and window backgrounds or transparency.
+Left as it was on purpose: web bookmarks and pictures as the background of the window.
 Languages other than English and Spanish are not in this version.
 
 ---

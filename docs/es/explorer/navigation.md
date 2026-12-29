@@ -28,8 +28,13 @@ historial hacia adelante, como en un navegador web.
 **Ajustes › Comportamiento › Una pestaña nueva abre** elige la carpeta actual, la personal o Mi PC.
 Mi PC también tiene tus carpetas favoritas, los últimos archivos y las pestañas guardadas.
 
-En Linux, **Abrir las carpetas con Ferret** (en la paleta de comandos o en Ajustes ›
-Comportamiento) hace de Ferret el gestor de archivos del escritorio.
+**Abrir las carpetas con Ferret** (en la paleta de comandos o en Ajustes › Comportamiento) hace de
+Ferret el gestor de archivos del escritorio, en Linux y en Windows. **Devolver las carpetas al
+sistema** lo deshace.
+
+En Windows, las carpetas, las unidades y <kbd>Win</kbd>+<kbd>E</kbd> abren Ferret, solo para tu
+usuario. Al desinstalar Ferret se devuelven; con el `.zip`, devuélvelas antes de borrarlo.
+Desde un script: `ferret-rs --take-folders` y `ferret-rs --give-back-folders`.
 
 ## Servidores y unidades de red
 

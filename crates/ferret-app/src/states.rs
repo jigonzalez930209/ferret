@@ -405,19 +405,11 @@ impl App {
         if filters.is_empty() {
             return;
         }
-        let t = theme::current(ui.ctx());
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             for filter in &filters {
-                let chip = ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(format!("{filter}  ×")).size(crate::fonts::size(ui.ctx(), 12.0)),
-                        )
-                        .corner_radius(10.0)
-                        .fill(t.selection),
-                    )
-                    .on_hover_text(tr("Remove this filter"));
+                let name = format!("{}  ×", crate::filter_menu::called(filter));
+                let chip = crate::filter_menu::pill(ui, &name, true, None).on_hover_text(tr("Remove this filter"));
                 if chip.clicked() {
                     remove = Some(filter.clone());
                 }

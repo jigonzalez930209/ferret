@@ -59,6 +59,9 @@ x11rb = { version = "0.13", default-features = false, features = ["shape"] }
 [target.'cfg(windows)'.dependencies]
 ferret-confine.workspace = true
 
+[build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 regex.workspace = true
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }

@@ -435,6 +435,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.dnd.begin_frame(&ctx);
+        self.paint_see_through(ui);
         for command in show_workbench(ui, self) {
             self.handle(&ctx, command);
         }
@@ -468,7 +469,7 @@ impl eframe::App for App {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        self.theme.clear_color()
+        self.window_clear()
     }
 }
 

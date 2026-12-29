@@ -29,8 +29,12 @@ history, as in a web browser.
 **Settings › Behavior › A new tab opens** chooses the folder in front, Home or My PC.
 My PC also has your starred folders, the last files and the saved tabs.
 
-On Linux, **Open Folders with Ferret** (Command Palette, or Settings › Behavior) makes Ferret the
-file manager of the desktop.
+**Open Folders with Ferret** (Command Palette, or Settings › Behavior) makes Ferret the file manager
+of the desktop, on Linux and on Windows. **Give Folders Back to the System** undoes it.
+
+On Windows, folders, drives and <kbd>Win</kbd>+<kbd>E</kbd> open Ferret, only for your user. Removing
+Ferret with its uninstaller gives them back; with the `.zip`, give them back before deleting it.
+From a script: `ferret-rs --take-folders` and `ferret-rs --give-back-folders`.
 
 ## Servers and network drives
 
