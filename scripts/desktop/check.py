@@ -46,8 +46,10 @@ def first():
     program, window = ferret(welcomed=False)
     sees = lambda text: until(f"{text} on the screen", lambda: named(program.pid, text))
     sees("Welcome to Ferret")
-    for _ in range(3):
+    for title in ("What are you used to?", "Size and places", "Good to know"):
         click(*middle(window, "Next"))
+        sees(title)
+        # The window goes to its new height.
         time.sleep(0.5)
     desk.shot("first-welcome")
     click(*middle(window, "Start"))

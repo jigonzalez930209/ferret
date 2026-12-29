@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# All the checks of check.py, two at a time, with their pictures and logs in a folder.
+# All the checks of check.py, two at a time (DESK_AT_ONCE), with their pictures and logs in a folder.
 #
 #   scripts/desktop/all.sh <ferret-rs> [folder]
 set -euo pipefail
@@ -21,4 +21,4 @@ one() {
 }
 export -f one
 printf '%s\0' first reader "share wayland wayland" "share x11 x11" "share wayland x11" "share x11 wayland" |
-    xargs -0 -P 2 -I{} bash -c 'one "{}"'
+    xargs -0 -P "${DESK_AT_ONCE:-2}" -I{} bash -c 'one "{}"'

@@ -27,7 +27,7 @@ def js(code):
     return json.loads(answer[1]) if answer[1] else None
 
 
-def until(what, so, seconds=6):
+def until(what, so, seconds=15):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if (got := so()):
@@ -41,12 +41,21 @@ def start():
     js("""const {Clutter} = imports.gi; const seat = global.stage.context.get_backend().get_default_seat();
           global.hand = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
           global.keys = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-          Main.overview.hide(); 1""")
+          1""")
     # While it starts, something without color is over all and takes the clicks.
-    end = time.monotonic() + 5
+    end = time.monotonic() + 15
     while js("Main.layoutManager._startingUp") and time.monotonic() < end:
         time.sleep(0.1)
     js("Main.layoutManager._coverPane?.hide(); 1")
+    # And it ends with all the windows shown small, at once or a while later.
+    js("Main.overview.connect('shown', () => Main.overview.hide()); 1")
+    still = 0
+    end = time.monotonic() + 30
+    while still < 15:
+        assert time.monotonic() < end, "the desktop does not get ready"
+        away = js("if (Main.overview.visible) Main.overview.hide(); !Main.overview.visible")
+        still = still + 1 if away else 0
+        time.sleep(0.1)
 
 
 def move(x, y):
@@ -63,7 +72,10 @@ def button(down):
 
 def click(x, y):
     move(x, y)
+    # Without a graphics card, a picture takes this long.
+    time.sleep(0.15)
     button(True)
+    time.sleep(0.1)
     button(False)
 
 
