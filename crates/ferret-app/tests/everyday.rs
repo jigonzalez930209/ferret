@@ -614,3 +614,86 @@ fn a_folder_that_changes_outside_does_not_disturb() {
         there && has(a, "both.txt")
     });
 }
+
+/// Copies to the same drive go one after another, the last can be put first, and what
+/// failed is tried again alone.
+#[test]
+fn copies_wait_for_their_turn() {
+    use ferret_core::settings::{ConflictPolicy, Turns};
+    let (tmp, root, mut h) = setup();
+    h.state_mut().settings.copy.turns = Turns::Always;
+    h.state_mut().settings.copy.conflict = ConflictPolicy::Ask;
+    h.state_mut().settings.copy.auto_close_secs = 0;
+    let to = |name: &str| {
+        let dir = tmp.path().join(name);
+        fs::create_dir(&dir).unwrap();
+        dir
+    };
+    let (one, two, three) = (to("one"), to("two"), to("three"));
+    // The first one asks, and stays until it is answered.
+    fs::write(one.join("alpha.txt"), "old").unwrap();
+    // The drives of the computer come late when it is busy, and here any will do.
+    let drive = ferret_core::places::Volume {
+        label: "Disk".into(),
+        mount: tmp.path().to_path_buf(),
+        fs_type: "ext4".into(),
+        total: 1,
+        free: 1,
+        is_removable: false,
+        kind: Default::default(),
+        device: None,
+        unmounted: false,
+    };
+    for dest in [&one, &two, &three] {
+        h.state_mut().volumes = vec![drive.clone()];
+        h.state_mut()
+            .start_copy(ferret_copy::Op::Copy, vec![root.join("alpha.txt")], dest.clone());
+    }
+    until(&mut h, "the question", |a| {
+        a.copies.iter().any(|c| c.conflict.is_some())
+    });
+    let waiting = |a: &App| -> Vec<bool> { a.copies.iter().map(|c| c.waiting).collect() };
+    assert_eq!(waiting(h.state()), [false, true, true]);
+    assert_eq!(h.state().copies[1].fraction(), 0.0, "nothing is done yet");
+    assert!(!two.join("alpha.txt").exists());
+    h.state_mut().copies[2].put_first();
+    h.step();
+    assert_eq!(h.state().copies[1].dest, three);
+    h.state_mut().copies[0].resolve_for_test(ferret_copy::Resolution::Overwrite);
+    until(&mut h, "all of them", |a| a.copies.iter().all(|c| c.finished()));
+    assert!(two.join("alpha.txt").exists() && three.join("alpha.txt").exists());
+
+    // Two at once when it is said so.
+    h.state_mut().settings.copy.turns = Turns::Never;
+    h.state_mut()
+        .start_copy(ferret_copy::Op::Copy, vec![root.join("beta.txt")], two.clone());
+    assert!(!h.state().copies.last().unwrap().waiting);
+    until(&mut h, "the last", |a| a.copies.iter().all(|c| c.finished()));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_failed_in_a_copy_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (tmp, root, mut h) = setup();
+    let locked = root.join("target/deep/notes.txt");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&locked).is_ok() {
+        return; // Nothing is locked for root.
+    }
+    h.state_mut().settings.copy.retries = 0;
+    h.state_mut().settings.copy.auto_close_secs = 0;
+    let dest = tmp.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    h.state_mut()
+        .start_copy(ferret_copy::Op::Copy, vec![root.join("target")], dest.clone());
+    until(&mut h, "the end", |a| a.copies.iter().any(|c| c.finished()));
+    assert_eq!(h.state().copies[0].summary.as_ref().unwrap().failed, 1);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+    h.get_by_label("Try Again").click();
+    until(&mut h, "the second time", |_| {
+        dest.join("target/deep/notes.txt").exists()
+    });
+    let copies = &h.state().copies;
+    assert_eq!((copies.len(), copies[0].files.len()), (1, 1), "only what failed");
+}

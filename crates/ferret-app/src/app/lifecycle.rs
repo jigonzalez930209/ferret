@@ -179,6 +179,7 @@ impl App {
             let message = step.describe();
             self.record_step(step, Some(message));
         }
+        self.give_turns();
         if copy_finished {
             self.sizes.forget();
             self.reload_all();

@@ -9,7 +9,6 @@ use ferret_core::watch::Change;
 use ferret_core::{format, ops, settings, trf, worker};
 
 use crate::commands::Command;
-use crate::copier::CopyUi;
 use crate::tab::Location;
 
 use super::{App, Clip, OpDone, Prompt, PromptKind, ToTrash};
@@ -111,11 +110,7 @@ impl App {
     /// Whether the system does not tell what changes there, or watching it is a nuisance.
     fn has_to_be_asked(&self, path: &Path) -> bool {
         use ferret_core::places::DriveKind;
-        let volume = self
-            .volumes
-            .iter()
-            .filter(|v| path.starts_with(&v.mount))
-            .max_by_key(|v| v.mount.as_os_str().len());
+        let volume = self.drive_of(path);
         ferret_core::remote::is_remote(path)
             // Windows does not let a drive out while one of its folders is watched.
             || volume.is_some_and(|v| v.kind == DriveKind::Network || (cfg!(windows) && v.is_removable))
@@ -140,11 +135,18 @@ impl App {
             return;
         }
         // Said before, and not in a window that ends with nothing done.
-        let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let to = whole(&dest);
-        let (inside, sources): (Vec<_>, Vec<_>) = sources
-            .into_iter()
-            .partition(|p| p.is_dir() && !p.is_symlink() && to.starts_with(whole(p)));
+        let to = dest.clone();
+        let split = worker::soon(move || {
+            let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let to = whole(&to);
+            sources
+                .into_iter()
+                .partition(|p| p.is_dir() && !p.is_symlink() && to.starts_with(whole(p)))
+        });
+        let Some((inside, sources)): Option<(Vec<_>, Vec<_>)> = split else {
+            self.toasts.error(tr("This place does not answer yet."));
+            return;
+        };
         if !inside.is_empty() {
             self.toasts.warning(tr("A folder cannot be put inside itself"));
         }
@@ -159,8 +161,7 @@ impl App {
         spec.resume = c.resume;
         spec.retries = c.retries.min(10);
         spec.limit = (c.limit_mb > 0).then(|| u64::from(c.limit_mb) * 1_000_000);
-        self.copies
-            .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
+        self.begin_copy(spec);
     }
 
     pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path) {
@@ -364,7 +365,7 @@ impl App {
                 let dest = PathBuf::from(&text);
                 let server = ferret_core::net_client::split(&dest)
                     .is_some_and(|(base, _)| ferret_core::net_client::connected().contains(&base));
-                if !dest.is_dir() && !server {
+                if !ferret_core::reach::is_dir(&dest) && !server {
                     self.prompt = Some(Prompt {
                         error: Some(tr("Not a folder").into()),
                         ..prompt
@@ -462,10 +463,19 @@ impl App {
                         ),
                         many => format!("{}: {why}", format::items(many.len() as u64)),
                     })
-                    .action(tr("Delete Permanently…"))
+                    .action(if done.in_use {
+                        tr("Try Again")
+                    } else {
+                        tr("Delete Permanently…")
+                    })
                     .duration(20.0),
             );
-            self.toast_actions.push((id, Command::DeleteThese(done.left)));
+            let next = if done.in_use {
+                Command::TrashThese(done.left)
+            } else {
+                Command::DeleteThese(done.left)
+            };
+            self.toast_actions.push((id, next));
         }
         any
     }

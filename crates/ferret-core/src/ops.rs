@@ -129,6 +129,8 @@ pub struct Trashed {
     /// Still where they were, and why.
     pub left: Vec<PathBuf>,
     pub why: Option<String>,
+    /// Another program has it: it can work later.
+    pub in_use: bool,
 }
 
 /// [`trash`], that says what was moved when not everything could be.
@@ -143,7 +145,13 @@ pub fn trash_each(paths: &[PathBuf]) -> Trashed {
         Some(_) => before.into_iter().partition(there),
         None => (Vec::new(), before),
     };
-    Trashed { moved, left, why }
+    let in_use = why.is_some() && !users_of(&left).is_empty();
+    Trashed {
+        moved,
+        left,
+        why,
+        in_use,
+    }
 }
 
 /// In plain words. The system often gives only a number.
@@ -178,7 +186,7 @@ fn windows_reason(code: i32) -> Option<&'static str> {
 
 /// The programs that have any of these files open, or one inside of these folders. Only
 /// Windows refuses to delete them, so it is only asked there.
-fn users_of(paths: &[PathBuf]) -> Vec<String> {
+pub fn users_of(paths: &[PathBuf]) -> Vec<String> {
     #[cfg(windows)]
     {
         const ENOUGH: usize = 500;
@@ -369,6 +377,7 @@ mod tests {
         let done = trash_each(std::slice::from_ref(&folder));
         println!("{done:?}");
         assert_eq!(done.left, std::slice::from_ref(&folder));
+        assert!(done.in_use);
         assert!(done.why.unwrap().contains("in use by"));
         let error = delete_permanently(std::slice::from_ref(&folder))
             .unwrap_err()

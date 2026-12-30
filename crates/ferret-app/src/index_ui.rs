@@ -99,7 +99,10 @@ impl App {
             return;
         };
         // A disconnected drive must not empty its index.
-        let Some(folder) = self.index_for(Some(&root)).filter(|_| root.is_dir()) else {
+        let Some(folder) = self
+            .index_for(Some(&root))
+            .filter(|_| ferret_core::reach::is_dir(&root))
+        else {
             return;
         };
         self.indexing.job = Some(worker::spawn("index", self.waker.clone(), move |out, cancel| {

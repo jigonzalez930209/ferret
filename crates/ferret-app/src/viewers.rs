@@ -29,8 +29,11 @@ pub struct Viewers {
 /// The kind of a file or a folder, as the settings keep it.
 pub fn kind_of(path: &Path, is_dir: bool) -> String {
     if is_dir {
-        let bare = || path.join("HEAD").is_file() && path.join("objects").is_dir();
-        return if path.join(".git").exists() || bare() {
+        let path = path.to_path_buf();
+        let is_repository = ferret_core::worker::soon(move || {
+            path.join(".git").exists() || (path.join("HEAD").is_file() && path.join("objects").is_dir())
+        });
+        return if is_repository == Some(true) {
             REPOSITORIES.to_owned()
         } else {
             FOLDERS.to_owned()

@@ -250,7 +250,7 @@ impl App {
                             {
                                 self.save_profile(d.profile, d.editing);
                             }
-                            let back = self.remote.return_to.take().filter(|d| d.is_dir());
+                            let back = self.remote.return_to.take().filter(|d| ferret_core::reach::is_dir(d));
                             if let Some(dir) = back.as_ref().filter(|d| self.current_dir().as_ref() == Some(*d)) {
                                 log::info!("connected again to {}", dir.display());
                                 self.reload_all();

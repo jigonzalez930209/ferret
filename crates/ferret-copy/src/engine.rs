@@ -252,6 +252,23 @@ impl Engine {
         let mut items: Vec<Item> = Vec::new();
         // Indices in `items` of sources moved by a plain rename.
         let mut renamed = Vec::new();
+        while self.spec.waits {
+            match self.control.recv() {
+                Ok(Control::Resume) => self.spec.waits = false,
+                // There is nothing to pause yet.
+                Ok(Control::Pause) => {}
+                Ok(other) => self.obey(other)?,
+                Err(_) => return Err(Cancelled),
+            }
+        }
+        for (src, dst) in std::mem::take(&mut self.spec.exact) {
+            self.spec.sources.clear();
+            let mut errors = Vec::new();
+            plan::walk(&src, &dst, &mut items, &mut errors);
+            for e in errors {
+                self.log(e);
+            }
+        }
         for src in self.spec.sources.clone() {
             self.poll()?;
             let Some(name) = src.file_name() else {
@@ -302,6 +319,7 @@ impl Engine {
         self.progress.total_bytes = items.iter().map(|i| i.size).sum();
         self.started = Instant::now();
         self.restart_speed();
+        self.emit(Event::Progress(self.progress));
 
         for &i in &renamed {
             self.set_state(i, FileState::Done);
@@ -446,6 +464,13 @@ impl Engine {
                 return Err(Cancelled);
             }
             Err(TransferError::Io(message)) => {
+                // Who has it says more than the reason of the system.
+                let programs = ferret_core::ops::users_of(&[item.src.clone(), item.dst.clone()]);
+                let message = if programs.is_empty() {
+                    message
+                } else {
+                    trf!("it is in use by {programs}", programs = programs.join(", "))
+                };
                 self.log(format!("{}: {message}", item.src.display()));
                 FileState::Failed(message)
             }
@@ -803,6 +828,6 @@ enum TransferError {
 
 impl TransferError {
     fn io(e: io::Error) -> Self {
-        Self::Io(e.to_string())
+        Self::Io(ferret_core::error::friendly_io(&e))
     }
 }

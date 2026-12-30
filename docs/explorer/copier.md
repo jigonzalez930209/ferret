@@ -23,6 +23,18 @@ You can keep browsing, start more copies or close the copier window while it wor
 - **Verify** (BLAKE3 or SHA-256, set in Settings › Copy Engine) re-reads every copied
   file and compares checksums. You can switch it on or off while the copy runs.
 
+- **Try Again** copies only what failed. When another program has a file on Windows, its name is said.
+
+## Several copies
+
+On hard disks and USB drives, where two copies at once are slower than one after another, the
+second one waits for its turn. **Start Now** does not wait, and **Next in Line** puts it before the
+others. Settings › Copy Engine › **One copy after another** says when: on hard disks and USB,
+always or never.
+
+Small files are copied several at once where that helps: eight on an SSD, four on a network drive
+and one on the rest. Change it in **Small files at once**.
+
 ## When it finishes
 
 A copy that ends with every file done or skipped, and nothing failed, cancelled or
@@ -45,7 +57,7 @@ stays open so you can read the log.
 ## Conflicts
 
 When a target already exists, the copier follows the rule in Settings › Copy Engine,
-or asks:
+or asks, with the picture, the size and the date of both:
 
 | Choice | Effect |
 |---|---|

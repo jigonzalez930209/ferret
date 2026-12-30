@@ -1503,7 +1503,7 @@ impl App {
                 .copies
                 .iter()
                 .filter(|c| !c.finished())
-                .map(|c| c.progress.fraction())
+                .map(|c| c.fraction())
                 .sum::<f32>()
                 / running as f32;
             right.insert(

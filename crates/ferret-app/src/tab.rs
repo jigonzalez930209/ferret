@@ -278,6 +278,8 @@ pub struct Tab {
     pub loading: Option<Job<ListMsg>>,
     /// Items that have changed, being looked at.
     looking: Option<Job<Looked>>,
+    /// When its list began to be read.
+    pub since: std::time::Instant,
     /// The line at the top of the list, and how many it has to move to stay where it is.
     pub top_line: usize,
     pub moved_lines: isize,
@@ -320,6 +322,7 @@ impl Tab {
             error: None,
             loading: None,
             looking: None,
+            since: std::time::Instant::now(),
             top_line: 0,
             moved_lines: 0,
             so_far: 0,
@@ -387,6 +390,7 @@ impl Tab {
             self.refilter();
         }
         self.looking = None;
+        self.since = std::time::Instant::now();
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
             let result = match &location {
                 Location::Dir(dir) => {

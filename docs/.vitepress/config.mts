@@ -126,6 +126,7 @@ export default defineConfig({
         items: [
           { text: 'Roadmap', link: '/project/roadmap' },
           { text: 'What users value', link: '/project/users' },
+          { text: 'How fast it is', link: '/project/times' },
           { text: 'Contributing', link: '/project/contributing' },
           { text: 'Changelog', link: '/project/changelog' },
           { text: 'Security', link: '/project/security' },

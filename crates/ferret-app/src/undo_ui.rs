@@ -288,7 +288,7 @@ impl App {
         self.history
             .frequent_folders(unix_now(), limit + 8)
             .into_iter()
-            .filter(|p| Some(p) != here.as_ref() && p.is_dir())
+            .filter(|p| Some(p) != here.as_ref() && ferret_core::reach::is_dir(p))
             .take(limit)
             .collect()
     }

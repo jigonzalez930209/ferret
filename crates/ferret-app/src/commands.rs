@@ -135,6 +135,8 @@ pub enum Command {
     DeletePermanently,
     /// Asks before deleting for good these, that the trash did not take.
     DeleteThese(Vec<PathBuf>),
+    /// To the trash again, once the program that had them is closed.
+    TrashThese(Vec<PathBuf>),
     CopyPath,
     ToggleFavorite(PathBuf),
     TogglePinnedPlace(PathBuf),

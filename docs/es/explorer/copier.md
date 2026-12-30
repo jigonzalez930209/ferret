@@ -25,6 +25,19 @@ explorando, empezar más copias o cerrar su ventana mientras trabaja.
   copiado y compara las sumas de comprobación. Se puede activar o desactivar durante la
   copia.
 
+- **Reintentar** copia solo lo que falló. Si en Windows otro programa tiene el archivo, se dice
+  cuál es.
+
+## Varias copias
+
+En discos duros y USB, donde dos copias a la vez tardan más que una detrás de otra, la segunda
+espera su turno. **Empezar ya** no espera y **Siguiente** la pone antes que las demás. En Ajustes ›
+Motor de copia › **Una copia detrás de otra** se elige cuándo: en discos duros y USB, siempre o
+nunca.
+
+Los archivos pequeños se copian varios a la vez donde eso ayuda: ocho en un SSD, cuatro en una
+unidad de red y uno en el resto. Se cambia en **Archivos pequeños a la vez**.
+
 ## Al terminar
 
 Una copia en la que todo quedó hecho u omitido, sin errores ni avisos, cierra su ventana sola

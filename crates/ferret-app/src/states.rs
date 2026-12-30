@@ -243,7 +243,7 @@ impl App {
             let e = error.to_lowercase();
             e.contains("permission denied") || e.contains("access is denied")
         };
-        let missing = self.current_dir().is_some_and(|d| !d.exists());
+        let missing = self.current_dir().is_some_and(|d| !ferret_core::reach::exists(&d));
         let server = self
             .current_dir()
             .filter(|d| missing && ferret_core::remote::is_remote(d));

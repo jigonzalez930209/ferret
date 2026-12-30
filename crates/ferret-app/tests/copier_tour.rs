@@ -111,3 +111,41 @@ fn copier_tour() {
     }
     shot(&mut h, &out, "c5-finished");
 }
+
+/// A conflict with the two pictures, and a copy that waits for it: `TOUR_OUT=dir`.
+#[test]
+#[ignore = "visual; writes PNGs"]
+fn conflict_and_queue() {
+    let out = PathBuf::from(std::env::var("TOUR_OUT").unwrap());
+    fs::create_dir_all(&out).unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let (src, dst, other) = (
+        work.path().join("src"),
+        work.path().join("dst"),
+        work.path().join("other"),
+    );
+    for (dir, color) in [(&src, [220, 120, 40]), (&dst, [40, 120, 220]), (&other, [0, 0, 0])] {
+        fs::create_dir_all(dir).unwrap();
+        let picture = image::RgbImage::from_fn(640, 400, |x, y| {
+            image::Rgb(color.map(|c: u8| c.saturating_add(((x / 40 + y / 40) % 2 * 30) as u8)))
+        });
+        picture.save(dir.join("holidays.png")).unwrap();
+    }
+    fs::remove_file(other.join("holidays.png")).unwrap();
+    let (cfg, dir) = (work.path().join("cfg"), src.clone());
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .wgpu()
+        .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(dir), Some(cfg)));
+    settle(&mut h, 1500);
+    h.state_mut().settings.copy.turns = ferret_core::settings::Turns::Always;
+    let sources = vec![src.join("holidays.png")];
+    h.state_mut().start_copy(ferret_copy::Op::Copy, sources.clone(), dst);
+    h.state_mut().start_copy(ferret_copy::Op::Copy, sources, other);
+    settle(&mut h, 1500);
+    h.state_mut().copies[1].hidden = true;
+    shot(&mut h, &out, "c6-conflict-pictures");
+    h.state_mut().copies[0].hidden = true;
+    h.state_mut().copies[1].hidden = false;
+    shot(&mut h, &out, "c7-waiting");
+}

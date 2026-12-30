@@ -625,6 +625,7 @@ impl App {
                     self.move_to_trash(paths);
                 }
             }
+            Command::TrashThese(paths) => self.move_to_trash(paths),
             Command::DeleteThese(paths) => self.confirm_delete = Some(paths),
             Command::DeletePermanently => {
                 let paths = self.tab().selected_paths();

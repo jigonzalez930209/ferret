@@ -297,7 +297,7 @@ impl App {
         } else {
             return;
         };
-        if target != there && target.is_dir() {
+        if target != there && ferret_core::reach::is_dir(&target) {
             self.open_in_other(target);
         }
     }

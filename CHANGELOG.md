@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-30
+
+### Added
+
+- **Copies take turns** on hard disks and USB drives, where two at once are slower. One can start now or go
+  next, and the settings say when they wait.
+- **Try Again** in a copy with errors copies only what failed, and also when the trash finds a file in use.
+- **Conflicts show both files**: their picture, size and date, side by side.
+- A folder that does not answer says so, with a button to try again.
+- A page with [how fast Ferret is](https://jigonzalez930209.github.io/ferret/project/times), and the script
+  that measures it.
+
+### Changed
+
+- **The system tells Ferret what changes** in every folder in sight, also in the panes that are not in front.
+  The list keeps its place, its selection and the name being written.
+- **Small files are copied several at once**, and the disk is asked to keep them all in one go: 20,000 files
+  that took 89 s take 1 s. The originals of a move only go after the disk confirms its copies.
+
 ## [0.42.1] - 2026-12-29
 
 ### Fixed
@@ -971,7 +990,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.42.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/jigonzalez930209/ferret/compare/v0.42.1...v0.43.0
 [0.42.1]: https://github.com/jigonzalez930209/ferret/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...v0.41.0

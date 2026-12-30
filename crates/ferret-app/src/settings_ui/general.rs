@@ -4,7 +4,7 @@ use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::i18n::tr;
 use ferret_core::props::HashAlgo;
-use ferret_core::settings::{ConflictPolicy, ViewMode};
+use ferret_core::settings::{ConflictPolicy, Turns, ViewMode};
 use ferret_core::trf;
 
 use crate::app::App;
@@ -79,6 +79,19 @@ impl App {
             limits.push((current, format!("{current} MB/s")));
         }
         changed |= Select::new(tr("Speed limit"), &mut self.settings.copy.limit_mb, &limits)
+            .width(200.0)
+            .show(ui);
+        let turns = [
+            (Turns::Auto, tr("On hard disks and USB").to_owned()),
+            (Turns::Always, tr("Always").to_owned()),
+            (Turns::Never, tr("Never: all at once").to_owned()),
+        ];
+        changed |= Select::new(tr("One copy after another"), &mut self.settings.copy.turns, &turns)
+            .width(200.0)
+            .show(ui);
+        let mut at_once = vec![(0u32, tr("What suits each drive").to_owned())];
+        at_once.extend([1u32, 2, 4, 8, 16].map(|n| (n, n.to_string())));
+        changed |= Select::new(tr("Small files at once"), &mut self.settings.copy.at_once, &at_once)
             .width(200.0)
             .show(ui);
         let retries = [

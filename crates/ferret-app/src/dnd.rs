@@ -221,6 +221,19 @@ pub fn is_real_dir(path: &Path) -> bool {
 /// existing children of a selected folder, no folder into itself or a descendant, and
 /// nothing already directly in `dest`.
 pub fn plan_move(paths: &[PathBuf], dest: &Path) -> MovePlan {
+    // It is asked in each picture while something is dragged.
+    let nothing = || MovePlan {
+        missing_dest: true,
+        ..Default::default()
+    };
+    if !ferret_core::reach::is_dir(dest) {
+        return nothing();
+    }
+    let (paths, dest) = (paths.to_vec(), dest.to_path_buf());
+    ferret_core::worker::soon(move || plan_on_disk(&paths, &dest)).unwrap_or_else(nothing)
+}
+
+fn plan_on_disk(paths: &[PathBuf], dest: &Path) -> MovePlan {
     let mut plan = MovePlan::default();
     if !dest.is_dir() {
         plan.missing_dest = true;
@@ -299,21 +312,22 @@ pub fn action_accepts_kind(kind: DragKind, action: &DropAction, paths: &[PathBuf
                     use ferret_core::net_client::split;
                     let from_server = paths.first().is_some_and(|p| split(p).is_some());
                     if split(dest).is_some() {
-                        return !from_server && paths.iter().any(|p| fs::symlink_metadata(p).is_ok());
+                        return !from_server && paths.iter().any(|p| ferret_core::reach::exists(p));
                     }
                     if from_server {
-                        return dest.is_dir();
+                        return ferret_core::reach::is_dir(dest);
                     }
                     !plan_move(paths, dest).accepted.is_empty()
-                        || dest.is_dir() && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
+                        || ferret_core::reach::is_dir(dest)
+                            && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
                 }
                 DropAction::AddToArchive(archive, _) => {
-                    paths.iter().any(|p| p != archive && fs::symlink_metadata(p).is_ok())
+                    paths.iter().any(|p| p != archive && ferret_core::reach::exists(p))
                 }
                 DropAction::Favorite | DropAction::Trash | DropAction::Gather => {
-                    paths.iter().any(|p| fs::symlink_metadata(p).is_ok())
+                    paths.iter().any(|p| ferret_core::reach::exists(p))
                 }
-                DropAction::PinPlace => paths.iter().any(|p| is_real_dir(p)),
+                DropAction::PinPlace => paths.iter().any(|p| ferret_core::reach::is_dir(p)),
                 DropAction::ReorderPinned { .. } | DropAction::ReorderFavorite { .. } => false,
             }
         }
@@ -544,7 +558,7 @@ impl DndState {
         // Not in tests, that do not have the pointer.
         #[cfg(target_os = "linux")]
         if self.native {
-            let canonical: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+            let canonical: Vec<PathBuf> = ferret_core::reach::real(&paths);
             if !canonical.is_empty() {
                 crate::file_clipboard::prepare_x11(&canonical);
             }
@@ -938,8 +952,7 @@ impl DndState {
                     #[cfg(target_os = "linux")]
                     {
                         let _ = frame;
-                        let canonical: Vec<PathBuf> =
-                            payload.paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+                        let canonical: Vec<PathBuf> = ferret_core::reach::real(&payload.paths);
                         let icon = render_drag_badge(ctx, &payload.paths);
                         let start = || {
                             if canonical.is_empty() {
@@ -1106,7 +1119,7 @@ impl DndState {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn start_native_outbound_drag(frame: &eframe::Frame, paths: &[PathBuf]) -> bool {
-    let canonical: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+    let canonical: Vec<PathBuf> = ferret_core::reach::real(paths);
     if canonical.is_empty() {
         return false;
     }

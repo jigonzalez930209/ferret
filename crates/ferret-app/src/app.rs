@@ -394,7 +394,7 @@ impl App {
         let ctx2 = ctx.clone();
         let waker: Waker = Arc::new(move || ctx2.request_repaint());
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let (tabs, active) = if let Some(dir) = start.filter(|p| p.is_dir()) {
+        let (tabs, active) = if let Some(dir) = start.filter(|p| !ferret_core::reach::is_no_folder(p)) {
             let view = settings.view_for(&dir);
             (vec![Tab::new(Location::Dir(dir), view)], 0)
         } else if !settings.open_tabs.is_empty() {

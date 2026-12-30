@@ -132,6 +132,9 @@ impl ListColumns {
     }
 }
 
+/// After this without a single file, a folder says that it does not answer.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(6);
+
 /// Three dots that pulse one after the other, centred on `center`: something is
 /// being worked out. The caller keeps the window repainting while it shows them.
 pub fn loading_dots(ui: &egui::Ui, center: egui::Pos2, color: Color32) {
@@ -445,6 +448,20 @@ impl App {
                 let found = ferret_core::format::items(tab.so_far as u64);
                 let color = theme::current(ui.ctx()).text_muted;
                 ui.label(egui::RichText::new(trf!("Reading the folder: {found} so far…", found = found)).color(color));
+            }
+            // Something that takes this long is waiting for somebody.
+            let slow = tab.so_far == 0 && tab.since.elapsed() > SLOW;
+            if slow {
+                let color = theme::current(ui.ctx()).text_muted;
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(tr("This place does not answer yet.")).color(color));
+                    if ui.button(tr("Try Again")).clicked() {
+                        commands.push(Command::Refresh);
+                    }
+                    if ui.button(tr("Back")).clicked() {
+                        commands.push(Command::Back);
+                    }
+                });
             }
             crate::states::skeleton_rows(ui, list_row(ui.ctx()));
             return commands;

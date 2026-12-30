@@ -567,12 +567,12 @@ everything, and last macOS.
 
 ### `v0.43.0` — Always up to date, and fast with files
 - [x] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.
-- [ ] **Several small files at once** in the copier, only where it helps: not on a spinning disk. With **Verify** as safe as today.
-- [ ] **Copy queue**: one after another or all at once, for each disk, and to put one first.
-- [ ] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.
-- [ ] **A file in use** names the program that has it, on Linux and Windows, with **Try again**.
-- [ ] **A server that does not answer** never stops the window, and says so in its tab.
-- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin.
+- [x] **Several small files at once** in the copier, only where it helps: not on a spinning disk. With **Verify** as safe as today.
+- [x] **Copy queue**: one after another or all at once, for each disk, and to put one first.
+- [x] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.
+- [x] **A file in use** names the program that has it on Windows, with **Try again**. Linux lets it be copied, moved and deleted all the same.
+- [x] **A server that does not answer** never stops the window, and says so in its tab.
+- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 
 *Done when*: a folder of 100,000 files that changes all the time can be scrolled without jumps, and copying 20,000 small files on an SSD is not slower than the file manager of the system.
 

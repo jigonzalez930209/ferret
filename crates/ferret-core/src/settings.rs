@@ -80,6 +80,20 @@ pub struct CopySettings {
     pub retries: u32,
     /// Speed limit in MB/s (0 = none).
     pub limit_mb: u32,
+    /// Small files copied at once (0 = what suits each drive).
+    pub at_once: u32,
+    pub turns: Turns,
+}
+
+/// Whether the copies that use the same drive go one after another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turns {
+    /// On the drives where two at once are slower than one: those that spin, and USB.
+    #[default]
+    Auto,
+    Always,
+    Never,
 }
 
 impl Default for CopySettings {
@@ -93,6 +107,8 @@ impl Default for CopySettings {
             resume: true,
             retries: 3,
             limit_mb: 0,
+            at_once: 0,
+            turns: Turns::Auto,
         }
     }
 }

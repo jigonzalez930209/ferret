@@ -595,8 +595,10 @@ impl App {
             self.preview.shown = Default::default();
         }
         if let Some(path) = target {
-            self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, path.is_dir()));
-            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            // The list knows it already: a server that does not answer must not stop the window.
+            let known = self.tab().shown().iter().find(|e| e.path == path);
+            let (is_dir, modified) = known.map_or((false, None), |e| (e.is_dir(), e.modified));
+            self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, is_dir));
             let opts = self.preview.opts;
             let chosen = self.preview.chosen.clone();
             if chosen == Chosen::default()

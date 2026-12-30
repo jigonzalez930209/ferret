@@ -19,7 +19,7 @@ use super::{App, OpDone, SidePane};
 
 /// The saved tabs whose folder is still there.
 pub(crate) fn tabs_of(saved: &[settings::SavedTab]) -> Vec<Tab> {
-    let there = saved.iter().filter(|t| t.location.is_dir());
+    let there = saved.iter().filter(|t| !ferret_core::reach::is_no_folder(&t.location));
     let open = |t: &settings::SavedTab| {
         let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
         tab.pinned = t.pinned;
@@ -212,7 +212,7 @@ impl App {
         let before = TabGroup::of(&self.settings, tr("The tabs before"));
         let more = || group.more_panes.iter().flat_map(|p| &p.tabs);
         let all = group.tabs.len() + group.other_tabs.len() + more().count();
-        let there = |t: &&settings::SavedTab| t.location.is_dir();
+        let there = |t: &&settings::SavedTab| !ferret_core::reach::is_no_folder(&t.location);
         let missing = all
             - group
                 .tabs
