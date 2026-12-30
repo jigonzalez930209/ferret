@@ -874,6 +874,8 @@ impl App {
                     self.palette_selected = 0;
                 }
             }
+            Command::GoAnywhere if self.goto.open => self.goto = Default::default(),
+            Command::GoAnywhere => self.open_goto(),
             Command::OpenMarketplace => {
                 self.settings_open = true;
                 self.settings_page = SettingsPage::Plugins;

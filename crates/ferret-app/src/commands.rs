@@ -224,6 +224,8 @@ pub enum Command {
     ZoomReset,
     // App
     CommandPalette,
+    /// Write a part of the name of any folder or file.
+    GoAnywhere,
     OpenMarketplace,
     Settings,
     CheckUpdates,
@@ -371,6 +373,7 @@ pub fn bindings() -> Vec<Binding> {
             Key::Space,
             Command::TogglePreviewLightbox,
         ),
+        b("go_anywhere", tr("Go anywhere"), G, ctrl, Key::G, Command::GoAnywhere),
         b("new_tab", tr("New tab"), G, ctrl, Key::T, Command::NewTab),
         b("pin_tab", tr("Pin / unpin tab"), G, ctrl, Key::P, Command::TogglePinTab),
         b(

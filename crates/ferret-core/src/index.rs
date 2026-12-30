@@ -25,12 +25,52 @@ const RACY: Duration = Duration::from_secs(2);
 /// Files opened at the same time.
 const AT_ONCE: usize = 64;
 
+/// What a folder has. The names are one text, which takes less memory and is looked through
+/// faster: a search among a million is a search in some tens of megabytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Folder {
+pub(crate) struct Folder {
     /// Nanoseconds since 1970; 0 = read it again next time.
-    stamp: u128,
-    /// Names, and whether they are folders.
-    names: Vec<(String, bool)>,
+    pub(crate) stamp: u128,
+    count: usize,
+    /// How many are folders. They go first.
+    dirs: usize,
+    names: Box<str>,
+    /// As [`crate::fold::fold`] leaves them, when that is not the same.
+    folded: Option<Box<str>>,
+}
+
+impl Folder {
+    fn new(stamp: u128, mut names: Vec<(String, bool)>) -> Self {
+        names.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let joined = names.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join("\0");
+        let folded = crate::fold::fold(&joined);
+        Self {
+            stamp,
+            count: names.len(),
+            dirs: names.iter().filter(|(_, is_dir)| *is_dir).count(),
+            folded: (folded != joined).then(|| folded.into()),
+            names: joined.into(),
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.count
+    }
+
+    /// Each name, and whether it is a folder.
+    pub(crate) fn names(&self) -> impl Iterator<Item = (&str, bool)> {
+        let split = self.names.split('\0').take(self.count).enumerate();
+        split.map(|(i, name)| (name, i < self.dirs))
+    }
+
+    pub(crate) fn dirs(&self) -> impl Iterator<Item = &str> {
+        self.names.split('\0').take(self.dirs)
+    }
+
+    /// The names, folded and in the same order.
+    pub(crate) fn folded(&self) -> &str {
+        self.folded.as_deref().unwrap_or(&self.names)
+    }
 }
 
 /// How to build an index.
@@ -48,12 +88,14 @@ pub struct Options {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Index {
     /// By path relative to the root, "" for the root itself.
-    folders: HashMap<PathBuf, Folder>,
+    pub(crate) folders: HashMap<Arc<Path>, Arc<Folder>>,
+    /// It is not as it was saved.
+    pub(crate) changed: bool,
 }
 
 impl Index {
     pub fn names(&self) -> usize {
-        self.folders.values().map(|f| f.names.len()).sum()
+        self.folders.values().map(|f| f.len()).sum()
     }
 
     pub fn load(file: &Path) -> Option<Self> {
@@ -73,9 +115,12 @@ impl Index {
                 let (kind, name) = name.split_at_checked(1)?;
                 names.push((name.to_owned(), kind == "d"));
             }
-            folders.insert(PathBuf::from(path), Folder { stamp, names });
+            folders.insert(Path::new(path).into(), Arc::new(Folder::new(stamp, names)));
         }
-        Some(Self { folders })
+        Some(Self {
+            folders,
+            changed: false,
+        })
     }
 
     /// Written aside and renamed, readable only by the user.
@@ -86,9 +131,9 @@ impl Index {
         write!(out, "{MAGIC}")?;
         for (path, folder) in &self.folders {
             let Some(path) = path.to_str() else { continue };
-            write!(out, "\0/{path}\0{}\0{}", folder.stamp, folder.names.len())?;
-            for (name, is_dir) in &folder.names {
-                write!(out, "\0{}{name}", if *is_dir { 'd' } else { 'f' })?;
+            write!(out, "\0/{path}\0{}\0{}", folder.stamp, folder.len())?;
+            for (name, is_dir) in folder.names() {
+                write!(out, "\0{}{name}", if is_dir { 'd' } else { 'f' })?;
             }
         }
         write!(out, "\0end")?;
@@ -114,13 +159,13 @@ pub fn default_dir() -> Option<PathBuf> {
     Some(crate::settings::cache_dir()?.join("index"))
 }
 
-fn stamp_of(path: &Path) -> Option<u128> {
+pub(crate) fn stamp_of(path: &Path) -> Option<u128> {
     let time = fs::symlink_metadata(path).ok()?.modified().ok()?;
     Some(time.duration_since(UNIX_EPOCH).ok()?.as_nanos())
 }
 
 /// The folder as it is on disk, and whether every name could be kept.
-fn read(path: &Path) -> Option<Folder> {
+pub(crate) fn read(path: &Path) -> Option<Folder> {
     let before = stamp_of(path).unwrap_or(0);
     let mut names = Vec::new();
     let mut whole = true;
@@ -134,11 +179,7 @@ fn read(path: &Path) -> Option<Folder> {
     let settled = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .is_ok_and(|now| now.as_nanos() > before + RACY.as_nanos());
-    names.sort_unstable();
-    Some(Folder {
-        stamp: if whole && settled { before } else { 0 },
-        names,
-    })
+    Some(Folder::new(if whole && settled { before } else { 0 }, names))
 }
 
 /// Tests names and sends what matches, each path once.
@@ -232,7 +273,7 @@ impl Finder<'_> {
 /// Slowly: with a single thread, and resting.
 fn learn(root: &Path, index: &Index, facts: &Facts, cancel: &Cancel) {
     for (rel, folder) in &index.folders {
-        for (name, _) in folder.names.iter().filter(|(_, is_dir)| !is_dir) {
+        for (name, _) in folder.names().filter(|(_, is_dir)| !is_dir) {
             if cancel.is_cancelled() {
                 return facts.flush();
             }
@@ -272,7 +313,8 @@ pub fn search(
     let Ok(start) = request.root.strip_prefix(root) else {
         return crate::search::search(request, out, cancel);
     };
-    let mut index = Index::load(file).unwrap_or_default();
+    let held = crate::live::hold(file);
+    let (known, live) = held.known();
     let mut finder = Finder {
         query: Query::parse(request.query),
         request,
@@ -296,88 +338,96 @@ pub fn search(
     let below = |rel: &Path| rel.strip_prefix(start).is_ok_and(shown);
 
     // At once, from what is known.
-    for (rel, folder) in index.folders.iter().filter(|(rel, _)| below(rel)) {
-        if cancel.is_cancelled() || finder.full() {
-            break;
-        }
-        let path = root.join(rel);
-        for (name, _) in &folder.names {
-            finder.test(&path, name);
+    let here: Vec<_> = known.iter().filter(|(rel, _)| below(rel)).collect();
+    if !finder.query.is_empty() {
+        let mut rest = &here[..];
+        let mut size = 256;
+        while !rest.is_empty() {
+            let some;
+            (some, rest) = rest.split_at(size.min(rest.len()));
+            // The first ones are seen soon, and what is rare is looked for in large pieces.
+            size *= 4;
+            if cancel.is_cancelled() || finder.full() {
+                break;
+            }
+            let query = &finder.query;
+            let named: Vec<(&Arc<Path>, &str)> = some
+                .par_iter()
+                .filter(|(_, folder)| query.may_be_among(folder.folded()))
+                .flat_map_iter(|&(rel, folder)| {
+                    let right = folder.names().filter(|(name, _)| query.matches_name(name));
+                    right.map(move |(name, _)| (rel, name))
+                })
+                .collect();
+            for (rel, name) in named {
+                finder.test(&root.join(rel), name);
+            }
         }
     }
     finder.flush(true);
 
-    // Then what changed since.
-    let mut kept = index.names();
-    let mut alive: HashSet<PathBuf> = HashSet::new();
-    let mut changed = false;
-    // Whether each folder is one the index may keep.
-    let mut queue = vec![(start.to_path_buf(), true)];
-    while let Some((rel, keep)) = queue.pop() {
-        if cancel.is_cancelled() {
-            break;
-        }
+    // Then what changed since; and when the system tells what changes, only what is not known.
+    let from = if live && finder.query.is_empty() {
+        Vec::new()
+    } else if live {
+        let unknown = |rel: &Path, name: &str| Some(rel.join(name)).filter(|p| !known.contains_key(p.as_path()));
+        here.par_iter()
+            .flat_map_iter(|(rel, folder)| folder.dirs().filter_map(|name| unknown(rel, name)))
+            .map(|rel| (rel, false))
+            .collect()
+    } else {
+        vec![(start.to_path_buf(), true)]
+    };
+    let walk = crate::live::Walk {
+        root,
+        options,
+        hidden: request.show_hidden,
+        cancel,
+    };
+    held.refresh(&walk, start, from, &mut |rel, path, fresh| {
         finder.visited += 1;
         finder.flush(false);
-        let path = root.join(&rel);
-        let known = index
-            .folders
-            .get(&rel)
-            .filter(|f| keep && f.stamp != 0 && stamp_of(&path) == Some(f.stamp));
-        let fresh = if known.is_some() { None } else { read(&path) };
-        let Some(folder) = known.or(fresh.as_ref()) else {
-            continue;
-        };
-        if fresh.is_some() && shown(&rel) {
-            for (name, _) in &folder.names {
-                finder.test(&path, name);
+        if let Some(folder) = fresh.filter(|_| shown(rel)) {
+            for (name, _) in folder.names() {
+                finder.test(path, name);
             }
         }
-        // The walk goes on after the limit of matches: the index must end complete.
-        for (name, _) in folder.names.iter().filter(|(_, is_dir)| *is_dir) {
-            let keep = keep && !crate::archive::excluded(name, &options.exclude);
-            // Without an index to complete, hidden folders are of no use here.
-            if keep || request.show_hidden || !name.starts_with('.') {
-                queue.push((rel.join(name), keep));
-            }
-        }
-        if !keep {
-            continue;
-        }
-        if let Some(folder) = fresh {
-            let old = index.folders.get(&rel).map_or(0, |f| f.names.len());
-            if kept - old + folder.names.len() > options.max_names {
-                // Full: this one is read from the disk every time.
-                if index.folders.remove(&rel).is_some() {
-                    kept -= old;
-                    changed = true;
-                }
-                continue;
-            }
-            kept = kept - old + folder.names.len();
-            changed = true;
-            index.folders.insert(rel.clone(), folder);
-        }
-        alive.insert(rel);
-    }
+    });
     finder.flush(true);
     if cancel.is_cancelled() {
         return;
     }
-    let before = index.folders.len();
-    index
-        .folders
-        .retain(|rel, _| !rel.starts_with(start) || alive.contains(rel));
-    if (changed || index.folders.len() != before)
-        && let Err(e) = index.save(file)
-    {
-        log::warn!("cannot save the search index: {e}");
+    if !live {
+        held.save(file);
+    }
+    if finder.sent.is_empty() && !finder.query.is_empty() {
+        let (known, _) = held.known();
+        let query = &finder.query;
+        let like: Vec<PathBuf> = known
+            .par_iter()
+            .filter(|(rel, _)| below(rel))
+            .flat_map_iter(|(rel, folder)| {
+                let like = folder.names().filter(|(name, _)| query.like_name(name));
+                like.map(move |(name, _)| root.join(rel).join(name))
+            })
+            .take_any(crate::search::MOST_SIMILAR)
+            .collect();
+        crate::search::send_similar(like, query, request, out, cancel);
     }
     // Only when nobody waits for an answer.
     if finder.query.is_empty()
         && let Some(facts) = &finder.facts
     {
-        learn(root, &index, facts, cancel);
+        let folders = held.known().0;
+        learn(
+            root,
+            &Index {
+                folders,
+                changed: false,
+            },
+            facts,
+            cancel,
+        );
     }
     out.send(SearchMsg::Done);
 }

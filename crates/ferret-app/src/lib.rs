@@ -30,6 +30,7 @@ pub mod fill;
 mod filter_menu;
 pub mod floating;
 pub mod fonts;
+pub mod goto;
 mod guide_text;
 pub mod help;
 pub mod icon_sets;

@@ -241,6 +241,8 @@ pub struct Search {
     /// Where the text is, in each one.
     pub lines: HashMap<PathBuf, ferret_core::query::Line>,
     pub visited: u64,
+    /// Nothing had that name, and what is shown is only like it.
+    pub similar: bool,
     pub done: bool,
 }
 
@@ -557,6 +559,7 @@ impl Tab {
                     SearchMsg::Found(found) => search.results.extend(found),
                     SearchMsg::Lines(lines) => search.lines.extend(lines),
                     SearchMsg::Progress(n) => search.visited = n,
+                    SearchMsg::Similar => search.similar = true,
                     SearchMsg::Done => done = true,
                 }
                 changed = true;
@@ -676,6 +679,7 @@ impl Tab {
             results: Vec::new(),
             lines: HashMap::new(),
             visited: 0,
+            similar: false,
             done: false,
         });
         self.selected.clear();

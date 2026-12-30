@@ -4,7 +4,7 @@
 //! ```text
 //! report ext:pdf,docx size:>1MB modified:week -draft tag:red kind:document
 //! ```
-//! Plain words must all appear in the name; `-word` must not. Operators:
+//! Plain words must all appear in the name, with or without accents; `-word` must not. Operators:
 //! `ext:` (extensions), `kind:` (folder, file, image, video, audio, document, code,
 //! archive), `size:` (`>`, `>=`, `<`, `<=`, `=` with B/KB/MB/GB), `modified:` (`today`,
 //! `yesterday`, `week`, `month`, `year`, or `>YYYY-MM-DD` / `<YYYY-MM-DD`, UTC days),
@@ -181,9 +181,10 @@ impl Query {
             {
                 continue;
             }
-            match lower.strip_prefix('-') {
+            let word = crate::fold::fold(&token);
+            match word.strip_prefix('-') {
                 Some(rest) if !rest.is_empty() => q.not_words.push(rest.to_owned()),
-                _ => q.words.push(lower),
+                _ => q.words.push(word),
             }
         }
         q
@@ -264,8 +265,22 @@ impl Query {
         if !self.patterns.iter().all(|re| re.is_match(name)) {
             return false;
         }
-        let name = name.to_lowercase();
+        let name = crate::fold::fold(name);
         self.words.iter().all(|w| name.contains(w)) && !self.not_words.iter().any(|w| name.contains(w))
+    }
+
+    /// Whether any of many names, folded and one after another, may match.
+    pub(crate) fn may_be_among(&self, folded: &str) -> bool {
+        self.words.iter().all(|w| folded.contains(w))
+    }
+
+    /// As [`Self::matches_name`], but the words may have a small mistake.
+    pub(crate) fn like_name(&self, name: &str) -> bool {
+        let folded = crate::fold::fold(name);
+        !self.words.is_empty()
+            && self.patterns.iter().all(|re| re.is_match(name))
+            && self.words.iter().all(|w| crate::fold::similar(w, &folded))
+            && !self.not_words.iter().any(|w| folded.contains(w))
     }
 
     /// The query looks inside files, which only a search does (it reads the disk).
@@ -316,9 +331,16 @@ impl Query {
 
     /// Does `entry` match? `label_of` gives the color label of a path, for `tag:`.
     pub fn matches(&self, entry: &Entry, now: SystemTime, label_of: &dyn Fn(&Path) -> Option<String>) -> bool {
-        if !self.matches_name(&entry.name) {
-            return false;
-        }
+        self.matches_name(&entry.name) && self.matches_rest(entry, now, label_of)
+    }
+
+    /// All but the name.
+    pub(crate) fn matches_rest(
+        &self,
+        entry: &Entry,
+        now: SystemTime,
+        label_of: &dyn Fn(&Path) -> Option<String>,
+    ) -> bool {
         if !self.exts.is_empty() && !self.exts.contains(&entry.extension()) {
             return false;
         }

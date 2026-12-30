@@ -29,6 +29,7 @@ impl App {
         self.ui_plugin_working(&ctx);
         commands.extend(self.ui_automation(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
+        commands.extend(self.ui_goto(&ctx));
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
@@ -221,6 +222,7 @@ impl App {
         }
         let background = self.listener_commands();
         let mut entries: Vec<(&str, &str, Command)> = vec![
+            (tr("Go Anywhere…"), "Ctrl+G", Command::GoAnywhere),
             (tr("New Tab"), "Ctrl+T", Command::NewTab),
             (tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab),
             (tr("Reopen Closed Tab"), "Ctrl+Shift+T", Command::ReopenClosedTab),

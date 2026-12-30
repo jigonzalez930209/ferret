@@ -370,6 +370,7 @@ pub struct App {
     /// Where each pane without the keyboard was drawn, and all of them.
     pub(crate) pane_rects: Vec<(usize, egui::Rect)>,
     pub(crate) central_rect: egui::Rect,
+    pub goto: crate::goto::Goto,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
@@ -608,6 +609,7 @@ impl App {
             slot: 0,
             pane_rects: Vec::new(),
             central_rect: egui::Rect::NOTHING,
+            goto: Default::default(),
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,

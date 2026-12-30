@@ -388,6 +388,7 @@ impl App {
             .enabled(!tab.forward.is_empty())
             .item("arrow-up", tr("Parent Folder"), "Alt+Up", Command::Up)
             .enabled(tab.location.has_parent())
+            .item("search", tr("Go Anywhere…"), "Ctrl+G", Command::GoAnywhere)
             .item("house", tr("Home"), "Alt+Home", Command::Home)
             .separator()
             .item("text-cursor-input", tr("Location…"), "Ctrl+L", Command::EditPath)
@@ -1448,6 +1449,9 @@ impl App {
                 )));
             }
         } else if let Some(search) = &tab.search {
+            if search.similar {
+                left.push(StatusItem::new(tr("Nothing has that name: these are like it")));
+            }
             left.push(StatusItem::new(trf!(
                 "{x} found{x2}",
                 x = format::items(search.results.len() as u64),

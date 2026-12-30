@@ -1,7 +1,7 @@
 //! Recursive search by name, properties and content, streamed in batches.
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ignore::WalkState;
@@ -14,10 +14,15 @@ pub enum SearchMsg {
     Found(Vec<Entry>),
     /// Where the text that is looked for is, in files already found.
     Lines(Vec<(PathBuf, Line)>),
+    /// Nothing is called that: what comes now has a name like it.
+    Similar,
     /// Folders visited so far.
     Progress(u64),
     Done,
 }
+
+/// How many with a name like the one asked are shown, when none has it.
+pub(crate) const MOST_SIMILAR: usize = 200;
 
 /// Gives the color label of a path (for `tag:` in queries).
 pub type LabelOf = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
@@ -42,6 +47,8 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
     let visited = AtomicU64::new(0);
     let full = AtomicBool::new(false);
     let (tx, rx) = crossbeam_channel::unbounded::<(Entry, Option<Line>)>();
+    let any = AtomicBool::new(false);
+    let similar: Mutex<Vec<PathBuf>> = Mutex::default();
     let walker = ignore::WalkBuilder::new(request.root)
         .standard_filters(false)
         .hidden(!request.show_hidden)
@@ -53,7 +60,7 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
         .threads(std::thread::available_parallelism().map_or(2, |n| n.get().min(8)))
         .build_parallel();
     std::thread::scope(|scope| {
-        let (query, visited, full) = (&query, &visited, &full);
+        let (query, visited, full, any, similar) = (&query, &visited, &full, &any, &similar);
         scope.spawn(move || {
             walker.run(|| {
                 let tx = tx.clone();
@@ -65,16 +72,28 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
                     if item.file_type().is_some_and(|t| t.is_dir()) {
                         visited.fetch_add(1, Ordering::Relaxed);
                     }
-                    if item.depth() > 0
-                        && query.matches_name(&item.file_name().to_string_lossy())
+                    let name = item.file_name().to_string_lossy();
+                    let named = item.depth() > 0 && query.matches_name(&name);
+                    if !named
+                        && item.depth() > 0
+                        && !any.load(Ordering::Relaxed)
+                        && query.like_name(&name)
+                        && let Ok(mut similar) = similar.lock()
+                        && similar.len() < MOST_SIMILAR
+                    {
+                        similar.push(item.path().to_path_buf());
+                    }
+                    if named
                         && let Ok(entry) = Entry::from_path(item.path(), false)
                         && (request.show_hidden
                             || !entry.hidden && !crate::hidden::by_user_below(&entry.path, request.root))
                         && query.matches(&entry, now, &*request.label_of)
                         && let Some(line) = query.look_inside(&entry, None)
-                        && tx.send((entry, line)).is_err()
                     {
-                        return WalkState::Quit;
+                        any.store(true, Ordering::Relaxed);
+                        if tx.send((entry, line)).is_err() {
+                            return WalkState::Quit;
+                        }
                     }
                     WalkState::Continue
                 })
@@ -109,8 +128,44 @@ pub fn search(request: &Request<'_>, out: &Emitter<SearchMsg>, cancel: &Cancel) 
             }
         }
     });
+    if !any.load(Ordering::Relaxed)
+        && let Ok(paths) = similar.into_inner()
+    {
+        send_similar(paths, &query, request, out, cancel);
+    }
     if !cancel.is_cancelled() {
         out.send(SearchMsg::Done);
+    }
+}
+
+/// Sends those that are right in all but the name.
+pub(crate) fn send_similar(
+    paths: Vec<PathBuf>,
+    query: &Query,
+    request: &Request<'_>,
+    out: &Emitter<SearchMsg>,
+    cancel: &Cancel,
+) {
+    let now = std::time::SystemTime::now();
+    let mut found = Vec::new();
+    let mut lines = Vec::new();
+    for path in paths {
+        if cancel.is_cancelled() {
+            return;
+        }
+        if let Ok(entry) = Entry::from_path(&path, false)
+            && (request.show_hidden || !entry.hidden && !crate::hidden::by_user_below(&entry.path, request.root))
+            && query.matches_rest(&entry, now, &*request.label_of)
+            && let Some(line) = query.look_inside(&entry, None)
+        {
+            lines.extend(line.map(|l| (path, l)));
+            found.push(entry);
+        }
+    }
+    if !found.is_empty() {
+        out.send(SearchMsg::Similar);
+        out.send(SearchMsg::Lines(lines));
+        out.send(SearchMsg::Found(found));
     }
 }
 
@@ -139,7 +194,7 @@ mod tests {
             match msg {
                 SearchMsg::Found(v) => names.extend(v.into_iter().map(|e| e.name)),
                 SearchMsg::Done => break,
-                SearchMsg::Progress(_) | SearchMsg::Lines(_) => {}
+                SearchMsg::Progress(_) | SearchMsg::Lines(_) | SearchMsg::Similar => {}
             }
         }
         names.sort();

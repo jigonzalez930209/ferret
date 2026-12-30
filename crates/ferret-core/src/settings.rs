@@ -540,6 +540,8 @@ pub struct Settings {
     pub index_limit_k: u32,
     /// Keep also what is inside the files of those folders.
     pub index_contents: bool,
+    /// The system tells what changes in them.
+    pub index_live: bool,
     /// "Old files": not used for this many months…
     pub old_files_months: u16,
     /// …and at least this many MB.
@@ -757,6 +759,7 @@ impl Default for Settings {
             index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
             index_limit_k: 1000,
             index_contents: false,
+            index_live: true,
             old_files_months: 12,
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,

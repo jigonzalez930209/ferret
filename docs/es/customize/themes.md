@@ -18,9 +18,9 @@ de los temas claro y oscuro.
 
 ## Iconos y ventana transparente
 
-**Ajustes › Temas y modo › Iconos de archivo** tiene tres familias: **Material**, con un icono para
-cada lenguaje y herramienta; **Neón**, de luz sobre cristal oscuro; y **Clásicos**, carpetas de cartón
-y hojas de papel. **Iconos simples** los dibuja en un solo color.
+**Ajustes › Temas y modo › Iconos de archivo** tiene cuatro familias: **Material**, con un icono para
+cada lenguaje y herramienta; **Neón**, de luz sobre cristal oscuro; **Clásicos**, carpetas de cartón
+y hojas de papel; y **los del sistema**, del tema del escritorio. **Iconos simples** los dibuja en un solo color.
 
 **Opacidad de la ventana** deja ver el escritorio a través de ella, hasta el 40 %. Los menús y los
 diálogos siguen opacos. La primera vez hay que abrir Ferret de nuevo. En Linux con X11 el escritorio
