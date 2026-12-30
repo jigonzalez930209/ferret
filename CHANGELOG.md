@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-30
+
+### Added
+
+- **RAR archives split in several parts** are opened too, from any of their parts: `name.part1.rar`,
+  `name.part2.rar`… or `name.rar`, `name.r00`… All of them have to be in the same folder.
+
 ## [0.49.0] - 2026-12-30
 
 This version prepares Ferret for macOS.

@@ -212,7 +212,11 @@ fn pause_resume_and_cancel() {
     let handle = start(JobSpec::new(Op::Copy, vec![src.clone()], dest.clone()), noop_waker());
     handle.pause();
     // Paused before any file: nothing arrives in the destination.
-    let first = handle.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    // The list of what to copy may be told before the pause is read.
+    let mut first = handle.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    if matches!(first, Event::Planned(_)) {
+        first = handle.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
     assert_eq!(first, Event::Paused(true));
     std::thread::sleep(Duration::from_millis(200));
     assert!(fs::read_dir(&dest).unwrap().next().is_none());
