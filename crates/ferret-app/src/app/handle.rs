@@ -918,6 +918,11 @@ impl App {
                 match id {
                     "starred" => sec.starred = !sec.starred,
                     "frequent" => sec.frequent = !sec.frequent,
+                    "tree" => {
+                        sec.tree = !sec.tree;
+                        // Nothing told it what changed while it was away.
+                        self.tree = Default::default();
+                    }
                     _ => sec.devices = !sec.devices,
                 }
                 self.save_settings();

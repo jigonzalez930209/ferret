@@ -368,10 +368,20 @@ pub struct SidebarSections {
     pub devices: bool,
     /// Folders visited most.
     pub frequent: bool,
+    /// The folders, one inside another.
+    pub tree: bool,
 }
 
 /// The sidebar sections that can be folded and moved, in the default order.
-pub const SECTIONS: [&str; 6] = ["pinned", "starred", "frequent", "collections", "devices", "widgets"];
+pub const SECTIONS: [&str; 7] = [
+    "pinned",
+    "starred",
+    "frequent",
+    "collections",
+    "tree",
+    "devices",
+    "widgets",
+];
 
 impl Default for SidebarSections {
     fn default() -> Self {
@@ -379,6 +389,7 @@ impl Default for SidebarSections {
             starred: true,
             devices: true,
             frequent: false,
+            tree: false,
         }
     }
 }

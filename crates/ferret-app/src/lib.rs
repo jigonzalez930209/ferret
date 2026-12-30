@@ -76,6 +76,7 @@ pub mod tabbar;
 pub mod theme_editor;
 pub mod themes;
 pub mod thumbs;
+pub mod tree;
 pub mod typing;
 pub mod undo_ui;
 pub mod update_ui;

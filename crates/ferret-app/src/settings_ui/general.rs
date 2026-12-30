@@ -180,6 +180,7 @@ impl App {
                 (&mut sec.starred, tr("Starred")),
                 (&mut sec.devices, tr("Devices")),
                 (&mut sec.frequent, tr("Frequent folders")),
+                (&mut sec.tree, tr("Folder tree")),
             ],
         );
         if Button::new(tr("Reset layout"))

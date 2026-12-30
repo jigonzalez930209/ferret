@@ -59,6 +59,10 @@ fn place_tint() -> egui::Id {
     egui::Id::unique("ferret-place-tint")
 }
 
+pub(crate) fn row_height(ctx: &egui::Context) -> f32 {
+    (ROW_HEIGHT.max(crate::fonts::size(ctx, 13.0) * 1.95) * density_factor(ctx)).round()
+}
+
 fn place_row_with_sense(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
@@ -69,7 +73,7 @@ fn place_row_with_sense(
 ) -> egui::Response {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
+    let height = row_height(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     let radius = crisol::style::get(ui.ctx()).control();
     if selected {
@@ -109,7 +113,7 @@ fn folder_name(path: &Path) -> String {
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
+    let height = row_height(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let radius = crisol::style::get(ui.ctx()).control();
     let fill = if response.hovered() {
@@ -408,6 +412,13 @@ impl App {
         let sec = self.settings.sidebar_sections;
         Menu::new()
             .toggle(
+                "folder-tree",
+                tr("Folder Tree"),
+                "",
+                sec.tree,
+                Command::ToggleSidebarSection("tree"),
+            )
+            .toggle(
                 "star",
                 tr("Starred"),
                 "",
@@ -627,6 +638,7 @@ impl App {
                     "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
                     "frequent" => self.section_frequent(ui, &mut commands),
                     "collections" => self.section_collections(ui, &mut commands),
+                    "tree" => self.section_tree(ui, current.as_ref(), radius, &mut commands),
                     "widgets" => self.section_widgets(ui, &mut commands),
                     _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
                 }
@@ -649,7 +661,7 @@ impl App {
     }
 
     /// The title of a section: a click folds it, its menu moves it.
-    fn section_title(
+    pub(crate) fn section_title(
         &mut self,
         ui: &mut egui::Ui,
         id: &'static str,

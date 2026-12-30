@@ -96,6 +96,9 @@ impl App {
                 now.push(path);
             }
         }
+        if self.settings.sidebar_sections.tree {
+            now.extend(self.tree.watched().cloned());
+        }
         now.sort();
         now.dedup();
         if now != self.in_sight {
@@ -113,6 +116,7 @@ impl App {
         }
         for change in self.watch.poll() {
             self.peek.forget(&change);
+            self.tree.changed(&change);
             for preview in [&mut self.preview, &mut self.other_preview] {
                 if preview.path.as_ref().is_some_and(|p| change.touches(p)) {
                     preview.look_now();

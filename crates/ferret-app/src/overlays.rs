@@ -356,6 +356,11 @@ impl App {
                 Command::SetPaneLayout(PaneLayout::Rows),
             ),
             (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
+            (
+                tr("Folder Tree in the Sidebar"),
+                "",
+                Command::ToggleSidebarSection("tree"),
+            ),
             (tr("Hide the Selection in Ferret"), "", Command::HideSelection),
             (tr("Search in Folder"), "Ctrl+F", Command::Find),
             (tr("Edit Path"), "Ctrl+L", Command::EditPath),
