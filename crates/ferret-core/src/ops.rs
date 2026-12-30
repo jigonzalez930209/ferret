@@ -272,7 +272,7 @@ mod tests {
         let folder = dir.path().join("mlkk  k");
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("a.txt"), "x").unwrap();
-        let done = trash_each(std::slice::from_ref(&folder));
+        let done = crate::trash::put_each(std::slice::from_ref(&folder));
         println!("without a bin: {done:?}");
         assert!(folder.join("a.txt").exists(), "deleted for good without asking");
         assert_eq!(done.left, std::slice::from_ref(&folder));
@@ -293,7 +293,7 @@ mod tests {
         fs::write(&file, "x").unwrap();
         // Others can read it, and not delete it.
         let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
-        let done = trash_each(std::slice::from_ref(&folder));
+        let done = crate::trash::put_each(std::slice::from_ref(&folder));
         println!("{done:?}");
         assert_eq!(done.left, std::slice::from_ref(&folder));
         assert!(done.in_use);
