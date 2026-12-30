@@ -1,7 +1,8 @@
 # Lista, cuadrícula, columnas y mapa de uso del disco
 
 Cambia de vista con los botones de la barra, el menú **Ver** o
-<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd>. Ferret recuerda la
+<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> /
+<kbd>5</kbd>. Ferret recuerda la
 vista que eliges **para cada carpeta**. Las que nunca has cambiado usan la predeterminada de
 los Ajustes.
 
@@ -79,6 +80,23 @@ En todas ellas:
 - El botón de actualizar (**Volver a medir las carpetas**) lo lee todo otra vez.
 
 El mapa se abre en su propia pestaña y nunca se recuerda como vista de una carpeta.
+
+## Fotos
+
+<kbd>Ctrl</kbd>+<kbd>5</kbd> muestra solo las fotos y los vídeos de la carpeta, enteros y uno al lado de otro, bajo el
+mes en que se hicieron (la fecha de la cámara o, si falta, la del archivo). Los botones de arriba cambian a años o días y llevan
+directamente a uno; el control deslizante, o <kbd>Ctrl</kbd> con la rueda, cambia el tamaño. Las
+carpetas están encima, a un clic.
+
+## Archivos bajo encabezados
+
+**Ver › Agrupar por tipo** (o fecha, inicial, tamaño) pone los archivos de cualquier vista bajo encabezados: tipo, fecha, inicial o
+tamaño. Un clic en un encabezado selecciona sus archivos.
+
+## Un vistazo a una carpeta
+
+Deja el ratón quieto sobre una carpeta y Ferret muestra sus primeros archivos. Se desactiva en
+**Ajustes › Comportamiento › Ver lo que hay en una carpeta al pasar el ratón**.
 
 ## Archivos en la nube
 

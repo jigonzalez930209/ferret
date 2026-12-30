@@ -130,12 +130,7 @@ pub(super) fn show_folder_preview(
                 ui.painter().rect_filled(bar, 1.5, t.accent);
             }
         }
-        let icon_id = if entry.is_dir {
-            icons.material.folder_icon(&entry.name, false, false, light)
-        } else {
-            icons.material.file_icon(&entry.path, light)
-        };
-        if let Some(tex) = icons.material.texture_sized(ui.ctx(), &icon_id, light, 16.0) {
+        if let Some(tex) = crate::views::color_icon(icons, ui.ctx(), &entry.path, entry.is_dir, light, 16.0) {
             let icon_rect =
                 egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(16.0, 16.0));
             ui.painter().image(

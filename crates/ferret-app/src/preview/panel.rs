@@ -815,8 +815,7 @@ fn nothing_to_see(ui: &mut egui::Ui, icons: &mut crisol::Icons, props: &Properti
     ui.allocate_ui(egui::vec2(width, 150.0), |ui| {
         ui.vertical_centered(|ui| {
             ui.add_space(20.0);
-            let id = icons.material.file_icon(&props.path, light);
-            if let Some(tex) = icons.material.texture_sized(ui.ctx(), &id, light, 64.0) {
+            if let Some(tex) = crate::views::color_icon(icons, ui.ctx(), &props.path, false, light, 64.0) {
                 ui.image((tex.id(), egui::vec2(64.0, 64.0)));
             }
             ui.add_space(8.0);

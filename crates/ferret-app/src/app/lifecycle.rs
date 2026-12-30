@@ -30,7 +30,11 @@ impl App {
         if !self.sizes.set_exclusions(patterns) {
             return;
         }
-        let other = self.other.iter_mut().flat_map(|side| side.tabs.iter_mut());
+        let other = self
+            .other
+            .iter_mut()
+            .chain(&mut self.more)
+            .flat_map(|side| side.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             tab.sized = false;
             for entry in &mut tab.entries {
@@ -49,7 +53,7 @@ impl App {
         self.sync_exclusions(ctx);
         let (sizes_changed, measured) = self.sizes.poll();
         poll_listings(&mut self.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
-        if let Some(side) = &mut self.other {
+        for side in self.other.iter_mut().chain(&mut self.more) {
             poll_listings(&mut side.tabs, &self.settings, &self.sizes, sizes_changed, &measured);
         }
         // Measure the folders of the tab in front once its listing is in.
@@ -93,6 +97,9 @@ impl App {
         self.poll_drive_tool();
         self.poll_widgets();
         self.poll_automation();
+        self.poll_drawer(ctx);
+        self.poll_photos();
+        self.poll_phones();
         if let Some(job) = &self.device_info_job
             && let Some(info) = job.drain().pop()
         {
@@ -201,6 +208,23 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &egui::Context) {
+        if log::log_enabled!(log::Level::Debug) {
+            // Only shortcuts: what is written is nobody's business.
+            ctx.input(|i| {
+                for event in &i.events {
+                    if let egui::Event::Key {
+                        key,
+                        pressed,
+                        modifiers,
+                        ..
+                    } = event
+                        && (modifiers.command || modifiers.alt)
+                    {
+                        log::debug!("{:.2}: {key:?} pressed {pressed} with {modifiers:?}", i.time);
+                    }
+                }
+            });
+        }
         // While Settings › Shortcuts waits for a new key, the key belongs to it alone:
         // take it out of the input so neither the dialog (Esc) nor anything else sees it.
         let capture_id = egui::Id::unique("shortcut-capture");
@@ -234,6 +258,9 @@ impl App {
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
         let modal = modal || self.plugin_form.is_some();
         if modal {
+            return;
+        }
+        if self.menu_search.take_keys(ctx) {
             return;
         }
         if let Some(command) = self.global_keys.command_cloned(ctx) {
@@ -322,23 +349,26 @@ impl App {
                 i.modifiers.shift,
             )
         });
-        let grid = self.tab().view == ViewMode::Grid;
+        let photos = self.tab().view == ViewMode::Photos;
+        let grid = photos || self.tab().view == ViewMode::Grid;
         let (left, right) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowLeft),
                 i.key_pressed(egui::Key::ArrowRight),
             )
         });
-        let step: isize = if grid {
-            crate::views::grid_columns(ctx).max(1) as isize
-        } else {
-            1
+        let step = |tab: &Tab, down: bool| match (grid, down) {
+            (true, _) => tab.grid_step(crate::views::grid_columns(ctx).max(1), down),
+            (false, true) => 1,
+            (false, false) => -1,
         };
+        let beside = self.tab().cursor.filter(|_| photos && (up || down));
+        let beside = beside.map(|c| (c, self.photos.step(c, down).unwrap_or(c)));
         let tab = self.tab_mut();
-        if up {
-            tab.move_cursor(-step, shift);
-        } else if down {
-            tab.move_cursor(step, shift);
+        if let Some((from, to)) = beside {
+            tab.move_cursor(to as isize - from as isize, shift);
+        } else if up || down {
+            tab.move_cursor(step(tab, down), shift);
         } else if grid && left {
             tab.move_cursor(-1, shift);
         } else if grid && right {
@@ -422,6 +452,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.dnd.begin_frame(&ctx);
+        self.paint_see_through(ui);
         for command in show_workbench(ui, self) {
             self.handle(&ctx, command);
         }
@@ -434,6 +465,8 @@ impl eframe::App for App {
         {
             self.install_theme_files(&ctx, &ext.paths);
         }
+        let (light, wait) = (!self.is_dark(), self.settings.spring_ms);
+        self.dnd.cascade(&ctx, &mut self.icons, light, wait, &self.waker);
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             self.execute_drop(completed);
         }
@@ -453,7 +486,7 @@ impl eframe::App for App {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        self.theme.clear_color()
+        self.window_clear()
     }
 }
 
@@ -493,7 +526,29 @@ impl WorkbenchApp for App {
         self.ui_tab_strip(ui)
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
-        crate::fonts::area(ui, self.settings.list_text, |ui| self.ui_central(ui))
+        crate::fonts::area(ui, self.settings.list_text, |ui| {
+            let height = self.drawer_height(ui.ctx());
+            let whole = ui.available_rect_before_wrap();
+            let cut = (whole.bottom() - height).max(whole.top());
+            let mut commands = Vec::new();
+            let above = egui::Rect::from_min_max(whole.min, egui::pos2(whole.right(), cut));
+            // The files keep who they are when the drawer comes and goes: it does in the middle
+            // of a drag, and those who read the window lose them otherwise.
+            let files = egui::UiBuilder::new()
+                .max_rect(above)
+                .scope_id(egui::Id::unique("ferret-files"));
+            ui.scope_builder(files, |ui| {
+                commands.extend(self.ui_central(ui));
+            });
+            if height == 0.0 {
+                return commands;
+            }
+            let below = egui::Rect::from_min_max(egui::pos2(whole.left(), cut), whole.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
+                commands.extend(self.ui_drawer(ui));
+            });
+            commands
+        })
     }
     fn right_panel(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         crate::fonts::area(ui, self.settings.preview_text, |ui| self.ui_preview(ui))

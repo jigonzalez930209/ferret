@@ -363,6 +363,18 @@ pub fn volumes() -> Vec<Volume> {
     out
 }
 
+/// The name of a folder, also of the root: "/" or, on Windows, its drive ("C:").
+pub fn folder_name(path: &Path) -> String {
+    if let Some(name) = path.file_name() {
+        return name.to_string_lossy().into_owned();
+    }
+    let root = path.to_string_lossy();
+    match root.trim_end_matches(['/', '\\']) {
+        "" => "/".into(),
+        drive => drive.to_owned(),
+    }
+}
+
 /// A path of Windows as people and other programs write it, without the `\\?\` that
 /// `canonicalize` puts before it.
 pub fn strip_verbatim(path: &Path) -> PathBuf {

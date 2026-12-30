@@ -1,8 +1,9 @@
+// The version comes from build.rs.
 1 ICON "ferret.ico"
 
 1 VERSIONINFO
-FILEVERSION     0,2,4,0
-PRODUCTVERSION  0,2,4,0
+FILEVERSION     FERRET_NUMBERS
+PRODUCTVERSION  FERRET_NUMBERS
 FILEFLAGSMASK   0x3fL
 FILEFLAGS       0x0L
 FILEOS          0x40004L
@@ -14,12 +15,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName",      "Ferret contributors"
-            VALUE "FileDescription",  "Ferret File Explorer"
-            VALUE "FileVersion",      "0.2.4"
+            VALUE "FileDescription",  "Ferret"
+            VALUE "FileVersion",      FERRET_VERSION
             VALUE "InternalName",     "ferret-rs"
             VALUE "OriginalFilename", "ferret-rs.exe"
             VALUE "ProductName",      "Ferret"
-            VALUE "ProductVersion",   "0.2.4"
+            VALUE "ProductVersion",   FERRET_VERSION
         END
     END
     BLOCK "VarFileInfo"

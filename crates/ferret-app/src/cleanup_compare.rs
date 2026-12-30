@@ -204,8 +204,7 @@ impl App {
                 let scale = (PICTURE.x / size.x).min(PICTURE.y / size.y).min(1.0);
                 ui.image((tex.id(), size * scale));
             } else {
-                let icon = self.icons.material.file_icon(path, light);
-                if let Some(tex) = self.icons.material.texture_sized(ui.ctx(), &icon, light, 48.0) {
+                if let Some(tex) = crate::views::color_icon(&mut self.icons, ui.ctx(), path, false, light, 48.0) {
                     ui.add_space(36.0);
                     ui.image((tex.id(), egui::vec2(48.0, 48.0)));
                 }

@@ -28,7 +28,7 @@ The same list is in **Settings › Shortcuts**.
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Copy path |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | Details |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | List / Grid / Columns / Disk usage map |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> / <kbd>5</kbd> | List / Grid / Columns / Disk usage map / Photos |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> | Analyze disk usage in a new tab |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show hidden files |
 | <kbd>Space</kbd> | Toggle previewer |
@@ -38,6 +38,8 @@ The same list is in **Settings › Shortcuts**.
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / Redo |
 | <kbd>F3</kbd> / <kbd>F8</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd> | Split into two folders / go to the other / swap them |
+| <kbd>Shift</kbd>+<kbd>F3</kbd> / <kbd>Ctrl</kbd>+<kbd>F3</kbd> | Add a folder to the split / close the one in front |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> | Gather in the drawer / show the drawer |
 | <kbd>?</kbd> | Every shortcut |
 
 Shortcuts that act on files are ignored while you type in a text box (the filter,

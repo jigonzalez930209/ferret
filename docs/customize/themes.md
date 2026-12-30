@@ -16,6 +16,16 @@ the list and the previewer, plain or colored file icons, a color per extension, 
 corners of buttons and cards, the accent of your system, and the hours of the light and
 dark themes.
 
+## Icons and a see-through window
+
+**Settings › Themes & Mode › File icons** has three families: **Material**, with an icon for each
+language and tool; **Neon**, of light over dark glass; and **Classic**, cardboard folders and sheets
+of paper. **Plain icons** draws them in one color instead.
+
+**Opacity of the window** lets the desktop be seen through it, down to 40 %. Menus and dialogs stay
+solid. The first time, Ferret has to be opened again. On Linux with X11 the desktop needs a
+compositor, and a Windows computer without a graphics driver always has a solid window.
+
 ## Your own theme
 
 A theme is a small TOML file in the `themes` folder inside the

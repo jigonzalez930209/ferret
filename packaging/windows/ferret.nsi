@@ -3,6 +3,7 @@
 ;            /DOUTFILE=<installer.exe> packaging\windows\ferret.nsi
 Unicode true
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 Name "Ferret ${VERSION}"
 OutFile "${OUTFILE}"
@@ -45,6 +46,17 @@ Section "Ferret"
 SectionEnd
 
 Section "Uninstall"
+  ; Folders open again as before, if they opened with this copy.
+  ExecWait '"$INSTDIR\ferret-rs.exe" --uninstalling'
+  ; Windows may hold a program for a moment after it ends.
+  ${For} $R1 1 40
+    ClearErrors
+    Delete "$INSTDIR\ferret-rs.exe"
+    ${IfNot} ${Errors}
+      ${ExitFor}
+    ${EndIf}
+    Sleep 250
+  ${Next}
   Delete "$SMPROGRAMS\Ferret\Ferret.lnk"
   RMDir "$SMPROGRAMS\Ferret"
   Delete "$DESKTOP\Ferret.lnk"

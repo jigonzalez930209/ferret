@@ -30,6 +30,8 @@ pub enum ViewMode {
     Columns,
     /// Disk usage map of the folder (a treemap). Never remembered per folder.
     Map,
+    /// The pictures and videos by the date they were taken.
+    Photos,
 }
 
 /// What to do when a copy target already exists.
@@ -126,6 +128,29 @@ pub struct RenamePreset {
 
 /// The settings file format. Files written before it existed count as version 1.
 pub const SCHEMA: u32 = 2;
+
+/// The family of the color icons of files and folders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconSet {
+    #[default]
+    Material,
+    /// Of light, over dark glass.
+    Neon,
+    /// Cardboard folders and sheets of paper.
+    Classic,
+}
+
+/// Where a new tab opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewTab {
+    /// The folder in front, again.
+    #[default]
+    Same,
+    Home,
+    MyPc,
+}
 
 /// A saved query: a smart collection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +256,26 @@ impl Workspace {
     }
 }
 
+/// How the folders of a split are laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneLayout {
+    /// Side by side; three and four, in two columns.
+    #[default]
+    Auto,
+    Columns,
+    Rows,
+}
+
+/// The tabs of a third or fourth folder of a split, and its place in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaneTabs {
+    pub slot: usize,
+    pub active: usize,
+    pub tabs: Vec<SavedTab>,
+}
+
 /// The open tabs, saved with a name to come back to them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -242,6 +287,9 @@ pub struct TabGroup {
     pub other_active: usize,
     pub tabs: Vec<SavedTab>,
     pub other_tabs: Vec<SavedTab>,
+    pub slots: [usize; 2],
+    pub more_panes: Vec<PaneTabs>,
+    pub pane_layout: PaneLayout,
 }
 
 impl TabGroup {
@@ -258,6 +306,13 @@ impl TabGroup {
             } else {
                 Vec::new()
             },
+            slots: settings.pane_slots,
+            more_panes: if settings.split_open {
+                settings.more_panes.clone()
+            } else {
+                Vec::new()
+            },
+            pane_layout: settings.pane_layout,
         }
     }
 }
@@ -395,6 +450,9 @@ pub struct Settings {
     /// Installed font families; empty = the system's.
     pub ui_font: String,
     pub mono_font: String,
+    pub icon_set: IconSet,
+    /// How solid the window is, in percent.
+    pub window_opacity: u8,
     /// File icons in one color instead of a color per type.
     pub plain_icons: bool,
     /// The plain icons filled in instead of drawn with lines.
@@ -485,6 +543,19 @@ pub struct Settings {
     pub show_preview: bool,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
+    /// Headings between the files.
+    pub group_by: crate::group::GroupBy,
+    /// The headings of the photos view, and how tall its rows are.
+    pub photo_period: crate::photos::Period,
+    pub photo_height: u16,
+    /// Shows what is in a folder while the mouse rests on it.
+    pub peek_folders: bool,
+    /// Shows the phones paired with KDE Connect.
+    pub phones: bool,
+    /// Where a new tab opens.
+    pub new_tab: NewTab,
+    /// Starred folders, recent files and saved tabs in My PC.
+    pub home_extras: bool,
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
@@ -494,6 +565,15 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     pub pinned_places: Vec<PathBuf>,
     pub places_order: Vec<PathBuf>,
+    /// Files gathered in the drawer, and whether it is open.
+    pub drawer: Vec<PathBuf>,
+    pub drawer_open: bool,
+    /// The drawer offers itself while files are dragged.
+    pub drawer_on_drag: bool,
+    /// Folders open below the pointer while files are dragged, after these milliseconds. 0 never.
+    pub spring_ms: u16,
+    /// Entries of the file menus that go first, by the name of their command.
+    pub menu_pins: Vec<String>,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -520,6 +600,14 @@ pub struct Settings {
     pub other_tabs: Vec<SavedTab>,
     #[serde(default)]
     pub other_active: usize,
+    pub pane_layout: PaneLayout,
+    /// The places of the folder in front and of the other one, with three or four.
+    pub pane_slots: [usize; 2],
+    /// Share of the height of the upper folders, in percent.
+    #[serde(default = "default_split_ratio")]
+    pub split_ratio_down: u8,
+    /// The third and fourth folders of a split.
+    pub more_panes: Vec<PaneTabs>,
 }
 
 fn default_split_ratio() -> u8 {
@@ -604,6 +692,8 @@ impl Default for Settings {
             preview_text: 100,
             ui_font: String::new(),
             mono_font: String::new(),
+            icon_set: IconSet::Material,
+            window_opacity: 100,
             plain_icons: false,
             filled_icons: false,
             icon_colors: BTreeMap::new(),
@@ -650,12 +740,24 @@ impl Default for Settings {
             show_preview: true,
             sort_key: SortKey::Name,
             sort_dir: SortDir::Asc,
+            group_by: Default::default(),
+            photo_period: Default::default(),
+            photo_height: 170,
+            peek_folders: true,
+            phones: true,
+            new_tab: NewTab::Same,
+            home_extras: true,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
             folder_view_inherit: BTreeSet::new(),
             favorites: Vec::new(),
             pinned_places: Vec::new(),
             places_order: Vec::new(),
+            drawer: Vec::new(),
+            drawer_open: false,
+            drawer_on_drag: true,
+            spring_ms: 500,
+            menu_pins: Vec::new(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),
@@ -673,6 +775,10 @@ impl Default for Settings {
             focused_right: false,
             other_tabs: Vec::new(),
             other_active: 0,
+            pane_layout: PaneLayout::Auto,
+            pane_slots: [0, 1],
+            split_ratio_down: default_split_ratio(),
+            more_panes: Vec::new(),
         }
     }
 }

@@ -354,6 +354,7 @@ fn to_try(page: usize) -> Vec<(&'static str, Command, Option<SettingsPage>)> {
             c(tr("List"), Command::SetView(ViewMode::List)),
             c(tr("Grid"), Command::SetView(ViewMode::Grid)),
             c(tr("Columns"), Command::SetView(ViewMode::Columns)),
+            c(tr("Photos"), Command::SetView(ViewMode::Photos)),
         ],
         5 => vec![c(tr("Undo History…"), Command::UndoHistory)],
         6 => vec![s(tr("Copy Settings"), SettingsPage::Copy)],

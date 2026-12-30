@@ -783,12 +783,7 @@ impl App {
                 format!("{} · {}", format::size(node.bytes), format::percent(node.bytes, whole)),
             )
         } else {
-            (
-                dir.file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "/".into()),
-                format::size(whole),
-            )
+            (ferret_core::places::folder_name(dir), format::size(whole))
         };
         let t_galley = crate::fonts::one_line(
             ui,
@@ -881,10 +876,7 @@ impl App {
             egui::Stroke::new(1.0, t.border),
             egui::StrokeKind::Inside,
         );
-        let root_name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "/".into());
+        let root_name = ferret_core::places::folder_name(dir);
         let root_label = format!("{root_name}  ·  {} (100%)", format::size(whole));
         let root_galley = crate::fonts::one_line(
             ui,

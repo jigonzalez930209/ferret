@@ -131,6 +131,21 @@ pub fn divider(ui: &egui::Ui, response: &egui::Response, called: &str) -> (f32, 
     (by_keys + by_mouse, response.drag_stopped() || by_keys != 0.0)
 }
 
+/// The same for the line between what is above and below.
+pub fn divider_down(ui: &egui::Ui, response: &egui::Response, called: &str) -> (f32, bool) {
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, called));
+    let by_keys = moves(ui, response).map_or(0.0, |m| m.by.y * if m.shift { 40.0 } else { 10.0 });
+    let by_mouse = if response.dragged() {
+        response.drag_delta().y
+    } else {
+        0.0
+    };
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+    (by_keys + by_mouse, response.drag_stopped() || by_keys != 0.0)
+}
+
 /// More about a widget for screen readers, after its name.
 pub fn describe(ui: &egui::Ui, response: &egui::Response, text: impl Into<String>) {
     ui.ctx()
@@ -390,34 +405,18 @@ impl App {
         if filters.is_empty() {
             return;
         }
-        let t = theme::current(ui.ctx());
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             for filter in &filters {
-                let chip = ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(format!("{filter}  ×")).size(crate::fonts::size(ui.ctx(), 12.0)),
-                        )
-                        .corner_radius(10.0)
-                        .fill(t.selection),
-                    )
-                    .on_hover_text(tr("Remove this filter"));
+                let name = format!("{}  ×", crate::filter_menu::called(filter));
+                let chip = crate::filter_menu::pill(ui, &name, true, None).on_hover_text(tr("Remove this filter"));
                 if chip.clicked() {
                     remove = Some(filter.clone());
                 }
             }
         });
         if let Some(filter) = remove {
-            let (hidden, gitignore) = (self.settings.show_hidden, self.settings.search_gitignore);
-            let waker = self.waker.clone();
-            let index = self.index_for(self.tab().location.dir());
-            let tab = self.tab_mut();
-            tab.filter = ferret_core::query::without(&tab.filter, &filter);
-            if tab.search.take().is_some() {
-                tab.start_search(tab.filter.clone(), hidden, gitignore, index, &waker);
-            }
-            tab.refilter();
+            self.set_filter(ferret_core::query::without(&self.tab().filter, &filter));
         }
     }
 }

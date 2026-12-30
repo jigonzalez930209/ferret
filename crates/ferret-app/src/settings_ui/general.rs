@@ -314,6 +314,7 @@ impl App {
             (ViewMode::List, tr("List").to_owned()),
             (ViewMode::Grid, tr("Grid").to_owned()),
             (ViewMode::Columns, tr("Columns").to_owned()),
+            (ViewMode::Photos, tr("Photos").to_owned()),
         ];
         let view = ui.scope(|ui| {
             Select::new(tr("Default view"), &mut self.settings.view, &views)

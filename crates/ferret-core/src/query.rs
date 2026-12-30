@@ -412,6 +412,36 @@ pub fn kind_matches(kind: &str, entry: &Entry) -> bool {
     }
 }
 
+/// The value of an operator in a query, if it is there.
+pub fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let of = |w: &'a str| w.strip_prefix(key)?.strip_prefix(':');
+    split_words(text).into_iter().find_map(of)
+}
+
+/// The query with the operator at that value, or without it when that was its value already.
+/// The other words stay as they were written.
+pub fn toggled(text: &str, key: &str, new: &str) -> String {
+    let same = value(text, key) == Some(new);
+    let mut words = split_words(text);
+    words.retain(|w| w.strip_prefix(key).is_none_or(|rest| !rest.starts_with(':')));
+    let added = format!("{key}:{new}");
+    if !same && !new.is_empty() {
+        words.push(&added);
+    }
+    words.join(" ")
+}
+
+/// The words of a query, with those between quotes together.
+fn split_words(text: &str) -> Vec<&str> {
+    let mut quoted = false;
+    text.split(|c: char| {
+        quoted ^= c == '"';
+        c.is_whitespace() && !quoted
+    })
+    .filter(|w| !w.is_empty())
+    .collect()
+}
+
 fn parse_size(value: &str) -> Option<(Cmp, u64)> {
     let (cmp, rest) = split_cmp(value);
     let digits_end = rest
@@ -721,5 +751,21 @@ mod tests {
         let far = line("content:banana").unwrap();
         assert!(far.number == 3 && far.text.starts_with('…') && far.text.contains("Banana"));
         assert!(Query::parse("content:pear").look_inside(&entry, None).is_none());
+    }
+}
+
+#[cfg(test)]
+mod toggle_tests {
+    use super::{toggled, value};
+
+    #[test]
+    fn operators_go_in_and_out() {
+        let q = toggled("report content:\"two words\"", "kind", "image");
+        assert_eq!(q, "report content:\"two words\" kind:image");
+        assert_eq!(value(&q, "kind"), Some("image"));
+        let other = toggled(&q, "kind", "video");
+        assert_eq!(other, "report content:\"two words\" kind:video");
+        assert_eq!(toggled(&other, "kind", "video"), "report content:\"two words\"");
+        assert_eq!(toggled("kinds", "kind", ""), "kinds");
     }
 }

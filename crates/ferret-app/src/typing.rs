@@ -22,6 +22,7 @@ pub fn chords() -> Vec<(&'static str, &'static str, Command)> {
         ("gu", tr("Go to the parent folder"), Command::Up),
         ("vl", tr("View as list"), Command::SetView(ViewMode::List)),
         ("vg", tr("View as grid"), Command::SetView(ViewMode::Grid)),
+        ("vp", tr("View as photos"), Command::SetView(ViewMode::Photos)),
         ("vc", tr("View as columns"), Command::SetView(ViewMode::Columns)),
         ("nf", tr("New folder"), Command::NewFolder),
         ("nt", tr("New tab"), Command::NewTab),

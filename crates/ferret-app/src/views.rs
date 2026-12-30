@@ -4,6 +4,7 @@ mod grid;
 mod list;
 mod marquee;
 mod menus;
+mod photos;
 mod toolbar;
 
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use crate::dnd::{DropAction, PRIORITY_BACKGROUND};
 use crate::tab::Location;
 
 pub use marquee::Marquee;
+pub use photos::PhotoState;
 
 const LIST_ROW: f32 = 28.0;
 const TILE: Vec2 = Vec2::new(112.0, 118.0);
@@ -151,6 +153,7 @@ pub fn grid_columns(ctx: &egui::Context) -> usize {
 /// The color icons of files and folders, or plain ones, as the settings say.
 #[derive(Clone, Default)]
 pub struct IconLook {
+    pub set: crate::icon_sets::IconSet,
     pub plain: bool,
     pub filled: bool,
     /// Colors by extension for the plain ones.
@@ -270,13 +273,25 @@ pub fn file_icon(
             });
         return Some((icons.texture_sized(ctx, plain_icon(entry, look.filled), size)?, tint));
     }
+    Some((
+        color_icon(icons, ctx, &entry.path, entry.is_dir(), light, size)?,
+        Color32::WHITE,
+    ))
+}
+
+/// The color icon of a path, of the family chosen in the settings.
+pub(crate) fn color_icon(
+    icons: &mut Icons,
+    ctx: &egui::Context,
+    path: &Path,
+    folder: bool,
+    light: bool,
+    size: f32,
+) -> Option<TextureHandle> {
+    let look = ctx.data(|d| d.get_temp::<std::sync::Arc<IconLook>>(icon_look_id()));
     forget_old_sizes(icons, ctx, size);
-    let id = if entry.is_dir() {
-        icons.material.folder_icon(&entry.name, false, false, light)
-    } else {
-        icons.material.file_icon(&entry.path, light)
-    };
-    Some((icons.material.texture_sized(ctx, &id, light, size)?, Color32::WHITE))
+    let set = look.map_or_else(Default::default, |l| l.set);
+    crate::icon_sets::icon_in(icons, ctx, set, path, folder, light, size)
 }
 
 fn size_text(entry: &Entry) -> String {
@@ -289,65 +304,24 @@ fn size_text(entry: &Entry) -> String {
 
 impl App {
     pub fn ui_central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        self.central_rect = ui.available_rect_before_wrap();
         if self.other.is_none() {
             return self.ui_focused_pane(ui);
         }
-        let mut commands = Vec::new();
-        let avail = ui.available_size();
-        let gap = 5.0;
-        let ratio = self.split_ratio.clamp(0.22, 0.78);
-        let left_w = ((avail.x - gap) * ratio).clamp(220.0, (avail.x - gap - 220.0).max(220.0));
-        let right_w = (avail.x - gap - left_w).max(220.0);
-        let focused_right = self.focused_right;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.allocate_ui_with_layout(vec2(left_w, avail.y), Layout::top_down(Align::Min), |ui| {
-                commands.extend(self.show_split_pane(ui, !focused_right, "pane-left"));
-            });
-            let (released, dragged) = {
-                let (rect, response) = ui.allocate_exact_size(vec2(gap, avail.y), Sense::drag());
-                let t = theme::current(ui.ctx());
-                ui.painter().vline(
-                    rect.center().x,
-                    rect.y_range(),
-                    egui::Stroke::new(
-                        1.0,
-                        if response.hovered() || response.dragged() {
-                            t.accent
-                        } else {
-                            t.border
-                        },
-                    ),
-                );
-                let (by, ended) = crate::states::divider(ui, &response, tr("Between the two folders"));
-                (ended, by)
-            };
-            if dragged != 0.0 {
-                self.split_ratio = (self.split_ratio + dragged / avail.x.max(1.0)).clamp(0.22, 0.78);
-            }
-            if released {
-                self.sync_session_state();
-                self.save_settings();
-            }
-            ui.allocate_ui_with_layout(vec2(right_w, avail.y), Layout::top_down(Align::Min), |ui| {
-                commands.extend(self.show_split_pane(ui, focused_right, "pane-right"));
-            });
-        });
-        commands
+        self.ui_panes(ui)
     }
 
     /// One side of the split. Both sides use the same list, grid and toolbar.
     /// Clicks on the side that does not have the keyboard are applied to that side
     /// before the panes are swapped back.
-    fn show_split_pane(&mut self, ui: &mut egui::Ui, focused: bool, salt: &str) -> Vec<Command> {
+    pub(crate) fn show_split_pane(&mut self, ui: &mut egui::Ui, focused: bool) -> Vec<Command> {
         let mut commands = Vec::new();
-        if !focused {
-            self.other_rect = ui.available_rect_before_wrap();
-        }
-        ui.push_id(salt, |ui| {
-            if let Some(focus) = self.pane_heading(ui, focused) {
-                commands.push(focus);
-            }
+        let (slot, title) = match &self.other {
+            Some(side) if !focused => (side.slot, side.tab().location.label()),
+            _ => (self.slot, self.tab().location.label()),
+        };
+        ui.scope(|ui| {
+            commands.extend(self.pane_heading(ui, slot, &title, focused));
             if focused {
                 commands.extend(self.pane_with_own_preview(ui));
                 return;
@@ -355,11 +329,8 @@ impl App {
             // Any click inside the side without the keyboard gives it the keyboard, so
             // sidebar clicks and shortcuts that follow act on the pane the user is in.
             let pane_rect = ui.available_rect_before_wrap();
-            let pressed_inside = ui.input(|i| {
-                i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| pane_rect.contains(p))
-            });
-            if pressed_inside {
-                commands.push(Command::FocusOtherPane);
+            if crate::panes::pressed_in(ui, pane_rect) {
+                commands.push(Command::FocusPane(slot));
             }
             self.swap_panes();
             self.drawing_other = true;
@@ -397,16 +368,14 @@ impl App {
     }
 
     /// Folder name above a split pane. The active side gets a short accent mark, not a frame.
-    fn pane_heading(&mut self, ui: &mut egui::Ui, focused: bool) -> Option<Command> {
+    pub(crate) fn pane_heading(
+        &mut self,
+        ui: &mut egui::Ui,
+        slot: usize,
+        title: &str,
+        focused: bool,
+    ) -> Option<Command> {
         let t = theme::current(ui.ctx());
-        let title = if focused {
-            self.tab().location.label()
-        } else {
-            self.other
-                .as_ref()
-                .map(|side| side.tab().location.label())
-                .unwrap_or_default()
-        };
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
         response.widget_info(|| {
@@ -419,17 +388,43 @@ impl App {
             ui.painter()
                 .rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, t.accent);
         }
-        ui.painter().text(
-            pos2(rect.left() + 10.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            title,
-            crate::fonts::proportional(ui.ctx(), 12.5),
-            if focused { t.text } else { t.text_muted },
+        let color = if focused { t.text } else { t.text_muted };
+        let font = crate::fonts::proportional(ui.ctx(), 12.5);
+        let galley = crate::fonts::one_line(ui, title, font, color, rect.width() - 40.0);
+        ui.painter().galley(
+            pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            color,
         );
-        (!focused && response.clicked()).then_some(Command::FocusOtherPane)
+        let cross = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), Vec2::splat(20.0));
+        let close = ui.interact(cross, response.id.with("close"), Sense::click());
+        close.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, trf!("Close the side: {name}", name = title))
+        });
+        let shown = if close.hovered() || close.has_focus() {
+            t.text
+        } else {
+            t.text_muted
+        };
+        self.icons.paint(ui, "x", cross.center(), 12.0, shown);
+        if close.on_hover_text(tr("Close this side of the split")).clicked() {
+            return Some(Command::ClosePane(Some(slot)));
+        }
+        (!focused && response.clicked()).then_some(Command::FocusPane(slot))
     }
 
-    fn ui_focused_pane(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+    /// The files of the pane. In a split they are known by their place, with a previewer beside
+    /// them or not: a click goes on when the pane becomes the one in front.
+    pub(crate) fn ui_focused_pane(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
+        if self.other.is_none() {
+            return self.pane_files(ui);
+        }
+        let place = egui::Id::unique(("ferret-pane", self.slot));
+        let builder = egui::UiBuilder::new().scope_id(place);
+        ui.scope_builder(builder, |ui| self.pane_files(ui)).inner
+    }
+
+    fn pane_files(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
         let density = crate::chrome::density_factor(ui.ctx());
         ui.add_space((3.0 * (density - 0.8)).max(0.0));
@@ -455,7 +450,10 @@ impl App {
             return commands;
         }
         let view = tab.view;
-        let empty = tab.visible.is_empty() && tab.loading.is_none() && tab.search.as_ref().is_none_or(|s| s.done);
+        // The photos view says by itself that there are none, and shows the folders.
+        let photos = view == ViewMode::Photos && !tab.shown().is_empty();
+        let empty =
+            !photos && tab.visible.is_empty() && tab.loading.is_none() && tab.search.as_ref().is_none_or(|s| s.done);
         if empty {
             let lacks_tool = |s: &crate::tab::Search| {
                 ferret_core::query::Query::parse(&s.query).needs_ffprobe() && !ferret_core::media::has_tool("ffprobe")
@@ -516,6 +514,7 @@ impl App {
             ViewMode::Grid => self.grid_view(ui, &mut commands),
             ViewMode::Columns => self.columns_view(ui, &mut commands),
             ViewMode::Map => self.map_view(ui, &mut commands),
+            ViewMode::Photos => self.photos_view(ui, &mut commands),
         }
         if view != ViewMode::Map {
             self.selection_chip_ui(ui, area);
@@ -659,6 +658,9 @@ impl App {
             self.start_item_drag(ui.ctx(), &entry.path);
         }
         self.item_menu(response, entry, commands);
+        if entry.is_dir() && response.hovered() {
+            self.peek_over(ui, &entry.path);
+        }
     }
 }
 
@@ -674,7 +676,9 @@ pub fn breadcrumbs(dir: &Path) -> Vec<(String, PathBuf)> {
             continue;
         }
         let label = match comp {
-            std::path::Component::RootDir => "/".to_owned(),
+            // Alone it is not the drive, but the folder last used in it.
+            std::path::Component::Prefix(_) => continue,
+            std::path::Component::RootDir => ferret_core::places::folder_name(&acc),
             other => other.as_os_str().to_string_lossy().into_owned(),
         };
         out.push((label, acc.clone()));
@@ -723,6 +727,15 @@ mod tests {
             assert!(super::file_icon(&mut icons, &ctx, entry, false, size as f32).is_some());
         }
         assert!(alive() - before <= super::ICON_SIZES, "{}", alive() - before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_is_one_crumb() {
+        let crumbs = breadcrumbs(Path::new(r"C:\Windows\Fonts"));
+        let labels: Vec<_> = crumbs.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["C:", "Windows", "Fonts"]);
+        assert_eq!(crumbs[0].1, PathBuf::from(r"C:\"));
     }
 
     #[test]

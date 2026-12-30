@@ -59,6 +59,15 @@ trash.
 side, newer or different; **View › Update Other Side…** lists what is missing or older on
 the other side and copies it, and can move to the trash what is only there.
 
+<kbd>Shift</kbd>+<kbd>F3</kbd> adds a third and a fourth folder, and <kbd>Ctrl</kbd>+<kbd>F3</kbd> closes the one in front.
+**View** puts them in a row of columns, in two columns or one above the other.
+
+## The drawer
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> gathers the selection in a drawer below the files, from as many folders as you
+like; there you copy or move it all to the folder in front. It also opens while files are dragged.
+Files held over a folder open it, so you can go down without letting go.
+
 ## Archives
 
 Open an archive like a folder. Drag items out to extract just those, or drop files on it

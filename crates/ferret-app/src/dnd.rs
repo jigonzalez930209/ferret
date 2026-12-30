@@ -50,6 +50,8 @@ pub enum DropAction {
     PinPlace,
     /// Move the dragged items to the trash.
     Trash,
+    /// Gather the dragged items in the drawer.
+    Gather,
     /// Add copies to this archive, in this folder of it.
     AddToArchive(PathBuf, String),
     /// Reorder a pinned sidebar folder before or after `target`.
@@ -163,6 +165,8 @@ pub const PRIORITY_HEADER: u8 = 8;
 pub const PRIORITY_ITEM: u8 = 10;
 pub const PRIORITY_CELL: u8 = 20;
 pub const PRIORITY_INNER: u8 = 30;
+/// The folders that open while dragging: over all the rest.
+pub const PRIORITY_CASCADE: u8 = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragOrigin {
@@ -306,7 +310,9 @@ pub fn action_accepts_kind(kind: DragKind, action: &DropAction, paths: &[PathBuf
                 DropAction::AddToArchive(archive, _) => {
                     paths.iter().any(|p| p != archive && fs::symlink_metadata(p).is_ok())
                 }
-                DropAction::Favorite | DropAction::Trash => paths.iter().any(|p| fs::symlink_metadata(p).is_ok()),
+                DropAction::Favorite | DropAction::Trash | DropAction::Gather => {
+                    paths.iter().any(|p| fs::symlink_metadata(p).is_ok())
+                }
                 DropAction::PinPlace => paths.iter().any(|p| is_real_dir(p)),
                 DropAction::ReorderPinned { .. } | DropAction::ReorderFavorite { .. } => false,
             }
@@ -453,6 +459,7 @@ pub struct DndState {
     remote_rx: Receiver<Option<BusSession>>,
     bus_dir: Option<PathBuf>,
     tab_hover: Option<(usize, f64)>,
+    pub(crate) cascade: crate::cascade::Cascade,
 }
 
 impl DndState {
@@ -474,6 +481,7 @@ impl DndState {
             remote_rx,
             bus_dir,
             tab_hover: None,
+            cascade: Default::default(),
         }
     }
 
@@ -615,6 +623,9 @@ impl DndState {
         self.targets.clear();
         if log::log_enabled!(log::Level::Debug) {
             let dragged = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
+            // Which part of the window egui thinks is held: of a drag that does not begin.
+            let held = ctx.dragged_id();
+            let handed = self.handoff_session.is_some();
             ctx.input(|i| {
                 let told = |e: &&egui::Event| {
                     matches!(
@@ -625,7 +636,7 @@ impl DndState {
                 let events: Vec<_> = i.events.iter().filter(told).collect();
                 if !events.is_empty() || i.pointer.any_down() {
                     let (at, from) = (i.pointer.latest_pos(), i.pointer.press_origin());
-                    log::debug!("{:.2}: {events:?}, at {at:?} from {from:?}, dragged {dragged}", i.time);
+                    log::debug!("{:.2}: {events:?}, at {at:?} from {from:?}, dragged {dragged}, held {held:?}, focused {}, handed {handed}", i.time, i.raw.focused);
                 }
             });
         }
@@ -820,6 +831,53 @@ impl DndState {
             }
         }
         false
+    }
+
+    /// The folders opened by holding files over them.
+    pub fn open_folders(&self) -> Vec<&Path> {
+        self.cascade.open()
+    }
+
+    /// Where the open lists show a folder.
+    pub fn place_of(&self, folder: &Path) -> Option<Pos2> {
+        self.cascade.place_of(folder)
+    }
+
+    /// Opens the folders below the pointer while files are dragged. Before `finish_frame`.
+    pub(crate) fn cascade(
+        &mut self,
+        ctx: &Context,
+        icons: &mut crisol::Icons,
+        light: bool,
+        wait_ms: u16,
+        waker: &Waker,
+    ) {
+        // Let go: it still says where, and then it closes.
+        let dropped = self.pending_external.as_ref().map(|e| (e.pointer, e.paths.clone()));
+        let drag = dropped.clone().or_else(|| {
+            let active = self.active.as_ref().filter(|a| a.kind == DragKind::Files)?;
+            Some((active.pointer, active.paths.clone()))
+        });
+        let Some((Some(pointer), paths)) = drag.filter(|_| wait_ms > 0) else {
+            self.cascade.close();
+            return;
+        };
+        let below = self
+            .pick_target(DragKind::Files, pointer, &paths)
+            .filter(|t| t.priority >= PRIORITY_HEADER && matches!(t.shape, DropShape::Rect))
+            .and_then(|t| match &t.action {
+                DropAction::MoveInto(dir) if ferret_core::net_client::split(dir).is_none() => {
+                    Some((dir.clone(), t.rect))
+                }
+                _ => None,
+            });
+        let wait = f64::from(wait_ms) / 1000.0;
+        self.cascade.follow(ctx, pointer, below, &paths, wait, waker);
+        self.targets
+            .extend(self.cascade.show(ctx, icons, light, pointer, &paths));
+        if dropped.is_some() {
+            self.cascade.close();
+        }
     }
 
     fn pick_target(&self, kind: DragKind, pointer: Pos2, paths: &[PathBuf]) -> Option<&DropTarget> {
@@ -1028,7 +1086,7 @@ impl DndState {
         if let Some(drag) = &self.active {
             if let Some(pointer) = drag.pointer {
                 let hovered = self.pick_target(drag.kind, pointer, &drag.paths).cloned();
-                if let Some(target) = &hovered {
+                if let Some(target) = hovered.as_ref().filter(|t| t.priority < PRIORITY_CASCADE) {
                     paint_target_highlight(ctx, target);
                 }
                 paint_drag_badge(ctx, pointer, drag, hovered.as_ref());
@@ -1127,6 +1185,7 @@ fn paint_drag_badge(ctx: &Context, pointer: Pos2, drag: &ActiveDrag, target: Opt
         DropAction::AddToArchive(..) => tr("Add to the archive").to_owned(),
         DropAction::PinPlace => tr("Pin to Sidebar").to_owned(),
         DropAction::Trash => tr("Move to Trash").to_owned(),
+        DropAction::Gather => tr("Gather in the drawer").to_owned(),
         DropAction::ReorderPinned { after, .. } | DropAction::ReorderFavorite { after, .. } => {
             if *after {
                 trf!("Place after {what}", what = tgt.label)

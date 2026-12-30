@@ -19,8 +19,10 @@ pub enum TabBarEvent {
     Command(Command),
     /// Dragged out of the window, or "Move to New Window".
     TearOff(usize),
-    /// Dragged to the other half of a split window.
-    ToOther(usize),
+    /// Dragged to another folder of a split window, by its place.
+    ToPane(usize, usize),
+    /// Dragged to the edge of the files, to be one more folder there.
+    NewPane(usize),
 }
 
 pub struct TabBarItem<'a> {
@@ -52,14 +54,42 @@ pub fn disambiguate(labels: &[String], paths: &[Option<std::path::PathBuf>]) -> 
         .collect()
 }
 
+/// Where a tab can be let go besides the strip.
+pub struct Around<'a> {
+    /// The other folders of a split, by their place.
+    pub panes: &'a [(usize, Rect)],
+    /// The files, when one more folder fits.
+    pub room: Option<Rect>,
+}
+
+impl Around<'_> {
+    /// What is under the pointer: what to light up, and what letting go there does.
+    fn at(&self, p: egui::Pos2, tab: usize) -> Option<(Rect, TabBarEvent)> {
+        if let Some(room) = self.room.filter(|room| room.contains(p)) {
+            let edge = (room.width() * 0.12).clamp(40.0, 110.0);
+            if p.x > room.right() - edge {
+                let half = Rect::from_min_max(egui::pos2(room.center().x, room.top()), room.max);
+                let half = if self.panes.is_empty() {
+                    half
+                } else {
+                    Rect::from_min_max(egui::pos2(room.right() - edge, room.top()), room.max)
+                };
+                return Some((half, TabBarEvent::NewPane(tab)));
+            }
+        }
+        let (slot, rect) = self.panes.iter().find(|(_, rect)| rect.contains(p))?;
+        Some((*rect, TabBarEvent::ToPane(tab, *slot)))
+    }
+}
+
 /// Draws the strip over `ui.max_rect()`; `controls` runs right-to-left in the last
-/// `controls_width` points. `other` is the other half of a split window.
+/// `controls_width` points.
 pub fn show(
     ui: &mut Ui,
     icons: &mut crisol::Icons,
     tabs: &[TabBarItem<'_>],
     active: usize,
-    other: Option<Rect>,
+    around: &Around<'_>,
     controls_width: f32,
     controls: impl FnOnce(&mut Ui, &mut crisol::Icons),
 ) -> Option<TabBarEvent> {
@@ -114,7 +144,7 @@ pub fn show(
                 t.accent,
             );
         } else if tabs.len() > 1
-            && let Some(half) = other.filter(|half| pos.is_some_and(|p| half.contains(p)))
+            && let Some((half, does)) = pos.and_then(|p| around.at(p, from))
         {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             let painter = ui
@@ -123,7 +153,7 @@ pub fn show(
             painter.rect_filled(half, 4.0, t.accent.gamma_multiply(0.12));
             painter.rect_stroke(half, 4.0, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
             if !ui.input(|i| i.pointer.any_down()) {
-                event = Some(TabBarEvent::ToOther(from));
+                event = Some(does);
             }
         } else if let Some(pos) = pos {
             let to = rects

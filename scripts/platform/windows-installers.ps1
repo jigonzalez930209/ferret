@@ -9,6 +9,8 @@ param(
   [Parameter(Mandatory)] [string] $Msi,
   [Parameter(Mandatory)] [string] $Setup,
   [Parameter(Mandatory)] [string] $Out,
+  # The portable one, to check it too.
+  [string] $Zip = '',
   # Software OpenGL DLLs (Mesa) copied next to the exe on a runner without a GPU.
   [string] $GlDir = ''
 )
@@ -32,6 +34,9 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, IntPtr e);
+  [DllImport("user32.dll", EntryPoint="GetClassLongPtrW")] public static extern IntPtr GetClassLongPtr(IntPtr h, int i);
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconEx(string f, int i, IntPtr a, IntPtr b, uint n);
   public static IntPtr Find(int pid) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => {
@@ -225,6 +230,8 @@ function TitleBarDrag([string] $Kind, [string] $Exe) {
   [W]::SetForegroundWindow($hwnd) | Out-Null
   Start-Sleep 3
   Mark "$Kind drag: window ready"
+  $icon = [W]::GetClassLongPtr($hwnd, -14)
+  Record "$Kind`: the window has the icon of the program" ($icon -ne [IntPtr]::Zero) "$icon"
   # Press on the empty title bar at 50 % and 35 % of its width.
   foreach ($fx in @(0.5, 0.35)) {
     Mark "$Kind drag: press at $fx"
@@ -243,6 +250,82 @@ function TitleBarDrag([string] $Kind, [string] $Exe) {
   Mark "$Kind drag: stop"
   Stop-Process $p -Force -ErrorAction SilentlyContinue
   Start-Sleep 1
+}
+
+# Without an icon inside of the program, the taskbar, the shortcuts and Settings > Apps show
+# that of any program.
+function CheckIcon([string] $Kind, [string] $File) {
+  $count = [W]::ExtractIconEx($File, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+  Record "$Kind`: has the icon inside" ($count -ge 1) "$(Split-Path $File -Leaf): $count"
+}
+
+# A clean Windows does not have the library of Visual C++, and the machines of GitHub do.
+function CheckAlone([string] $Kind, [string] $File) {
+  # With a zero after it, as in the list of what it loads: the news of Ferret, that are inside too,
+  # also name it.
+  $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($File))
+  $needs = @([regex]::Matches($text, '(?i)(vcruntime|msvcp)\d+(_\d)?\.dll\0') | ForEach-Object { $_.Value.TrimEnd([char]0) } | Sort-Object -Unique)
+  Record "$Kind`: opens without other libraries" ($needs.Count -eq 0) ($needs -join ' ')
+}
+
+function FolderVerbs() {
+  $found = foreach ($k in 'Directory', 'Drive') {
+    $key = "HKCU:\Software\Classes\$k\shell"
+    $shell = Get-Item $key -ErrorAction SilentlyContinue
+    $verb = if ($shell) { $shell.GetValue('') } else { '' }
+    if ($verb -eq 'ferret' -or (Test-Path "$key\ferret")) { "$k=$verb" }
+  }
+  if (Test-Path 'HKCU:\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow') { $found = @($found) + 'WinE' }
+  return @($found | Where-Object { $_ })
+}
+
+# Asks something that must start Ferret, and says what it was started with.
+function OpensFerret([string] $Name, [scriptblock] $Ask, [string] $Expected, [switch] $Soft) {
+  Mark "folders: $Name"
+  & $Ask
+  $p = $null
+  for ($i = 0; $i -lt 40 -and -not $p; $i++) {
+    Start-Sleep -Milliseconds 500
+    $p = Get-Process ferret-rs -ErrorAction SilentlyContinue | Select-Object -First 1
+  }
+  $line = ''; $hwnd = [IntPtr]::Zero
+  if ($p) {
+    $line = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)" -OperationTimeoutSec 20 -ErrorAction SilentlyContinue).CommandLine
+    for ($i = 0; $i -lt 40 -and $hwnd -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $hwnd = [W]::Find($p.Id) }
+    Start-Sleep 2
+    Shot ("folders-" + ($Name -replace '[^A-Za-z0-9]+', '-'))
+  }
+  $ok = $p -and $hwnd -ne [IntPtr]::Zero -and $line -like "*$Expected*"
+  Record $Name $ok "command='$line'" -Soft:$Soft
+  Get-Process ferret-rs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep 1
+  return
+}
+
+# Ferret as the program that opens the folders, given back, and taken again for the
+# uninstaller to give it back.
+function CheckFolders([string] $Kind, [string] $Exe) {
+  $code = RunInstaller $Exe @('--take-folders') 30
+  $verbs = FolderVerbs
+  Record "$Kind`: takes the folders" ($code -eq 0 -and $verbs.Count -eq 3) "exit=$code $($verbs -join ' ')"
+  $dir = Join-Path $Out "folder of $($Kind -replace '\W', '')"
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  # The pictures of these windows also show the desktop through them.
+  $cfg = Join-Path $env:APPDATA 'ferret-rs\settings.toml'
+  $before = if (Test-Path $cfg) { Get-Content $cfg -Raw } else { $null }
+  New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
+  Set-Content $cfg "welcomed = true`nwindow_opacity = 60`nicon_set = `"neon`"" -Encoding utf8
+  OpensFerret "$Kind`: a folder opens with Ferret" { Start-Process $dir } $dir
+  OpensFerret "$Kind`: a drive opens with Ferret" { Start-Process "$env:SystemDrive\" } "$env:SystemDrive\"
+  OpensFerret "$Kind`: Win+E opens Ferret" {
+    [W]::keybd_event(0x5B, 0, 0, [IntPtr]::Zero); [W]::keybd_event(0x45, 0, 0, [IntPtr]::Zero)
+    [W]::keybd_event(0x45, 0, 2, [IntPtr]::Zero); [W]::keybd_event(0x5B, 0, 2, [IntPtr]::Zero)
+  } 'ferret-rs' -Soft
+  if ($null -ne $before) { Set-Content $cfg $before -Encoding utf8 } else { Remove-Item -Force $cfg -ErrorAction SilentlyContinue }
+  $code = RunInstaller $Exe @('--give-back-folders') 30
+  $verbs = FolderVerbs
+  Record "$Kind`: gives the folders back" ($code -eq 0 -and $verbs.Count -eq 0) "exit=$code $($verbs -join ' ')"
+  RunInstaller $Exe @('--take-folders') 30 | Out-Null
 }
 
 function StartConsoleMonitor([System.Collections.Generic.HashSet[long]] $Baseline) {
@@ -511,8 +594,11 @@ Inspect 'MSI'
 $exe = FindInstalledExe
 Record 'MSI: ferret-rs.exe installed' ([bool] $exe) "$exe"
 if ($exe) {
+  CheckIcon 'MSI' $exe
+  CheckAlone 'MSI' $exe
   TitleBarDrag 'MSI' $exe
   RunPostInstallE2E 'MSI' $exe
+  CheckFolders 'MSI' $exe
 }
 WaitFerretGone 'MSI'
 if ($GlDir -and $exe) { Get-ChildItem $GlDir -Filter *.dll | ForEach-Object { Remove-Item (Join-Path (Split-Path $exe) $_.Name) -ErrorAction SilentlyContinue } }
@@ -521,16 +607,22 @@ if ($GlDir -and $exe) { Get-ChildItem $GlDir -Filter *.dll | ForEach-Object { Re
 $code = RunInstaller 'msiexec' @('/x', "`"$Msi`"", '/qn', '/norestart', '/l*v', "`"$Out\msi-uninstall.log`"")
 Record 'MSI: uninstalls' ($code -in 0, 3010) "exit=$code"
 if ($code -notin 0, 3010) { ShowMsiFailure "$Out\msi-uninstall.log" }
+$verbs = FolderVerbs
+Record 'MSI: uninstalling gives the folders back' ($verbs.Count -eq 0) ($verbs -join ' ')
 
 # --- NSIS setup.exe --------------------------------------------------------------------------
+CheckIcon 'setup.exe itself' $Setup
 $code = RunInstaller $Setup @('/S')
 Record 'setup.exe: installs silently' ($code -eq 0) "exit=$code"
 Inspect 'setup.exe'
 $exe = FindInstalledExe
 Record 'setup.exe: ferret-rs.exe installed' ([bool] $exe) "$exe"
 if ($exe) {
+  CheckIcon 'setup.exe' $exe
+  CheckAlone 'setup.exe' $exe
   TitleBarDrag 'setup.exe' $exe
   RunPostInstallE2E 'setup.exe' $exe
+  CheckFolders 'setup.exe' $exe
 }
 $uninstaller = if ($exe) {
   $dir = Split-Path $exe
@@ -542,7 +634,31 @@ if ($uninstaller) {
   $code = RunInstaller $uninstaller @('/S')
   # It goes on in a copy of itself.
   for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
-  Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$code"
+  $left = if (Test-Path $exe) {
+    $files = @(Get-ChildItem (Split-Path $exe) -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '
+    $running = @(Get-Process ferret-rs, *uninst*, Un_* -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', '
+    $why = try { Remove-Item $exe -ErrorAction Stop; 'it can be deleted now' } catch { "$_" }
+    "left: $files; running: $running; $why"
+  }
+  Record 'setup.exe: uninstalls' (-not $left) "exit=$code $left"
+  $verbs = FolderVerbs
+  Record 'setup.exe: uninstalling gives the folders back' ($verbs.Count -eq 0) ($verbs -join ' ')
+}
+
+# --- .zip --------------------------------------------------------------------------------------
+if ($Zip) {
+  $dir = Join-Path ([IO.Path]::GetTempPath()) 'ferret portable'
+  Expand-Archive $Zip $dir -Force
+  $exe = Join-Path $dir 'ferret-rs.exe'
+  CheckIcon 'zip' $exe
+  CheckAlone 'zip' $exe
+  TitleBarDrag 'zip' $exe
+  CheckFolders 'zip' $exe
+  $code = RunInstaller $exe @('--give-back-folders') 30
+  $verbs = FolderVerbs
+  Record 'zip: leaves nothing in the registry' ($verbs.Count -eq 0) ($verbs -join ' ')
+  WaitFerretGone 'zip'
+  Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
 
 Mark 'script done'

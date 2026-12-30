@@ -129,6 +129,7 @@ impl App {
                     sources,
                 });
             }
+            DropAction::Gather => self.gather(&drop.paths),
             DropAction::MoveInto(dest) if self.server_transfer(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) if self.take_from_archive(&drop.paths, &dest) => {}
             DropAction::MoveInto(dest) => {
@@ -142,6 +143,9 @@ impl App {
                 let op = if drop.copy {
                     ferret_copy::Op::Copy
                 } else {
+                    if self.drawer.dragged {
+                        self.drawer.leaving.extend(plan.accepted.iter().cloned());
+                    }
                     ferret_copy::Op::Move
                 };
                 self.start_copy(op, plan.accepted, dest);

@@ -90,7 +90,9 @@ impl App {
                 Command::ToggleFoldersFirst,
             )
             .separator()
-            .item("rotate-ccw", tr("Reset Column Widths"), "", Command::ResetColumns);
+            .item("rotate-ccw", tr("Reset Column Widths"), "", Command::ResetColumns)
+            .separator();
+        let menu = self.group_items(menu);
         egui::Popup::new(
             ui.scope_id().with("ferret-header-popup"),
             ui.ctx().clone(),
@@ -177,7 +179,7 @@ impl App {
         let cols = ListColumns::fit(left, ui.available_width(), self.list_widths());
         self.header(ui, cols, commands);
         let lines_top = ui.cursor().top();
-        let rows = self.tab().visible.len();
+        let rows = self.tab().lines();
         let now = SystemTime::now();
         let light = !self.is_dark();
         // Background first, so rows painted later win the hit test; it covers the empty
@@ -205,7 +207,7 @@ impl App {
                 .ctx()
                 .memory(|m| m.data.get_temp(ui.scope_id().with("ferret-list-offset")))
                 .unwrap_or(0.0);
-            let top = c as f32 * list_row(ui.ctx());
+            let top = self.tab().line_of(c) as f32 * list_row(ui.ctx());
             let offset = if top < current {
                 top
             } else if top + list_row(ui.ctx()) > current + viewport {
@@ -222,14 +224,34 @@ impl App {
         let scroll = self.marquee_scrolled(side, scroll);
         let output = scroll.show_rows(ui, list_row(ui.ctx()), rows, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for row in range {
+            for line in range {
+                let row = match self.tab().line(line) {
+                    Ok(row) => row,
+                    Err(group) => {
+                        let group = group.clone();
+                        self.group_heading(ui, &group, list_row(ui.ctx()));
+                        continue;
+                    }
+                };
                 let Some(entry) = self.tab().visible_entry(row).cloned() else {
                     continue;
                 };
                 self.list_row(ui, row, &entry, cols, now, light, commands);
             }
         });
-        let rows = Layout::rows(output.inner_rect.width(), list_row(ui.ctx()));
+        let mut rows = Layout::rows(output.inner_rect.width(), list_row(ui.ctx()));
+        if self.marquee.is_some() {
+            rows.lines = self
+                .tab()
+                .groups
+                .iter()
+                .enumerate()
+                .flat_map(|(i, group)| {
+                    (group.start..group.start + group.count)
+                        .map(move |row| ((row + i + 1) as f32 * rows.step.y, row, 1))
+                })
+                .collect();
+        }
         self.follow_marquee(ui, side, rows, &output);
         ui.ctx().memory_mut(|m| {
             m.data.insert_temp(
@@ -248,6 +270,37 @@ impl App {
             ui.painter().vline(x, lines_top..=bottom, faint);
         }
         self.background_menu(&bg, commands);
+    }
+
+    /// The heading of a group: a click on it selects its files.
+    pub(super) fn group_heading(&mut self, ui: &mut egui::Ui, group: &ferret_core::group::Group, height: f32) {
+        let t = theme::current(ui.ctx());
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+        let id = ui.scope_id().with(("ferret-group", &group.label));
+        let response = ui.interact(rect, id, Sense::click());
+        let text = format!("{}  ·  {}", group.label, format::items(group.count as u64));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+        if response.has_focus() {
+            crate::states::paint_focus_ring(ui, rect, 4);
+        }
+        let color = if response.hovered() { t.accent } else { t.text };
+        let font = crate::fonts::proportional(ui.ctx(), 12.5);
+        let galley = crate::fonts::one_line(ui, &group.label, font.clone(), color, rect.width() * 0.6);
+        let y = rect.bottom() - 6.0 - galley.size().y;
+        let end = rect.left() + 10.0 + galley.size().x;
+        ui.painter().galley(pos2(rect.left() + 10.0, y), galley, color);
+        let count = ui.painter().layout_no_wrap(group.count.to_string(), font, t.text_muted);
+        let line = end + 16.0 + count.size().x;
+        ui.painter().galley(pos2(end + 8.0, y), count, t.text_muted);
+        ui.painter().hline(
+            line..=(rect.right() - 12.0).max(line),
+            rect.bottom() - 13.0,
+            egui::Stroke::new(1.0, t.border.gamma_multiply(0.6)),
+        );
+        let add = ui.input(|i| i.modifiers.command);
+        if response.on_hover_text(tr("Select these files")).clicked() {
+            self.tab_mut().select_group(group.start, add);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -51,6 +51,7 @@ secret-service = { version = "6", features = ["rt-default", "crypto-rust"] }
 zbus = { version = "6", default-features = false, features = ["default-rt", "proxy"] }
 
 [target.'cfg(windows)'.dependencies]
+winreg = "0.55"
 ferret-confine.workspace = true
 
 [dev-dependencies]

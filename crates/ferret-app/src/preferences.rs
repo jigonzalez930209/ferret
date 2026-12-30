@@ -7,7 +7,7 @@ use std::path::Path;
 use crisol::components::prelude::*;
 use crisol::egui::{self, Color32, RichText, Sense, vec2};
 use crisol::theme;
-use ferret_core::settings::{Bundle, Settings, TabGroup, Typing, Workspace};
+use ferret_core::settings::{Bundle, NewTab, Settings, TabGroup, Typing, Workspace};
 
 use crate::app::{App, Prompt, PromptKind, SettingsPage};
 use crate::button::Button;
@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 59] = {
+pub const INDEX: [(SettingsPage, &str, bool); 69] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -24,6 +24,9 @@ pub const INDEX: [(SettingsPage, &str, bool); 59] = {
         (A, later("Large text and touch"), false),
         (A, later("Built-in themes"), false),
         (A, later("Custom themes"), true),
+        (A, later("Opacity of the window"), false),
+        (A, later("Family of icons"), false),
+        (B, later("Open Folders with Ferret"), false),
         (A, later("Corners"), true),
         (A, later("Card corners"), true),
         (A, later("Flat (no shadows)"), true),
@@ -39,6 +42,13 @@ pub const INDEX: [(SettingsPage, &str, bool); 59] = {
         (A, later("File icons"), true),
         (A, later("Plain icons in one color"), true),
         (A, later("Filled icons"), true),
+        (B, later("Show what is in a folder under the mouse"), false),
+        (B, later("Offer the drawer while files are dragged"), false),
+        (B, later("Files under headings"), false),
+        (B, later("Open folders when files are held over them"), false),
+        (B, later("A new tab opens"), false),
+        (B, later("Starred folders, recent files and tabs in My PC"), false),
+        (B, later("Phones paired with KDE Connect"), false),
         (G, later("Instant search"), true),
         (B, later("Open with one click"), false),
         (B, later("Folders before files"), false),
@@ -243,8 +253,58 @@ impl App {
                     &mut self.settings.open_media_here,
                     tr("Open sound, video and pictures in Ferret"),
                 ),
+                (
+                    &mut self.settings.drawer_on_drag,
+                    tr("Offer the drawer while files are dragged"),
+                ),
+                (
+                    &mut self.settings.peek_folders,
+                    tr("Show what is in a folder under the mouse"),
+                ),
+                (
+                    &mut self.settings.home_extras,
+                    tr("Starred folders, recent files and tabs in My PC"),
+                ),
+                (&mut self.settings.phones, tr("Phones paired with KDE Connect")),
             ],
         );
+        if ferret_core::default_manager::CAN {
+            let label = tr("Open Folders with Ferret");
+            ui.horizontal(|ui| {
+                let take = ui.button(label);
+                spotlight(ui, &take, label);
+                if take.clicked() {
+                    self.handle(&ui.ctx().clone(), Command::MakeDefaultManager);
+                }
+                if ui.button(tr("Give Folders Back to the System")).clicked() {
+                    self.handle(&ui.ctx().clone(), Command::GiveBackFolders);
+                }
+            });
+        }
+        ui.add_space(8.0);
+        let places = [
+            (NewTab::Same, tr("The folder in front").to_owned()),
+            (NewTab::Home, tr("Home").to_owned()),
+            (NewTab::MyPc, tr("My PC").to_owned()),
+        ];
+        let label = tr("A new tab opens");
+        ui.label(label);
+        changed |= select(ui, label, &mut self.settings.new_tab, &places);
+        ui.add_space(8.0);
+        let groups = ferret_core::group::GroupBy::ALL.map(|by| (by, by.label().to_owned()));
+        let label = tr("Files under headings");
+        ui.label(label);
+        changed |= select(ui, label, &mut self.settings.group_by, &groups);
+        ui.add_space(8.0);
+        let waits = [
+            (0u16, tr("Never").to_owned()),
+            (250, tr("At once").to_owned()),
+            (500, tr("After a moment").to_owned()),
+            (1000, tr("After a second").to_owned()),
+        ];
+        let spring = tr("Open folders when files are held over them");
+        ui.label(spring);
+        changed |= select(ui, spring, &mut self.settings.spring_ms, &waits);
         if first != self.settings.folders_first {
             self.resort_all();
         }
@@ -825,6 +885,8 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "preview_text",
             "ui_font",
             "mono_font",
+            "icon_set",
+            "window_opacity",
             "plain_icons",
             "filled_icons",
             "icon_colors",
@@ -833,6 +895,15 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         SettingsPage::Behavior => &[
             "single_click",
             "open_media_here",
+            "drawer_on_drag",
+            "spring_ms",
+            "group_by",
+            "photo_period",
+            "photo_height",
+            "peek_folders",
+            "phones",
+            "new_tab",
+            "home_extras",
             "folders_first",
             "typing",
             "backspace_back",

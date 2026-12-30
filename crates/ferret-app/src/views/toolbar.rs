@@ -220,6 +220,7 @@ impl App {
                     (ViewMode::Grid, "layout-grid", tr("Grid (Ctrl+2)")),
                     (ViewMode::Columns, "columns-3", tr("Columns (Ctrl+3)")),
                     (ViewMode::Map, "chart-pie", tr("Disk usage map (Ctrl+4)")),
+                    (ViewMode::Photos, "images", tr("Photos (Ctrl+5)")),
                 ];
                 if rtl {
                     all.reverse();
@@ -231,6 +232,17 @@ impl App {
             "filter" => {
                 ui.add_space(6.0);
                 self.filter_field(ui, in_folder);
+                // Without room the path matters more: what the menu does can be written.
+                if ui.available_width() < 110.0 {
+                    return;
+                }
+                let listed = in_folder || !self.tab().entries.is_empty();
+                let some = !ferret_core::query::filters(&self.tab().filter).is_empty();
+                let funnel = IconButton::new("list-filter", tr("Filter by kind, date, size…"))
+                    .enabled(listed)
+                    .active(some)
+                    .show(ui, &mut self.icons);
+                self.filter_menu(&funnel, commands);
             }
             "new" => {
                 let enabled = in_folder || self.tab().location.server().is_some();
@@ -379,10 +391,7 @@ impl App {
                                 .add(egui::Button::new(RichText::new("…").color(t.text_muted)).frame(false))
                                 .on_hover_text(hidden.to_string_lossy());
                             crate::states::name(ui, &btn, &hidden.to_string_lossy());
-                            let parent_label = hidden
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "/".into());
+                            let parent_label = ferret_core::places::folder_name(&hidden);
                             self.dnd.register_rect(
                                 ui,
                                 btn.rect,
@@ -427,7 +436,7 @@ impl App {
                             }
                             // The root is itself a "/".
                             if !last
-                                && path.parent().is_some()
+                                && label != "/"
                                 && let Some(to) = self.crumb_menu(ui, &path, paths.get(i + 1).map(PathBuf::as_path))
                             {
                                 navigated = true;
@@ -451,10 +460,7 @@ impl App {
                         if location.archive().is_some()
                             && let Some(parent) = archive.parent()
                         {
-                            let label = parent
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "/".into());
+                            let label = ferret_core::places::folder_name(parent);
                             crumbs.push((label, Location::Dir(parent.to_path_buf())));
                         }
                         let name = archive

@@ -18,7 +18,7 @@ use crate::tab::{Location, Tab};
 use super::{App, OpDone, SidePane};
 
 /// The saved tabs whose folder is still there.
-pub(super) fn tabs_of(saved: &[settings::SavedTab]) -> Vec<Tab> {
+pub(crate) fn tabs_of(saved: &[settings::SavedTab]) -> Vec<Tab> {
     let there = saved.iter().filter(|t| t.location.is_dir());
     let open = |t: &settings::SavedTab| {
         let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
@@ -140,6 +140,8 @@ impl App {
     pub(super) fn toggle_split(&mut self) {
         if self.other.is_some() {
             self.other = None;
+            self.more.clear();
+            self.slot = 0;
         } else {
             let location = self.tab().location.clone();
             let view = self.tab().view;
@@ -162,11 +164,11 @@ impl App {
         std::mem::swap(&mut self.preview, &mut self.other_preview);
         std::mem::swap(&mut self.preview_tools, &mut self.other_preview_tools);
         std::mem::swap(&mut self.settings.show_preview, &mut self.other_show_preview);
-        self.focused_right = !self.focused_right;
+        std::mem::swap(&mut self.slot, &mut side.slot);
     }
 
     /// The pane on the other side becomes the one with the keyboard.
-    pub(super) fn focus_other(&mut self) {
+    pub(crate) fn focus_other(&mut self) {
         self.swap_panes();
         self.path_edit = None;
         self.sync_session_state();
@@ -191,9 +193,12 @@ impl App {
             tabs,
             active,
             closed_tabs: Vec::new(),
+            slot: 1,
+            show_preview: false,
         };
         side.reload(&self.settings, &self.history, &self.waker);
         self.other = Some(side);
+        self.restore_more_panes();
     }
 
     /// Changes the open tabs for those of `group`. The ones that were open can come back.
@@ -205,14 +210,27 @@ impl App {
         }
         self.sync_session_state();
         let before = TabGroup::of(&self.settings, tr("The tabs before"));
-        let all = group.tabs.len() + group.other_tabs.len();
+        let more = || group.more_panes.iter().flat_map(|p| &p.tabs);
+        let all = group.tabs.len() + group.other_tabs.len() + more().count();
         let there = |t: &&settings::SavedTab| t.location.is_dir();
-        let missing = all - group.tabs.iter().chain(&group.other_tabs).filter(there).count();
+        let missing = all
+            - group
+                .tabs
+                .iter()
+                .chain(&group.other_tabs)
+                .chain(more())
+                .filter(there)
+                .count();
         self.active = group.active.min(tabs.len() - 1);
         self.tabs = tabs;
-        self.focused_right = false;
+        self.slot = 0;
         self.path_edit = None;
         self.other = None;
+        self.more.clear();
+        self.settings.focused_right = false;
+        self.settings.pane_slots = group.slots;
+        self.settings.more_panes.clone_from(&group.more_panes);
+        self.settings.pane_layout = group.pane_layout;
         self.settings.split_open = group.split;
         self.settings.other_tabs.clone_from(&group.other_tabs);
         self.settings.other_active = group.other_active;
@@ -271,35 +289,24 @@ impl App {
     }
 
     pub fn sync_session_state(&mut self) {
-        self.settings.open_tabs = self
-            .tabs
-            .iter()
-            .filter_map(|t| {
-                t.location.dir().map(|d| settings::SavedTab {
-                    location: d.to_path_buf(),
-                    view: t.view,
-                    pinned: t.pinned,
-                    color: t.color.clone(),
-                })
-            })
-            .collect();
+        self.settings.open_tabs = saved_tabs(&self.tabs);
         self.settings.active_tab = self.active.min(self.settings.open_tabs.len().saturating_sub(1));
         self.settings.split_open = self.other.is_some();
         self.settings.split_ratio = (self.split_ratio * 100.0).round().clamp(22.0, 78.0) as u8;
-        self.settings.focused_right = self.focused_right;
+        self.settings.split_ratio_down = (self.split_ratio_down * 100.0).round().clamp(22.0, 78.0) as u8;
+        self.settings.focused_right = self.focused_right();
+        self.settings.pane_slots = [self.slot, self.other.as_ref().map_or(1, |side| side.slot)];
+        self.settings.more_panes = self
+            .more
+            .iter()
+            .map(|side| settings::PaneTabs {
+                slot: side.slot,
+                active: side.active,
+                tabs: saved_tabs(&side.tabs),
+            })
+            .collect();
         if let Some(side) = &self.other {
-            self.settings.other_tabs = side
-                .tabs
-                .iter()
-                .filter_map(|t| {
-                    t.location.dir().map(|d| settings::SavedTab {
-                        location: d.to_path_buf(),
-                        view: t.view,
-                        pinned: t.pinned,
-                        color: t.color.clone(),
-                    })
-                })
-                .collect();
+            self.settings.other_tabs = saved_tabs(&side.tabs);
             self.settings.other_active = side.active.min(self.settings.other_tabs.len().saturating_sub(1));
         }
         self.settings.sidebar_open = self.sidebar;
@@ -390,7 +397,11 @@ impl App {
 
     pub(crate) fn resort_all(&mut self) {
         let settings = &self.settings;
-        let other = self.other.iter_mut().flat_map(|s| s.tabs.iter_mut());
+        let other = self
+            .other
+            .iter_mut()
+            .chain(&mut self.more)
+            .flat_map(|s| s.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             tab.resort(settings.sort_for(tab.location.dir()));
         }
@@ -545,4 +556,18 @@ pub(super) fn watch_volumes(enabled: bool, waker: Waker) -> Receiver<Vec<Volume>
         log::warn!("volume watcher not started: {e}");
     }
     rx
+}
+
+/// The tabs with a folder, as they are kept for the next session.
+fn saved_tabs(tabs: &[Tab]) -> Vec<settings::SavedTab> {
+    tabs.iter()
+        .filter_map(|t| {
+            t.location.dir().map(|d| settings::SavedTab {
+                location: d.to_path_buf(),
+                view: t.view,
+                pinned: t.pinned,
+                color: t.color.clone(),
+            })
+        })
+        .collect()
 }

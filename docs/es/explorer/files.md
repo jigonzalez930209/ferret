@@ -59,6 +59,15 @@ van a la papelera.
 lado, es más nuevo o es distinto; **Ver › Actualizar el otro lado…** muestra lo que falta o
 está anticuado en el otro lado y lo copia, y puede mover a la papelera lo que solo está allí.
 
+<kbd>Shift</kbd>+<kbd>F3</kbd> añade una tercera y una cuarta carpeta, y <kbd>Ctrl</kbd>+<kbd>F3</kbd> cierra la que está delante.
+**Ver** las pone en columnas seguidas, en dos columnas o una encima de otra.
+
+## El cajón
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> reúne la selección en un cajón debajo de los archivos, desde tantas carpetas como
+quieras; allí copias o mueves todo a la carpeta que está delante. También se abre al arrastrar
+archivos. Si los mantienes sobre una carpeta, se abre, y puedes seguir bajando sin soltarlos.
+
 ## Archivos comprimidos
 
 Ábrelos como una carpeta. Arrastra elementos fuera para extraer solo esos, o suelta archivos

@@ -2,7 +2,7 @@
 mod appearance;
 mod handle;
 mod lifecycle;
-mod navigation;
+pub(crate) mod navigation;
 mod ops;
 
 pub use self::appearance::step_scale;
@@ -130,6 +130,10 @@ pub struct SidePane {
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub closed_tabs: Vec<(Location, ViewMode)>,
+    /// Its place in the split, from 0.
+    pub slot: usize,
+    /// Whether a third or fourth pane shows its previewer when it is in front.
+    pub show_preview: bool,
 }
 
 impl SidePane {
@@ -138,6 +142,8 @@ impl SidePane {
             tabs: vec![Tab::new(location, view)],
             active: 0,
             closed_tabs: Vec::new(),
+            slot: 1,
+            show_preview: false,
         }
     }
 
@@ -160,6 +166,9 @@ impl SidePane {
 pub struct App {
     pub icons: Icons,
     pub theme: ThemeState,
+    /// The window was made to let the desktop be seen, and whether it could be.
+    pub see_through: bool,
+    pub can_see_through: bool,
     pub settings: Settings,
     pub waker: Waker,
     pub tabs: Vec<Tab>,
@@ -320,8 +329,6 @@ pub struct App {
     pub(crate) last_background: Option<Color32>,
     pub(crate) leaving: Option<crate::windows::Leaving>,
     pub(crate) pointer_in: bool,
-    /// Where the half without the keyboard was drawn, to drop tabs on it.
-    pub(crate) other_rect: egui::Rect,
     pub playback: crate::player_ui::PlayerState,
     pub(crate) indexing: crate::index_ui::Indexing,
     pub attributes: Option<crate::attributes_ui::Attributes>,
@@ -335,12 +342,24 @@ pub struct App {
     pub other: Option<SidePane>,
     /// Share of the width given to the left pane.
     pub split_ratio: f32,
-    /// `tabs` (the focused pane) is drawn on the right.
-    pub focused_right: bool,
+    /// Share of the height given to the upper panes.
+    pub split_ratio_down: f32,
+    /// The third and fourth panes.
+    pub more: Vec<SidePane>,
+    /// The place of `tabs` (the focused pane) in the split, from 0.
+    pub slot: usize,
+    /// Where each pane without the keyboard was drawn, and all of them.
+    pub(crate) pane_rects: Vec<(usize, egui::Rect)>,
+    pub(crate) central_rect: egui::Rect,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
     pub dnd: crate::dnd::DndState,
+    pub drawer: crate::drawer_ui::DrawerState,
+    pub photos: crate::views::PhotoState,
+    pub(crate) peek: crate::peek::Peek,
+    pub(crate) phones: crate::phones_ui::Phones,
+    pub(crate) menu_search: crate::menu::MenuSearch,
 }
 
 impl App {
@@ -381,13 +400,14 @@ impl App {
         };
         let sidebar = settings.sidebar_open;
         let split_ratio = f32::from(settings.split_ratio.clamp(22, 78)) / 100.0;
-        let focused_right = settings.focused_right;
+        let split_ratio_down = f32::from(settings.split_ratio_down.clamp(22, 78)) / 100.0;
         let map_mode = crate::map::MapMode::from_name(&settings.map_mode);
         let themes_dir = config_dir.as_ref().map(|d| d.join("themes"));
         let (custom_themes, theme_errors) = themes::load_all(themes_dir.as_deref());
         let (plugins, plugin_errors) = plugins::discover();
         let mut icons = Icons::new();
         crate::views::register_filled(&mut icons);
+        crate::icon_sets::register(&mut icons);
         icons.register("logo", include_bytes!("../../../assets/logo.svg").to_vec());
         icons.register(
             "bubbles",
@@ -418,6 +438,8 @@ impl App {
             sizes,
             icons,
             theme,
+            see_through: false,
+            can_see_through: true,
             theme_changes: themes::watch(themes_dir.clone(), waker.clone()),
             waker: waker.clone(),
             tabs,
@@ -535,7 +557,6 @@ impl App {
             last_background: None,
             leaving: None,
             pointer_in: false,
-            other_rect: egui::Rect::NOTHING,
             playback: Default::default(),
             indexing: Default::default(),
             attributes: None,
@@ -546,11 +567,20 @@ impl App {
             closed_tabs: Vec::new(),
             other: None,
             split_ratio,
-            focused_right,
+            split_ratio_down,
+            more: Vec::new(),
+            slot: 0,
+            pane_rects: Vec::new(),
+            central_rect: egui::Rect::NOTHING,
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
             dnd,
+            drawer: Default::default(),
+            photos: Default::default(),
+            peek: Default::default(),
+            phones: Default::default(),
+            menu_search: Default::default(),
         };
         crate::fonts::install(ctx);
         ctx.add_plugin(crate::states::Spoken);
@@ -595,7 +625,7 @@ impl App {
         for tab in &mut self.tabs {
             reload_tab(tab, &self.settings, &self.history, &self.waker);
         }
-        if let Some(side) = &mut self.other {
+        for side in self.other.iter_mut().chain(&mut self.more) {
             side.reload(&self.settings, &self.history, &self.waker);
         }
     }

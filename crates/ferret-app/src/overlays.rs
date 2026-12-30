@@ -209,7 +209,8 @@ impl App {
     fn ui_command_palette(&mut self, ctx: &egui::Context) -> Vec<Command> {
         use crisol::egui::{Key, Sense};
         use crisol::theme;
-        use ferret_core::settings::ViewMode;
+        use ferret_core::group::GroupBy;
+        use ferret_core::settings::{PaneLayout, ViewMode};
 
         if !self.palette_open {
             return Vec::new();
@@ -291,21 +292,49 @@ impl App {
             (tr("Resize Images…"), "", Command::ResizeImages),
             (tr("Convert Images…"), "", Command::ConvertImages),
             (tr("View as Columns"), "Ctrl+3", Command::SetView(ViewMode::Columns)),
+            (tr("View as Photos"), "Ctrl+5", Command::SetView(ViewMode::Photos)),
             (tr("View Disk Usage Map"), "Ctrl+4", Command::SetView(ViewMode::Map)),
             (
                 tr("Analyze Disk Usage in New Tab"),
                 "Ctrl+Shift+U",
                 Command::AnalyzeUsage(None),
             ),
+            (tr("Do Not Group"), "", Command::GroupBy(GroupBy::None)),
+            (tr("Group by Kind"), "", Command::GroupBy(GroupBy::Kind)),
+            (tr("Group by Date"), "", Command::GroupBy(GroupBy::Date)),
+            (tr("Group by First Letter"), "", Command::GroupBy(GroupBy::Letter)),
+            (tr("Group by Size"), "", Command::GroupBy(GroupBy::Size)),
             (tr("Toggle Previewer"), "Space", Command::TogglePreview),
             (
                 tr("Expand Preview in Lightbox"),
                 "Shift+Space",
                 Command::TogglePreviewLightbox,
             ),
+            (tr("Open or Close the Drawer"), "Ctrl+Alt+B", Command::ToggleDrawer),
+            (tr("Add to the Drawer"), "Ctrl+Shift+B", Command::AddToDrawer),
+            (tr("Copy the Drawer Here"), "", Command::DrawerCopyHere),
+            (tr("Move the Drawer Here"), "", Command::DrawerMoveHere),
+            (tr("Empty the Drawer"), "", Command::ClearDrawer),
             (tr("Toggle Sidebar"), "F9", Command::ToggleSidebar),
             (tr("Split into Two Folders"), "F3", Command::ToggleSplit),
             (tr("Use the Other Folder"), "F8", Command::FocusOtherPane),
+            (tr("Add Another Folder"), "Shift+F3", Command::AddPane),
+            (tr("Close This Side"), "Ctrl+F3", Command::ClosePane(None)),
+            (
+                tr("Folders in Two Columns"),
+                "",
+                Command::SetPaneLayout(PaneLayout::Auto),
+            ),
+            (
+                tr("Folders in a Row of Columns"),
+                "",
+                Command::SetPaneLayout(PaneLayout::Columns),
+            ),
+            (
+                tr("Folders One Above the Other"),
+                "",
+                Command::SetPaneLayout(PaneLayout::Rows),
+            ),
             (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
             (tr("Hide the Selection in Ferret"), "", Command::HideSelection),
             (tr("Search in Folder"), "Ctrl+F", Command::Find),
@@ -379,6 +408,13 @@ impl App {
                 )
             })
             .collect();
+        if ferret_core::default_manager::CAN {
+            entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
+            entries.push((tr("Give Folders Back to the System"), "", Command::GiveBackFolders));
+        }
+        for (set, name) in crate::icon_sets::names() {
+            entries.push((name, "", Command::UseIcons(set)));
+        }
         entries.extend(groups.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         entries.extend(background.iter().map(|(label, c)| (label.as_str(), "", c.clone())));
         let tools = self.settings.cleanup_tools;

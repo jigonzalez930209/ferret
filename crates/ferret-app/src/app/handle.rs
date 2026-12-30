@@ -151,7 +151,13 @@ impl App {
             Command::Find => self.focus_filter = true,
             Command::CompareFiles => self.open_diff(),
             Command::NewTab => {
-                let location = self.tab().location.clone();
+                use ferret_core::settings::NewTab;
+                let same = self.tab().location.clone();
+                let location = match self.settings.new_tab {
+                    NewTab::Same => same,
+                    NewTab::Home => dirs::home_dir().map_or(same, Location::Dir),
+                    NewTab::MyPc => Location::MyPc,
+                };
                 self.open_tab(location);
             }
             Command::TogglePinTab => self.handle(ctx, Command::TogglePinTabAt(self.active)),
@@ -259,15 +265,17 @@ impl App {
             Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::SyncToOther => self.open_sync(),
             Command::SwapPanes => {
-                if self.other.is_some() {
+                if let Some(side) = &mut self.other {
                     // The folders change sides; the keyboard stays with its folder.
-                    self.focused_right = !self.focused_right;
+                    std::mem::swap(&mut self.slot, &mut side.slot);
                     self.sync_session_state();
                     self.save_settings();
                 }
             }
             Command::OpenInOtherPane(dir) => self.open_in_other(dir),
             Command::MoveTabToOtherPane(i) => self.move_tab_to_other(i),
+            Command::MoveTabToPane(i, slot) => self.move_tab_to_pane(i, slot),
+            Command::TabToNewPane(i) => self.add_pane(Some(i)),
             Command::ToggleSyncPanes => {
                 self.settings.sync_panes = !self.settings.sync_panes;
                 self.save_settings();
@@ -653,6 +661,30 @@ impl App {
                     self.toasts.add(Toast::new(ToastKind::Success, tr("Path copied")));
                 }
             }
+            Command::ToggleDrawer => {
+                self.settings.drawer_open = !self.settings.drawer_open;
+                self.save_settings();
+            }
+            Command::AddToDrawer => {
+                let paths = self.tab().selected_paths();
+                self.gather(&paths);
+            }
+            Command::ClearDrawer => {
+                self.settings.drawer.clear();
+                self.save_settings();
+            }
+            Command::DrawerCopyHere => self.empty_drawer_here(ferret_copy::Op::Copy),
+            Command::DrawerMoveHere => self.empty_drawer_here(ferret_copy::Op::Move),
+            Command::PinMenuEntry(id) => {
+                let pins = &mut self.settings.menu_pins;
+                match pins.iter().position(|p| *p == id) {
+                    Some(i) => {
+                        pins.remove(i);
+                    }
+                    None => pins.push(id),
+                }
+                self.save_settings();
+            }
             Command::ToggleFavorite(path) => {
                 self.settings.toggle_favorite(&path);
                 self.save_settings();
@@ -690,6 +722,10 @@ impl App {
                 }
             }
             Command::SetView(mode) => {
+                if self.tab().view == ViewMode::Photos {
+                    // The other files come back.
+                    self.tab_mut().refilter();
+                }
                 self.tab_mut().view = mode;
                 // The map needs one level deeper of sizes.
                 self.tab_mut().sized = false;
@@ -739,6 +775,41 @@ impl App {
                 self.resort_all();
                 self.save_settings();
             }
+            Command::MakeDefaultManager => self.run_op(|| {
+                let done = ferret_core::default_manager::make_default();
+                OpDone {
+                    result: done.map(|()| tr("Folders open with Ferret from now on").to_owned()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                }
+            }),
+            Command::GiveBackFolders => self.run_op(|| {
+                let done = ferret_core::default_manager::give_back();
+                OpDone {
+                    result: done.map(|()| tr("Folders open as before Ferret").to_owned()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                }
+            }),
+            Command::UseIcons(set) => {
+                self.settings.icon_set = set;
+                self.settings.plain_icons = false;
+                self.settings.filled_icons = false;
+                self.apply_appearance(ctx);
+                self.save_settings();
+            }
+            Command::OpenPhone(id) => self.open_phone(&id),
+            Command::SendToPhone(id) => self.send_to_phone(&id),
+            Command::PhotosBy(period) => {
+                self.settings.photo_period = period;
+                self.save_settings();
+            }
+            Command::GroupBy(by) => {
+                self.settings.group_by = by;
+                self.save_settings();
+            }
             Command::ToggleHidden => {
                 self.settings.show_hidden = !self.settings.show_hidden;
                 self.save_settings();
@@ -770,7 +841,14 @@ impl App {
                 self.save_settings();
             }
             Command::ToggleSplit => self.toggle_split(),
-            Command::FocusOtherPane => self.focus_other(),
+            Command::FocusOtherPane => self.focus_next_pane(),
+            Command::FocusPane(slot) => self.focus_pane(slot),
+            Command::AddPane => self.add_pane(None),
+            Command::ClosePane(slot) => self.close_pane(slot),
+            Command::SetPaneLayout(layout) => {
+                self.settings.pane_layout = layout;
+                self.save_settings();
+            }
             Command::AnalyzeUsage(path) => {
                 let selected_dir = self
                     .tab()

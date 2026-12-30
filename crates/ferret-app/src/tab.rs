@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferret_core::entry::{self, Entry, Sort};
+use ferret_core::group::{self, Group, GroupBy};
 use ferret_core::search::{self, SearchMsg};
 use ferret_core::settings::ViewMode;
 use ferret_core::worker::{self, Job, Waker};
@@ -41,9 +42,7 @@ impl Location {
                 if dirs::home_dir().as_deref() == Some(p.as_path()) {
                     tr("Home").into()
                 } else {
-                    p.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "/".into())
+                    ferret_core::places::folder_name(p)
                 }
             }
             Self::Recent => tr("Recent").into(),
@@ -261,6 +260,11 @@ pub struct Tab {
     pub entries: Vec<Entry>,
     /// Indices into `entries` after the filter (or into `search.results`).
     pub visible: Vec<usize>,
+    pub group_by: GroupBy,
+    /// The headings between the visible files.
+    pub groups: Vec<Group>,
+    /// The visible files are the photos in their order: with what was known, and their headings.
+    pub photos: Option<(u64, ferret_core::photos::Period)>,
     pub selected: BTreeSet<PathBuf>,
     pub anchor: Option<usize>,
     /// Keyboard cursor, an index into `visible`.
@@ -297,6 +301,9 @@ impl Tab {
             forward: Vec::new(),
             entries: Vec::new(),
             visible: Vec::new(),
+            group_by: GroupBy::None,
+            groups: Vec::new(),
+            photos: None,
             selected: BTreeSet::new(),
             anchor: None,
             cursor: None,
@@ -478,6 +485,7 @@ impl Tab {
     }
 
     pub fn refilter(&mut self) {
+        self.photos = None;
         self.visible = match &self.search {
             Some(_) => (0..self.shown().len()).collect(),
             None => {
@@ -486,6 +494,9 @@ impl Tab {
                 ferret_core::query::filter(&self.entries, &self.filter, std::time::SystemTime::now(), &label_of)
             }
         };
+        let mut visible = std::mem::take(&mut self.visible);
+        self.groups = group::arrange(self.shown(), &mut visible, self.group_by, std::time::SystemTime::now());
+        self.visible = visible;
         if let Some(c) = self.cursor
             && c >= self.visible.len()
         {
@@ -519,6 +530,7 @@ impl Tab {
         }
         self.entries.clear();
         self.visible.clear();
+        self.groups.clear();
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;
@@ -600,6 +612,87 @@ impl Tab {
             self.anchor = Some(row);
         }
         self.cursor = Some(row);
+    }
+
+    /// Lines of the list: the files and the headings of their groups.
+    pub fn lines(&self) -> usize {
+        self.visible.len() + self.groups.len()
+    }
+
+    /// What is in a line of the list: a heading, or the file of a row.
+    pub fn line(&self, line: usize) -> Result<usize, &Group> {
+        let above = self
+            .groups
+            .iter()
+            .enumerate()
+            .take_while(|(i, group)| group.start + i < line)
+            .count();
+        match self.groups.get(above) {
+            Some(group) if group.start + above == line => Err(group),
+            _ => Ok(line - above),
+        }
+    }
+
+    /// The line of a row: with the headings before it.
+    pub fn line_of(&self, row: usize) -> usize {
+        row + self.groups.iter().take_while(|group| group.start <= row).count()
+    }
+
+    /// The steps from the cursor to the file above or below it, with `per_row` in each row
+    /// and every group beginning its own.
+    pub fn grid_step(&self, per_row: usize, down: bool) -> isize {
+        let plain = if down { per_row as isize } else { -(per_row as isize) };
+        let Some(cursor) = self.cursor else {
+            // To the first one, or the last.
+            return if down { 1 } else { -1 };
+        };
+        let Some(g) = self.groups.iter().rposition(|group| group.start <= cursor) else {
+            return plain;
+        };
+        let group = &self.groups[g];
+        let at = cursor - group.start;
+        let column = at % per_row;
+        let to = if down {
+            let last_line = (group.count - 1) / per_row;
+            if at / per_row < last_line {
+                group.start + (at + per_row).min(group.count - 1)
+            } else {
+                match self.groups.get(g + 1) {
+                    Some(next) => next.start + column.min(next.count - 1),
+                    None => cursor,
+                }
+            }
+        } else if at >= per_row {
+            cursor - per_row
+        } else {
+            match g.checked_sub(1).map(|before| &self.groups[before]) {
+                Some(before) => {
+                    let line = (before.count - 1) / per_row * per_row;
+                    before.start + (line + column).min(before.count - 1)
+                }
+                None => cursor,
+            }
+        };
+        to as isize - cursor as isize
+    }
+
+    /// Selects the files of a group.
+    pub fn select_group(&mut self, start: usize, add: bool) {
+        let Some(group) = self.groups.iter().find(|group| group.start == start) else {
+            return;
+        };
+        let rows = group.start..group.start + group.count;
+        let paths: Vec<PathBuf> = rows
+            .clone()
+            .filter_map(|row| self.visible_entry(row))
+            .map(|e| e.path.clone())
+            .collect();
+        if !add {
+            self.selected.clear();
+        }
+        self.selected.extend(paths);
+        self.anchor = Some(rows.start);
+        self.cursor = rows.last();
     }
 
     /// Keyboard move of the cursor by `delta` rows (clamped).

@@ -5,6 +5,7 @@ use crisol::egui;
 use ferret_core::entry::Entry;
 use ferret_core::i18n::tr;
 use ferret_core::image_ops::ImageOp;
+use ferret_core::trf;
 
 use crate::app::App;
 use crate::commands::Command;
@@ -99,6 +100,7 @@ impl App {
         m = m
             .item("zap", tr("Copy to…"), "F5", Command::CopyTo)
             .item("folder-input", tr("Move to…"), "F6", Command::MoveTo)
+            .item("archive", tr("Add to the Drawer"), "Ctrl+Shift+B", Command::AddToDrawer)
             .separator()
             .item("pencil", tr("Rename"), "F2", Command::Rename)
             .enabled(single)
@@ -160,6 +162,10 @@ impl App {
                 Command::SetHidden(chosen, true),
             )
         };
+        for phone in &self.phones.list {
+            let label = trf!("Send to {name}", name = phone.name);
+            m = m.item("smartphone", label, "", Command::SendToPhone(phone.id.clone()));
+        }
         m = m.separator();
         if !entry.is_dir() && ferret_core::archive::detect(&entry.path).is_some() {
             m = m
@@ -246,14 +252,30 @@ impl App {
         if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
-        let menu = self.item_menu_def(entry);
-        let icons = &mut self.icons;
-        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+        let menu = self.item_menu_def(entry).pinned_first(&self.settings.menu_pins);
+        let (icons, search) = (&mut self.icons, &mut self.menu_search);
+        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 
     pub(crate) fn has_own_order(&self) -> bool {
         self.current_dir()
             .is_some_and(|d| self.settings.folder_sorts.contains_key(&*d.to_string_lossy()))
+    }
+
+    /// The ways to group the files, with the one in use marked.
+    pub(crate) fn group_items(&self, mut menu: Menu) -> Menu {
+        use ferret_core::group::GroupBy;
+        for by in GroupBy::ALL {
+            let icon = match by {
+                GroupBy::None => "list",
+                GroupBy::Kind => "shapes",
+                GroupBy::Date => "calendar",
+                GroupBy::Letter => "a-large-small",
+                GroupBy::Size => "scale",
+            };
+            menu = menu.toggle(icon, by.label(), "", self.settings.group_by == by, Command::GroupBy(by));
+        }
+        menu
     }
 
     pub fn background_menu_def(&self) -> Menu {
@@ -346,8 +368,9 @@ impl App {
             Location::Server(..) => self.server_background_menu(),
             _ => return,
         };
-        let icons = &mut self.icons;
-        response.context_menu(|ui| commands.extend(menu.show(ui, icons)));
+        let menu = menu.pinned_first(&self.settings.menu_pins);
+        let (icons, search) = (&mut self.icons, &mut self.menu_search);
+        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 }
 
