@@ -226,6 +226,8 @@ pub enum Command {
     CommandPalette,
     /// Write a part of the name of any folder or file.
     GoAnywhere,
+    /// Opens or closes a folder inside the list.
+    Unfold(PathBuf),
     OpenMarketplace,
     Settings,
     CheckUpdates,

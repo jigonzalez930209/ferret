@@ -79,6 +79,7 @@ pub mod thumbs;
 pub mod tree;
 pub mod typing;
 pub mod undo_ui;
+pub mod unfold;
 pub mod update_ui;
 pub mod updater;
 pub mod usage_ui;

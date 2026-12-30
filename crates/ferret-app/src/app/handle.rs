@@ -874,6 +874,15 @@ impl App {
                     self.palette_selected = 0;
                 }
             }
+            Command::Unfold(dir) => {
+                let (hidden, waker) = (self.settings.show_hidden, self.waker.clone());
+                let tab = self.tab_mut();
+                if tab.unfolded.is_open(&dir) {
+                    tab.fold(&dir);
+                } else {
+                    tab.unfold(&dir, hidden, &waker);
+                }
+            }
             Command::GoAnywhere if self.goto.open => self.goto = Default::default(),
             Command::GoAnywhere => self.open_goto(),
             Command::OpenMarketplace => {

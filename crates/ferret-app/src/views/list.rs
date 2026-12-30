@@ -19,6 +19,9 @@ use super::{
     CELL_PAD, LOADING_DOTS_WIDTH, ListColumns, file_area, file_icon, list_row, loading_dots, size_text, touch_scroll,
 };
 
+/// What the arrow of a folder takes, also where there is none.
+const ARROW: f32 = 16.0;
+
 impl App {
     /// Column titles laid out with the same geometry as `list_row`: click a title to
     /// sort (the arrow icon right of it shows the direction), drag the line between
@@ -362,8 +365,9 @@ impl App {
             crate::states::paint_focus_ring(ui, rect, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);
+        let shift = self.unfold_arrow(ui, row, entry, rect, commands);
         if let Some((tex, tint)) = file_icon(&mut self.icons, ui.ctx(), entry, light, 18.0) {
-            let r = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(18.0));
+            let r = Rect::from_center_size(pos2(rect.left() + 16.0 + shift, rect.center().y), Vec2::splat(18.0));
             let tint = if cut || entry.hidden {
                 tint.gamma_multiply(0.55)
             } else {
@@ -372,7 +376,8 @@ impl App {
             ui.painter().image(tex.id(), r, crisol::FULL_UV, tint);
         }
         let text_color = if entry.hidden || cut { t.text_muted } else { t.text };
-        let name_rect = cols.name(rect);
+        let mut name_rect = cols.name(rect);
+        name_rect.min.x = (name_rect.min.x + shift).min(name_rect.max.x - 40.0);
         let mut name_end = name_rect.right();
         let renaming = self.tab().rename.as_ref().is_some_and(|r| r.path == entry.path);
         if renaming {
@@ -540,6 +545,53 @@ impl App {
         let solid = Rect::from_x_y_ranges(rect.left() + 4.0..=name_end, rect.y_range());
         self.marquee_from_item(ui, &response, selected, solid);
         self.row_interaction(ui, row, entry, &response, commands);
+    }
+
+    /// The arrow that opens a folder inside the list. How much the rest goes to the right.
+    fn unfold_arrow(
+        &mut self,
+        ui: &mut egui::Ui,
+        row: usize,
+        entry: &Entry,
+        rect: Rect,
+        commands: &mut Vec<Command>,
+    ) -> f32 {
+        if !self.settings.unfold_folders || !self.tab().unfolds() {
+            return 0.0;
+        }
+        let shift = self.tab().depth(row) as f32 * crate::unfold::STEP;
+        if !entry.is_dir() {
+            return shift + ARROW;
+        }
+        let t = theme::current(ui.ctx());
+        let open = self.tab().unfolded.is_open(&entry.path);
+        let area = Rect::from_center_size(
+            pos2(rect.left() + 12.0 + shift, rect.center().y),
+            vec2(18.0, rect.height()),
+        );
+        let id = ui.scope_id().with(("unfold", &entry.path));
+        let arrow = ui.interact(area, id, Sense::click());
+        arrow.widget_info(|| {
+            let text = if open {
+                trf!("Close {name}", name = entry.name)
+            } else {
+                trf!("Open {name} here", name = entry.name)
+            };
+            egui::WidgetInfo::labeled(egui::Role::Button, true, text)
+        });
+        if arrow.has_focus() {
+            crate::states::paint_focus_ring(ui, area, 4);
+        }
+        // An empty one has nothing to show.
+        if entry.items != Some(0) || open {
+            let color = if arrow.hovered() { t.text } else { t.text_muted };
+            let icon = if open { "chevron-down" } else { "chevron-right" };
+            self.icons.paint(ui, icon, area.center(), 13.0, color);
+        }
+        if arrow.clicked() {
+            commands.push(Command::Unfold(entry.path.clone()));
+        }
+        shift + ARROW
     }
 
     /// The line of a search result with the text that was looked for.

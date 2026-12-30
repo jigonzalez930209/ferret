@@ -37,7 +37,7 @@ impl App {
             .flat_map(|side| side.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             tab.sized = false;
-            for entry in &mut tab.entries {
+            for entry in tab.entries.iter_mut().chain(tab.unfolded.entries_mut()) {
                 entry.total = None;
             }
         }
@@ -366,8 +366,12 @@ impl App {
         };
         let beside = self.tab().cursor.filter(|_| photos && (up || down));
         let beside = beside.map(|c| (c, self.photos.step(c, down).unwrap_or(c)));
+        let unfolds = self.settings.unfold_folders && (left || right) && !shift;
+        let (hidden, waker) = (self.settings.show_hidden, self.waker.clone());
         let tab = self.tab_mut();
-        if let Some((from, to)) = beside {
+        if unfolds && !grid && ctx.input(|i| i.modifiers.is_none()) {
+            tab.unfold_key(right, hidden, &waker);
+        } else if let Some((from, to)) = beside {
             tab.move_cursor(to as isize - from as isize, shift);
         } else if up || down {
             tab.move_cursor(step(tab, down), shift);
@@ -592,7 +596,7 @@ fn poll_listings(
 
 /// Puts the known folder sizes into a tab's entries (for the size column and sorting).
 fn fill_totals(tab: &mut Tab, sizes: &crate::sizes::Sizes) {
-    for entry in &mut tab.entries {
+    for entry in tab.entries.iter_mut().chain(tab.unfolded.entries_mut()) {
         if entry.is_dir() {
             entry.total = sizes.totals(&entry.path).map(|t| t.bytes);
         }

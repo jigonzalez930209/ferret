@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 72] = {
+pub const INDEX: [(SettingsPage, &str, bool); 73] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -51,6 +51,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 72] = {
         (B, later("Phones paired with KDE Connect"), false),
         (G, later("Instant search"), true),
         (B, later("Open with one click"), false),
+        (B, later("Folders open inside the list"), false),
         (B, later("Folders before files"), false),
         (B, later("Open sound, video and pictures in Ferret"), false),
         (B, later("Typing on the list"), false),
@@ -251,6 +252,7 @@ impl App {
             ui,
             &mut [
                 (&mut self.settings.single_click, tr("Open with one click")),
+                (&mut self.settings.unfold_folders, tr("Folders open inside the list")),
                 (&mut self.settings.folders_first, tr("Folders before files")),
                 (
                     &mut self.settings.open_media_here,
@@ -925,6 +927,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         ],
         SettingsPage::Behavior => &[
             "single_click",
+            "unfold_folders",
             "open_media_here",
             "terminal",
             "swipe_back",

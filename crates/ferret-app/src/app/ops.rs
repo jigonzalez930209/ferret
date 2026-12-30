@@ -96,6 +96,9 @@ impl App {
                 now.push(path);
             }
         }
+        let sides = self.other.iter().chain(&self.more).flat_map(|s| s.tabs.get(s.active));
+        let open = std::iter::once(self.tab()).chain(sides).flat_map(|t| t.unfolded.dirs());
+        now.extend(open.cloned());
         if self.settings.sidebar_sections.tree {
             now.extend(self.tree.watched().cloned());
         }
@@ -129,6 +132,11 @@ impl App {
         }
         // One whose list is being read, or where a name is being written, waits.
         for change in std::mem::take(&mut self.changes) {
+            let sides = self.other.iter_mut().chain(&mut self.more);
+            let inside = self.tabs.iter_mut().chain(sides.flat_map(|s| s.tabs.iter_mut()));
+            for tab in inside {
+                tab.read_inside(&change.folder, self.settings.show_hidden, &self.waker);
+            }
             let sides = self.other.iter_mut().chain(&mut self.more);
             let mut tabs: Vec<&mut crate::tab::Tab> = self
                 .tabs

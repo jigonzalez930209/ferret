@@ -263,6 +263,8 @@ pub struct Tab {
     pub back: Vec<Location>,
     pub forward: Vec<Location>,
     pub entries: Vec<Entry>,
+    /// The folders that are open inside the list.
+    pub unfolded: crate::unfold::Unfolded,
     /// Indices into `entries` after the filter (or into `search.results`).
     pub visible: Vec<usize>,
     pub group_by: GroupBy,
@@ -312,6 +314,7 @@ impl Tab {
             back: Vec::new(),
             forward: Vec::new(),
             entries: Vec::new(),
+            unfolded: Default::default(),
             visible: Vec::new(),
             group_by: GroupBy::None,
             groups: Vec::new(),
@@ -344,7 +347,7 @@ impl Tab {
     pub fn shown(&self) -> &[Entry] {
         match &self.search {
             Some(s) => &s.results,
-            None => &self.entries,
+            None => self.unfolded.flat().unwrap_or(&self.entries),
         }
     }
 
@@ -391,6 +394,7 @@ impl Tab {
             self.error = None;
             self.refilter();
         }
+        self.read_all_inside(show_hidden, waker);
         self.looking = None;
         self.since = std::time::Instant::now();
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
@@ -479,7 +483,7 @@ impl Tab {
 
     /// Does something to the entries, with the list, the cursor and what is selected staying
     /// where they were.
-    fn staying(&mut self, change: impl FnOnce(&mut Self)) {
+    pub(crate) fn staying(&mut self, change: impl FnOnce(&mut Self)) {
         let path_at = |tab: &Self, row: Option<usize>| row.and_then(|r| tab.visible_entry(r)).map(|e| e.path.clone());
         let top = (self.top_line > 0)
             .then(|| self.line(self.top_line).ok())
@@ -503,7 +507,7 @@ impl Tab {
 
     /// Applies finished worker results. Returns true when something changed.
     pub fn poll(&mut self, sort: Sort) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_inside(sort);
         if let Some(looked) = self.looking.as_ref().and_then(|job| job.drain().pop()) {
             self.looking = None;
             self.staying(|tab| tab.take_looked(looked, sort));
@@ -533,7 +537,8 @@ impl Tab {
                     // Keep the selection that still exists.
                     if !tab.selected.is_empty() || wanted.is_some() {
                         let existing: HashSet<&Path> = tab.entries.iter().map(|e| e.path.as_path()).collect();
-                        tab.selected.retain(|p| existing.contains(p.as_path()));
+                        tab.selected
+                            .retain(|p| existing.contains(p.as_path()) || tab.unfolded.has(p));
                         if let Some(path) = wanted.filter(|p| existing.contains(p.as_path())) {
                             tab.selected = BTreeSet::from([path]);
                             found = true;
@@ -583,12 +588,13 @@ impl Tab {
 
     pub fn refilter(&mut self) {
         self.photos = None;
+        self.flatten();
         self.visible = match &self.search {
             Some(_) => (0..self.shown().len()).collect(),
             None => {
                 let labels = &self.labels;
                 let label_of = |p: &Path| labels.get(&*p.to_string_lossy()).cloned();
-                ferret_core::query::filter(&self.entries, &self.filter, std::time::SystemTime::now(), &label_of)
+                ferret_core::query::filter(self.shown(), &self.filter, std::time::SystemTime::now(), &label_of)
             }
         };
         let mut visible = std::mem::take(&mut self.visible);
@@ -603,6 +609,7 @@ impl Tab {
 
     pub fn resort(&mut self, sort: Sort) {
         entry::sort_with(&mut self.entries, sort);
+        self.sort_inside(sort);
         if let Some(s) = &mut self.search {
             entry::sort_with(&mut s.results, sort);
         }
@@ -628,6 +635,7 @@ impl Tab {
         self.looking = None;
         (self.top_line, self.moved_lines) = (0, 0);
         self.entries.clear();
+        self.unfolded = Default::default();
         self.visible.clear();
         self.groups.clear();
         self.selected.clear();

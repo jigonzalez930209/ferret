@@ -411,6 +411,8 @@ pub struct Settings {
     /// Format of this file (see [`SCHEMA`]).
     pub schema: u32,
     /// Open files and folders with one click instead of two.
+    /// An arrow opens each folder inside the list.
+    pub unfold_folders: bool,
     pub single_click: bool,
     pub folders_first: bool,
     /// What typing on the list does.
@@ -693,6 +695,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             schema: SCHEMA,
+            unfold_folders: true,
             single_click: false,
             folders_first: true,
             typing: Typing::default(),
