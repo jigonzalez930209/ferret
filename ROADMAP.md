@@ -577,7 +577,7 @@ everything, and last macOS.
 *Done when*: a folder of 100,000 files that changes all the time can be scrolled without jumps, and copying 20,000 small files on an SSD is not slower than the file manager of the system.
 
 ### `v0.44.0` — Easy to get
-- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them.
+- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
 - [ ] **ARM64** packages for Windows and Linux, tried on machines of that kind.
 - [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.

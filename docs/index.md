@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Ferret
   text: A file explorer that never makes you wait
-  tagline: Native, fast and keyboard-friendly. Linux, Windows and macOS, written in Rust.
+  tagline: Native, fast and keyboard-friendly. Linux and Windows, written in Rust.
   image:
     src: /logo.svg
     alt: Ferret
