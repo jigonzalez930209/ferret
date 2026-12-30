@@ -381,6 +381,17 @@ impl Default for SidebarSections {
     }
 }
 
+/// The menu of the files, as its user wants it: names of its entries.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MenuLayout {
+    /// All of them, with `-` for a line; empty for the order it comes with.
+    pub order: Vec<String>,
+    /// Those under "More…".
+    pub more: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -594,6 +605,7 @@ pub struct Settings {
     pub spring_ms: u16,
     /// Entries of the file menus that go first, by the name of their command.
     pub menu_pins: Vec<String>,
+    pub menu_layout: MenuLayout,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -780,6 +792,7 @@ impl Default for Settings {
             drawer_on_drag: true,
             spring_ms: 500,
             menu_pins: Vec::new(),
+            menu_layout: MenuLayout::default(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),

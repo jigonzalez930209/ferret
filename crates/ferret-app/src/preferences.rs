@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 71] = {
+pub const INDEX: [(SettingsPage, &str, bool); 72] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -69,6 +69,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 71] = {
         (G, later("Language"), false),
         (G, later("Behavior preset"), false),
         (G, later("Toolbar"), true),
+        (G, later("Right-click menu"), true),
         (G, later("Status bar"), true),
         (G, later("Item count"), true),
         (G, later("Selection size"), true),
@@ -953,6 +954,8 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "language",
             "toolbar",
             "toolbar_order",
+            "menu_layout",
+            "menu_pins",
             "toolbar_extra",
             "status_bar",
             "sidebar_sections",

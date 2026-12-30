@@ -157,6 +157,7 @@ impl App {
     fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         changed |= self.toolbar_editor(ui);
+        changed |= self.menu_editor(ui);
         heading(ui, tr("Status bar"));
         let sb = &mut self.settings.status_bar;
         changed |= switch_grid(

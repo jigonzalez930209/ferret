@@ -469,6 +469,8 @@ impl App {
             Command::MakeLink(kind) => self.link_selection(kind),
             Command::PasteLink => self.paste_link(),
             Command::FollowLink(link) => self.follow_link(link),
+            Command::MenuMore => {}
+            Command::ArrangeMenu => self.arrange_menu(ctx),
             Command::AsAdmin(task) => self.as_admin(task),
             Command::DropAs(what) => self.drop_as(what),
             Command::ForgetDrop => self.dropped = None,

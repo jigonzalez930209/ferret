@@ -103,6 +103,10 @@ pub enum Command {
     MakeLink(ferret_core::links::Kind),
     PasteLink,
     FollowLink(PathBuf),
+    /// Shows the rest of the menu that is open.
+    MenuMore,
+    /// Opens where the menu of the files is changed.
+    ArrangeMenu,
     /// What was refused, again with the permission of the administrator.
     AsAdmin(ferret_core::admin::Task),
     /// What to do with what was dragged with the right button.

@@ -235,6 +235,7 @@ impl App {
             (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
             (tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder),
             (tr("New File…"), "Ctrl+Alt+N", Command::NewFile),
+            (tr("Change the Right-Click Menu"), "", Command::ArrangeMenu),
             (tr("Folder of Templates"), "", Command::OpenTemplates),
             (tr("Use as a Template"), "", Command::UseAsTemplate),
             (

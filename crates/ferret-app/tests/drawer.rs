@@ -279,6 +279,41 @@ fn a_pinned_action_goes_first() {
     assert!(h.state().settings.menu_pins.is_empty());
 }
 
+#[test]
+fn the_menu_is_changed_and_goes_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    let layout = &mut h.state_mut().settings.menu_layout;
+    layout.hidden.insert("CompressTo".into());
+    layout.more.insert("CopyPath".into());
+    menu_of(&mut h, "one.txt");
+    assert!(h.query_by_label("Compress…").is_none() && h.query_by_label("Copy Path").is_none());
+    h.get_by_label("More…").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Copy Path").is_some(), "the menu grows, and stays");
+    assert!(h.query_by_label("Compress…").is_none());
+    type_text(&mut h, "compress");
+    assert!(h.query_by_label("Compress…").is_some(), "what is hidden is found");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+
+    menu_of(&mut h, "one.txt");
+    h.get_by_label("Change the Right-Click Menu").click();
+    settle(&mut h);
+    let label = |h: &Harness<'_, App>, name: &str| h.query_all_by_label(name).next().is_some();
+    assert!(h.state().settings_open && label(&h, "Move Compress… earlier"));
+    h.get_by_label("Move Compress… earlier").click_accesskit();
+    settle(&mut h);
+    let order = h.state().settings.menu_layout.order.clone();
+    let at = |id: &str| order.iter().position(|o| o == id).unwrap();
+    assert!(order.len() > 20 && at("CompressTo") > 0, "{order:?}");
+    h.get_by_label("Menu as It Came").click_accesskit();
+    settle(&mut h);
+    assert_eq!(h.state().settings.menu_layout, Default::default());
+}
+
 /// A reader of the screen, or a program that moves the mouse, has a hold of the rows.
 #[test]
 fn the_rows_are_the_same_when_the_drawer_comes_and_goes() {

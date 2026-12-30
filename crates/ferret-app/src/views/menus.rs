@@ -273,9 +273,15 @@ impl App {
         if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
-        let menu = self.item_menu_def(entry).pinned_first(&self.settings.menu_pins);
+        let menu = self
+            .item_menu_def(entry)
+            .arranged(&self.settings.menu_layout, &self.settings.menu_pins)
+            .pinned_first(&self.settings.menu_pins);
         let (icons, search) = (&mut self.icons, &mut self.menu_search);
-        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
+        // Its rows close it, but the one that shows the rest.
+        egui::Popup::context_menu(response)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 
     pub(crate) fn has_own_order(&self) -> bool {
