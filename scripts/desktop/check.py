@@ -132,7 +132,12 @@ def reader():
     says("folder", lambda: click(*middle(window, "folder")))
     says("alpha.txt", lambda: key("Down"))
     says("beta.txt", lambda: key("Down"))
-    says("New Folder", lambda: key("Control", "k"), lambda: write("new fo"))
+    # Orca stops, inside of its own library, when the list changes while it still reads the
+    # window that has just come: it is typed once it has said it.
+    says("Go Anywhere", lambda: key("Control", "k"))
+    while size != (size := log.stat().st_size):
+        time.sleep(1)
+    says("New Folder", lambda: write("new fo"))
     key("Escape")
     says("Settings", lambda: key("Control", ","))
     says("Follow the system light", *[lambda: key("Tab")] * 4)

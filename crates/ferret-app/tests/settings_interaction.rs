@@ -401,15 +401,15 @@ fn the_settings_keep_their_size_while_searching() {
             settle(&mut h);
             seen.push((tag, query, size(&h)));
         }
-        for page in [
-            SettingsPage::Appearance,
-            SettingsPage::Plugins,
-            SettingsPage::Copy,
-            SettingsPage::Behavior,
+        for (name, page) in [
+            ("appearance", SettingsPage::Appearance),
+            ("plugins", SettingsPage::Plugins),
+            ("copy", SettingsPage::Copy),
+            ("behavior", SettingsPage::Behavior),
         ] {
             h.state_mut().settings_page = page;
             settle(&mut h);
-            seen.push(("page", "", size(&h)));
+            seen.push(("page", name, size(&h)));
         }
         let wrong: Vec<_> = seen.iter().filter(|s| (s.2 - first).length() > 0.5).collect();
         assert!(wrong.is_empty(), "{first:?} in {screen:?}: {wrong:?}");

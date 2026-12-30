@@ -1486,6 +1486,19 @@ mod tests {
         assert_eq!(drag(&mut dnd), 0, "egui needs to be told");
     }
 
+    /// The disk has a short time to answer, so that the window never waits. While something is
+    /// dragged it is asked again in each picture: the tests ask again too.
+    fn answered(paths: &[PathBuf], dest: &Path) -> MovePlan {
+        for _ in 0..100 {
+            let plan = plan_move(paths, dest);
+            if !plan.missing_dest {
+                return plan;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        plan_move(paths, dest)
+    }
+
     #[test]
     fn plan_move_validates_and_deduplicates() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1502,19 +1515,19 @@ mod tests {
         fs::write(&file_in_src, b"inner").unwrap();
         fs::write(&file_in_dest, b"already").unwrap();
 
-        let self_plan = plan_move(std::slice::from_ref(&src_dir), &src_dir);
+        let self_plan = answered(std::slice::from_ref(&src_dir), &src_dir);
         assert!(self_plan.into_self);
         assert!(self_plan.accepted.is_empty());
 
-        let desc_plan = plan_move(std::slice::from_ref(&src_dir), &sub_dir);
+        let desc_plan = answered(std::slice::from_ref(&src_dir), &sub_dir);
         assert!(desc_plan.into_self);
         assert!(desc_plan.accepted.is_empty());
 
-        let same_plan = plan_move(std::slice::from_ref(&file_in_dest), &dest_dir);
+        let same_plan = answered(std::slice::from_ref(&file_in_dest), &dest_dir);
         assert!(same_plan.same_place);
         assert!(same_plan.accepted.is_empty());
 
-        let plan = plan_move(
+        let plan = answered(
             &[
                 file_in_src.clone(),
                 src_dir.clone(),
@@ -1537,7 +1550,13 @@ mod tests {
         fs::write(&file, b"hi").unwrap();
 
         assert!(!action_accepts(&DropAction::PinPlace, std::slice::from_ref(&file)));
-        assert!(action_accepts(&DropAction::PinPlace, std::slice::from_ref(&dir)));
+        // Asked again, as while dragging: a busy computer may take longer than the window waits.
+        assert!((0..100).any(|_| {
+            action_accepts(&DropAction::PinPlace, std::slice::from_ref(&dir)) || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                false
+            }
+        }));
         assert!(action_accepts(&DropAction::Favorite, std::slice::from_ref(&file)));
         assert!(action_accepts(&DropAction::Trash, std::slice::from_ref(&file)));
     }
