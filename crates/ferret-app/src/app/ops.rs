@@ -164,7 +164,7 @@ impl App {
         let volume = self.drive_of(path);
         ferret_core::remote::is_remote(path)
             // Windows does not let a drive out while one of its folders is watched.
-            || volume.is_some_and(|v| v.kind == DriveKind::Network || (cfg!(windows) && v.is_removable))
+            || volume.is_some_and(|v| v.kind == DriveKind::Network || (ferret_core::watch::HOLDS_DRIVES && v.is_removable))
     }
 
     pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {
@@ -505,7 +505,7 @@ impl App {
                 // Measured first: the summary says how much space it was.
                 let size = |p: &[PathBuf]| ferret_core::cleanup::bytes_of(p, &worker::Cancel::new());
                 let (before, at) = (size(&paths), crate::undo_ui::unix_now() as i64);
-                let done = ops::trash_each(&paths);
+                let done = ferret_core::trash::put_each(&paths);
                 let bytes = before.saturating_sub(size(&done.left));
                 out.send(ToTrash { done, bytes, at });
             }));

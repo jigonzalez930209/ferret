@@ -59,7 +59,7 @@ impl App {
             self.phones.looking = None;
         }
         // The tests do not look for the phones of who runs them.
-        let shown = cfg!(target_os = "linux") && self.tips_on && self.settings.phones;
+        let shown = phones::CAN && self.tips_on && self.settings.phones;
         if !shown {
             self.phones.list.clear();
             return;

@@ -71,6 +71,7 @@ pub mod templates;
 pub mod terminals;
 pub mod theme_file;
 pub mod thumbcache;
+pub mod trash;
 pub mod treemap;
 pub mod undo;
 pub mod usage;

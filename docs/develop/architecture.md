@@ -52,8 +52,8 @@ exponential moving average, which also gives the ETA.
 The code compiles for Linux, Windows and macOS from one source. The few differences
 (permission bits, owner ids, inode identity, symbolic links) are in
 `ferret_core::platform`. Disks come from `sysinfo`, the trash from `trash`, opening
-files from `open`, and config folders from `dirs`. All of these work on the three
-systems.
+files from `open`, and config folders from `dirs`. Each thing that a system does in its own way
+is behind [one door](./systems).
 
 ## Plugins
 

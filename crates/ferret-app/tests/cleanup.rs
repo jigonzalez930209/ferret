@@ -147,7 +147,7 @@ fn cleanup_window_private() {
     );
 
     // Trash: the target folder is there and comes back.
-    if ferret_core::cleanup::TRASH_MANAGEMENT {
+    if ferret_core::trash::CAN_LIST {
         h.state_mut().handle(&ctx, Command::Cleanup(CleanupTab::Trash));
         wait(
             &mut h,

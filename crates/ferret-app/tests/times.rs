@@ -65,7 +65,7 @@ fn deleting() {
         fs::remove_dir(&root).unwrap();
         fill(&root, FILES, 2000);
         let start = Instant::now();
-        ferret_core::ops::trash(&all()).unwrap();
+        ferret_core::trash::put(&all()).unwrap();
         println!("trash {FILES} files | {:.2?}", start.elapsed());
     }
 }

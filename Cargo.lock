@@ -643,6 +643,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2s_simd"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2380c0236432f7b22a70229df30f218f5293870c056beb76f5ca068e3273a366"
+dependencies = [
+ "arrayvec",
+ "constant_time_eq 0.4.2",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -651,7 +661,7 @@ dependencies = [
  "arrayvec",
  "cc",
  "cfg-if",
- "constant_time_eq",
+ "constant_time_eq 0.6.2",
  "cpufeatures",
 ]
 
@@ -923,6 +933,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chrono"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+dependencies = [
+ "iana-time-zone",
+ "num-traits",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1066,6 +1087,12 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "constant_time_eq"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "constant_time_eq"
@@ -2078,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-app"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -2113,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-confine"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
@@ -2121,7 +2148,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2133,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "blake3",
  "bzip2",
@@ -2151,6 +2178,7 @@ dependencies = [
  "lzma-rust2 0.27.0",
  "mime_guess",
  "notify",
+ "rars",
  "rayon",
  "redb",
  "regex",
@@ -2181,7 +2209,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -2190,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-confine",
@@ -3092,6 +3120,30 @@ dependencies = [
  "subtle",
  "typenum",
  "zeroize",
+]
+
+[[package]]
+name = "iana-time-zone"
+version = "0.1.65"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
+dependencies = [
+ "android_system_properties",
+ "core-foundation-sys",
+ "iana-time-zone-haiku",
+ "js-sys",
+ "log",
+ "wasm-bindgen",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "iana-time-zone-haiku"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -5016,6 +5068,28 @@ name = "range-alloc"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
+
+[[package]]
+name = "rars"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f627403b1b05b3ee9a75d1f8696efe2f1e71df82b220d5306fca174cb6b85682"
+dependencies = [
+ "aes",
+ "aho-corasick",
+ "blake2s_simd",
+ "chrono",
+ "crc32fast",
+ "getrandom 0.4.4",
+ "hmac",
+ "libc",
+ "memchr",
+ "memmap2",
+ "rustix 1.1.7",
+ "sha1",
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "raw-window-handle"
@@ -7978,7 +8052,7 @@ checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "aes",
  "bzip2",
- "constant_time_eq",
+ "constant_time_eq 0.6.2",
  "crc32fast",
  "deflate64",
  "flate2",

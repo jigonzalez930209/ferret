@@ -115,6 +115,7 @@ export default defineConfig({
         items: [
           { text: 'Building from source', link: '/develop/building' },
           { text: 'Architecture', link: '/develop/architecture' },
+          { text: 'What depends on the system', link: '/develop/systems' },
           { text: 'Crates and examples', link: '/develop/crates' },
           { text: 'Translating', link: '/develop/translating' },
           { text: 'Testing', link: '/develop/testing' },

@@ -6,6 +6,27 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-30
+
+This version prepares Ferret for macOS.
+
+### Added
+
+- **RAR archives** are opened like the other archives: what is inside is seen in the preview, they are browsed as
+  folders, tested and extracted, also with a password. Ferret does not make them, and those split in several parts
+  are not opened yet.
+
+### Changed
+
+- What depends on the system is now behind one door for each thing (trash, drives, icons, default manager, dragging,
+  sandbox and updates). What they do on Linux and Windows does not change.
+
+### Fixed
+
+- On Windows, the keys that go to the trash (`g` `t`) looked for a folder that does not exist there. They open the
+  list of the recycle bin.
+- With large text, the cleaning window went out of the screen when the trash had long names.
+
 ## [0.48.0] - 2026-12-30
 
 ### Added

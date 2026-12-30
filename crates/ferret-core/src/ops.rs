@@ -117,73 +117,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
     crate::platform::same_file(a, b)
 }
 
-/// Moves items to the desktop trash (freedesktop spec on Linux).
-pub fn trash(paths: &[PathBuf]) -> Result<()> {
-    trash::delete_all(paths).map_err(|e| Error::Trash(why_not_trashed(&e, paths)))
-}
-
-/// What became of the items sent to the trash.
-#[derive(Debug, Default)]
-pub struct Trashed {
-    pub moved: Vec<PathBuf>,
-    /// Still where they were, and why.
-    pub left: Vec<PathBuf>,
-    pub why: Option<String>,
-    /// Another program has it: it can work later.
-    pub in_use: bool,
-}
-
-/// [`trash`], that says what was moved when not everything could be.
-pub fn trash_each(paths: &[PathBuf]) -> Trashed {
-    let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
-    let before: Vec<PathBuf> = paths.iter().filter(|p| there(p)).cloned().collect();
-    let why = trash(paths).err().map(|e| match e {
-        Error::Trash(why) => why,
-        other => other.to_string(),
-    });
-    let (left, moved) = match why {
-        Some(_) => before.into_iter().partition(there),
-        None => (Vec::new(), before),
-    };
-    let in_use = why.is_some() && !users_of(&left).is_empty();
-    Trashed {
-        moved,
-        left,
-        why,
-        in_use,
-    }
-}
-
-/// In plain words. The system often gives only a number.
-fn why_not_trashed(error: &trash::Error, paths: &[PathBuf]) -> String {
-    let programs = users_of(paths);
-    if !programs.is_empty() {
-        return trf!("it is in use by {programs}", programs = programs.join(", "));
-    }
-    let trash::Error::Os { code, .. } = error else {
-        return error.to_string();
-    };
-    #[cfg(windows)]
-    if let Some(known) = windows_reason(*code) {
-        return known.to_owned();
-    }
-    log::warn!("not moved to the trash ({code:#010x}): {error}");
-    tr("the system does not say why. The drive may have no trash, or another program may be using it").to_owned()
-}
-
-/// The codes of the shell of Windows (`sherrors.h`) that people meet.
-#[cfg(windows)]
-fn windows_reason(code: i32) -> Option<&'static str> {
-    Some(match code as u32 {
-        0x8027_0021 | 0x8027_0022 | 0x8007_0005 => tr("Access denied"),
-        0x8027_0027 | 0x8027_0028 | 0x8007_0020 => tr("The file is in use by another program"),
-        0x8027_0036 | 0x8027_003A => tr("this drive has no recycle bin"),
-        0x8027_0037 => tr("it is too large for the recycle bin"),
-        0x8027_0038 => tr("its path is too long for the recycle bin"),
-        _ => return None,
-    })
-}
-
 /// The programs that have any of these files open, or one inside of these folders. Only
 /// Windows refuses to delete them, so it is only asked there.
 pub fn users_of(paths: &[PathBuf]) -> Vec<String> {
@@ -303,20 +236,6 @@ pub fn delete_permanently(paths: &[PathBuf]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn what_cannot_go_to_the_trash_is_told_apart() {
-        let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("never was");
-        let there = dir.path().join("there.txt");
-        fs::write(&there, "x").unwrap();
-        // One that is not there makes the library refuse them all.
-        let done = trash_each(&[gone.clone(), there.clone()]);
-        assert!(done.why.is_some());
-        assert!(!done.moved.contains(&gone), "it was not moved: it never was");
-        assert_eq!(done.left.contains(&there), there.exists());
-        assert_eq!(done.moved.contains(&there), !there.exists());
-    }
 
     /// `FERRET_FAT` is a folder on a drive with FAT, where Windows minds the mark.
     #[cfg(windows)]

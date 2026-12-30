@@ -175,7 +175,7 @@ fn trash_private() {
     let Some(base) = std::env::var_os("FERRET_RULES_TEST").map(PathBuf::from) else {
         return;
     };
-    if !ferret_core::cleanup::TRASH_MANAGEMENT {
+    if !ferret_core::trash::CAN_LIST {
         return;
     }
     let d = base.join("home/Downloads");

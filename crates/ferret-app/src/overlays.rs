@@ -435,7 +435,7 @@ impl App {
             entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
             entries.push((tr("Give Folders Back to the System"), "", Command::GiveBackFolders));
         }
-        if cfg!(target_os = "linux") {
+        if ferret_core::default_manager::CAN_TAKE_FILE_WINDOW {
             entries.push((tr("Open and Save Files with Ferret"), "", Command::TakeFileWindow(true)));
             entries.push((tr("Give Open and Save Back"), "", Command::TakeFileWindow(false)));
         }

@@ -1042,6 +1042,7 @@ puts-back-the-version-this-b0ff52e1 = Vuelve a la versión que esta reemplazó; 
 python-bytecode-cache-92ac5c78 = Caché de bytecode de Python
 quick-access-fac2804e = ACCESO RÁPIDO
 quit-c7b3d356 = Salir
+rar-archives-split-in-several-9cbadda9 = Todavía no se pueden abrir los RAR divididos en varias partes
 ran-plugin-action-on-name-2b608ffe = Se ejecutó { $plugin } / { $action } con { $name }
 re-measure-folders-d1a5c818 = Medir las carpetas de nuevo
 read-4f0befe5 = Lectura

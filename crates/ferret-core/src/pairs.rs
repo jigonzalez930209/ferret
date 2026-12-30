@@ -295,7 +295,7 @@ pub fn prepare(pair: &Pair, steps: &[Step]) -> Ready {
         list.push((from, to));
     }
     if !gone.is_empty() {
-        let done = crate::ops::trash_each(&gone);
+        let done = crate::trash::put_each(&gone);
         ready.trashed = done.moved;
         ready.problem = done.why.or(ready.problem);
     }

@@ -160,7 +160,7 @@ impl App {
         }
         let paths = vec![path];
         self.run_op(move || OpDone {
-            result: ferret_core::ops::trash(&paths)
+            result: ferret_core::trash::put(&paths)
                 .map(|()| tr("Moved to the trash").to_owned())
                 .map_err(|e| e.to_string()),
             select: None,

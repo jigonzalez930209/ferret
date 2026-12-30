@@ -1332,6 +1332,7 @@ puts-back-the-version-this-b0ff52e1 = Puts back the version this one replaced; i
 python-bytecode-cache-92ac5c78 = Python bytecode cache
 quick-access-fac2804e = QUICK ACCESS
 quit-c7b3d356 = Quit
+rar-archives-split-in-several-9cbadda9 = RAR archives split in several parts cannot be opened yet
 recent-files-8c23e75d = RECENT FILES
 ran-plugin-action-on-name-2b608ffe = Ran { $plugin } / { $action } on { $name }
 re-measure-folders-d1a5c818 = Re-measure folders

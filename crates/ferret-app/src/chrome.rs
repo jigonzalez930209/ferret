@@ -621,7 +621,20 @@ impl App {
             if starred_row.clicked() {
                 commands.push(Command::Go(Location::Starred));
             }
-            if cfg!(target_os = "windows") {
+            if let Some(trash) = ferret_core::trash::folder() {
+                let row = place_row(
+                    ui,
+                    &mut self.icons,
+                    "trash-2",
+                    tr("Trash"),
+                    current.as_ref() == Some(&trash),
+                );
+                self.dnd
+                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, tr("Trash"));
+                if row.clicked() {
+                    commands.push(Command::Go(Location::Dir(trash)));
+                }
+            } else {
                 let trash_active = self.cleanup.open && self.cleanup.tab == crate::cleanup_ui::CleanupTab::Trash;
                 let row = place_row(ui, &mut self.icons, "trash-2", tr("Recycle Bin"), trash_active);
                 self.dnd.register_rect(
@@ -634,19 +647,6 @@ impl App {
                 );
                 if row.clicked() {
                     commands.push(Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash));
-                }
-            } else if let Some(trash) = ferret_core::places::trash_dir() {
-                let row = place_row(
-                    ui,
-                    &mut self.icons,
-                    "trash-2",
-                    tr("Trash"),
-                    current.as_ref() == Some(&trash),
-                );
-                self.dnd
-                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, tr("Trash"));
-                if row.clicked() {
-                    commands.push(Command::Go(Location::Dir(trash)));
                 }
             }
             ui.add_space(6.0);

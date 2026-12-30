@@ -4,7 +4,7 @@ members = ["crates/*", "examples"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.48.0"
+version = "0.49.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -61,6 +61,7 @@ flate2 = "1"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder", "xz"] }
 ruzstd = "0.9"
+rars = { version = "0.13", default-features = false, features = ["encryption"] }
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "util"] }
 kamadak-exif = "0.6"
 rayon = "1"

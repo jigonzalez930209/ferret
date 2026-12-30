@@ -625,11 +625,11 @@ everything, and last macOS.
 - [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
 ### `v0.49.0` — Freeze, measure and prepare
-- [ ] No new features. Every issue open is closed or answered.
+- [ ] No new features. Every issue open is closed or answered. *The three open ones (#54, #55, #56) are repaired since `v0.42.1`; answering them is left.*
 - [ ] The times of `v0.43.0` taken again: none is worse.
 - [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
-- [ ] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows.
-- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not.
+- [x] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows. *The list is in `docs/develop/systems.md`, and a test keeps it.*
+- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Proposed, to be confirmed: macOS 13 as the oldest, tried on 15 and 26; Apple silicon and Intel in the betas, and Intel until GitHub has no machines for it; the signature paid before the first version that is not a beta, and the betas without it, with a page that explains each step.*
 
 ### `v0.50.0` — macOS
 Published first as `v0.50.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.49.x`.

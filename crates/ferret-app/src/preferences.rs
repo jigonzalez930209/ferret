@@ -291,7 +291,7 @@ impl App {
                 }
             });
         }
-        if cfg!(target_os = "linux") {
+        if ferret_core::default_manager::CAN_TAKE_FILE_WINDOW {
             let label = tr("Open and Save Files with Ferret");
             ui.horizontal(|ui| {
                 let take = ui.button(label).on_hover_text(tr(

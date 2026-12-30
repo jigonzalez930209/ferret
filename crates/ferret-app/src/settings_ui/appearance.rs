@@ -203,7 +203,7 @@ impl App {
             self.apply_appearance(&ctx);
         }
         if let Some(file) = trash {
-            match ferret_core::ops::trash(std::slice::from_ref(&file)) {
+            match ferret_core::trash::put(std::slice::from_ref(&file)) {
                 Ok(()) => {
                     if self.settings.theme.strip_prefix("custom:") == file.file_stem().and_then(|s| s.to_str()) {
                         let mode = if self.is_dark() {

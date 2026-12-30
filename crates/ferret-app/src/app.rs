@@ -106,7 +106,7 @@ pub struct Prompt {
 
 /// What was sent to the trash, how much it was, and when.
 pub(crate) struct ToTrash {
-    done: ferret_core::ops::Trashed,
+    done: ferret_core::trash::Moved,
     bytes: u64,
     at: i64,
 }

@@ -309,6 +309,9 @@ mod system {
 
 pub use system::{give_back, is_default, make_default};
 
+/// Whether the Open and Save window of the other programs can be chosen here.
+pub const CAN_TAKE_FILE_WINDOW: bool = cfg!(target_os = "linux");
+
 /// Ferret as the window with which the other programs open and save.
 #[cfg(target_os = "linux")]
 pub fn take_file_window() -> Result<(), String> {

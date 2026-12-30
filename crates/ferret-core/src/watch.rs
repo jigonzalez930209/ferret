@@ -21,6 +21,9 @@ const ASK: Duration = Duration::from_millis(2000);
 /// With more than these, reading the folder again costs less than looking at each one.
 const MANY: usize = 2000;
 
+/// Whether a drive cannot be taken out while one of its folders is watched.
+pub const HOLDS_DRIVES: bool = cfg!(windows);
+
 /// What has changed in a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {

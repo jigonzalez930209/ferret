@@ -399,7 +399,7 @@ pub fn apply(rule: &str, steps: &[Step], cancel: &Cancel) -> Vec<LogEntry> {
                 .map(|_| Some(target))
                 .map_err(|e| e.to_string())
             }
-            (RuleAction::Trash, _) => crate::ops::trash(std::slice::from_ref(&step.src))
+            (RuleAction::Trash, _) => crate::trash::put(std::slice::from_ref(&step.src))
                 .map(|()| None)
                 .map_err(|e| e.to_string()),
             _ => Err(tr("nothing to do").into()),
@@ -440,10 +440,10 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
                 .map_err(|e| e.to_string())
         }
         (RuleAction::CopyTo(_) | RuleAction::Extract, Some(d)) => {
-            crate::ops::trash(std::slice::from_ref(d)).map_err(|e| e.to_string())
+            crate::trash::put(std::slice::from_ref(d)).map_err(|e| e.to_string())
         }
         (RuleAction::Trash, _) => {
-            let items = crate::cleanup::trash_list()?;
+            let items = crate::trash::list()?;
             let found: Vec<_> = items
                 .into_iter()
                 .filter(|t| same_place(&t.original, &entry.src))
@@ -453,7 +453,7 @@ pub fn undo(entry: &LogEntry) -> Result<(), String> {
             if found.is_empty() {
                 return Err(tr("it is no longer in the trash").into());
             }
-            crate::cleanup::trash_restore(&found)
+            crate::trash::restore(&found)
         }
         _ => Err(tr("this step cannot be undone").into()),
     }

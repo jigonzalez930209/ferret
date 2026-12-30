@@ -33,6 +33,7 @@ bzip2.workspace = true
 lzma-rust2.workspace = true
 ruzstd.workspace = true
 sevenz-rust2.workspace = true
+rars.workspace = true
 ignore.workspace = true
 similar.workspace = true
 kamadak-exif.workspace = true
@@ -57,6 +58,7 @@ winreg = "0.55"
 ferret-confine.workspace = true
 
 [dev-dependencies]
+rars = { workspace = true, features = ["write"] }
 zip.workspace = true
 tar.workspace = true
 criterion = { version = "0.8", default-features = false }

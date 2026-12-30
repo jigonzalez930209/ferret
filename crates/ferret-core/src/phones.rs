@@ -3,6 +3,9 @@
 #[cfg(not(target_os = "linux"))]
 use std::path::PathBuf;
 
+/// Whether the phones of this system can be asked for.
+pub const CAN: bool = cfg!(target_os = "linux");
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Phone {
     pub id: String,
