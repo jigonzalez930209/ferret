@@ -11,7 +11,7 @@ use crate::commands::Command;
 use crate::copier::CopyUi;
 use crate::tab::Location;
 
-use super::{App, Clip, OpDone, Prompt, PromptKind};
+use super::{App, Clip, OpDone, Prompt, PromptKind, ToTrash};
 
 impl App {
     pub fn toast_result(&mut self, result: Result<String, String>) {
@@ -227,15 +227,7 @@ impl App {
                     .filter(|p| std::fs::symlink_metadata(p).is_ok())
                     .collect();
                 if !valid.is_empty() {
-                    let count = valid.len() as u64;
-                    self.run_op(move || OpDone {
-                        undo: Some(trash_step(&valid)),
-                        result: ops::trash(&valid)
-                            .map(|()| trf!("Moved {items} to the trash", items = format::items(count)))
-                            .map_err(|e| e.to_string()),
-                        select: None,
-                        rename: false,
-                    });
+                    self.move_to_trash(valid);
                 }
             }
             DropAction::ReorderPinned { target, after } => {
@@ -364,6 +356,60 @@ impl App {
         }
     }
 
+    pub(crate) fn move_to_trash(&mut self, paths: Vec<PathBuf>) {
+        self.trash_jobs
+            .push(worker::spawn("trash", self.waker.clone(), move |out, _| {
+                // Measured first: the summary says how much space it was.
+                let size = |p: &[PathBuf]| ferret_core::cleanup::bytes_of(p, &worker::Cancel::new());
+                let (before, at) = (size(&paths), crate::undo_ui::unix_now() as i64);
+                let done = ops::trash_each(&paths);
+                let bytes = before.saturating_sub(size(&done.left));
+                out.send(ToTrash { done, bytes, at });
+            }));
+    }
+
+    /// Whether something was sent to the trash since the last time.
+    pub(super) fn poll_trash(&mut self) -> bool {
+        let mut finished = Vec::new();
+        self.trash_jobs.retain(|job| {
+            let got = job.drain();
+            let done = !got.is_empty();
+            finished.extend(got);
+            !done
+        });
+        let any = !finished.is_empty();
+        for ToTrash { done, bytes, at } in finished {
+            if !done.moved.is_empty() {
+                let message = trf!(
+                    "Moved {x} ({size}) to the trash",
+                    x = format::items(done.moved.len() as u64),
+                    size = format::size(bytes)
+                );
+                self.record_step(Step::Trash { paths: done.moved, at }, Some(message));
+            }
+            let Some(why) = done.why else { continue };
+            if done.left.is_empty() {
+                self.toast_result(Err(why));
+                continue;
+            }
+            // A button, and not a question: a question could be answered by what is being typed.
+            let id = self.toasts.add(
+                Toast::new(ToastKind::Error, tr("Not moved to the trash"))
+                    .description(match done.left.as_slice() {
+                        [one] => format!(
+                            "{}: {why}",
+                            one.file_name().unwrap_or(one.as_os_str()).to_string_lossy()
+                        ),
+                        many => format!("{}: {why}", format::items(many.len() as u64)),
+                    })
+                    .action(tr("Delete Permanently…"))
+                    .duration(20.0),
+            );
+            self.toast_actions.push((id, Command::DeleteThese(done.left)));
+        }
+        any
+    }
+
     pub fn delete_permanently(&mut self, paths: Vec<PathBuf>) {
         if self.delete_on_server(&paths) {
             return;
@@ -453,12 +499,4 @@ pub fn parse_clipboard_paths(text: &str) -> Option<Clip> {
         }
     }
     (!paths.is_empty()).then_some(Clip { paths, cut })
-}
-
-/// The journal entry of moving `paths` to the trash now.
-pub(super) fn trash_step(paths: &[PathBuf]) -> Step {
-    Step::Trash {
-        paths: paths.to_vec(),
-        at: crate::undo_ui::unix_now() as i64,
-    }
 }

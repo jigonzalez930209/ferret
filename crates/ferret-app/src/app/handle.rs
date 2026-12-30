@@ -8,7 +8,7 @@ use ferret_core::entry::SortDir;
 use ferret_core::i18n::tr;
 use ferret_core::settings::{self, ViewMode};
 use ferret_core::undo::Step;
-use ferret_core::{format, ops, trf, worker};
+use ferret_core::{format, trf};
 
 use crate::commands::Command;
 use crate::details::Details;
@@ -16,7 +16,6 @@ use crate::plugins;
 use crate::tab::{Location, Rename, Tab};
 
 use super::appearance::step_scale;
-use super::ops::trash_step;
 use super::{App, Clip, OpDone, Prompt, PromptKind, SettingsPage};
 
 impl App {
@@ -623,26 +622,10 @@ impl App {
             Command::Trash => {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {
-                    self.run_op(move || OpDone {
-                        undo: Some(trash_step(&paths)),
-                        result: {
-                            // Measured first: the summary says how much space it was.
-                            let bytes = ferret_core::cleanup::bytes_of(&paths, &worker::Cancel::new());
-                            ops::trash(&paths)
-                                .map(|()| {
-                                    trf!(
-                                        "Moved {x} ({size}) to the trash",
-                                        x = format::items(paths.len() as u64),
-                                        size = format::size(bytes)
-                                    )
-                                })
-                                .map_err(|e| e.to_string())
-                        },
-                        select: None,
-                        rename: false,
-                    });
+                    self.move_to_trash(paths);
                 }
             }
+            Command::DeleteThese(paths) => self.confirm_delete = Some(paths),
             Command::DeletePermanently => {
                 let paths = self.tab().selected_paths();
                 if !paths.is_empty() {

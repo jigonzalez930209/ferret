@@ -559,11 +559,11 @@ everything, and last macOS.
 | `v0.50.0` | **macOS** | Plugins `v0.20.0` | Third request of Arke (44) |
 
 ### `v0.42.1` — The three open issues
-- [ ] **A folder shows what was just copied into it** ([#54](https://github.com/jigonzalez930209/ferret/issues/54)): the previewer, the look into a folder and its count forget what they knew after each operation.
-- [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): find out what refuses it. To try first: read-only marks, and a folder that is still being synchronized.
-- [ ] **A trash that fails says why, and what can be done** ([#56](https://github.com/jigonzalez930209/ferret/issues/56)): a drive without a recycle bin, a name that Windows does not take, a file in use. Deleting for good is offered, never done alone.
+- [x] **A folder shows what was just copied into it** ([#54](https://github.com/jigonzalez930209/ferret/issues/54)): the previewer, the look into a folder and its count forget what they knew after each operation.
+- [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
+- [x] **A trash that fails says why, and what can be done** ([#56](https://github.com/jigonzalez930209/ferret/issues/56)): a drive without a recycle bin, a name that Windows does not take, a file in use. Deleting for good is offered, never done alone.
 - [ ] A test for each on Windows, with a drive that has no recycle bin.
-- [ ] The installation page says what is really published: `.deb`, `.rpm`, AppImage, Flatpak, `.msi` and `setup.exe`, and where the only official downloads are.
+- [x] The installation page says what is really published: `.deb`, `.rpm`, AppImage, Flatpak, `.msi` and `setup.exe`, and where the only official downloads are.
 
 ### `v0.43.0` — Always up to date, and fast with files
 - [ ] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.

@@ -6,6 +6,18 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-29
+
+### Fixed
+
+- **The previewer shows what has just arrived in a folder**, and a file that another program saves again. It
+  went on saying that the folder was empty (#54).
+- **Deleting for good what is marked as read-only on Windows**, as folders of Google Drive can be. When a
+  program is using it, Ferret says which one, instead of only "Access denied" (#55).
+- **When something cannot go to the trash, Ferret says why** in plain words, and offers to delete it for good
+  after asking. What did go to the trash can still be undone (#56).
+- The installation page has all the packages, and where the only official downloads are.
+
 ## [0.42.0] - 2026-12-29
 
 ### Added
@@ -959,7 +971,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.42.1...HEAD
+[0.42.1]: https://github.com/jigonzalez930209/ferret/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/jigonzalez930209/ferret/compare/v0.39.0...v0.40.0
