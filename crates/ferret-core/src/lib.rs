@@ -7,6 +7,7 @@ pub mod archive;
 pub mod attributes;
 pub mod cleanup;
 pub mod cloud;
+pub mod columns;
 pub mod compare;
 #[cfg(target_os = "linux")]
 pub mod dbus;

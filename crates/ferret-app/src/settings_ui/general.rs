@@ -325,6 +325,19 @@ impl App {
                     (&mut self.settings.list_dividers, tr("Row dividers in List view")),
                 ],
             );
+            let offered = self.offered_columns();
+            if !offered.is_empty() {
+                ui.label(tr("Columns of the plugins in List view"));
+                ui.horizontal_wrapped(|ui| {
+                    for column in offered {
+                        let mut on = self.settings.extra_columns.iter().any(|c| c.id == column.id);
+                        let title = format!("{} ({})", column.title, column.plugin);
+                        if ui.checkbox(&mut on, title).changed() {
+                            self.toggle_column(column.id);
+                        }
+                    }
+                });
+            }
         }
         let views = [
             (ViewMode::List, tr("List").to_owned()),

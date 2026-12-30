@@ -104,6 +104,8 @@ impl Settings {
             plugin_grants: mine.plugin_grants,
             plugin_asked: mine.plugin_asked,
             enabled_plugins: mine.enabled_plugins,
+            plugin_catalogs: mine.plugin_catalogs,
+            plugin_sources: mine.plugin_sources,
             remote_profiles: mine.remote_profiles,
             rules: mine.rules,
             indexed_folders: mine.indexed_folders,

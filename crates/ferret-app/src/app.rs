@@ -90,7 +90,6 @@ pub enum PromptKind {
     ExtractTo,
     ArchivePassword,
     ResizeImages,
-    ConvertImages,
     SaveWorkspace,
     SaveTabGroup,
     ExportSettings,
@@ -245,6 +244,10 @@ pub struct App {
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
     /// Those of the user, while they run.
     pub plugin_working: Vec<crate::plugin_v3::Working>,
+    pub(crate) extras: crate::plugin_v5::Extras,
+    /// The plugins that read texts for the search.
+    pub(crate) text_readers: Vec<Plugin>,
+    pub(crate) convert_menu: Option<crate::plugin_v5::ConvertMenu>,
     /// What plugins answered, the last one in front.
     pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
     /// The box that is being drawn to select files.
@@ -272,7 +275,7 @@ pub struct App {
     pub focus_path_edit: bool,
     pub focus_filter: bool,
     pub(crate) folder_names: crate::pathbar::FolderNames,
-    op_jobs: Vec<Job<OpDone>>,
+    pub(crate) op_jobs: Vec<Job<OpDone>>,
     trash_jobs: Vec<Job<ToTrash>>,
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
@@ -529,6 +532,9 @@ impl App {
             plugin_errors,
             plugin_jobs: Vec::new(),
             plugin_working: Vec::new(),
+            extras: Default::default(),
+            text_readers: Vec::new(),
+            convert_menu: None,
             plugin_windows: Vec::new(),
             marquee: None,
             marquee_scroll: None,

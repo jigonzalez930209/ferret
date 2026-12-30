@@ -608,13 +608,14 @@ everything, and last macOS.
 *Done when*: any file of a disk with a million is found in under 100 ms while writing, and a new file appears in the search in under 2 s.
 
 ### `v0.47.0` — Plugin API 5
-- [ ] **`columns`**: a plugin adds columns to the list (camera, artist, pages, state in Git), that can be sorted and filtered.
-- [ ] **`thumbnails`**: a plugin gives the small picture of its formats in the grid.
-- [ ] **`text`**: a plugin gives the text of its formats to the search, so that PDFs, Office and scanned pages are found by what they say.
-- [ ] **`places`**: a plugin gives a place that can be browsed as a folder, with copies by the copier of Ferret.
-- [ ] **`convert`**: what turns one format into another appears in one single **Convert to…** menu.
-- [ ] **Catalogs of others**: add one by its address, with its key, always told apart from the official one.
-- [ ] **The plugin kit published**, with a template that works in five minutes. Plugins of API 1 to 4 keep working.
+- [x] **`columns`**: a plugin adds columns to the list (camera, artist, pages, state in Git), that can be sorted and filtered.
+- [x] **`thumbnails`**: a plugin gives the small picture of its formats in the grid.
+- [x] **`text`**: a plugin gives the text of its formats to the search, so that PDFs, Office and scanned pages are found by what they say.
+- [x] **`places`**: a plugin gives a place that can be browsed as a folder, with copies by the copier of Ferret.
+- [x] **`convert`**: what turns one format into another appears in one single **Convert to…** menu.
+- [x] **Catalogs of others**: add one by its address, with its key, always told apart from the official one.
+- [x] **A template that works in five minutes**: **New Plugin** in Settings. Plugins of API 1 to 4 keep working.
+- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 
 ### `v0.48.0` — Open and Save, and more places
 - [ ] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.

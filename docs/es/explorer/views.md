@@ -20,6 +20,10 @@ el resto y los nombres largos terminan en «…». Haz doble clic en una línea 
 anchos de fábrica. Los anchos se guardan, y si la ventana es muy estrecha se encogen antes
 el tamaño y la fecha que los nombres.
 
+**Columnas de los complementos.** Con el botón derecho sobre los títulos eliges las de los
+complementos que tengas (páginas, artista, cámara…). Se puede ordenar por ellas, cambiar su ancho y
+usarlas en el filtro por su nombre, como en `pages:>10`.
+
 **Tamaño de las carpetas.** Una carpeta muestra su número de elementos y el tamaño de todo
 lo que contiene, `12 elementos / 3.4 GB`. Mientras se mide, unos puntos en movimiento siguen
 al número. Ordenar por tamaño usa estos datos cuando ya están.

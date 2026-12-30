@@ -52,7 +52,12 @@ pub enum Command {
     /// Rotate / flip / strip metadata of the selected images.
     ImageOp(ferret_core::image_ops::ImageOp),
     ResizeImages,
-    ConvertImages,
+    /// The menu with the formats that the selection can be written in.
+    ConvertTo,
+    ConvertInto(String),
+    ForgetConvert,
+    /// Shows or hides a column that a plugin fills in.
+    ToggleColumn(ferret_core::columns::ColumnId),
     /// Large thumbnails in Grid view.
     ToggleGallery,
     /// The Map view's usage report of the current folder.

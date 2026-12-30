@@ -553,15 +553,22 @@ impl App {
         let icons = &mut self.icons;
         for base in net::connected() {
             let profile = profiles.iter().find(|p| net::base_of(p) == base);
-            let title = profile.map_or_else(|| crate::server_ui::host(&base).to_owned(), Profile::title);
+            let title = profile.map_or_else(|| crate::server_ui::host(&base), Profile::title);
             let icon = Profile::parse(&base).map_or("server", |p| p.protocol.icon());
+            let of_plugin = net::place(&base).is_some();
+            let state = if of_plugin {
+                tr("From a plugin")
+            } else {
+                tr("Connected")
+            };
             let mut open = false;
             ui.horizontal(|ui| {
-                open = row(ui, icons, &t, icon, &title, tr("Connected"), true).clicked();
-                if Button::new(tr("Disconnect"))
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
-                    .clicked()
+                open = row(ui, icons, &t, icon, &title, state, true).clicked();
+                if !of_plugin
+                    && Button::new(tr("Disconnect"))
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui)
+                        .clicked()
                 {
                     commands.push(Command::DisconnectServer(base.clone()));
                 }

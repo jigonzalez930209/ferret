@@ -194,7 +194,13 @@ impl App {
                 .item("folder-output", tr("Extract To…"), "", Command::ExtractTo)
                 .item("shield-check", tr("Test Archive"), "", Command::TestArchive);
         }
-        m = m.item("package", tr("Compress…"), "", Command::CompressTo);
+        m = m.item("package", tr("Compress…"), "", Command::CompressTo).item_if(
+            self.can_convert(),
+            "repeat",
+            tr("Convert to…"),
+            "",
+            Command::ConvertTo,
+        );
         if !entry.is_dir() && ferret_core::image_ops::editable(&entry.path) {
             m = m
                 .separator()
@@ -217,7 +223,6 @@ impl App {
                     Command::ImageOp(ImageOp::FlipHorizontal),
                 )
                 .item("scaling", tr("Resize…"), "", Command::ResizeImages)
-                .item("file-image", tr("Convert…"), "", Command::ConvertImages)
                 .item(
                     "eraser",
                     tr("Strip Metadata"),

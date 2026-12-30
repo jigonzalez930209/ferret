@@ -73,3 +73,27 @@ fn rust_template_manifest() {
     assert_eq!(p.manifest.id, "my-rust-plugin");
     assert_eq!(p.manifest.widgets[0].id, "today");
 }
+
+/// The one that **New Plugin** in Settings makes.
+#[test]
+fn starter_template() {
+    let mut p = template("starter");
+    assert!(p.manifest.consent_needed().is_empty());
+    if !has("python3") {
+        return;
+    }
+    let t = Duration::from_secs(20);
+    let work = tempfile::tempdir().unwrap();
+    let a = work.path().join("a.txt");
+    fs::write(&a, "one\n<two>\n").unwrap();
+    p.policy.sandbox = sandbox::available();
+    let r = p.run_action("count", std::slice::from_ref(&a), t).unwrap();
+    assert_eq!(r.message.as_deref(), Some("2 lines"));
+    let columns = [String::from("lines")];
+    let found = p.columns_of(work.path(), &["a.txt".into()], &columns, t, &mut |_| true);
+    assert_eq!(found.unwrap()["a.txt"]["lines"].number, Some(2.0));
+    let scratch = p.scratch().unwrap();
+    let page = scratch.path().join("a.html");
+    p.convert(&a, "html", &page, t, &mut |_| true).unwrap();
+    assert!(fs::read_to_string(page).unwrap().contains("&lt;two&gt;"));
+}

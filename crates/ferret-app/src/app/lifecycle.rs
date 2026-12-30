@@ -125,9 +125,13 @@ impl App {
             }
         }
         let mut finished = Vec::new();
+        let working = &mut self.plugin_working;
         self.op_jobs.retain(|job| {
             let msgs = job.drain();
             let done = !msgs.is_empty();
+            if done {
+                working.retain(|w| !w.is_for(&job.cancel));
+            }
             finished.extend(msgs);
             !done
         });
@@ -195,6 +199,7 @@ impl App {
         self.poll_grid_exports();
         self.poll_listeners(ctx);
         self.poll_marks(ctx);
+        self.poll_extras(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
         if self.theme_changes.try_recv().is_ok() {

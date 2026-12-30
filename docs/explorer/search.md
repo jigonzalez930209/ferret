@@ -29,7 +29,7 @@ The search:
 
 | Write | Finds |
 |---|---|
-| `content:"two words"` | Files with that text inside |
+| `content:"two words"` | Files with that text inside, also those that a plugin can read |
 | `re:^IMG_\d+` | Names that match a regular expression |
 | `duration:>10m` | Sounds and videos longer than that (also `90s`, `1h30m`, `<1:30`) |
 | `width:>=1920`, `height:<600` | Pictures and videos by their size in pixels |

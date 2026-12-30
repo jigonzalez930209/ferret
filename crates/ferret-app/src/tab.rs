@@ -60,7 +60,7 @@ impl Location {
             }
             Self::Server(base, inner) => match inner.rsplit('/').next() {
                 Some(last) if !inner.is_empty() => last.to_owned(),
-                _ => crate::server_ui::host(base).to_owned(),
+                _ => crate::server_ui::host(base),
             },
         }
     }

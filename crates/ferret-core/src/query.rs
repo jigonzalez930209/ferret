@@ -10,10 +10,13 @@
 //! `yesterday`, `week`, `month`, `year`, or `>YYYY-MM-DD` / `<YYYY-MM-DD`, UTC days),
 //! `tag:` (a color label), `re:` (a regular expression on the name), `content:` (text inside
 //! the file), `duration:` (`>10m`, `<1:30`, of sound and video), `width:`, `height:` and
-//! `dimensions:` (`>=1920x1080`, of pictures and video). Quotes keep spaces together: `content:"two words"`. Unknown operators are treated as plain words.
+//! `dimensions:` (`>=1920x1080`, of pictures and video). The columns of the plugins in use are
+//! operators too, by their names (`pages:>10`). Quotes keep spaces together: `content:"two words"`. Unknown operators are treated as plain words.
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::columns::{self, ColumnId};
 use crate::entry::{Entry, EntryKind};
 use crate::facts::Facts;
 
@@ -65,6 +68,8 @@ pub struct Query {
     durations: Vec<(Cmp, u64)>,
     widths: Vec<(Cmp, u32)>,
     heights: Vec<(Cmp, u32)>,
+    /// Of the columns of the plugins in use, by their names.
+    columns: Vec<(Vec<ColumnId>, Cmp, String)>,
 }
 
 /// The line of a file where a text was found.
@@ -89,8 +94,36 @@ pub(crate) fn may_be_text(entry: &Entry) -> bool {
     entry.kind == EntryKind::File && entry.size <= MOST && !NEVER.contains(&entry.extension().as_str())
 }
 
+type Takes = dyn Fn(&str) -> bool + Send + Sync;
+type Reads = dyn Fn(&Entry) -> Option<String> + Send + Sync;
+
+/// Gives the text of files that are not plain text (a plugin does).
+#[derive(Clone)]
+pub struct Reader {
+    /// Whether it reads the files with this name.
+    pub takes: Arc<Takes>,
+    pub read: Arc<Reads>,
+}
+
+static READER: std::sync::RwLock<Option<Reader>> = std::sync::RwLock::new(None);
+
+pub fn set_reader(reader: Option<Reader>) {
+    *READER.write().unwrap_or_else(std::sync::PoisonError::into_inner) = reader;
+}
+
+fn reader_of(entry: &Entry) -> Option<Reader> {
+    if entry.kind != EntryKind::File {
+        return None;
+    }
+    let reader = READER.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    reader.as_ref().filter(|r| (r.takes)(&entry.name)).cloned()
+}
+
 /// The text of a file, if it is one.
 pub(crate) fn read_text(entry: &Entry) -> Option<String> {
+    if let Some(reader) = reader_of(entry) {
+        return (reader.read)(entry);
+    }
     if entry.kind != EntryKind::File || entry.size > MAX_CONTENT_BYTES {
         return None;
     }
@@ -231,7 +264,14 @@ impl Query {
                 Some(a) => self.modified.push(a),
                 None => return false,
             },
-            _ => return false,
+            _ => {
+                let called = columns::called(key);
+                if called.is_empty() {
+                    return false;
+                }
+                let (cmp, rest) = split_cmp(value);
+                self.columns.push((called, cmp, rest.to_owned()));
+            }
         }
         true
     }
@@ -244,6 +284,7 @@ impl Query {
             && self.modified.is_empty()
             && self.tags.is_empty()
             && self.contents.is_empty()
+            && self.columns.is_empty()
             && !self.measures()
     }
 
@@ -316,7 +357,12 @@ impl Query {
         let Some(first) = self.contents.first() else {
             return Some(None);
         };
-        if facts.and_then(|f| f.may_contain(entry, &self.contents)) == Some(false) {
+        // "Not a text" may be from before there was a plugin that reads it.
+        let known = |f: &Facts| {
+            f.may_contain(entry, &self.contents)
+                .filter(|_| f.may_contain(entry, &[]) == Some(true) || reader_of(entry).is_none())
+        };
+        if facts.and_then(known) == Some(false) {
             return None;
         }
         let text = read_text(entry);
@@ -367,7 +413,13 @@ impl Query {
                 return false;
             }
         }
-        true
+        self.columns.iter().all(|(called, cmp, value)| {
+            let cells = called.iter().filter_map(|c| columns::cell(&entry.path, *c));
+            cells.into_iter().any(|cell| match (cell.number, value.parse::<f64>()) {
+                (Some(n), Ok(v)) => cmp.test(n, v),
+                _ => *cmp == Cmp::Eq && crate::fold::fold(&cell.text).contains(&crate::fold::fold(value)),
+            })
+        })
     }
 }
 

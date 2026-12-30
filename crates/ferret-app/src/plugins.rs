@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use crisol::components::prelude::*;
 use ferret_core::entry::Entry;
+use ferret_core::settings::PluginCatalog;
 use ferret_core::worker::{self, Job};
 use ferret_plugins::{Plugin, When};
 use serde::Deserialize;
@@ -35,6 +36,9 @@ pub struct CatalogEntry {
     pub extensions: Vec<String>,
     #[serde(default)]
     pub assets: BTreeMap<String, CatalogAsset>,
+    /// The address of its catalog, when it is not the official one.
+    #[serde(skip)]
+    pub source: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -44,10 +48,12 @@ pub struct CatalogManifest {
 }
 
 pub enum CatalogMsg {
-    Loaded(Result<Vec<CatalogEntry>, String>),
+    /// What there is, and the catalogs that did not answer.
+    Loaded(Vec<CatalogEntry>, Vec<String>),
     Installed {
         id: String,
         name: String,
+        source: Option<String>,
         result: Result<(), String>,
     },
 }
@@ -158,6 +164,47 @@ pub fn plugin_data_dir(id: &str, config: Option<&Path>) -> Option<PathBuf> {
     is_valid_plugin_id(id).then(|| base.join("plugin-data").join(id))
 }
 
+/// Writes the plugin to begin with, under a name that is free. Gives its folder and its id.
+fn write_starter(root: &Path) -> std::io::Result<(PathBuf, String)> {
+    const FILES: [(&str, &str); 2] = [
+        (
+            "plugin.toml",
+            include_str!("../../../plugins/templates/starter/plugin.toml"),
+        ),
+        ("main.py", include_str!("../../../plugins/templates/starter/main.py")),
+    ];
+    std::fs::create_dir_all(root)?;
+    let mut n = 1;
+    let (dir, id) = loop {
+        let id = if n == 1 {
+            "my-plugin".to_owned()
+        } else {
+            format!("my-plugin-{n}")
+        };
+        let dir = root.join(&id);
+        match std::fs::create_dir(&dir) {
+            Ok(()) => break (dir, id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    for (name, text) in FILES {
+        let text = text.replace("\"my-plugin\"", &format!("\"{id}\""));
+        std::fs::write(dir.join(name), text)?;
+    }
+    Ok((dir, id))
+}
+
+/// `https://github.com/ana/plugins/releases/…` → `github.com/ana/plugins`. The site is always
+/// there: a name of their own could say that it is the official one.
+fn short_address(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let mut parts = rest.split('/').filter(|p| !p.is_empty());
+    let folders = rest.split('/').filter(|p| !p.is_empty()).count().saturating_sub(1);
+    let kept: Vec<&str> = parts.by_ref().take(folders.clamp(1, 3)).collect();
+    kept.join("/")
+}
+
 pub fn is_user_installed(plugin: &Plugin) -> bool {
     let Some(root) = user_plugins_dir() else {
         return false;
@@ -208,9 +255,48 @@ fn is_valid_plugin_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
-    let url = catalog_url();
-    if !is_allowed_catalog_url(&url) {
+/// The official catalog and those of others, one after another.
+fn fetch_all(others: &[PluginCatalog]) -> (Vec<Vec<CatalogEntry>>, Vec<String>) {
+    let (mut found, mut errors) = (Vec::new(), Vec::new());
+    let official = fetch_catalog(&catalog_url(), crate::updater::safety::plugin_key(), None);
+    found.push(official.unwrap_or_else(|e| {
+        errors.push(e);
+        Vec::new()
+    }));
+    for other in others {
+        let answer = match crate::updater::safety::public_key(&other.key) {
+            // Without its key, it could be anybody's.
+            None => Err(tr("Its key is not valid").to_owned()),
+            key => fetch_catalog(&other.url, key, Some(&other.url)),
+        };
+        match answer {
+            Ok(entries) => found.push(entries),
+            Err(e) => errors.push(format!("{}: {e}", other.name)),
+        }
+    }
+    (found, errors)
+}
+
+/// One plugin for each id: the first catalog that has it, and the official one is the first.
+/// One that is installed only comes from where it came: nobody else can replace it.
+fn merge(
+    catalogs: Vec<Vec<CatalogEntry>>,
+    installed: &[Plugin],
+    sources: &BTreeMap<String, String>,
+) -> Vec<CatalogEntry> {
+    let mut all: Vec<CatalogEntry> = Vec::new();
+    for entry in catalogs.into_iter().flatten() {
+        let here = installed.iter().any(|p| p.manifest.id == entry.id);
+        let same_origin = !here || sources.get(&entry.id) == entry.source.as_ref();
+        if same_origin && !all.iter().any(|e| e.id == entry.id) {
+            all.push(entry);
+        }
+    }
+    all
+}
+
+fn fetch_catalog(url: &str, key: Option<Vec<u8>>, source: Option<&str>) -> Result<Vec<CatalogEntry>, String> {
+    if !is_allowed_catalog_url(url) {
         return Err(tr("Catalog URL must use HTTPS").to_owned());
     }
     let agent = ureq::Agent::new_with_config(
@@ -219,7 +305,7 @@ fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
             .build(),
     );
     let mut response = agent
-        .get(&url)
+        .get(url)
         .header("User-Agent", concat!("ferret/", env!("CARGO_PKG_VERSION")))
         .call()
         .map_err(|e| trf!("Catalog request failed: {e}", e = e))?;
@@ -227,12 +313,19 @@ fn fetch_catalog() -> Result<Vec<CatalogEntry>, String> {
         .body_mut()
         .read_to_string()
         .map_err(|e| trf!("Could not read catalog: {e}", e = e))?;
-    if let Some(key) = crate::updater::safety::plugin_key() {
+    if let Some(key) = key {
         let bytes = download_with_retries(&format!("{url}.sig"))?;
-        crate::updater::safety::verify_signature(&body, &String::from_utf8_lossy(&bytes), &key)?;
+        let checked = crate::updater::safety::verify_signature(&body, &String::from_utf8_lossy(&bytes), &key);
+        checked.map_err(|e| match source {
+            Some(_) => tr("The catalog is not signed with its key, so it was not used.").to_owned(),
+            None => e,
+        })?;
     }
-    let manifest: CatalogManifest =
+    let mut manifest: CatalogManifest =
         serde_json::from_str(&body).map_err(|e| trf!("Invalid plugin catalog JSON: {e}", e = e))?;
+    for entry in &mut manifest.plugins {
+        entry.source = source.map(str::to_owned);
+    }
     Ok(manifest.plugins)
 }
 
@@ -341,13 +434,14 @@ fn extract_archive(archive: &Path, dest: &Path, _is_zip: bool) -> Result<(), Str
 }
 
 fn locate_manifest_dir(root: &Path) -> Result<PathBuf, String> {
-    if root.join("plugin.toml").is_file() {
+    let has = |dir: &Path| ferret_plugins::MANIFESTS.iter().any(|name| dir.join(name).is_file());
+    if has(root) {
         return Ok(root.to_path_buf());
     }
     let entries = std::fs::read_dir(root).map_err(|e| trf!("Cannot read unpacked archive: {e}", e = e))?;
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_dir() && p.join("plugin.toml").is_file() {
+        if p.is_dir() && has(&p) {
             return Ok(p);
         }
     }
@@ -381,7 +475,7 @@ fn ensure_executable(dir: &Path) {
             for entry in entries.flatten() {
                 let p = entry.path();
                 if p.is_file()
-                    && p.file_name().and_then(|n| n.to_str()) != Some("plugin.toml")
+                    && p.extension().is_none_or(|e| e != "toml")
                     && let Ok(meta) = std::fs::metadata(&p)
                 {
                     let mut perms = meta.permissions();
@@ -537,8 +631,11 @@ impl App {
         }
         self.plugin_catalog.loading = true;
         self.plugin_catalog.error = None;
-        self.plugin_catalog.job = Some(worker::spawn("plugin-catalog", self.waker.clone(), |out, _| {
-            out.send(CatalogMsg::Loaded(fetch_catalog()));
+        let others = self.settings.plugin_catalogs.clone();
+        let (installed, sources) = (self.plugins.clone(), self.settings.plugin_sources.clone());
+        self.plugin_catalog.job = Some(worker::spawn("plugin-catalog", self.waker.clone(), move |out, _| {
+            let (found, errors) = fetch_all(&others);
+            out.send(CatalogMsg::Loaded(merge(found, &installed, &sources), errors));
         }));
     }
 
@@ -581,11 +678,17 @@ impl App {
         };
         let id = entry.id.clone();
         let name = entry.name.clone();
+        let source = entry.source.clone();
         self.plugin_catalog.installing = Some(id.clone());
         self.plugin_catalog.error = None;
         self.plugin_catalog.job = Some(worker::spawn("plugin-install", self.waker.clone(), move |out, _| {
             let result = install_from_asset(&id, &asset, &dest_root);
-            out.send(CatalogMsg::Installed { id, name, result });
+            out.send(CatalogMsg::Installed {
+                id,
+                name,
+                source,
+                result,
+            });
         }));
     }
 
@@ -600,11 +703,11 @@ impl App {
         self.plugin_catalog.job = None;
         for msg in msgs {
             match msg {
-                CatalogMsg::Loaded(Ok(entries)) => {
+                CatalogMsg::Loaded(entries, errors) => {
                     self.plugin_catalog.loading = false;
                     self.plugin_catalog.fetched_once = true;
                     self.plugin_catalog.entries = entries;
-                    self.plugin_catalog.error = None;
+                    self.plugin_catalog.error = (!errors.is_empty()).then(|| errors.join("\n"));
                     let updates = self.plugin_catalog.updates(&self.plugins).len();
                     if std::mem::take(&mut self.plugin_catalog.announce) && updates > 0 {
                         let text = match updates {
@@ -616,17 +719,23 @@ impl App {
                         self.toast_actions.push((id, crate::commands::Command::UpdatePlugins));
                     }
                 }
-                CatalogMsg::Loaded(Err(err)) => {
-                    self.plugin_catalog.loading = false;
-                    self.plugin_catalog.fetched_once = true;
-                    self.plugin_catalog.error = Some(err);
-                }
-                CatalogMsg::Installed { id, name, result } => {
+                CatalogMsg::Installed {
+                    id,
+                    name,
+                    source,
+                    result,
+                } => {
                     self.plugin_catalog.installing = None;
                     match result {
                         Ok(()) => {
                             // Updating keeps a plugin that is off, off.
                             let is_new = !self.plugins.iter().any(|p| p.manifest.id == id);
+                            let from = source.as_deref().map(|s| self.catalog_name(s));
+                            match source {
+                                Some(source) => self.settings.plugin_sources.insert(id.clone(), source),
+                                None => self.settings.plugin_sources.remove(&id),
+                            };
+                            self.save_settings();
                             if is_new && !self.settings.enabled_plugins.contains(&id) {
                                 self.settings.enabled_plugins.push(id);
                                 self.save_settings();
@@ -634,12 +743,12 @@ impl App {
                             self.rediscover_plugins();
                             self.preview.clear_cache();
                             self.preview.path = None;
-                            self.toasts
-                                .add(Toast::new(ToastKind::Success, name).description(if is_new {
-                                    tr("Official plugin installed and enabled.")
-                                } else {
-                                    tr("Official plugin installed.")
-                                }));
+                            let text = match (from, is_new) {
+                                (Some(from), _) => trf!("Installed from {name}.", name = from),
+                                (None, true) => tr("Official plugin installed and enabled.").to_owned(),
+                                (None, false) => tr("Official plugin installed.").to_owned(),
+                            };
+                            self.toasts.add(Toast::new(ToastKind::Success, name).description(text));
                         }
                         Err(err) => {
                             self.plugin_catalog.error = Some(err.clone());
@@ -651,6 +760,68 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Makes a plugin that works in the folder of the user, on, and goes to it.
+    fn make_plugin(&mut self, root: &Path) -> Result<PathBuf, String> {
+        let (dir, id) = write_starter(root).map_err(|e| e.to_string())?;
+        self.settings.enabled_plugins.push(id);
+        self.save_settings();
+        Ok(dir)
+    }
+
+    pub(crate) fn new_plugin(&mut self) {
+        let made = match user_plugins_dir() {
+            Some(root) => self.make_plugin(&root),
+            None => Err(tr("No local data directory available").to_owned()),
+        };
+        match made {
+            Ok(dir) => {
+                self.rediscover_plugins();
+                self.settings_open = false;
+                self.open_tab(crate::tab::Location::Dir(dir));
+                self.toasts.success(tr(
+                    "Your plugin is on: it is in the menu of text files. Change main.py and try again.",
+                ));
+            }
+            Err(e) => {
+                self.toasts.error(e);
+            }
+        }
+    }
+
+    /// What a catalog of others is called.
+    pub(crate) fn catalog_name(&self, url: &str) -> String {
+        let of = self.settings.plugin_catalogs.iter().find(|c| c.url == url);
+        of.map_or_else(|| url.to_owned(), |c| c.name.clone())
+    }
+
+    /// Adds a catalog of others, and says what is wrong with it if anything.
+    pub fn add_plugin_catalog(&mut self, url: &str, key: &str) -> Result<(), String> {
+        let (url, key) = (url.trim(), key.trim().to_lowercase());
+        if !is_allowed_catalog_url(url) {
+            return Err(tr("Catalog URL must use HTTPS").to_owned());
+        }
+        if crate::updater::safety::public_key(&key).is_none() {
+            return Err(tr("The key has 64 letters and digits: whoever publishes the catalog gives it").to_owned());
+        }
+        if url == catalog_url() || self.settings.plugin_catalogs.iter().any(|c| c.url == url) {
+            return Err(tr("That catalog is there already").to_owned());
+        }
+        let name = short_address(url);
+        let url = url.to_owned();
+        self.settings.plugin_catalogs.push(PluginCatalog { name, url, key });
+        self.save_settings();
+        self.refresh_plugin_catalog();
+        Ok(())
+    }
+
+    /// What was installed from it stays, without updates.
+    pub(crate) fn remove_plugin_catalog(&mut self, url: &str) {
+        self.settings.plugin_catalogs.retain(|c| c.url != url);
+        let entries = &mut self.plugin_catalog.entries;
+        entries.retain(|e| e.source.as_deref() != Some(url));
+        self.save_settings();
     }
 
     pub fn uninstall_plugin(&mut self, id: &str, name: &str) {
@@ -672,6 +843,11 @@ impl App {
                 let own = crate::listeners::saved_as(id, "");
                 self.settings.plugin_listeners.retain(|l| !l.starts_with(&own));
                 self.settings.plugin_memory.remove(id);
+                // One with its name from another place is another plugin: it asks again.
+                if self.settings.plugin_sources.remove(id).is_some() {
+                    self.settings.plugin_grants.remove(id);
+                    self.settings.plugin_asked.remove(id);
+                }
                 if self.settings.enabled_plugins.len() != prev_len {
                     self.save_settings();
                 }
@@ -741,6 +917,7 @@ mod tests {
                     description: "Renders PDFs".into(),
                     extensions: vec!["pdf".into()],
                     assets: BTreeMap::new(),
+                    source: None,
                 },
                 CatalogEntry {
                     id: "official-svg".into(),
@@ -749,6 +926,7 @@ mod tests {
                     description: "Renders SVGs".into(),
                     extensions: vec!["svg".into(), "svgz".into()],
                     assets: BTreeMap::new(),
+                    source: None,
                 },
             ],
             ..CatalogState::default()
@@ -776,5 +954,111 @@ mod tests {
 
         remove_plugin_dir("official-pdf", tmp.path()).unwrap();
         assert!(!installed_dir.exists());
+    }
+
+    #[test]
+    fn nobody_takes_the_name_of_another_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("theirs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = "api = 1\nid = \"theirs\"\nname = \"T\"\nversion = \"1\"\ncommand = [\"echo\"]\n";
+        std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        let (installed, _) = ferret_plugins::discover(&[tmp.path().to_path_buf()]);
+        let entry = |id: &str, source: Option<&str>| CatalogEntry {
+            id: id.into(),
+            name: id.into(),
+            version: "2".into(),
+            description: String::new(),
+            extensions: Vec::new(),
+            assets: BTreeMap::new(),
+            source: source.map(str::to_owned),
+        };
+        let catalogs = || {
+            vec![
+                vec![entry("pdf", None)],
+                vec![
+                    entry("pdf", Some("a")),
+                    entry("theirs", Some("a")),
+                    entry("own", Some("a")),
+                ],
+                vec![entry("theirs", Some("b")), entry("own", Some("b"))],
+            ]
+        };
+        let named = |sources: &BTreeMap<String, String>| {
+            let all = merge(catalogs(), &installed, sources).into_iter();
+            all.map(|e| (e.id, e.source.unwrap_or_default())).collect::<Vec<_>>()
+        };
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(named(&BTreeMap::new()), [pair("pdf", ""), pair("own", "a")]);
+        let from_b = BTreeMap::from([pair("theirs", "b")]);
+        assert_eq!(named(&from_b), [pair("pdf", ""), pair("own", "a"), pair("theirs", "b")]);
+        assert_eq!(
+            short_address("https://github.com/ana/plugins/releases/latest/download/plugins.json"),
+            "github.com/ana/plugins"
+        );
+        assert_eq!(short_address("https://ana.dev/plugins.json"), "ana.dev");
+    }
+
+    /// Answers with these files, as many times as it is asked.
+    fn serve(files: Vec<(&'static str, String)>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut lines = BufReader::new(&stream).lines();
+                let first = lines.next().unwrap().unwrap();
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let path = first.split(' ').nth(1).unwrap();
+                let body = files.iter().find(|(p, _)| *p == path).map(|(_, b)| b.as_str());
+                let (code, body) = body.map_or(("404 Not Found", ""), |b| ("200 OK", b));
+                let size = body.len();
+                let _ = write!(
+                    &stream,
+                    "HTTP/1.1 {code}\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn a_catalog_of_others_needs_its_signature() {
+        use ring::signature::KeyPair as _;
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let keys = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let body = r#"{"plugins": [{"id": "own", "name": "Own", "version": "1", "source": "official"}]}"#;
+        let signature = hex(keys.sign(body.as_bytes()).as_ref());
+        let base = serve(vec![
+            ("/good.json", body.into()),
+            ("/good.json.sig", signature.clone()),
+            ("/changed.json", body.replace("Own", "Not")),
+            ("/changed.json.sig", signature),
+        ]);
+        let key = Some(keys.public_key().as_ref().to_vec());
+        let get = |name: &str| {
+            let url = format!("{base}/{name}");
+            fetch_catalog(&url, key.clone(), Some(&url))
+        };
+        let found = get("good.json").unwrap();
+        assert_eq!(
+            found[0].source,
+            Some(format!("{base}/good.json")),
+            "it cannot say that it is another"
+        );
+        assert!(get("changed.json").unwrap_err().contains("not signed"));
+    }
+
+    #[test]
+    fn a_new_plugin_loads_and_takes_no_name_of_another() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("plugins");
+        for id in ["my-plugin", "my-plugin-2"] {
+            let (dir, made) = write_starter(&root).unwrap();
+            assert_eq!(
+                (made.as_str(), Plugin::load(&dir).unwrap().manifest.id.as_str()),
+                (id, id)
+            );
+        }
     }
 }

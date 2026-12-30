@@ -56,6 +56,7 @@ pub mod plugin_form;
 pub mod plugin_graph;
 pub mod plugin_v2;
 pub mod plugin_v3;
+pub mod plugin_v5;
 pub mod plugins;
 pub mod preferences;
 pub mod preview;

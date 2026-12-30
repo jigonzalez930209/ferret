@@ -490,6 +490,10 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
+                        let name = match &location {
+                            Location::Server(base, _) => crate::server_ui::host(base),
+                            _ => name,
+                        };
                         crumbs.push((name, at(String::new())));
                         let mut acc = String::new();
                         for part in inner.split('/').filter(|p| !p.is_empty()) {

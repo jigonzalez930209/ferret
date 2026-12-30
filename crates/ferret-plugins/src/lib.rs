@@ -11,8 +11,9 @@
 //! [`sandbox`]. API 3 adds text asked before an action, actions for Git repositories,
 //! marks on the files of a folder and results with blocks. API 4 adds programs that stay
 //! ready between requests ([`sessions`]), documents read page by page and controls in the
-//! header of a preview, forms, tables of any size and [`Listener`]s. Older plugins keep
-//! working.
+//! header of a preview, forms, tables of any size and [`Listener`]s. API 5 adds columns, small
+//! pictures, the text of files for the search, conversions and places. Older plugins keep working.
+mod api5;
 mod form;
 mod listener;
 mod manifest;
@@ -23,11 +24,12 @@ pub mod sandbox;
 mod seccomp;
 mod session;
 
+pub use api5::{Column, Converter, FILES_AT_ONCE, PlaceChange, PlaceItem, PluginPlace, Scratch, Value};
 pub use form::{Field, FieldError, FieldKind, FieldStart, Form, FormValue, MAX_FIELD_TEXT, Number};
 pub use listener::{Event, Happened, Listener, Listening, Ports};
 pub use manifest::{
-    API_VERSION, Action, CAPABILITIES, MIN_API_VERSION, Manifest, Permission, Place, PluginError, Previewer, Side,
-    When, Widget, repository_of,
+    API_VERSION, Action, CAPABILITIES, MANIFESTS, MIN_API_VERSION, Manifest, Permission, Place, PluginError, Previewer,
+    Side, When, Widget, repository_of,
 };
 pub use protocol::{
     BadgeKind, Cell, Change, Choice, Control, ControlKind, ControlOption, Fill, FillField, FillKind, FillOption,

@@ -20,6 +20,10 @@ the rest of the width and long names end in "…" at the column line. Double-cli
 to restore the default widths. Widths are saved, and when the window is too narrow the
 size and date columns shrink before the names do.
 
+**Columns of the plugins.** Right-click on the titles to show or hide those of the plugins that
+you have (pages, artist, camera…). They can be sorted, resized and used in the filter by their
+name, as in `pages:>10`.
+
 **Folder sizes.** A folder shows its number of items and the size of everything inside
 it, `12 items / 3.4 GB`. While a folder is being measured, moving dots follow the item
 count. Sorting by size uses these sizes once they are in.

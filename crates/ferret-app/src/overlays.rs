@@ -34,6 +34,7 @@ impl App {
         self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
         commands.extend(self.ui_dropped(&ctx));
+        commands.extend(self.ui_convert_menu(&ctx));
         commands.extend(self.ui_plugin_windows(&ctx));
         self.ui_plugin_ask(&ctx);
         self.ui_plugin_form(&ctx);
@@ -145,12 +146,6 @@ impl App {
                 tr("File"),
                 tr("Import"),
                 tr("Replaces the shortcuts you changed."),
-            ),
-            PromptKind::ConvertImages => (
-                tr("Convert Images"),
-                tr("Format: png, jpg, webp, bmp, tiff or gif"),
-                tr("Convert"),
-                tr("Saved next to the originals, which are kept."),
             ),
         };
         let error = prompt.error.clone();
@@ -310,7 +305,7 @@ impl App {
             ),
             (tr("Strip Image Metadata"), "", Command::ImageOp(ImageOp::StripMetadata)),
             (tr("Resize Images…"), "", Command::ResizeImages),
-            (tr("Convert Images…"), "", Command::ConvertImages),
+            (tr("Convert to…"), "", Command::ConvertTo),
             (tr("View as Columns"), "Ctrl+3", Command::SetView(ViewMode::Columns)),
             (tr("View as Photos"), "Ctrl+5", Command::SetView(ViewMode::Photos)),
             (tr("View Disk Usage Map"), "Ctrl+4", Command::SetView(ViewMode::Map)),

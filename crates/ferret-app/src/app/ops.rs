@@ -373,7 +373,6 @@ impl App {
             PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
             PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
             PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
-            PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
             PromptKind::SaveWorkspace
             | PromptKind::SaveTabGroup
             | PromptKind::ExportSettings

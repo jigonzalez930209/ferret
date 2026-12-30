@@ -49,6 +49,12 @@ The sliders at the top of the menu of a file open **Settings → General → Rig
 put entries under **More…** or hide them. What is hidden is still found by typing its name, and **Menu as It Came**
 brings everything back.
 
+## Converting
+
+**Convert to…** in the menu of the files shows the formats in which all the chosen ones can be
+written: pictures by Ferret, and others by the plugins that you have. The new file goes next to the
+original, which stays as it was, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes it back.
+
 ## Templates
 
 Files in the folder of templates of the system (`~/Templates` on Linux) are in the **New** menu of every folder. Right

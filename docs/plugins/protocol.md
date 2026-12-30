@@ -1,8 +1,28 @@
 # Protocol reference
 
-Protocol version **4** (`api = 4` in the manifest). Ferret still loads `api = 1`, `2` and
-`3` plugins unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
+Protocol version **5** (`api = 5` in the manifest). Ferret still loads the plugins with `api = 1`
+to `4` unchanged. The environment variable `FERRET_PLUGIN_API` holds the version
 spoken by the running Ferret.
+
+## What is new in API 5
+
+Ferret 0.47.
+
+- **Columns in the list** (`[[columns]]`, capability `columns`): [what a plugin knows of each
+  file](#columns-api-5), to sort and filter by it.
+- **Small pictures** (`thumbnails = ["ext"]`, capability `thumbnails`): [the picture of a
+  file](#thumbnail-render-api-5) in the grid.
+- **Text for the search** (`text = ["ext"]`, capability `text`): [what a file
+  says](#text-extract-api-5), found with `content:`.
+- **Places** (`[[places]]`, capability `places`): [something that is browsed as a
+  folder](#places-api-5), in the sidebar.
+- **Conversions** (`[[converters]]`, capability `convert`): [formats for the menu **Convert
+  to…**](#convert-run-api-5).
+- **A manifest of its own**, `plugin.api5.toml`, read before the older ones. A Ferret older than
+  0.47 does not look at it, and uses `plugin.api4.toml`, `plugin.api3.toml` or `plugin.toml`.
+
+These run by themselves while the user looks at files, with the sandbox and the limits of the
+previews. Files that are only in the cloud are not asked about.
 
 ## What is new in API 4
 
@@ -134,7 +154,7 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `name` | string | yes | Shown in Settings |
 | `version` | string | yes | Shown in Settings |
 | `description` | string | no | Shown in Settings |
-| `api` | integer | yes | `4`, `3`, `2`, or `1` for the original protocol |
+| `api` | integer | yes | From `5` to `1`, the original protocol |
 | `command` | array of strings | yes | Program and arguments, run with the plugin folder as working directory |
 | `actions` | array of tables | no | Context-menu actions (below) |
 | `previewers` | array of tables | no | Previewers (below) |
@@ -144,6 +164,11 @@ Ready-made templates in Python, JavaScript and Rust are in
 | `marks` | bool | no | Marks the files of folders in a Git repository (API 3) |
 | `session` | bool | no | The program answers requests until its input ends, and is kept ready (API 4) |
 | `listeners` | array of tables | no | What it can do [in the background](#listeners-api-4) (API 4) |
+| `columns` | array of tables | no | [Columns](#columns-api-5) for the list (API 5) |
+| `thumbnails` | array of strings | no | Extensions whose [small picture](#thumbnail-render-api-5) it gives (API 5) |
+| `text` | array of strings | no | Extensions whose [text](#text-extract-api-5) it gives (API 5) |
+| `places` | array of tables | no | [Places](#places-api-5) that are browsed as folders (API 5) |
+| `converters` | array of tables | no | What it [turns into other formats](#convert-run-api-5) (API 5) |
 
 Unknown keys are rejected, so a typo is reported instead of silently ignored.
 
@@ -381,6 +406,81 @@ Answers with the `blocks` to unfold under that row.
 
 Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `muted`.
 
+### Columns (API 5)
+
+```toml
+[[columns]]
+id = "artist"
+title = "Artist"
+titles = { es = "Artista" }   # optional
+extensions = ["mp3", "flac"]
+right = false                 # true for numbers
+```
+
+The user shows a column with a right click on the titles of the list, or in **Settings ›
+General**. Then `files/columns` asks for some files of a folder, 200 at most:
+
+```json
+{"path":"/home/ana/Music","names":["a.mp3","b.mp3"],"columns":["artist"]}
+```
+
+```json
+{"columns":{"a.mp3":{"artist":"Nina"},"b.mp3":{"artist":{"text":"3 min","sort":180}}}}
+```
+
+A value is a text, a number, or both: what is shown and the number it is sorted by. Leave out what
+is not known. In a filter, the `id` is one more operator: `artist:nina`, `pages:>10`. A file is
+asked about again only when it changes.
+
+### `thumbnail/render` (API 5)
+
+`params`: `path` and `size`, the most pixels of a side. The answer has one picture in `frames`,
+written in `ferret-plugin-frames` as those of a preview. Ferret keeps it.
+
+### `text/extract` (API 5)
+
+`params`: `path`. The answer has the text in `text`, with a form feed between pages if it has
+them. It has 30 seconds. An empty text is a file without any.
+
+### `convert/run` (API 5)
+
+```toml
+[[converters]]
+from = ["docx", "odt"]
+to = ["pdf"]
+```
+
+`params`: `path`, `to` (`"pdf"`) and `out`, the new file to write, in an empty folder where the
+plugin may always write. Ferret puts it next to the original under a name that is free, so it
+needs no permission. It can tell its [progress](#progress-api-3).
+
+### Places (API 5)
+
+```toml
+[[places]]
+id = "phone"
+title = "My phone"
+icon = "smartphone"   # optional
+writes = true         # files can be put, renamed and deleted in it
+```
+
+Ferret opens it as it does with a server: folders are read when they are opened, files are copied
+from it and to it with their progress, and opening a file opens a copy. Paths are relative to the
+place, `"DCIM/a.jpg"`, and `""` is its first folder. Every request has `place`, the id.
+
+| Request | `params` | Answer |
+|---|---|---|
+| `place/list` | `path` | `items`: `[{"name": "a.jpg", "folder": false, "size": 120, "modified": 1767052800}]` |
+| `place/get` | `path`, `out` | Nothing: the file is written as `out` |
+| `place/put` | `path`, `file` | Nothing: `file` is copied to `path`, which does not exist |
+| `place/folder` | `path` | Nothing: the folder is made |
+| `place/rename` | `path`, `name` | Nothing: it has that name now, in the same folder |
+| `place/delete` | `path` | Nothing: a file or an empty folder is deleted |
+
+The last four are only sent with `writes = true`. Names with `/` or `\` are ignored. A place that
+goes online needs the permission `network`, which is asked for when it is opened. With
+`session = true` it does not have to connect each time.
+
 ### Response
 
 ```json
@@ -405,6 +505,8 @@ Up to three letters by file name. `kind` is `success`, `warning`, `danger` or `m
 | `outline` | array, optional | With `lazy_pages`, the headings of the document: `{"title": "Chapter one", "level": 1, "page": 3}`, with pages from 1 (capability `outline`, Ferret 0.34.1) |
 | `controls` | array, optional | [Controls](#controls-api-4) for the header of the preview (API 4) |
 | `marks` | object, optional | The answer to `folder/marks` (API 3) |
+| `columns` | object, optional | The answer to `files/columns` (API 5) |
+| `items` | array, optional | The answer to `place/list` (API 5) |
 
 Of the `changes`, Ferret ignores those that are not about what the action was run on: what is
 inside a chosen folder can go to another place inside it, and a chosen file can get another

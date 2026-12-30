@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::api5::{Column, Converter, PluginPlace};
 use crate::form::{self, Field};
 use crate::listener::Listener;
 use crate::protocol::{BadgeKind, Control, ControlKind};
 
 /// Protocol version spoken by this build.
-pub const API_VERSION: u32 = 4;
+pub const API_VERSION: u32 = 5;
 /// Oldest protocol version still accepted.
 pub const MIN_API_VERSION: u32 = 1;
 /// What this build can do for a plugin; a manifest may `require` any of them.
@@ -53,12 +54,22 @@ pub const CAPABILITIES: &[&str] = &[
     "outline",
     "picture",
     "listener-cards",
+    "columns",
+    "thumbnails",
+    "text",
+    "places",
+    "convert",
 ];
 /// The manifests of a plugin, the newest first. An older Ferret reads `plugin.toml` and
 /// refuses keys it does not know, so a plugin that wants to work on several leaves the new
 /// keys in a whole second manifest.
-pub(crate) const MANIFESTS: [&str; 3] = [API_4_MANIFEST, "plugin.api3.toml", "plugin.toml"];
-pub(crate) const API_4_MANIFEST: &str = "plugin.api4.toml";
+/// The names that a manifest may have: the first that this Ferret understands is used.
+pub const MANIFESTS: [&str; 4] = [
+    "plugin.api5.toml",
+    "plugin.api4.toml",
+    "plugin.api3.toml",
+    "plugin.toml",
+];
 /// The most controls in the header of a preview.
 pub(crate) const MAX_CONTROLS: usize = 8;
 /// The longest an action may ask to run.
@@ -325,6 +336,21 @@ pub struct Manifest {
     /// What it can do in the background, when the user turns it on (API 4).
     #[serde(default)]
     pub listeners: Vec<Listener>,
+    /// Columns that the list may have (API 5).
+    #[serde(default)]
+    pub columns: Vec<Column>,
+    /// The extensions whose small picture it gives (API 5).
+    #[serde(default)]
+    pub thumbnails: Vec<String>,
+    /// The extensions whose text it gives to the search (API 5).
+    #[serde(default)]
+    pub text: Vec<String>,
+    /// Places that are browsed as folders (API 5).
+    #[serde(default)]
+    pub places: Vec<PluginPlace>,
+    /// What it turns into other formats (API 5).
+    #[serde(default)]
+    pub converters: Vec<Converter>,
 }
 
 impl Manifest {

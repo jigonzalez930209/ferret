@@ -5,14 +5,17 @@
 //! thumbnails.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::Duration;
 
 use crisol::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use crossbeam_channel::{Receiver, Sender};
+use ferret_core::entry::Entry;
 use ferret_core::media;
 use ferret_core::preview::Image;
 use ferret_core::thumbcache::ThumbCache;
 use ferret_core::worker::Waker;
+use ferret_plugins::Plugin;
 
 /// Thumbnail side in pixels: normal grid and gallery.
 pub const SIZE: u32 = 128;
@@ -34,6 +37,8 @@ pub struct Thumbs {
     requests: Sender<(PathBuf, u32)>,
     results: Receiver<Decoded>,
     disk: Arc<ThumbCache>,
+    /// The plugins that draw the formats that Ferret does not know.
+    drawers: Arc<RwLock<Vec<Plugin>>>,
     /// Pixel size of the thumbnails in `cache`.
     size: u32,
 }
@@ -43,7 +48,9 @@ impl Thumbs {
         let disk = Arc::new(disk);
         let (requests, req_rx) = crossbeam_channel::unbounded::<(PathBuf, u32)>();
         let (res_tx, results) = crossbeam_channel::unbounded();
+        let drawers: Arc<RwLock<Vec<Plugin>>> = Arc::default();
         for n in 0..2 {
+            let drawers = drawers.clone();
             let rx = req_rx.clone();
             let tx = res_tx.clone();
             let waker = waker.clone();
@@ -54,7 +61,7 @@ impl Thumbs {
                     for (path, size) in rx.iter() {
                         let image = match disk.get(&path, size) {
                             Some(hit) => Some((hit.image, hit.duration)),
-                            None => media::thumbnail_any(&path, size).ok().inspect(|(img, dur)| {
+                            None => draw(&path, size, &drawers).inspect(|(img, dur)| {
                                 disk.put(&path, size, img, *dur);
                             }),
                         };
@@ -74,8 +81,28 @@ impl Thumbs {
             requests,
             results,
             disk,
+            drawers,
             size: SIZE,
         }
+    }
+
+    /// Changes the plugins that draw. What they could not draw is tried again.
+    pub fn set_drawers(&mut self, plugins: Vec<Plugin>) {
+        let mut drawers = self.drawers.write().unwrap_or_else(PoisonError::into_inner);
+        if *drawers != plugins {
+            *drawers = plugins;
+            self.cache.retain(|_, s| matches!(s, Slot::Ready(_)));
+        }
+    }
+
+    /// Whether a file has a small picture, by its name.
+    pub fn has(&self, entry: &Entry) -> bool {
+        media::has_thumbnail(&entry.path)
+            // Something in the cloud would be brought here.
+            || (!entry.is_dir() && entry.cloud.is_none() && {
+                let drawers = self.drawers.read().unwrap_or_else(PoisonError::into_inner);
+                drawers.iter().any(|p| p.manifest.draws(&entry.name))
+            })
     }
 
     /// Switches between grid and gallery thumbnails (drops those of the other size).
@@ -146,4 +173,40 @@ impl Thumbs {
         self.cache.clear();
         self.disk.clear()
     }
+}
+
+/// The picture of a file, by Ferret or by a plugin.
+fn draw(path: &Path, size: u32, drawers: &RwLock<Vec<Plugin>>) -> Option<(Image, Option<f64>)> {
+    if media::has_thumbnail(path)
+        && let Ok(drawn) = media::thumbnail_any(path, size)
+    {
+        return Some(drawn);
+    }
+    let name = path.file_name()?.to_str()?;
+    let plugin = {
+        let drawers = drawers.read().unwrap_or_else(PoisonError::into_inner);
+        drawers.iter().find(|p| p.manifest.draws(name))?.clone()
+    };
+    let frame = match plugin.thumbnail(path, size, Duration::from_secs(20)) {
+        Ok(frame) => crate::preview::decode_frame(frame, false)?,
+        Err(e) => {
+            log::debug!("the picture of {}: {e}", path.display());
+            return None;
+        }
+    };
+    let (width, height) = (frame.width, frame.height);
+    let whole = image::RgbaImage::from_raw(width, height, frame.rgba)?;
+    let small = if width.max(height) > size {
+        image::DynamicImage::ImageRgba8(whole).thumbnail(size, size).to_rgba8()
+    } else {
+        whole
+    };
+    let img = Image {
+        width: small.width(),
+        height: small.height(),
+        rgba: small.into_raw(),
+        source_width: width,
+        source_height: height,
+    };
+    Some((img, None))
 }

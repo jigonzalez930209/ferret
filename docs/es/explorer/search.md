@@ -28,7 +28,7 @@ Los resultados aparecen a medida que se encuentran. La búsqueda:
 
 | Escribe | Encuentra |
 |---|---|
-| `content:"dos palabras"` | Archivos con ese texto dentro |
+| `content:"dos palabras"` | Archivos con ese texto dentro, también los que sabe leer un complemento |
 | `re:^IMG_\d+` | Nombres que cumplen una expresión regular |
 | `duration:>10m` | Sonidos y vídeos más largos (también `90s`, `1h30m`, `<1:30`) |
 | `width:>=1920`, `height:<600` | Imágenes y vídeos por su tamaño en píxeles |

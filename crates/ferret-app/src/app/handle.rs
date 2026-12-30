@@ -408,7 +408,10 @@ impl App {
             Command::TestArchive => self.test_archives(),
             Command::ImageOp(op) => self.run_image_op(op),
             Command::ResizeImages => self.resize_images_prompt(),
-            Command::ConvertImages => self.convert_images_prompt(),
+            Command::ConvertTo => self.open_convert_menu(ctx),
+            Command::ConvertInto(format) => self.convert_into(&format),
+            Command::ForgetConvert => self.convert_menu = None,
+            Command::ToggleColumn(id) => self.toggle_column(id),
             Command::Cleanup(tab) => self.open_cleanup(tab),
             Command::AutomationRules => self.open_rules(),
             Command::RuleProposals => {
@@ -915,6 +918,9 @@ impl App {
                     self.settings.folder_columns.remove(&*dir.to_string_lossy());
                 }
                 self.settings.list_columns = settings::DEFAULT_LIST_COLUMNS;
+                for column in &mut self.settings.extra_columns {
+                    column.width = settings::ExtraColumn::WIDTH;
+                }
                 self.save_settings();
             }
             Command::ToggleSection(id) => {

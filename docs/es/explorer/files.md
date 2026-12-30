@@ -49,6 +49,12 @@ Los controles que hay arriba en el menú de un archivo abren **Ajustes → Gener
 orden, pon entradas en **Más…** u ocúltalas. Lo oculto se sigue encontrando al escribir su nombre, y **Menú original**
 lo devuelve todo.
 
+## Convertir
+
+**Convertir a…**, en el menú de los archivos, muestra los formatos en que se pueden escribir todos los
+elegidos: las imágenes con Ferret, y otros con los complementos que tengas. El archivo nuevo queda
+junto al original, que no cambia, y <kbd>Ctrl</kbd>+<kbd>Z</kbd> lo deshace.
+
 ## Plantillas
 
 Los archivos de la carpeta de plantillas del sistema (`~/Plantillas` en Linux) están en el menú **Nuevo** de todas las

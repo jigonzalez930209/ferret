@@ -967,6 +967,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "list_zebra",
             "list_dividers",
             "list_columns",
+            "extra_columns",
             "browse_archives",
             "gallery",
             "thumb_cache_mb",

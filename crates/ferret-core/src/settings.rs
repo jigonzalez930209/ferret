@@ -128,6 +128,30 @@ pub enum Typing {
     Vim,
 }
 
+/// A catalog of plugins that is not the one of Ferret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginCatalog {
+    pub name: String,
+    pub url: String,
+    /// What it must be signed with (Ed25519, 64 hexadecimal digits).
+    pub key: String,
+}
+
+/// A column of a plugin in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraColumn {
+    pub id: crate::columns::ColumnId,
+    pub width: u16,
+}
+
+impl ExtraColumn {
+    pub const WIDTH: u16 = 110;
+
+    pub fn new(id: crate::columns::ColumnId) -> Self {
+        Self { id, width: Self::WIDTH }
+    }
+}
+
 /// How a folder is sorted when it has its own order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderSort {
@@ -517,6 +541,8 @@ pub struct Settings {
     /// Widths of the list's Size and Modified columns, in points (the name column
     /// takes the rest).
     pub list_columns: [u16; 2],
+    /// The columns of the plugins that the list shows, in their order.
+    pub extra_columns: Vec<ExtraColumn>,
     /// Size of the whole interface (text, icons, spacing), in percent (one of
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
@@ -577,6 +603,10 @@ pub struct Settings {
     pub plugin_asked: BTreeMap<String, Vec<String>>,
     /// What plugins do in the background from the beginning, as `plugin/listener`.
     pub plugin_listeners: Vec<String>,
+    /// Catalogs of others, besides the official one.
+    pub plugin_catalogs: Vec<PluginCatalog>,
+    /// The catalog that a plugin came from, by its address, when it is not the official one.
+    pub plugin_sources: BTreeMap<String, String>,
     /// What previews each kind when several plugins can: a plugin id, or nothing for
     /// Ferret's own preview, by extension, `/folder` or `/repository`.
     pub preview_with: BTreeMap<String, String>,
@@ -757,6 +787,7 @@ impl Default for Settings {
             text_size: 100,
             language: String::new(),
             list_columns: DEFAULT_LIST_COLUMNS,
+            extra_columns: Vec::new(),
             ui_scale: 100,
             show_hidden: false,
             hidden_items: BTreeSet::new(),
@@ -787,6 +818,8 @@ impl Default for Settings {
             plugin_grants: Default::default(),
             plugin_asked: Default::default(),
             plugin_listeners: Vec::new(),
+            plugin_catalogs: Vec::new(),
+            plugin_sources: BTreeMap::new(),
             preview_with: BTreeMap::new(),
             rules: Vec::new(),
             notify_devices: true,

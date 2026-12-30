@@ -1,0 +1,31 @@
+# A Ferret plugin. Change what you want here and in main.py: Ferret starts the program again
+# each time it needs it. After a change in this file, choose Settings > Plugins > Rescan.
+api = 5
+id = "my-plugin"
+name = "My Plugin"
+version = "0.1.0"
+description = "Counts lines, and turns text files into web pages."
+command = ["python3", "main.py"]
+
+# In the menu of the files.
+[[actions]]
+id = "count"
+title = "Count Lines"
+when = "file"
+extensions = ["txt", "md"]
+
+# In the previewer.
+[[previewers]]
+extensions = ["note"]
+
+# In the list: right-click on the titles of the columns to show it.
+[[columns]]
+id = "lines"
+title = "Lines"
+extensions = ["txt", "md", "note"]
+right = true
+
+# In "Convert to…".
+[[converters]]
+from = ["txt"]
+to = ["html"]

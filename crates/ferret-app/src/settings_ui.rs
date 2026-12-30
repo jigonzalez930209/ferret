@@ -1,6 +1,7 @@
 //! Settings dialog: appearance and themes, plugins, shortcuts, copy engine, general.
 mod appearance;
 mod general;
+mod plugin_catalogs;
 mod plugin_permissions;
 mod plugins_page;
 mod shortcuts;

@@ -29,6 +29,11 @@ pub fn plugin_key() -> Option<Vec<u8>> {
     from_hex(PLUGIN_KEY).filter(|k| k.len() == 32)
 }
 
+/// The key of somebody else, as it is written.
+pub fn public_key(text: &str) -> Option<Vec<u8>> {
+    from_hex(text).filter(|k| k.len() == 32)
+}
+
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
     if !text.len().is_multiple_of(2) || !text.is_ascii() {

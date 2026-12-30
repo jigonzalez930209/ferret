@@ -109,6 +109,7 @@ impl App {
         if changed {
             ferret_plugins::sessions::renew();
         }
+        self.share_plugins();
     }
 
     /// Whether the user still has to answer for this plugin's permissions.

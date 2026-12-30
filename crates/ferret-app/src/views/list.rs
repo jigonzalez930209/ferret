@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::commands::Command;
 use crate::dnd::{PRIORITY_BACKGROUND, PRIORITY_ITEM};
 use crate::menu::Menu;
+use crate::plugin_v5::Offered;
 
 use super::marquee::Layout;
 use super::{
@@ -26,20 +27,25 @@ impl App {
     /// Column titles laid out with the same geometry as `list_row`: click a title to
     /// sort (the arrow icon right of it shows the direction), drag the line between
     /// two titles to resize, double-click it to restore the default widths.
-    fn header(&mut self, ui: &mut egui::Ui, cols: ListColumns, commands: &mut Vec<Command>) {
+    fn header(&mut self, ui: &mut egui::Ui, cols: ListColumns, extra: &[(Offered, f32)], commands: &mut Vec<Command>) {
         let t = theme::current(ui.ctx());
         let ferret_core::entry::Sort { key, dir, .. } = self.sort();
         let height = 22f32.max((crate::fonts::size(ui.ctx(), 12.0) * 1.9).round());
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let font = crate::fonts::proportional(ui.ctx(), 12.0);
         let icon = crate::fonts::size(ui.ctx(), 12.0);
-        let titles = [
+        let mut titles = vec![
             (SortKey::Name, tr("Name"), cols.name(rect), false),
             (SortKey::Size, tr("Size"), cols.size(rect), true),
             (SortKey::Modified, tr("Modified"), cols.modified(rect), true),
         ];
+        for (i, (offered, _)) in extra.iter().enumerate().take(cols.extras) {
+            let mut cell = cols.extra(i, rect);
+            cell.min.x += if offered.right { 0.0 } else { CELL_PAD };
+            titles.push((SortKey::Column(offered.id), &offered.title, cell, offered.right));
+        }
         for (k, label, r, right) in titles {
-            let response = ui.interact(r, ui.scope_id().with(("ferret-sort", label)), Sense::click());
+            let response = ui.interact(r, ui.scope_id().with(("ferret-sort", k)), Sense::click());
             let active = k == key;
             let color = if active || response.hovered() {
                 t.text
@@ -95,7 +101,13 @@ impl App {
             .separator()
             .item("rotate-ccw", tr("Reset Column Widths"), "", Command::ResetColumns)
             .separator();
-        let menu = self.group_items(menu);
+        let offered = self.offered_columns();
+        let shown = |id| self.settings.extra_columns.iter().any(|c| c.id == id);
+        let columns = offered.iter().fold(menu, |menu, c| {
+            let label = trf!("Column: {title} ({plugin})", title = c.title, plugin = c.plugin);
+            menu.toggle("columns-3", label, "", shown(c.id), Command::ToggleColumn(c.id))
+        });
+        let menu = self.group_items(columns.separator());
         egui::Popup::new(
             ui.scope_id().with("ferret-header-popup"),
             ui.ctx().clone(),
@@ -107,7 +119,7 @@ impl App {
         .show(|ui| commands.extend(menu.show(ui, &mut self.icons)));
         // The column dividers: a line each, draggable.
         let defaults = ferret_core::settings::DEFAULT_LIST_COLUMNS;
-        for (i, x) in [cols.name_end, cols.size_end].into_iter().enumerate() {
+        for (i, x) in [cols.size_start(), cols.size_end].into_iter().enumerate() {
             let hit = Rect::from_center_size(pos2(x, rect.center().y), vec2(9.0, rect.height()));
             let response = ui
                 .interact(
@@ -150,7 +162,43 @@ impl App {
                 self.save_settings();
             }
         }
+        self.extra_dividers(ui, rect, cols, extra);
         ui.separator();
+    }
+
+    /// The lines on the left of the columns of the plugins, which change their widths.
+    fn extra_dividers(&mut self, ui: &mut egui::Ui, rect: Rect, cols: ListColumns, extra: &[(Offered, f32)]) {
+        use ferret_core::settings::{ExtraColumn, MAX_COLUMN, MIN_COLUMN};
+        let t = theme::current(ui.ctx());
+        for (i, (offered, width)) in extra.iter().enumerate().take(cols.extras) {
+            let x = cols.extra(i, rect).left();
+            let hit = Rect::from_center_size(pos2(x, rect.center().y), vec2(9.0, rect.height()));
+            let id = ui.scope_id().with(("ferret-extra-divider", offered.id));
+            let response = ui
+                .interact(hit, id, Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+            let stroke = if response.hovered() || response.dragged() {
+                egui::Stroke::new(2.0, t.accent)
+            } else {
+                egui::Stroke::new(1.0, t.border)
+            };
+            ui.painter().vline(x, rect.y_range().shrink(3.0), stroke);
+            let called = trf!("Width of the column {title}", title = offered.title);
+            let (dx, ended) = crate::states::divider(ui, &response, &called);
+            let new = if response.double_clicked() {
+                f32::from(ExtraColumn::WIDTH)
+            } else {
+                (width - dx).clamp(MIN_COLUMN, MAX_COLUMN).round()
+            };
+            if new != *width
+                && let Some(c) = self.settings.extra_columns.iter_mut().find(|c| c.id == offered.id)
+            {
+                c.width = new as u16;
+            }
+            if ended || response.double_clicked() {
+                self.save_settings();
+            }
+        }
     }
 
     /// Widths of the Size and Modified columns: the folder's own, or the general ones.
@@ -179,8 +227,10 @@ impl App {
 
     pub(super) fn list_view(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let left = ui.available_rect_before_wrap().left();
-        let cols = ListColumns::fit(left, ui.available_width(), self.list_widths());
-        self.header(ui, cols, commands);
+        let extra = self.shown_columns();
+        let widths: Vec<f32> = extra.iter().map(|(_, w)| *w).collect();
+        let cols = ListColumns::fit(left, ui.available_width(), self.list_widths(), &widths);
+        self.header(ui, cols, &extra, commands);
         let lines_top = ui.cursor().top();
         let rows = self.tab().lines();
         let now = SystemTime::now();
@@ -249,7 +299,7 @@ impl App {
                 let Some(entry) = self.tab().visible_entry(row).cloned() else {
                     continue;
                 };
-                self.list_row(ui, row, &entry, cols, now, light, commands);
+                self.list_row(ui, row, &entry, cols, &extra, now, light, commands);
             }
         });
         let mut rows = Layout::rows(output.inner_rect.width(), list_row(ui.ctx()));
@@ -280,7 +330,8 @@ impl App {
         let t = theme::current(ui.ctx());
         let bottom = output.inner_rect.bottom();
         let faint = egui::Stroke::new(1.0, t.border.gamma_multiply(0.45));
-        for x in [cols.name_end, cols.size_end] {
+        let starts = (0..cols.extras).map(|i| cols.extra(i, output.inner_rect).left());
+        for x in starts.chain([cols.size_start(), cols.size_end]) {
             ui.painter().vline(x, lines_top..=bottom, faint);
         }
         self.background_menu(&bg, commands);
@@ -324,6 +375,7 @@ impl App {
         row: usize,
         entry: &Entry,
         cols: ListColumns,
+        extra: &[(Offered, f32)],
         now: SystemTime,
         light: bool,
         commands: &mut Vec<Command>,
@@ -454,6 +506,21 @@ impl App {
                     self.link_badge(ui, entry, center);
                 }
             }
+        }
+        for (i, (offered, _)) in extra.iter().enumerate().take(cols.extras) {
+            let Some(cell) = ferret_core::columns::cell(&entry.path, offered.id) else {
+                continue;
+            };
+            let room = cols.extra(i, rect).shrink2(vec2(CELL_PAD, 0.0));
+            let font = crate::fonts::proportional(ui.ctx(), 12.5);
+            let galley = crate::fonts::one_line(ui, &cell.text, font, t.text_muted, room.width());
+            let x = if offered.right {
+                room.right() - galley.size().x
+            } else {
+                room.left()
+            };
+            let at = pos2(x, rect.center().y - galley.size().y / 2.0);
+            ui.painter().galley(at, galley, t.text_muted);
         }
         // Size: bytes for files; "items / size" for folders, with moving dots while
         // the folder is being measured.

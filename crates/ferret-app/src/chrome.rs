@@ -858,6 +858,20 @@ impl App {
                 commands.extend(menu.show(ui, icons));
             });
         }
+        let here = self.tab().location.server().map(|(base, _)| base.to_owned());
+        for place in self.plugin_places() {
+            let on = here.as_ref() == Some(&place.base);
+            let row = place_row(ui, &mut self.icons, place.icon, &place.title, on);
+            self.sidebar_hot |= row.hovered();
+            if row.on_hover_text(&place.plugin).clicked() {
+                let pending = crate::plugin_v3::Pending {
+                    plugin: place.id,
+                    place: Some(place.base),
+                    ..Default::default()
+                };
+                commands.push(Command::RunPluginOn(Box::new(pending)));
+            }
+        }
         if dragging_folder {
             let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", tr("Drop folder to pin"));
             self.dnd.register_rect(

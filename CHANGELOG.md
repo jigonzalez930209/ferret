@@ -6,6 +6,25 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-30
+
+### Added
+
+- **Plugin API 5**. Plugins of API 1 to 4 keep working. A plugin can now give:
+  - **columns** for the list, to sort and filter by them;
+  - the **small picture** of its formats in the grid;
+  - the **text** of its formats, found with `content:`;
+  - **places** in the sidebar that are browsed as folders, with copies from them and to them;
+  - formats for **Convert to…**.
+- **Catalogs of others**, by their address and their key. Their plugins always say that they are not official, and
+  cannot take the name of another one.
+- **New Plugin** in Settings: a small one that works, to begin with.
+
+### Changed
+
+- **Convert to…** is one single menu, for pictures and for what the plugins convert. It shows only the formats that all
+  the chosen files can have, and can be undone.
+
 ## [0.46.0] - 2026-12-30
 
 ### Added

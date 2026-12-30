@@ -110,17 +110,12 @@ fn image_actions_rotate_resize_and_convert_the_selection() {
     h.state_mut().submit_prompt();
     wait(&mut h, |a| a.image_jobs.is_empty());
     assert_eq!(image::image_dimensions(root.join("a-100px.png")).unwrap(), (67, 100));
-    // A bad format is refused with a message, then a good one converts.
-    h.state_mut().handle(&ctx, Command::ConvertImages);
-    h.state_mut().prompt.as_mut().unwrap().text = "xyz".into();
-    h.state_mut().submit_prompt();
-    assert!(h.state().prompt.as_ref().unwrap().error.is_some());
-    h.state_mut().prompt.as_mut().unwrap().text = "JPEG".into();
-    h.state_mut().submit_prompt();
-    wait(&mut h, |a| a.image_jobs.is_empty());
+    h.state_mut().handle(&ctx, Command::ConvertTo);
+    h.state_mut().handle(&ctx, Command::ConvertInto("jpg".into()));
+    wait(&mut h, |a| a.tab().entries.iter().any(|e| e.name == "b.jpg"));
     settle(&mut h);
     assert!(root.join("a.jpg").is_file() && root.join("b.jpg").is_file());
-    assert!(h.query_by_label("a.jpg").is_some(), "the folder reloaded");
+    assert!(h.query_all_by_label("a.jpg").next().is_some(), "the folder reloaded");
 }
 
 #[test]
