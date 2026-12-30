@@ -4,10 +4,12 @@
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> first
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> reader
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> system
+    scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> chooser
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> share <wayland|x11> <wayland|x11>
 
 `first` is the first quarter of an hour of somebody new, `reader` what Orca says, `system`
-what the desktop and Ferret ask of each other, and
+what the desktop and Ferret ask of each other, `chooser` the
+Open and Save window of other programs, and
 `share` files that go to and come from another program, by dragging and with the clipboard,
 with the window system of Ferret and that of the other one.
 """
@@ -266,6 +268,76 @@ def system():
     program.close()
 
 
+def chooser():
+    """Another program opens and saves with Ferret, through the portal of the desktop."""
+    from gi.repository import Gio, GLib
+
+    _, first_window = ferret()
+    subprocess.run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=ferret-desk", "XDG_CURRENT_DESKTOP=GNOME"],
+                   check=True)
+    subprocess.run([sys.argv[1], "--take-file-window"], check=True)
+    mine = HOME / ".config/xdg-desktop-portal/gnome-portals.conf"
+    assert "FileChooser=ferret;" in mine.read_text(), mine.read_text()
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    answers = []
+
+    def said(_bus, _from, _path, _of, _name, values):
+        answers.append(values.unpack())
+
+    bus.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", None, None,
+                         Gio.DBusSignalFlags.NO_MATCH_RULE, said)
+    bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch",
+                  GLib.Variant("(s)", ("type='signal',interface='org.freedesktop.portal.Request'",)), None, 0, -1)
+
+    def ask(method, title, **options):
+        """The window that comes, and what is answered to who asked."""
+        answers.clear()
+        before = {w["pid"] for w in desk.windows()}
+        # The user is in another program when it asks.
+        click(first_window["x"] + 450, first_window["y"] + 700)
+        bus.call_sync("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                      "org.freedesktop.portal.FileChooser", method,
+                      GLib.Variant("(ssa{sv})", ("", title, options)), None, 0, 30000)
+        got = until(title, lambda: [w for w in desk.windows() if w["pid"] not in before], 20)[0]
+        until(f"the files of {title}", lambda: named(got["pid"], "folder"))
+        time.sleep(0.5)
+        # It has to come in front, with the keyboard, without anybody looking for it.
+        front = desk.js("global.display.focus_window ? global.display.focus_window.get_pid() : 0")
+        assert front == got["pid"], f"{title} is behind"
+        return place(got["pid"], 300, 100, 1040, 700)
+
+    def answer():
+        def come():
+            GLib.MainContext.default().iteration(False)
+            return answers
+        return until("the answer", come)[0]
+
+    folder = GLib.Variant("ay", bytes(FILES) + b"\0")
+    texts = GLib.Variant("a(sa(us))", [("Letters", [(0, "a*.txt")]), ("Everything", [(0, "*")])])
+    window = ask("OpenFile", "Open a letter", current_folder=folder, filters=texts,
+                 accept_label=GLib.Variant("s", "_Take it"))
+    assert not named(window["pid"], "beta.txt"), "the filter does nothing"
+    click(*middle(window, "alpha.txt"))
+    desk.shot("chooser-open")
+    click(*middle(window, "Take it"))
+    code, results = answer()
+    assert (code, results["uris"]) == (0, [(FILES / "alpha.txt").as_uri()]), (code, results)
+
+    window = ask("SaveFile", "Keep it", current_folder=folder, current_name=GLib.Variant("s", "new.txt"))
+    write("mine")
+    desk.shot("chooser-save")
+    key("Return")
+    code, results = answer()
+    assert (code, results["uris"]) == (0, [(FILES / "mine.txt").as_uri()]), (code, results)
+
+    ask("OpenFile", "Nothing", current_folder=folder)
+    key("Escape")
+    assert answer()[0] == 1
+
+    subprocess.run([sys.argv[1], "--give-back-file-window"], check=True)
+    assert not mine.exists()
+
+
 desk.start()
-{"first": first, "reader": reader, "share": share, "system": system}[sys.argv[2]](*sys.argv[3:])
+{"chooser": chooser, "first": first, "reader": reader, "share": share, "system": system}[sys.argv[2]](*sys.argv[3:])
 print("done")

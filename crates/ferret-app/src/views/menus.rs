@@ -183,6 +183,26 @@ impl App {
                 Command::SetHidden(chosen, true),
             )
         };
+        if ferret_core::cloud::CAN_ASK
+            && let Some(state) = entry.cloud
+        {
+            use ferret_core::cloud::State;
+            m = m
+                .item_if(
+                    state != State::Kept,
+                    "pin",
+                    tr("Always Keep on This Computer"),
+                    "",
+                    Command::KeepFromCloud(true),
+                )
+                .item_if(
+                    state != State::Online || entry.is_dir(),
+                    "cloud",
+                    tr("Free Up Space"),
+                    "",
+                    Command::KeepFromCloud(false),
+                );
+        }
         for phone in &self.phones.list {
             let label = trf!("Send to {name}", name = phone.name);
             m = m.item("smartphone", label, "", Command::SendToPhone(phone.id.clone()));

@@ -618,11 +618,11 @@ everything, and last macOS.
 - [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 
 ### `v0.48.0` — Open and Save, and more places
-- [ ] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.
-- [ ] **On Windows, without injecting anything**: study a key that takes the Open or Save window in front to the folder of Ferret. If it cannot be done cleanly, it is not done, and it is said.
-- [ ] **Servers that stay** in the sidebar, connect on opening them and say if they are not there.
-- [ ] **Synchronize two folders**: a saved pair, what would change before doing it, and in one or both ways.
-- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state.
+- [x] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.
+- [x] **On Windows, without injecting anything**: study a key that takes the Open or Save window in front to the folder of Ferret. If it cannot be done cleanly, it is not done, and it is said. *Studied, and not done: it needs Ferret always listening for a key, and writing in the window of another program, which Windows does not promise to keep working and which fails with programs that run as administrator. Copying the path and pasting it in the name does the same, and the documentation says how.*
+- [x] **Servers that stay** in the sidebar, connect on opening them and say if they are not there.
+- [x] **Synchronize two folders**: a saved pair, what would change before doing it, and in one or both ways.
+- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
 ### `v0.49.0` — Freeze, measure and prepare
 - [ ] No new features. Every issue open is closed or answered.

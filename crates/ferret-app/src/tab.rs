@@ -277,6 +277,8 @@ pub struct Tab {
     /// Keyboard cursor, an index into `visible`.
     pub cursor: Option<usize>,
     pub filter: String,
+    /// What can be chosen, in the window of another program.
+    pub only: Option<std::sync::Arc<crate::chooser_ui::Shown>>,
     pub search: Option<Search>,
     pub error: Option<String>,
     pub loading: Option<Job<ListMsg>>,
@@ -323,6 +325,7 @@ impl Tab {
             anchor: None,
             cursor: None,
             filter: String::new(),
+            only: None,
             search: None,
             error: None,
             loading: None,
@@ -598,6 +601,9 @@ impl Tab {
             }
         };
         let mut visible = std::mem::take(&mut self.visible);
+        if self.only.is_some() {
+            visible.retain(|&i| self.shown().get(i).is_some_and(|e| crate::chooser_ui::shows(self, e)));
+        }
         self.groups = group::arrange(self.shown(), &mut visible, self.group_by, std::time::SystemTime::now());
         self.visible = visible;
         if let Some(c) = self.cursor

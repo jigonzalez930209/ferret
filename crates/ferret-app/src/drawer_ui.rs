@@ -40,6 +40,9 @@ impl App {
 
     /// The height of the drawer, or 0 while it is closed.
     pub(crate) fn drawer_height(&self, ctx: &egui::Context) -> f32 {
+        if self.chooser.is_some() {
+            return 0.0;
+        }
         let line = crate::fonts::size(ctx, 13.0);
         if self.settings.drawer_open {
             (line * 2.0 + CHIP.y + 26.0).round()

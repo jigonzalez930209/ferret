@@ -318,3 +318,70 @@ fn a_new_server_is_trusted_only_when_the_user_says_so() {
     shot(&mut h, "mypc.png");
     ferret_core::net_client::disconnect(&base);
 }
+
+#[test]
+fn saved_servers_stay_in_the_sidebar() {
+    let tmp = tempfile::tempdir().unwrap();
+    let there = tmp.path().join("there");
+    let here = tmp.path().join("here");
+    fs::create_dir_all(&there).unwrap();
+    fs::create_dir(&here).unwrap();
+    fs::write(there.join("song.txt"), "la").unwrap();
+    fs::write(here.join("mine.txt"), "from here").unwrap();
+    let Some((server, port)) = ftp(tmp.path()) else { return };
+    let address = format!("ftp://127.0.0.1:{port}{}", there.display());
+    let (dir, cfg) = (here.clone(), tmp.path().join("cfg"));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1300.0, 860.0))
+        .build_eframe(move |cc| {
+            let mut app = App::with_config_dir(&cc.egui_ctx, Some(dir), Some(cfg));
+            app.settings.discover_servers = false;
+            app.remote.always_own = true;
+            let mut profile = Profile::parse(&address).unwrap();
+            profile.name = "Music box".into();
+            app.settings.remote_profiles.push(profile);
+            app
+        });
+    wait(&mut h, "own folder", |a| names(a) == ["mine.txt"]);
+    let row = |h: &Harness<'_, App>, state: &str| h.query_by_label(&format!("Music box, {state}")).is_some();
+    assert!(row(&h, "Not connected: it connects when it is opened"));
+
+    let press = |h: &mut Harness<'_, App>| {
+        h.get_by_label_contains("Music box, ").click();
+        h.step();
+    };
+    press(&mut h);
+    wait(&mut h, "connected with one click", |a| names(a) == ["song.txt"]);
+    h.step();
+    assert!(row(&h, "Connected"));
+    if let Ok(dir) = std::env::var("FERRET_SHOTS") {
+        h.run_steps(10);
+        h.render()
+            .unwrap()
+            .save(Path::new(&dir).join("servers-sidebar.png"))
+            .unwrap();
+    }
+
+    // From another folder it is one click again, without connecting.
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::Go(Location::Dir(here)));
+    wait(&mut h, "back here", |a| names(a) == ["mine.txt"]);
+    press(&mut h);
+    assert!(h.state().remote.connecting.is_none());
+    wait(&mut h, "there again", |a| names(a) == ["song.txt"]);
+
+    // It is switched off. It is said, and nothing asks for passwords.
+    let base = format!("ftp://127.0.0.1:{port}");
+    h.state_mut().handle(&ctx, Command::DisconnectServer(base));
+    wait(&mut h, "own home", |a| a.tab().location.server().is_none());
+    drop(server);
+    press(&mut h);
+    wait(&mut h, "it is not there", |a| a.remote.connecting.is_none());
+    h.run_steps(3);
+    assert!(h.state().remote.dialog.is_none());
+    assert!(row(&h, "It did not answer the last time"));
+    assert!(h.query_by_label("Try Again").is_some());
+    h.state_mut().settings.sidebar_sections.servers = false;
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Music box, ").is_none());
+}

@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 73] = {
+pub const INDEX: [(SettingsPage, &str, bool); 74] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -27,6 +27,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 73] = {
         (A, later("Opacity of the window"), false),
         (A, later("Family of icons"), false),
         (B, later("Open Folders with Ferret"), false),
+        (B, later("Open and Save Files with Ferret"), false),
         (A, later("Corners"), true),
         (A, later("Card corners"), true),
         (A, later("Flat (no shadows)"), true),
@@ -287,6 +288,21 @@ impl App {
                 }
                 if ui.button(tr("Give Folders Back to the System")).clicked() {
                     self.handle(&ui.ctx().clone(), Command::GiveBackFolders);
+                }
+            });
+        }
+        if cfg!(target_os = "linux") {
+            let label = tr("Open and Save Files with Ferret");
+            ui.horizontal(|ui| {
+                let take = ui.button(label).on_hover_text(tr(
+                    "The window of other programs to open and save, in those that ask the desktop for it",
+                ));
+                spotlight(ui, &take, label);
+                if take.clicked() {
+                    self.handle(&ui.ctx().clone(), Command::TakeFileWindow(true));
+                }
+                if ui.button(tr("Give Open and Save Back")).clicked() {
+                    self.handle(&ui.ctx().clone(), Command::TakeFileWindow(false));
                 }
             });
         }

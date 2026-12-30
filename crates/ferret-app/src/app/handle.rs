@@ -61,6 +61,8 @@ impl App {
                         return;
                     }
                     self.open(one.clone());
+                } else if self.chooser.is_some() {
+                    self.accept_choice(ctx);
                 } else {
                     for p in selected {
                         self.open_default(&p);
@@ -267,6 +269,7 @@ impl App {
             Command::CompareWithNextTab if self.other.is_some() => self.compare_panes(),
             Command::CompareWithNextTab => self.compare_with_next_tab(),
             Command::SyncToOther => self.open_sync(),
+            Command::SyncPairs => self.open_pairs(),
             Command::SwapPanes => {
                 if let Some(side) = &mut self.other {
                     // The folders change sides; the keyboard stays with its folder.
@@ -420,9 +423,7 @@ impl App {
             }
             Command::ConnectServer(profile) => self.open_connect(profile),
             Command::ConnectProfile(i) => {
-                if let Some(p) = self.settings.remote_profiles.get(i).cloned() {
-                    self.connect(p, None);
-                }
+                self.open_saved_server(i);
             }
             Command::ConnectDiscovered(uri) => {
                 self.open_connect(None);
@@ -790,6 +791,40 @@ impl App {
                     undo: None,
                 }
             }),
+            Command::KeepFromCloud(keep) => {
+                let paths = self.tab().selected_paths();
+                self.run_op(move || OpDone {
+                    result: ferret_core::cloud::ask(&paths, keep).map(|()| {
+                        if keep {
+                            tr("The service is asked to keep them here").to_owned()
+                        } else {
+                            tr("The service is asked to free their space").to_owned()
+                        }
+                    }),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                });
+            }
+            Command::TakeFileWindow(take) => self.run_op(move || {
+                let (done, said) = if take {
+                    (
+                        ferret_core::default_manager::take_file_window(),
+                        tr("Programs open and save with Ferret from now on"),
+                    )
+                } else {
+                    (
+                        ferret_core::default_manager::give_back_file_window(),
+                        tr("Programs open and save as before Ferret"),
+                    )
+                };
+                OpDone {
+                    result: done.map(|()| said.to_owned()),
+                    select: None,
+                    rename: false,
+                    undo: None,
+                }
+            }),
             Command::UseIcons(set) => {
                 self.settings.icon_set = set;
                 self.settings.plain_icons = false;
@@ -943,6 +978,7 @@ impl App {
                         // Nothing told it what changed while it was away.
                         self.tree = Default::default();
                     }
+                    "servers" => sec.servers = !sec.servers,
                     _ => sec.devices = !sec.devices,
                 }
                 self.save_settings();

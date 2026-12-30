@@ -6,6 +6,17 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-30
+
+### Added
+
+- **The Open and Save window** of other programs on Linux can be Ferret, for those that ask the desktop for it. It is
+  chosen in Settings, with a way back.
+- **Synchronized Folders**: saved pairs, in one or both ways. Everything that would change is shown first; deletions go
+  to the trash, and a file that changed on both sides is never touched without asking.
+- **Servers in the sidebar**: the saved ones stay there and connect with one click. One that does not answer says so.
+- **Cloud folders on Windows**: **Always Keep on This Computer** and **Free Up Space**.
+
 ## [0.47.0] - 2026-12-30
 
 ### Added

@@ -289,6 +289,9 @@ impl App {
     }
 
     pub fn sync_session_state(&mut self) {
+        if self.chooser.is_some() {
+            return;
+        }
         self.settings.open_tabs = saved_tabs(&self.tabs);
         self.settings.active_tab = self.active.min(self.settings.open_tabs.len().saturating_sub(1));
         self.settings.split_open = self.other.is_some();
@@ -314,6 +317,9 @@ impl App {
     }
 
     pub(super) fn sync_window_geometry(&mut self, ctx: &egui::Context) {
+        if self.chooser.is_some() {
+            return;
+        }
         let (outer, inner, maximized, close_requested, now) = ctx.input(|i| {
             (
                 i.viewport().outer_rect,
@@ -449,6 +455,9 @@ impl App {
     /// from the listing, so no file-system call happens here.
     pub fn open(&mut self, path: PathBuf) {
         let is_dir = self.tab().shown().iter().find(|e| e.path == path).map(|e| e.is_dir());
+        if is_dir != Some(true) && self.choose_file(&path) {
+            return;
+        }
         if let Some((archive, _)) = self.tab().location.archive() {
             let archive = archive.to_path_buf();
             let inner = crate::tab::archive_inner(&archive, &path).unwrap_or_default();

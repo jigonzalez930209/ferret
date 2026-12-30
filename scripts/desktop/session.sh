@@ -18,7 +18,8 @@ export XDG_DATA_HOME="$HOME/.local/share"
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$base/system"
 dbus-daemon --session --nofork --nopidfile --address="$DBUS_SYSTEM_BUS_ADDRESS" 2>/dev/null &
 system=$!
-trap 'kill $system 2>/dev/null; rm -rf "$base" 2>/dev/null || true' EXIT
+# Some that the desktop starts do not go with it: they have the folder in their arguments.
+trap 'kill $system 2>/dev/null; pkill -u "$USER" -f -- "$base/run" || true; rm -rf "$base" 2>/dev/null || true' EXIT
 export GSETTINGS_BACKEND=keyfile XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland LC_ALL=C.UTF-8
 # Nothing of this goes to the internet.
 export http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9

@@ -5,6 +5,7 @@
 pub mod admin;
 pub mod archive;
 pub mod attributes;
+pub mod chooser;
 pub mod cleanup;
 pub mod cloud;
 pub mod columns;
@@ -22,6 +23,8 @@ pub mod dupes;
 pub mod entry;
 pub mod error;
 pub mod facts;
+#[cfg(target_os = "linux")]
+pub mod file_portal;
 pub mod firewall;
 pub mod fold;
 pub mod format;
@@ -43,6 +46,7 @@ pub mod net_client;
 pub mod network_drives;
 pub mod ops;
 pub mod os_servers;
+pub mod pairs;
 pub mod phones;
 pub mod photos;
 pub mod places;

@@ -117,6 +117,9 @@ a file is only online, on this computer, always kept here, or a copy in conflict
 it to read it. Only what the service itself writes on the disk is used: Ferret does not
 sign in to your account.
 
+On Windows, right-click one of these files or folders for **Always Keep on This Computer** and **Free Up Space**. The
+service does it in its own time.
+
 ## Hidden files
 
 <kbd>Ctrl</kbd>+<kbd>H</kbd> shows or hides hidden files, in every view and tab:

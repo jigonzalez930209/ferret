@@ -309,11 +309,30 @@ mod system {
 
 pub use system::{give_back, is_default, make_default};
 
+/// Ferret as the window with which the other programs open and save.
+#[cfg(target_os = "linux")]
+pub fn take_file_window() -> Result<(), String> {
+    crate::file_portal::take()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn take_file_window() -> Result<(), String> {
+    Err(crate::i18n::tr("This system does not let its Open and Save window be changed.").into())
+}
+
+/// The one that there was.
+pub fn give_back_file_window() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    crate::file_portal::give_back()?;
+    Ok(())
+}
+
 /// This copy of Ferret goes away. Another one that has the folders keeps them.
 pub fn leaving() -> Result<(), String> {
     #[cfg(windows)]
     if !system::is_this_copy() {
         return Ok(());
     }
+    give_back_file_window()?;
     give_back()
 }

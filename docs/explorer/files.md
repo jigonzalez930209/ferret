@@ -95,6 +95,40 @@ the other side and copies it, and can move to the trash what is only there.
 <kbd>Shift</kbd>+<kbd>F3</kbd> adds a third and a fourth folder, and <kbd>Ctrl</kbd>+<kbd>F3</kbd> closes the one in front.
 **View** puts them in a row of columns, in two columns or one above the other.
 
+## Synchronized folders
+
+**View › Synchronized Folders…** keeps two folders the same: a laptop and a USB stick, or a folder and its copy on
+another disk. Each pair is saved.
+
+1. Write the two folders, or take those on screen.
+2. Choose **both ways**, or **only to the right**, where the left is never touched.
+3. Press **Compare**. You see each thing that would be copied, and nothing changes yet.
+4. Take off what you do not want and press **Synchronize**.
+
+Ferret writes down what both folders had, so it can tell a new file from one that was deleted on the other side.
+Deletions are only passed on if you ask for it, and they go to the trash. When a file changed on both sides, Ferret
+touches neither until you say which one stays. If a folder is suddenly empty, as when its drive is not connected, it
+stops and says so.
+
+It works when you ask for it, not in the background, and with folders of the computer: disks, USB sticks and servers that
+the system mounts.
+
+## The Open and Save window
+
+On Linux, Ferret can be the window with which other programs open and save files: **Settings › Behavior › Open and
+Save Files with Ferret**. **Give Open and Save Back** leaves it as it was.
+
+It is for the programs that ask the desktop for that window: those of Flatpak and Snap, those made with GTK 4, and
+Chrome, Edge and the ones built like them. Firefox does it when `widget.use-xdg-desktop-portal.file-picker` is `1` in
+`about:config`. The others keep their own window.
+
+In that window only the files that the program takes are shown, <kbd>Esc</kbd> closes it, and Ferret asks before a file
+is replaced. For scripts: `ferret-rs --take-file-window` and `ferret-rs --give-back-file-window`.
+
+Windows does not let its window be changed. Copy the path of the folder in Ferret with
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>, paste it where the name goes and press <kbd>Enter</kbd>: the window goes
+there.
+
 ## The drawer
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> gathers the selection in a drawer below the files, from as many folders as you

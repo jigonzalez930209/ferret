@@ -83,6 +83,10 @@ the same network; on Linux, also the servers that use mDNS. **Settings** can tur
 On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
 lists its shared folders.
 
+Saved servers stay in the sidebar, under **Servers**, connected or not. One click connects and opens the folder. A
+green dot means connected; if a server does not answer, Ferret says so and offers **Try Again**. Right-click one to
+edit it, disconnect or remove it. **Settings › General** hides the section.
+
 ## USB sticks and cards
 
 Right-click on one, in the sidebar or in **My PC**:

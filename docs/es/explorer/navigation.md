@@ -85,6 +85,10 @@ misma red; en Linux, también los servidores que usan mDNS. Se puede desactivar 
 En Windows, las unidades asignadas aparecen entre los dispositivos, y `\\equipo` en la barra
 de ruta muestra sus carpetas compartidas.
 
+Los servidores guardados se quedan en la barra lateral, en **Servidores**, conectados o no. Un clic conecta y abre la
+carpeta. Un punto verde indica que está conectado; si un servidor no responde, Ferret lo dice y ofrece **Reintentar**.
+Con el botón derecho se edita, se desconecta o se quita. En **Ajustes › General** se oculta la sección.
+
 ## Memorias USB y tarjetas
 
 Haz clic derecho en una, en la barra lateral o en **Mi equipo**:

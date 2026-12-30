@@ -204,7 +204,23 @@ impl App {
         if sources.is_empty() {
             return;
         }
-        let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
+        self.copy_as_set(ferret_copy::JobSpec::new(op, sources, dest), conflict);
+    }
+
+    /// Each one exactly to its place.
+    pub(crate) fn start_exact_copy(
+        &mut self,
+        exact: Vec<(PathBuf, PathBuf)>,
+        dest: PathBuf,
+        conflict: settings::ConflictPolicy,
+    ) {
+        let sources = exact.iter().map(|(from, _)| from.clone()).collect();
+        let mut spec = ferret_copy::JobSpec::new(ferret_copy::Op::Copy, sources, dest);
+        spec.exact = exact;
+        self.copy_as_set(spec, conflict);
+    }
+
+    fn copy_as_set(&mut self, mut spec: ferret_copy::JobSpec, conflict: settings::ConflictPolicy) {
         let c = &self.settings.copy;
         spec.verify = c.verify.then_some(c.hash);
         spec.conflict = conflict;

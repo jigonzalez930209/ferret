@@ -47,6 +47,7 @@ impl App {
         self.paint_fade(&ctx);
         self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);
+        self.ui_pairs(&ctx);
         self.ui_about(&ctx);
         for event in self.toasts.show(&ctx, &mut self.icons) {
             match event {
@@ -403,6 +404,7 @@ impl App {
                 Command::ToggleSyncPanes,
             ),
             (tr("Update Other Side…"), "", Command::SyncToOther),
+            (tr("Synchronized Folders…"), "", Command::SyncPairs),
             (tr("Keep Own Order for This Folder"), "", Command::ToggleFolderSort),
             (tr("Forget This Folder's View and Order"), "", Command::ForgetFolder),
             (tr("Clear Recent Files and Frequent Folders"), "", Command::ClearHistory),
@@ -432,6 +434,10 @@ impl App {
         if ferret_core::default_manager::CAN {
             entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
             entries.push((tr("Give Folders Back to the System"), "", Command::GiveBackFolders));
+        }
+        if cfg!(target_os = "linux") {
+            entries.push((tr("Open and Save Files with Ferret"), "", Command::TakeFileWindow(true)));
+            entries.push((tr("Give Open and Save Back"), "", Command::TakeFileWindow(false)));
         }
         for (set, name) in crate::icon_sets::names() {
             entries.push((name, "", Command::UseIcons(set)));

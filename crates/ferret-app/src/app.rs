@@ -277,6 +277,8 @@ pub struct App {
     pub(crate) folder_names: crate::pathbar::FolderNames,
     pub(crate) op_jobs: Vec<Job<OpDone>>,
     trash_jobs: Vec<Job<ToTrash>>,
+    /// Another program asks for a file, and this window is for it.
+    pub chooser: Option<crate::chooser_ui::Chooser>,
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
     pub sizes: crate::sizes::Sizes,
@@ -294,6 +296,7 @@ pub struct App {
     pub usage: crate::usage_ui::UsageState,
     pub cleanup: crate::cleanup_ui::CleanupState,
     pub remote: crate::remote_ui::RemoteState,
+    pub pairs: crate::pairs_ui::PairsWindow,
     /// Commands behind toast buttons ("Open" on a drive just plugged in).
     pub toast_actions: Vec<(crisol::components::ToastId, Command)>,
     /// Details of the drive shown in My PC: its mount, then what lsblk and SMART say.
@@ -390,6 +393,7 @@ impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
         let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
         app.greet();
+        app.start_auto_update();
         app.system_clipboard = true;
         app.look_at_clipboard();
         app
@@ -598,6 +602,8 @@ impl App {
             schedule_dark: None,
             start_confirmed: false,
             fade: None,
+            chooser: None,
+            pairs: Default::default(),
             last_background: None,
             leaving: None,
             pointer_in: false,
@@ -636,7 +642,6 @@ impl App {
         app.reload_current();
         app.restore_other_pane();
         app.refresh_volumes();
-        app.start_auto_update();
         if let Some(problem) = settings_problem {
             app.toasts.add(Toast::new(ToastKind::Warning, problem).persistent());
         }

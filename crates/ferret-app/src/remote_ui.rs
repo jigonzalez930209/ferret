@@ -25,6 +25,8 @@ pub enum RemoteMsg {
     Entered(Box<Profile>, String, Result<String, NetError>),
     /// The keyring did not take the password.
     NotKept(String),
+    /// Nothing answers at its address.
+    Absent(Box<Profile>),
     Unmounted(Result<(), String>),
     Discovered(Vec<Discovered>),
     Listed(Vec<Mounted>, Vec<GvfsDevice>),
@@ -60,13 +62,19 @@ pub struct RemoteState {
     /// Open SFTP and FTP without the system even where it can.
     pub always_own: bool,
     pub mounted: Vec<Mounted>,
+    /// The addresses of the saved servers that did not answer the last time.
+    pub absent: std::collections::HashSet<String>,
     pub discovered: Vec<Discovered>,
     /// Phones, cameras and cloud drives.
     pub devices: Vec<GvfsDevice>,
     discover_job: Option<Job<RemoteMsg>>,
     list_job: Option<Job<RemoteMsg>>,
     last_refresh: Option<Instant>,
+    last_list: Option<Instant>,
 }
+
+/// How long a server that failed has to answer, to know whether it is there.
+const PROBE: Duration = Duration::from_secs(2);
 
 impl App {
     /// Opens the dialog: empty, or on a saved profile to edit it.
@@ -111,6 +119,7 @@ impl App {
         let keyring = secrets::available() && !self.suppress_window_spawn;
         let keep = keyring && self.remote.dialog.as_ref().is_some_and(|d| d.save && d.keep_password);
         let ssh = self.remote.ssh_folder.clone();
+        let alone = self.remote.dialog.is_none();
         self.remote.job = Some(worker::spawn("server-enter", self.waker.clone(), move |out, _| {
             let typed = password.filter(|p| !p.is_empty());
             let kept = || keyring.then(|| secrets::load(&profile.uri())).flatten();
@@ -123,6 +132,10 @@ impl App {
                 login.agent = false;
             }
             let result = net::connect(login);
+            if alone && matches!(result, Err(NetError::Other(_) | NetError::NotConnected)) && !profile.answers(PROBE) {
+                out.send(RemoteMsg::Absent(Box::new(profile)));
+                return;
+            }
             if let (Ok(_), Some(typed), true) = (&result, &typed, keep)
                 && let Err(e) = secrets::save(&profile.uri(), typed)
             {
@@ -150,6 +163,7 @@ impl App {
         // Tests never touch the keyring of whoever runs them.
         let keyring = secrets::available() && !self.suppress_window_spawn;
         let keep = keyring && self.remote.dialog.as_ref().is_some_and(|d| d.save && d.keep_password);
+        let alone = self.remote.dialog.is_none();
         self.remote.job = Some(worker::spawn("remote-mount", self.waker.clone(), move |out, _| {
             let typed = password.filter(|p| !p.is_empty());
             if let (Some(password), true) = (&typed, keep) {
@@ -161,6 +175,11 @@ impl App {
             }
             let password = typed.or_else(|| keyring.then(|| secrets::load(&uri)).flatten());
             let result = remote::mount(&uri, password.as_deref(), timeout);
+            let profile = Profile::parse(&uri).filter(|p| alone && result.is_err() && !p.answers(PROBE));
+            if let Some(profile) = profile {
+                out.send(RemoteMsg::Absent(Box::new(profile)));
+                return;
+            }
             out.send(RemoteMsg::Mounted(uri, result));
         }));
     }
@@ -201,6 +220,65 @@ impl App {
         }));
     }
 
+    /// Where a saved server is open now, if it is connected.
+    pub(crate) fn place_of_server(&self, profile: &Profile) -> Option<Location> {
+        let base = net::base_of(profile);
+        if net::connected().contains(&base) {
+            let inner = match profile.path.trim_matches('/') {
+                "" => net::home(&base),
+                path => path.to_owned(),
+            };
+            return Some(Location::Server(base, inner));
+        }
+        let one = std::slice::from_ref(profile);
+        let mounted = self.remote.mounted.iter();
+        mounted
+            .filter(|m| remote::profile_of(&m.path, one).is_some())
+            .map(|m| Location::Dir(m.path.clone()))
+            .next()
+    }
+
+    pub(crate) fn is_in_server(&self, place: &Location) -> bool {
+        match (place, &self.tab().location) {
+            (Location::Server(base, _), Location::Server(now, _)) => base == now,
+            (Location::Dir(mount), Location::Dir(now)) => now.starts_with(mount),
+            _ => false,
+        }
+    }
+
+    /// The address with which it is disconnected.
+    pub(crate) fn address_of_server(&self, profile: &Profile) -> String {
+        let one = std::slice::from_ref(profile);
+        let mut mounted = self.remote.mounted.iter();
+        mounted
+            .find(|m| remote::profile_of(&m.path, one).is_some())
+            .map_or_else(|| net::base_of(profile), Mounted::uri)
+    }
+
+    /// Goes to a saved server, connecting to it first if it is not.
+    pub fn open_saved_server(&mut self, index: usize) {
+        let Some(profile) = self.settings.remote_profiles.get(index).cloned() else {
+            return;
+        };
+        match self.place_of_server(&profile) {
+            Some(place @ Location::Server(..)) => self.navigate(place),
+            // One of the system says its folder at once when it is mounted.
+            _ => self.connect(profile, None),
+        }
+    }
+
+    /// Lists the servers that are connected, every so often.
+    pub(crate) fn refresh_mounts(&mut self, force: bool) {
+        let recent = |t: Instant| t.elapsed() < Duration::from_secs(30);
+        if self.remote.list_job.is_some() || !force && self.remote.last_list.is_some_and(recent) {
+            return;
+        }
+        self.remote.last_list = Some(Instant::now());
+        self.remote.list_job = Some(worker::spawn("remote-list", self.waker.clone(), |out, _| {
+            out.send(RemoteMsg::Listed(remote::mounted(), devices::gvfs_devices()));
+        }));
+    }
+
     /// Lists mounts (and, when allowed, the network) for My PC every so often.
     pub fn refresh_network(&mut self, force: bool) {
         if !force
@@ -212,11 +290,7 @@ impl App {
             return;
         }
         self.remote.last_refresh = Some(Instant::now());
-        if self.remote.list_job.is_none() {
-            self.remote.list_job = Some(worker::spawn("remote-list", self.waker.clone(), |out, _| {
-                out.send(RemoteMsg::Listed(remote::mounted(), devices::gvfs_devices()));
-            }));
-        }
+        self.refresh_mounts(true);
         if self.settings.discover_servers && self.remote.discover_job.is_none() {
             self.remote.discover_job = Some(worker::spawn("remote-discover", self.waker.clone(), |out, _| {
                 out.send(RemoteMsg::Discovered(remote::discover(Duration::from_secs(3))));
@@ -245,6 +319,7 @@ impl App {
                     self.remote.connecting = None;
                     match result {
                         Ok(path) => {
+                            self.remote.absent.remove(&uri);
                             if let Some(d) = self.remote.dialog.take()
                                 && d.save
                             {
@@ -278,6 +353,7 @@ impl App {
                     self.remote.connecting = None;
                     match result {
                         Ok(base) => {
+                            self.remote.absent.remove(&profile.uri());
                             if let Some(d) = self.remote.dialog.take()
                                 && d.save
                             {
@@ -302,6 +378,26 @@ impl App {
                             }
                         }
                     }
+                }
+                RemoteMsg::Absent(profile) => {
+                    self.remote.connecting = None;
+                    self.remote.return_to = None;
+                    let address = profile.uri();
+                    let saved = &self.settings.remote_profiles;
+                    let index = saved.iter().position(|p| p.uri() == address);
+                    let name = index
+                        .and_then(|i| saved.get(i))
+                        .map_or_else(|| profile.title(), Profile::title);
+                    let mut toast = Toast::new(ToastKind::Error, trf!("{name} does not answer", name = name))
+                        .description(tr("It may be off, or in another network."))
+                        .duration(10.0);
+                    if index.is_some() {
+                        toast = toast.action(tr("Try Again"));
+                    }
+                    let id = self.toasts.add(toast);
+                    self.toast_actions
+                        .extend(index.map(|i| (id, Command::ConnectProfile(i))));
+                    self.remote.absent.insert(address);
                 }
                 RemoteMsg::NotKept(e) => {
                     self.toasts.warning(trf!("The password was not saved: {e}", e = e));

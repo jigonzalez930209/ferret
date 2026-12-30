@@ -89,6 +89,7 @@ impl App {
         self.poll_batch();
         self.poll_undo();
         self.poll_sync();
+        self.poll_pairs();
         self.poll_look(ctx);
         self.poll_index();
         self.poll_player();
@@ -303,6 +304,9 @@ impl App {
         if ctx.egui_wants_keyboard_input() || self.tab().rename.is_some() {
             return;
         }
+        if self.chooser_keys(ctx) {
+            return;
+        }
         // egui-winit turns Ctrl+C / Ctrl+X / Ctrl+V into clipboard events, not key presses.
         let clip_events: Vec<egui::Event> = ctx.input(|i| {
             i.events
@@ -448,6 +452,7 @@ impl eframe::App for App {
             crate::fonts::snap_if_scale_changed(ctx);
         }
         self.poll_workers(ctx);
+        self.sync_chooser();
         self.dnd.poll_remote();
         self.keyboard(ctx);
         self.preview_follow_selection();
@@ -544,6 +549,7 @@ impl WorkbenchApp for App {
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         crate::fonts::area(ui, self.settings.list_text, |ui| {
+            self.ui_chooser(ui);
             let height = self.drawer_height(ui.ctx());
             let whole = ui.available_rect_before_wrap();
             let cut = (whole.bottom() - height).max(whole.top());

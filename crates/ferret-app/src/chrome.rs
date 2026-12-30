@@ -350,6 +350,7 @@ impl App {
                 "",
                 Command::SyncToOther,
             )
+            .item("folder-sync", tr("Synchronized Folders…"), "", Command::SyncPairs)
             .item_if(
                 self.other.is_some(),
                 "link-2",
@@ -446,6 +447,13 @@ impl App {
                 sec.devices,
                 Command::ToggleSidebarSection("devices"),
             )
+            .toggle(
+                "server",
+                tr("Servers"),
+                "",
+                sec.servers,
+                Command::ToggleSidebarSection("servers"),
+            )
             .separator()
             .item("panel-left-close", tr("Hide Sidebar"), "F9", Command::ToggleSidebar)
     }
@@ -482,7 +490,11 @@ impl App {
 
     pub fn ui_title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
-        let title = self.tab().location.label();
+        // Another program says what the file is for.
+        let asked = self.chooser.as_ref().map(|c| c.request.title.clone());
+        let title = asked
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| self.tab().location.label());
         let mut bar = TitleBar::new("Ferret");
         bar.title = &title;
         bar.logo = "logo";
@@ -646,6 +658,7 @@ impl App {
                     "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
                     "frequent" => self.section_frequent(ui, &mut commands),
                     "collections" => self.section_collections(ui, &mut commands),
+                    "servers" => self.section_servers(ui, &mut commands),
                     "tree" => self.section_tree(ui, current.as_ref(), radius, &mut commands),
                     "widgets" => self.section_widgets(ui, &mut commands),
                     _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
@@ -1139,6 +1152,59 @@ impl App {
                     commands.extend(menu.show(ui, icons));
                 });
             }
+        }
+    }
+
+    /// The saved servers. They stay here connected or not, and open with one click.
+    fn section_servers(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        if self.settings.remote_profiles.is_empty() || !self.settings.sidebar_sections.servers {
+            return;
+        }
+        self.refresh_mounts(false);
+        let (_, open) = self.section_title(ui, "servers", tr("SERVERS"), commands);
+        let t = theme::current(ui.ctx());
+        let profiles = self.settings.remote_profiles.clone();
+        for (i, p) in profiles.iter().enumerate().filter(|_| open) {
+            let title = p.title();
+            let place = self.place_of_server(p);
+            let here = place.as_ref().is_some_and(|place| self.is_in_server(place));
+            let busy = self.remote.connecting.as_deref() == Some(title.as_str());
+            let absent = self.remote.absent.contains(&p.uri());
+            let row = place_row(ui, &mut self.icons, p.protocol.icon(), &title, here);
+            self.sidebar_hot |= row.hovered();
+            let mark = egui::pos2(row.rect.right() - 14.0, row.rect.center().y);
+            let state = if busy {
+                let size = Vec2::splat(12.0);
+                egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(mark, size));
+                tr("Connecting…")
+            } else if place.is_some() {
+                ui.painter().circle_filled(mark, 3.5, t.success);
+                tr("Connected")
+            } else if absent {
+                self.icons.paint(ui, "cloud-off", mark, 14.0, t.warning);
+                tr("It did not answer the last time")
+            } else {
+                tr("Not connected: it connects when it is opened")
+            };
+            row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}, {state}")));
+            let row = row.on_hover_text(format!("{}\n{state}", p.uri()));
+            if row.clicked() {
+                commands.push(Command::ConnectProfile(i));
+            }
+            let base = place.as_ref().map(|_| self.address_of_server(p));
+            let icons = &mut self.icons;
+            row.context_menu(|ui| {
+                let menu = Menu::new()
+                    .item("folder-open", tr("Open"), "", Command::ConnectProfile(i))
+                    .item("pencil", tr("Edit…"), "", Command::ConnectServer(Some(i)))
+                    .separator();
+                let menu = match base {
+                    Some(base) => menu.item("unplug", tr("Disconnect"), "", Command::DisconnectServer(base)),
+                    None => menu,
+                };
+                let menu = menu.item("trash-2", tr("Remove"), "", Command::RemoveProfile(i));
+                commands.extend(menu.show(ui, icons));
+            });
         }
     }
 

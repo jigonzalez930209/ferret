@@ -161,9 +161,67 @@ fn from_flags(_meta: &Metadata) -> Option<State> {
     None
 }
 
+/// Whether a file can be asked to stay on this computer, or to be only online.
+pub const CAN_ASK: bool = cfg!(windows);
+
+/// What `attrib` of Windows is told. It is the way that Microsoft gives for OneDrive, and the
+/// other services read the same marks.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn marks(keep: bool) -> [&'static str; 2] {
+    if keep { ["+P", "-U"] } else { ["+U", "-P"] }
+}
+
+/// Asks the service to keep these on this computer always, or to free their space. The service
+/// does it in its own time, and never frees what it has not sent yet.
+pub fn ask(paths: &[PathBuf], keep: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    for path in paths {
+        mark(path, keep)?;
+    }
+    #[cfg(not(windows))]
+    let _ = (paths, keep);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn mark(path: &Path, keep: bool) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let attrib = PathBuf::from(system).join(r"System32\attrib.exe");
+    let told = |what: &Path, inside: bool| {
+        let mut command = Command::new(&attrib);
+        command.args(marks(keep)).arg(what);
+        if inside {
+            command.args(["/S", "/D"]);
+        }
+        let command = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| e.to_string())
+    };
+    told(path, false)?;
+    if path.is_dir() {
+        told(&path.join("*"), true)?;
+    }
+    // It says that all went well also when it did not.
+    let now = std::fs::metadata(path).map_err(|e| e.to_string())?.file_attributes();
+    let done = if keep { now & PINNED != 0 } else { now & PINNED == 0 };
+    if done {
+        Ok(())
+    } else {
+        Err(crate::trf!("{path}: Windows did not take it", path = path.display()))
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const PINNED: u32 = 0x0008_0000;
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_state(attributes: u32) -> Option<State> {
-    const PINNED: u32 = 0x0008_0000;
     const UNPINNED: u32 = 0x0010_0000;
     const RECALL_ON_OPEN: u32 = 0x0004_0000;
     const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
@@ -187,6 +245,7 @@ mod tests {
         assert_eq!(windows_state(0x0040_0020), Some(State::Online));
         assert_eq!(windows_state(0x0008_0020), Some(State::Kept));
         assert_eq!(windows_state(0x20), None);
+        assert_eq!((marks(true), marks(false)), (["+P", "-U"], ["+U", "-P"]));
         assert_eq!(from_name(".a.txt.icloud"), State::Online);
         assert_eq!(from_name("a.txt.nextcloud"), State::Online);
         assert_eq!(from_name("a.txt"), State::Here);

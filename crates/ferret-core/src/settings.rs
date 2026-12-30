@@ -394,16 +394,19 @@ pub struct SidebarSections {
     pub frequent: bool,
     /// The folders, one inside another.
     pub tree: bool,
+    /// The saved servers, connected or not.
+    pub servers: bool,
 }
 
 /// The sidebar sections that can be folded and moved, in the default order.
-pub const SECTIONS: [&str; 7] = [
+pub const SECTIONS: [&str; 8] = [
     "pinned",
     "starred",
     "frequent",
     "collections",
     "tree",
     "devices",
+    "servers",
     "widgets",
 ];
 
@@ -414,6 +417,7 @@ impl Default for SidebarSections {
             devices: true,
             frequent: false,
             tree: false,
+            servers: true,
         }
     }
 }
@@ -616,6 +620,8 @@ pub struct Settings {
     pub notify_devices: bool,
     /// Saved server connections (no passwords).
     pub remote_profiles: Vec<crate::remote::Profile>,
+    /// Folders that are kept the same.
+    pub sync_pairs: Vec<crate::pairs::Pair>,
     /// Look for servers on the local network (WS-Discovery, mDNS) in My PC.
     pub discover_servers: bool,
     /// Seconds to wait for a server before giving up.
@@ -824,6 +830,7 @@ impl Default for Settings {
             rules: Vec::new(),
             notify_devices: true,
             remote_profiles: Vec::new(),
+            sync_pairs: Vec::new(),
             discover_servers: true,
             remote_timeout_secs: 20,
             show_preview: true,

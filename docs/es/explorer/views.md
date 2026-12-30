@@ -115,6 +115,9 @@ un archivo está solo en línea, en este equipo, siempre guardado aquí, o es un
 conflicto. Apunta a ella para leerla. Solo se usa lo que el propio servicio escribe en el
 disco: Ferret no entra en tu cuenta.
 
+En Windows, el botón derecho sobre uno de estos archivos o carpetas ofrece **Conservar siempre en este equipo** y
+**Liberar espacio**. El servicio lo hace a su ritmo.
+
 ## Archivos ocultos
 
 <kbd>Ctrl</kbd>+<kbd>H</kbd> muestra u oculta los archivos ocultos en todas las vistas y

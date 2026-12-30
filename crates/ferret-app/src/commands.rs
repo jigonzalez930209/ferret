@@ -181,6 +181,10 @@ pub enum Command {
     /// The program that opens folders on this desktop.
     MakeDefaultManager,
     GiveBackFolders,
+    /// The Open and Save window of the other programs: taken, or given back.
+    TakeFileWindow(bool),
+    /// The selected files of a cloud service: always here, or only online.
+    KeepFromCloud(bool),
     UseIcons(ferret_core::settings::IconSet),
     OpenPhone(String),
     SendToPhone(String),
@@ -211,6 +215,8 @@ pub enum Command {
     ToggleSyncPanes,
     /// Copies to the other pane what is missing or older there, after a preview.
     SyncToOther,
+    /// The window of the folders that are kept the same.
+    SyncPairs,
     /// Color label of a tab.
     SetTabColor(usize, Option<String>),
     /// The current folder keeps its own order, or goes back to the general one.
