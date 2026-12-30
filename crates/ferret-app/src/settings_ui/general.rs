@@ -129,7 +129,7 @@ impl App {
                 "Looks for computers and servers that announce themselves (WS-Discovery, and mDNS on Linux)",
             ))
             .changed();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Give up connecting after"));
             changed |= ui
                 .add(
@@ -237,7 +237,7 @@ impl App {
             for line in &lines {
                 ui.label(RichText::new(format!("• {line}")).font(crate::fonts::monospace(ui.ctx(), 12.0)));
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if Button::new(tr("Apply")).size(Size::Sm).show(ui).clicked() {
                     preset.apply(&mut self.settings);
                     self.apply_appearance(&ctx);
@@ -301,7 +301,7 @@ impl App {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
         if !self.settings.hidden_items.is_empty() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(trf!(
                     "Hidden by you in Ferret: {what}",
                     what = ferret_core::format::items(self.settings.hidden_items.len() as u64)
@@ -353,7 +353,7 @@ impl App {
         });
         spotlight(ui, &view.response, tr("Default view"));
         changed |= view.inner;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(trf!(
                 "{n} folders remember their own view.",
                 n = self.settings.folder_views.len()
@@ -459,7 +459,7 @@ impl App {
                 tr("Leave them out of folder sizes and the disk usage map too"),
             )],
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Old files: unused for"));
             changed |= ui
                 .add(
@@ -485,7 +485,7 @@ impl App {
             )],
         );
         ui.add_enabled_ui(self.settings.cleanup_tools, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Remind me to clean up every"));
                 changed |= ui
                     .add(
@@ -519,7 +519,7 @@ impl App {
         ) {
             changed = true;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Saved thumbnails up to"));
             let r = ui.add(
                 egui::DragValue::new(&mut self.settings.thumb_cache_mb)
@@ -555,7 +555,7 @@ impl App {
                 };
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Slideshow: each picture for"));
             changed |= ui
                 .add(

@@ -280,7 +280,7 @@ impl App {
         );
         if ferret_core::default_manager::CAN {
             let label = tr("Open Folders with Ferret");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let take = ui.button(label);
                 spotlight(ui, &take, label);
                 if take.clicked() {
@@ -293,7 +293,7 @@ impl App {
         }
         if ferret_core::default_manager::CAN_TAKE_FILE_WINDOW {
             let label = tr("Open and Save Files with Ferret");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let take = ui.button(label).on_hover_text(tr(
                     "The window of other programs to open and save, in those that ask the desktop for it",
                 ));
@@ -400,7 +400,7 @@ impl App {
                 (&mut self.settings.show_tips, tr("Show tips")),
             ],
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if Button::new(tr("Clear Recent Files and Folders"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)

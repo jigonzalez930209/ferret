@@ -278,6 +278,12 @@ fn follow(held: &Held, root: &Path, file: &Path, options: &Options, stop: &Cance
     })
     .map_err(|e| e.to_string())?;
     let mut watched: HashSet<PathBuf> = HashSet::new();
+    // Where one watch covers all that is below, it is set once.
+    if !EACH {
+        watcher
+            .watch(root, RecursiveMode::Recursive)
+            .map_err(|e| e.to_string())?;
+    }
     let mut watch = |came: &[PathBuf], gone: &[PathBuf]| -> Result<(), String> {
         if !EACH {
             return Ok(());

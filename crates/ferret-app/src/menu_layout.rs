@@ -231,7 +231,9 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
                 let muted = theme::current(ui.ctx()).text_muted;
                 self.icons.paint(ui, row.icon, rect.center(), 14.0, muted);
-                ui.label(&row.label);
+                // A long name is cut: the window keeps its width.
+                ui.add(egui::Label::new(&row.label).truncate())
+                    .on_hover_text(&row.label);
             });
         }
         if let Some((from, to)) = moved {

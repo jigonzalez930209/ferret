@@ -137,7 +137,7 @@ impl App {
             .striped(true)
             // The names go on in another line before they make the dialog wider: the keys and
             // their button need the rest.
-            .max_col_width((ui.available_width() - 48.0 - 30.0 - 150.0).max(90.0))
+            .max_col_width((ui.available_width() - 48.0 - 30.0 - crate::fonts::size(ui.ctx(), 150.0)).max(90.0))
             .spacing([24.0, 6.0])
             .show(ui, |ui| {
                 for b in crate::commands::bindings().iter().filter(|b| !b.alias) {

@@ -72,7 +72,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers \
             libgl1-mesa-dri gnome-shell xwayland orca at-spi2-core dbus-x11 python3-gi gir1.2-gtk-3.0 \
-            gir1.2-atspi-2.0 fonts-ubuntu libxkbcommon-x11-0
+            gir1.2-atspi-2.0 fonts-ubuntu libxkbcommon-x11-0 \
+            xdg-desktop-portal xdg-desktop-portal-gnome
       - run: cargo build --release -p ferret-app
       - name: First steps, screen reader, dragging and clipboard
         # Without a graphics card, two desktops at once are too slow.

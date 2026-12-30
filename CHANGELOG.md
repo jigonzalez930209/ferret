@@ -25,6 +25,8 @@ This version prepares Ferret for macOS.
 
 - On Windows, the keys that go to the trash (`g` `t`) looked for a folder that does not exist there. They open the
   list of the recycle bin.
+- On Windows, the search did not see what changed after Ferret had read the folders.
+- With large text or long names, the settings could become wider than the window.
 - With large text, the cleaning window went out of the screen when the trash had long names.
 
 ## [0.48.0] - 2026-12-30
