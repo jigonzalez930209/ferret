@@ -105,6 +105,10 @@ impl Menu {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub fn separator(mut self) -> Self {
         if !self.entries.is_empty() && self.entries.last() != Some(&Entry::Separator) {
             self.entries.push(Entry::Separator);

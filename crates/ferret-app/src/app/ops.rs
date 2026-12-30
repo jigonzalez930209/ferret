@@ -164,7 +164,7 @@ impl App {
         self.begin_copy(spec);
     }
 
-    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path) {
+    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path, asking: bool) {
         if self.tab().rename.is_some() {
             return;
         }
@@ -176,7 +176,11 @@ impl App {
             tab.selected.insert(entry_path.to_path_buf());
             vec![entry_path.to_path_buf()]
         };
-        self.dnd.start_local(ctx, paths);
+        if asking {
+            self.dnd.start_asking(ctx, paths);
+        } else {
+            self.dnd.start_local(ctx, paths);
+        }
     }
 
     pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
@@ -335,6 +339,7 @@ impl App {
             PromptKind::NewFolder | PromptKind::NewFile if self.tab().location.server().is_some() => {
                 self.make_on_server(text, prompt.kind == PromptKind::NewFolder);
             }
+            PromptKind::NewFromTemplate => self.make_from_template(dir, text),
             PromptKind::NewFolder | PromptKind::NewFile => {
                 let folder = prompt.kind == PromptKind::NewFolder;
                 self.run_op(move || {

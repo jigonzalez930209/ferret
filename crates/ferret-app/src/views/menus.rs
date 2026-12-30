@@ -148,7 +148,28 @@ impl App {
                 Command::TogglePinnedPlace(entry.path.clone()),
             );
         }
-        m = m.item("link", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
+        m = m.item("clipboard-list", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
+        if single && (entry.is_symlink || ferret_core::shortcut::is_shortcut(&entry.path)) {
+            m = m.item(
+                "corner-up-right",
+                tr("Go to Where It Points"),
+                "",
+                Command::FollowLink(entry.path.clone()),
+            );
+        }
+        if self.current_dir().is_some() {
+            use ferret_core::links::Kind;
+            m = m
+                .item("link", tr("Create Link"), "", Command::MakeLink(Kind::Symbolic))
+                .item_if(
+                    !entry.is_dir(),
+                    "link-2",
+                    tr("Create Hard Link"),
+                    "",
+                    Command::MakeLink(Kind::Hard),
+                )
+                .item("file-plus", tr("Use as a Template"), "", Command::UseAsTemplate);
+        }
         let chosen = self.tab().selected_paths();
         m = if ferret_core::hidden::by_user(&entry.path) {
             m.item("eye", tr("Stop Hiding"), "", Command::SetHidden(chosen, false))
@@ -283,7 +304,9 @@ impl App {
         let cut = self.clipboard.as_ref().is_some_and(|clip| clip.cut);
         let mut m = Menu::new()
             .item("folder-plus", tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder)
-            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile)
+            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile);
+        m = self
+            .template_items(m)
             .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
             .separator()
             .item(
@@ -293,6 +316,13 @@ impl App {
                 Command::Paste,
             )
             .enabled(self.clipboard.is_some())
+            .item_if(
+                self.clipboard.is_some() && self.current_dir().is_some(),
+                "link",
+                tr("Paste as Link"),
+                "",
+                Command::PasteLink,
+            )
             .item("list-checks", tr("Select All"), "Ctrl+A", Command::SelectAll)
             .separator()
             .item(

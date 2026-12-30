@@ -502,6 +502,14 @@ impl App {
         }
     }
 
+    /// Its folder, with it selected.
+    pub(crate) fn go_to_item(&mut self, path: PathBuf) {
+        if let Some(parent) = path.parent().map(Path::to_path_buf) {
+            self.navigate(Location::Dir(parent));
+            self.tab_mut().select_after_load = Some(path);
+        }
+    }
+
     pub(super) fn open_in_terminal(&mut self, path: Option<PathBuf>) {
         let Some(dir) = path.or_else(|| self.current_dir()) else {
             return;
@@ -510,8 +518,9 @@ impl App {
         if self.suppress_window_spawn {
             return;
         }
+        let chosen = self.settings.terminal.clone();
         self.run_op(move || OpDone {
-            result: ferret_core::platform::open_in_terminal(&dir)
+            result: ferret_core::terminals::open(&dir, &chosen)
                 .map(|()| String::new())
                 .map_err(|e| trf!("Cannot open terminal: {e}", e = e)),
             select: None,

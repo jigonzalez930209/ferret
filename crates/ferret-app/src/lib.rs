@@ -36,6 +36,7 @@ pub mod icon_sets;
 pub mod index_ui;
 pub mod lazy_pages;
 pub mod lightbox;
+pub mod links_ui;
 pub mod listeners;
 pub mod look;
 pub mod map;

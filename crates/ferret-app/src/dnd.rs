@@ -455,6 +455,8 @@ fn watch_bus(bus_dir: Option<PathBuf>, enabled: bool, waker: Waker) -> Receiver<
 }
 
 pub struct DndState {
+    /// This drag is of the right button.
+    pub(crate) asks: bool,
     targets: Vec<DropTarget>,
     pub active: Option<ActiveDrag>,
     local_session_id: Option<String>,
@@ -480,6 +482,7 @@ impl DndState {
     pub fn new(bus_dir: Option<PathBuf>, watch_enabled: bool, waker: Waker) -> Self {
         let remote_rx = watch_bus(bus_dir.clone(), watch_enabled, waker);
         Self {
+            asks: false,
             targets: Vec::new(),
             active: None,
             local_session_id: None,
@@ -550,10 +553,22 @@ impl DndState {
         }
     }
 
+    /// A drag with the right button, which asks at its end. It stays in this window: the system
+    /// and the other windows only know those of the left one.
+    pub fn start_asking(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.asks = true;
+        let kind = DragKind::Files;
+        egui::DragAndDrop::set_payload(ctx, DragItems { kind, paths });
+    }
+
     pub fn start_local(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
+        self.asks = false;
         let copy = copy_modifier_held(ctx);
         // Not in tests, that do not have the pointer.
         #[cfg(target_os = "linux")]
@@ -635,6 +650,7 @@ impl DndState {
 
     pub fn begin_frame(&mut self, ctx: &Context) {
         self.targets.clear();
+        self.asks &= egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
         if log::log_enabled!(log::Level::Debug) {
             let dragged = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
             // Which part of the window egui thinks is held: of a drag that does not begin.
@@ -705,6 +721,11 @@ impl DndState {
         }
 
         if let Some(payload) = egui::DragAndDrop::payload::<DragItems>(ctx) {
+            if payload.kind == DragKind::Files && !focused && self.asks {
+                egui::DragAndDrop::clear_payload(ctx);
+                self.active = None;
+                return;
+            }
             if payload.kind == DragKind::Files && !focused {
                 // Window lost focus (e.g. Alt+Tab): hand off to the cross-window bus.
                 self.handoff_local_to_bus(ctx, payload.paths.clone(), copy);
@@ -934,6 +955,7 @@ impl DndState {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         if let Some(payload) = egui::DragAndDrop::payload::<DragItems>(ctx)
             && payload.kind == DragKind::Files
+            && !self.asks
         {
             let inner_rect = ctx.content_rect().shrink(2.0);
             let (outside, switch_mod) = ctx.input(|i| {

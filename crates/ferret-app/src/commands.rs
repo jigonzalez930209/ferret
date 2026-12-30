@@ -95,6 +95,17 @@ pub enum Command {
     // File operations
     NewFolder,
     NewFile,
+    NewFromTemplate(PathBuf),
+    /// Keeps a copy of the selection among the templates.
+    UseAsTemplate,
+    OpenTemplates,
+    /// Links to the selection, beside it.
+    MakeLink(ferret_core::links::Kind),
+    PasteLink,
+    FollowLink(PathBuf),
+    /// What to do with what was dragged with the right button.
+    DropAs(crate::links_ui::DropAs),
+    ForgetDrop,
     Rename,
     /// Opens the batch rename dialog for the selection.
     BatchRename,

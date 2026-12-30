@@ -497,6 +497,8 @@ pub struct Settings {
     pub hidden_items: BTreeSet<PathBuf>,
     /// A double click on sound, video or a picture opens it in Ferret.
     pub open_media_here: bool,
+    /// Program of the terminal that opens; empty for the first one found.
+    pub terminal: String,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
     pub cleanup_tools: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
@@ -724,6 +726,7 @@ impl Default for Settings {
             show_hidden: false,
             hidden_items: BTreeSet::new(),
             open_media_here: true,
+            terminal: String::new(),
             cleanup_tools: false,
             browse_archives: true,
             gallery: false,

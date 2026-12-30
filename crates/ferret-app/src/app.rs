@@ -84,6 +84,7 @@ pub struct Clip {
 pub enum PromptKind {
     NewFolder,
     NewFile,
+    NewFromTemplate,
     CopyTo,
     MoveTo,
     ExtractTo,
@@ -226,6 +227,9 @@ pub struct App {
     /// A shared copy of `settings.file_labels` that tabs filter with; rebuilt on change.
     pub labels_arc: Arc<std::collections::BTreeMap<String, String>>,
     pub confirm_delete: Option<Vec<PathBuf>>,
+    /// The one of the name that is being asked.
+    pub(crate) template: Option<PathBuf>,
+    pub(crate) dropped: Option<crate::links_ui::Dropped>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
@@ -497,6 +501,8 @@ impl App {
             labels_arc: Arc::default(),
             config_dir,
             confirm_delete: None,
+            template: None,
+            dropped: None,
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,

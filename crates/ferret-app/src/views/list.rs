@@ -446,11 +446,7 @@ impl App {
                 // A shortcut arrow after the name, with a plain-language tooltip.
                 let center = pos2(name_rect.left() + after + 12.0, rect.center().y);
                 if center.x + 8.0 < name_rect.right() {
-                    self.icons.paint(ui, "corner-up-right", center, 12.0, t.accent);
-                    let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
-                    let id = ui.scope_id().with(("link-hint", &entry.path));
-                    ui.interact(hover, id, Sense::hover())
-                        .on_hover_text(tr("Shortcut: this item points to another location"));
+                    self.link_badge(ui, entry, center);
                 }
             }
         }

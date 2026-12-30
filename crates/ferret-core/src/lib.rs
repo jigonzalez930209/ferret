@@ -31,6 +31,7 @@ pub mod index;
 #[cfg(target_os = "linux")]
 pub mod kio;
 pub mod labels;
+pub mod links;
 pub mod media;
 pub mod net_client;
 pub mod network_drives;
@@ -54,6 +55,8 @@ pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod shortcut;
+pub mod templates;
+pub mod terminals;
 pub mod theme_file;
 pub mod thumbcache;
 pub mod treemap;

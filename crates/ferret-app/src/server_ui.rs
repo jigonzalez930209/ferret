@@ -178,6 +178,9 @@ impl App {
             | Command::ConvertImages
             | Command::SetLabel(_)
             | Command::Attributes
+            | Command::MakeLink(_)
+            | Command::PasteLink
+            | Command::UseAsTemplate
             | Command::Details
             | Command::AnalyzeUsage(None)
             | Command::UsageReport

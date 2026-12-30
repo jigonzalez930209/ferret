@@ -52,10 +52,14 @@ impl App {
                 self.mount_and_open(path);
             }
             Command::Go(location) => self.navigate(location),
+            Command::Open(path) if self.is_broken(&path) => {}
             Command::Open(path) => self.open(path),
             Command::OpenSelection => {
                 let selected = self.tab().selected_paths();
                 if let [one] = selected.as_slice() {
+                    if self.is_broken(one) {
+                        return;
+                    }
                     self.open(one.clone());
                 } else {
                     for p in selected {
@@ -320,12 +324,7 @@ impl App {
                     self.toasts.info(tr("This folder uses the general settings again"));
                 }
             }
-            Command::Reveal(path) => {
-                if let Some(parent) = path.parent().map(Path::to_path_buf) {
-                    self.navigate(Location::Dir(parent));
-                    self.tab_mut().select_after_load = Some(path);
-                }
-            }
+            Command::Reveal(path) => self.go_to_item(path),
             Command::RevealInNewTab(path) => {
                 if let Some(parent) = path.parent().map(Path::to_path_buf) {
                     self.open_tab(Location::Dir(parent));
@@ -464,6 +463,14 @@ impl App {
                 }
             }
             Command::SelectAll => self.tab_mut().select_all(),
+            Command::NewFromTemplate(template) => self.new_from_template(template),
+            Command::UseAsTemplate => self.use_as_template(),
+            Command::OpenTemplates => self.open_templates(),
+            Command::MakeLink(kind) => self.link_selection(kind),
+            Command::PasteLink => self.paste_link(),
+            Command::FollowLink(link) => self.follow_link(link),
+            Command::DropAs(what) => self.drop_as(what),
+            Command::ForgetDrop => self.dropped = None,
             Command::NewFolder | Command::NewFile => {
                 if self.current_dir().or_else(|| self.server_folder()).is_some() {
                     let folder = command == Command::NewFolder;

@@ -32,6 +32,7 @@ impl App {
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
+        commands.extend(self.ui_dropped(&ctx));
         commands.extend(self.ui_plugin_windows(&ctx));
         self.ui_plugin_ask(&ctx);
         self.ui_plugin_form(&ctx);
@@ -77,6 +78,7 @@ impl App {
         let (title, label, confirm, description) = match prompt.kind {
             PromptKind::NewFolder => (tr("New Folder"), tr("Name"), tr("Create"), ""),
             PromptKind::NewFile => (tr("New File"), tr("Name"), tr("Create"), ""),
+            PromptKind::NewFromTemplate => (tr("New From a Template"), tr("Name"), tr("Create"), ""),
             PromptKind::CopyTo => (
                 tr("Copy To"),
                 tr("Destination folder"),
@@ -159,7 +161,9 @@ impl App {
         // The field remembers the cursor of the last time, which was for another text.
         if opens && let Some(field) = ctx.memory(|m| m.focused()) {
             let end = match prompt.kind {
-                PromptKind::NewFile => prompt.text.rfind('.').unwrap_or(prompt.text.len()),
+                PromptKind::NewFile | PromptKind::NewFromTemplate => {
+                    prompt.text.rfind('.').unwrap_or(prompt.text.len())
+                }
                 _ => prompt.text.len(),
             };
             let end = prompt.text[..end].chars().count();
@@ -231,6 +235,19 @@ impl App {
             (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
             (tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder),
             (tr("New File…"), "Ctrl+Alt+N", Command::NewFile),
+            (tr("Folder of Templates"), "", Command::OpenTemplates),
+            (tr("Use as a Template"), "", Command::UseAsTemplate),
+            (
+                tr("Create Link"),
+                "",
+                Command::MakeLink(ferret_core::links::Kind::Symbolic),
+            ),
+            (
+                tr("Create Hard Link"),
+                "",
+                Command::MakeLink(ferret_core::links::Kind::Hard),
+            ),
+            (tr("Paste as Link"), "", Command::PasteLink),
             (tr("Cut"), "Ctrl+X", Command::Cut),
             (tr("Copy"), "Ctrl+C", Command::Copy),
             (tr("Paste"), "Ctrl+V", Command::Paste),

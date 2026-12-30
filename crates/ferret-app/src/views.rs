@@ -672,7 +672,10 @@ impl App {
             commands.push(Command::OpenInNewTab(entry.path.clone()));
         }
         if response.drag_started_by(egui::PointerButton::Primary) && self.marquee.is_none() {
-            self.start_item_drag(ui.ctx(), &entry.path);
+            self.start_item_drag(ui.ctx(), &entry.path, false);
+        }
+        if response.drag_started_by(egui::PointerButton::Secondary) && self.marquee.is_none() {
+            self.start_item_drag(ui.ctx(), &entry.path, true);
         }
         self.item_menu(response, entry, commands);
         if entry.is_dir() && response.hovered() {

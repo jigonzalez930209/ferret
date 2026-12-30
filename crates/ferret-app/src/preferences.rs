@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 69] = {
+pub const INDEX: [(SettingsPage, &str, bool); 70] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -56,6 +56,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 69] = {
         (B, later("Typing on the list"), false),
         (B, later("Backspace goes back"), true),
         (B, later("Remember recent files and folders"), false),
+        (B, later("Terminal"), false),
         (B, later("Show tips"), false),
         (B, later("Selection summary over the files"), true),
         (B, later("Move both folders of a split together"), true),
@@ -280,6 +281,30 @@ impl App {
                     self.handle(&ui.ctx().clone(), Command::GiveBackFolders);
                 }
             });
+        }
+        ui.add_space(8.0);
+        // The first time it looks for them in the disk.
+        let here = ferret_core::worker::soon(ferret_core::terminals::installed).unwrap_or_default();
+        let mut ids = vec![""];
+        let mut names = vec![tr("The first one found")];
+        for terminal in here {
+            ids.push(terminal.id);
+            names.push(terminal.name);
+        }
+        let chosen = self.settings.terminal.clone();
+        if !ids.contains(&chosen.as_str()) {
+            // Chosen in another computer: it is kept.
+            ids.push(&chosen);
+            names.push(&chosen);
+        }
+        let options: Vec<(usize, String)> = names.iter().map(|n| (*n).to_owned()).enumerate().collect();
+        let mut at = ids.iter().position(|id| *id == chosen).unwrap_or(0);
+        ui.label(tr("Terminal"));
+        if select(ui, tr("Terminal"), &mut at, &options)
+            && let Some(id) = ids.get(at)
+        {
+            self.settings.terminal = (*id).to_owned();
+            changed = true;
         }
         ui.add_space(8.0);
         let places = [
@@ -895,6 +920,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         SettingsPage::Behavior => &[
             "single_click",
             "open_media_here",
+            "terminal",
             "drawer_on_drag",
             "spring_ms",
             "group_by",

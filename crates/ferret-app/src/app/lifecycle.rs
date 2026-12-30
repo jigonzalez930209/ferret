@@ -469,7 +469,10 @@ impl eframe::App for App {
         let (light, wait) = (!self.is_dark(), self.settings.spring_ms);
         self.dnd.cascade(&ctx, &mut self.icons, light, wait, &self.waker);
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
-            self.execute_drop(completed);
+            match completed.action {
+                crate::dnd::DropAction::MoveInto(dest) if self.dnd.asks => self.ask_drop(&ctx, completed.paths, dest),
+                _ => self.execute_drop(completed),
+            }
         }
         if !crisol::is_maximized(&ctx) {
             let t = crisol::theme::current(&ctx);
