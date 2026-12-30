@@ -69,6 +69,7 @@ pub mod sizes;
 pub mod solid;
 pub mod states;
 mod swipe;
+mod system_icons;
 pub mod tab;
 pub mod tabbar;
 pub mod theme_editor;

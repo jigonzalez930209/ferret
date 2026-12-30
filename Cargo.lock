@@ -2078,7 +2078,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-app"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "crisol",
  "crossbeam-channel",
@@ -2092,6 +2092,7 @@ dependencies = [
  "ferret-copy",
  "ferret-core",
  "ferret-plugins",
+ "file_icon_provider",
  "fontdb",
  "image",
  "jiff",
@@ -2112,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-confine"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
@@ -2120,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-copy"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "blake3",
  "crossbeam-channel",
@@ -2132,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-core"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "blake3",
  "bzip2",
@@ -2179,7 +2180,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-examples"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "ferret-copy",
  "ferret-core",
@@ -2188,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "ferret-plugins"
-version = "0.43.0"
+version = "0.45.0"
 dependencies = [
  "crossbeam-channel",
  "ferret-confine",
@@ -2225,6 +2226,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
+]
+
+[[package]]
+name = "file_icon_provider"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8078847ca7ada811e974c3bf6f15ec20467eb22a95f6ec5d55180aa823fe637"
+dependencies = [
+ "gdk-pixbuf",
+ "gio",
+ "ini_core",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
+ "scopeguard",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3133,6 +3152,15 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "ini_core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a467a31a9f439b5262fa99c17084537bff57f24703d5a09a2b5c9657ec73a61"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]
@@ -4334,7 +4362,7 @@ dependencies = [
  "objc2-link-presentation",
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
- "objc2-uniform-type-identifiers",
+ "objc2-uniform-type-identifiers 0.2.2",
  "objc2-user-notifications",
 ]
 
@@ -4359,6 +4387,17 @@ dependencies = [
  "block2 0.5.1",
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

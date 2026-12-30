@@ -27,6 +27,8 @@ pub mod group;
 pub mod hidden;
 pub mod history;
 pub mod i18n;
+#[cfg(target_os = "linux")]
+pub mod icon_theme;
 pub mod image_ops;
 pub mod index;
 #[cfg(target_os = "linux")]

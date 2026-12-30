@@ -6,6 +6,28 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-30
+
+### Added
+
+- **New from a template**: the files in the folder of templates of the system are in the New menu, and any file or
+  folder can be made one.
+- **Links**: create symbolic and hard links, paste as link, and go to where one points. Broken ones have their own mark.
+- **Dragging with the right button** asks whether to copy, move or link.
+- **As administrator**: what is refused can be done again with the permission of the system, one operation at a time.
+- **The right-click menu is yours**: change its order, put entries under More… or hide them, and go back to how it came.
+- **The icons of the system**, as one more family of icons.
+- **Which terminal opens**, among those installed.
+- **Two fingers on the touchpad** go back and forward.
+- **"Show in folder"** of other Linux programs opens Ferret with the file selected, when Ferret opens the folders.
+- A script that writes the files for winget, Scoop and the AUR.
+
+### Fixed
+
+- **Opening a folder from the Linux desktop** showed the last tabs instead of that folder when the desktop gave it as a
+  `file://` address.
+- Ferret opened with a file as argument now shows it in its folder.
+
 ## [0.43.0] - 2026-12-30
 
 ### Added

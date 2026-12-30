@@ -45,6 +45,33 @@ Right-click a file or folder for its actions, including **Open in New Tab**,
 folder for **New Folder**, **New File**, **Paste**, **Select All**, **Show Hidden
 Files**, **Refresh** and **Folder Details**.
 
+The sliders at the top of the menu of a file open **Settings → General → Right-click menu**: change the order,
+put entries under **More…** or hide them. What is hidden is still found by typing its name, and **Menu as It Came**
+brings everything back.
+
+## Templates
+
+Files in the folder of templates of the system (`~/Templates` on Linux) are in the **New** menu of every folder. Right
+click any file or folder and choose **Use as a Template** to add it; **Folder of Templates** opens where they are.
+
+## Links
+
+**Create Link** makes a link beside the original, and **Paste as Link** links in this folder what was copied. Links
+have a small arrow, and those whose original is gone have a broken chain. **Go to Where It Points** shows the original.
+**Create Hard Link** gives a file a second name in the same drive.
+
+On Windows, links need developer mode or an administrator; without them Ferret makes a shortcut.
+
+## Dragging with the right button
+
+When you let go it asks: **Copy Here**, **Move Here** or **Link Here**.
+
+## As administrator
+
+When something is refused for want of permission, the message has the button **As Administrator**. The system asks for
+your password and only that operation is done; Ferret itself never runs as administrator. It never writes over what is
+there, and it cannot be undone from Ferret.
+
 ## Undo
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the last move, copy, new item, deletion to the

@@ -18,9 +18,9 @@ dark themes.
 
 ## Icons and a see-through window
 
-**Settings › Themes & Mode › File icons** has three families: **Material**, with an icon for each
-language and tool; **Neon**, of light over dark glass; and **Classic**, cardboard folders and sheets
-of paper. **Plain icons** draws them in one color instead.
+**Settings › Themes & Mode › File icons** has four families: **Material**, with an icon for each
+language and tool; **Neon**, of light over dark glass; **Classic**, cardboard folders and sheets
+of paper; and **Those of the System**, of the theme of the desktop. **Plain icons** draws them in one color instead.
 
 **Opacity of the window** lets the desktop be seen through it, down to 40 %. Menus and dialogs stay
 solid. The first time, Ferret has to be opened again. On Linux with X11 the desktop needs a

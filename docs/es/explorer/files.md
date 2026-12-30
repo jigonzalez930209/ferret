@@ -45,6 +45,34 @@ nueva**, **Añadir a Destacados**, las de los complementos y **Detalles**. En el
 de una carpeta están **Carpeta nueva**, **Archivo nuevo**, **Pegar**, **Seleccionar todo**,
 **Mostrar archivos ocultos**, **Actualizar** y **Detalles de la carpeta…**
 
+Los controles que hay arriba en el menú de un archivo abren **Ajustes → General → Menú del botón derecho**: cambia el
+orden, pon entradas en **Más…** u ocúltalas. Lo oculto se sigue encontrando al escribir su nombre, y **Menú original**
+lo devuelve todo.
+
+## Plantillas
+
+Los archivos de la carpeta de plantillas del sistema (`~/Plantillas` en Linux) están en el menú **Nuevo** de todas las
+carpetas. Pulsa con el botón derecho en cualquier archivo o carpeta y elige **Usar como plantilla** para añadirlo;
+**Carpeta de plantillas** abre el sitio donde están.
+
+## Enlaces
+
+**Crear enlace** hace un enlace junto al original, y **Pegar como enlace** enlaza en esta carpeta lo que has copiado.
+Los enlaces llevan una flecha pequeña, y los que han perdido su original, una cadena rota. **Ir a donde apunta**
+muestra el original. **Crear enlace duro** da a un archivo un segundo nombre en el mismo disco.
+
+En Windows los enlaces piden el modo de desarrollador o ser administrador; sin eso, Ferret hace un acceso directo.
+
+## Arrastrar con el botón derecho
+
+Al soltar, pregunta: **Copiar aquí**, **Mover aquí** o **Enlazar aquí**.
+
+## Como administrador
+
+Cuando algo se rechaza por falta de permiso, el mensaje tiene el botón **Como administrador**. El sistema te pide la
+contraseña y solo se hace esa operación; Ferret nunca se ejecuta como administrador. Nunca escribe encima de lo que
+hay, y no se puede deshacer desde Ferret.
+
 ## Deshacer
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace lo último que se movió, copió, creó, envió a la

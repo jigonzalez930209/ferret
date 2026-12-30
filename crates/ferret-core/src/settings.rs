@@ -155,6 +155,8 @@ pub enum IconSet {
     Neon,
     /// Cardboard folders and sheets of paper.
     Classic,
+    /// Those of the system itself.
+    System,
 }
 
 /// Where a new tab opens.
