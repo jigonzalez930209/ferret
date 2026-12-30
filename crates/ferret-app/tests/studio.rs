@@ -241,7 +241,11 @@ fn instant_search_finds_what_changed_too() {
         until(h, "search", |a| a.tab().search.as_ref().is_some_and(|s| s.done));
         h.state().tab().search.as_ref().unwrap().results.len()
     };
-    assert_eq!(find(&mut h, root.clone()), 2);
+    // While the system tells what changes, that takes a moment to come.
+    let since = std::time::Instant::now();
+    while find(&mut h, root.clone()) != 2 {
+        assert!(since.elapsed() < Duration::from_secs(2));
+    }
     assert_eq!(find(&mut h, root.join("sub")), 2);
     h.state_mut().set_indexed(&root, false);
     assert!(h.state().settings.indexed_folders.is_empty());
@@ -312,7 +316,7 @@ fn filled_icons_are_drawn() {
     let scale = image.width() as f32 / 900.0;
     let mut painted = 0;
     for dx in 0..24 {
-        let x = ((row.left() + 6.0 + dx as f32) * scale) as u32;
+        let x = ((row.left() + 22.0 + dx as f32) * scale) as u32;
         let y = ((row.center().y + 2.0) * scale) as u32;
         let p = image.get_pixel(x, y);
         painted += u32::from(p[2] > 120);

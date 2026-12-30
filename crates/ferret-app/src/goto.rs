@@ -252,8 +252,10 @@ impl App {
                         ui.label(RichText::new(text).color(t.text_muted));
                         if self.settings.indexed_folders.is_empty() {
                             ui.label(
-                                RichText::new(tr("To find files too, add their folder in Settings, Search."))
-                                    .color(t.text_muted),
+                                RichText::new(tr(
+                                    "To find files too, add their folder to Instant search, in Settings.",
+                                ))
+                                .color(t.text_muted),
                             );
                         }
                     }

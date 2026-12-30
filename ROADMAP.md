@@ -597,12 +597,13 @@ everything, and last macOS.
 - [x] **"Show in folder"** of other programs opens Ferret on Linux (`org.freedesktop.FileManager1`), with the file selected.
 
 ### `v0.46.0` — Tree, and finding anything
-- [ ] **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
-- [ ] **Folders that open inside the list**, with their arrow and with the keys → and ←.
-- [ ] **Go anywhere** by writing part of its name, the most visited first. What was visited stays on the computer and can be erased or turned off.
-- [ ] **An index always up to date**, with the notices of `v0.43.0`. On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
-- [ ] **Search as people write**: accents and small mistakes, and the filters as pieces that can be clicked.
-- [ ] **Vertical tabs**, as an option.
+- [x] **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
+- [x] **Folders that open inside the list**, with their arrow and with the keys → and ←.
+- [x] **Go anywhere** by writing part of its name, the most visited first. What was visited stays on the computer and can be erased or turned off.
+- [x] **An index always up to date**, with the notices of `v0.43.0`.
+- [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
+- [x] **Search as people write**: accents and small mistakes, and the filters as pieces that can be clicked.
+- [x] **Vertical tabs**, as an option.
 
 *Done when*: any file of a disk with a million is found in under 100 ms while writing, and a new file appears in the search in under 2 s.
 

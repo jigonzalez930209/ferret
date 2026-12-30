@@ -52,6 +52,9 @@ pictures and videos of those folders. After that, `content:` opens only the file
 the text, and the filters of duration and size answer at once. The texts are not kept, only marks
 of what they have, in a file that only you can read. Files that have changed are read again.
 
+**Up to date at every moment** has the system tell Ferret what changes, so that a new file is found in about a second.
+On Linux there is a limit of folders that can be watched; past it, each search looks at the disk, which is slower.
+
 ## Rules with plugins
 
 A rule in **File › Automation Rules** can give each new file to a plugin. When the plugin proposes

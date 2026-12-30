@@ -52,6 +52,9 @@ imágenes y vídeos de esas carpetas. Después, `content:` solo abre los archivo
 texto, y los filtros de duración y tamaño responden al momento. Los textos no se guardan, solo
 marcas de lo que contienen, en un archivo que solo tú puedes leer. Lo que cambia se vuelve a leer.
 
+**Al día en todo momento** hace que el sistema avise a Ferret de lo que cambia, y un archivo nuevo se encuentra en un
+segundo más o menos. En Linux hay un límite de carpetas vigiladas; si se pasa, cada búsqueda mira el disco, y es más lenta.
+
 ## Reglas con complementos
 
 Una regla de **Archivo › Reglas automáticas** puede dar cada archivo nuevo a un complemento.

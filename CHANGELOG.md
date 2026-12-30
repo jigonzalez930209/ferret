@@ -6,6 +6,21 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-30
+
+### Added
+
+- **Go anywhere** (Ctrl+G): part of a name is enough, the most visited first.
+- **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
+- **Folders that open inside the list**, with their arrow and with → and ←.
+- **Vertical tabs**, in the sidebar.
+- **Search without accents and with small mistakes**: when nothing has the exact name, those like it are shown.
+
+### Changed
+
+- **The index is kept in memory and up to date** with what the system tells. Among a million names, the first results
+  come in under 10 ms on the computer where it was measured.
+
 ## [0.45.0] - 2026-12-30
 
 ### Added

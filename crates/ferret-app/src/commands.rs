@@ -226,6 +226,7 @@ pub enum Command {
     CommandPalette,
     /// Write a part of the name of any folder or file.
     GoAnywhere,
+    ToggleVerticalTabs,
     /// Opens or closes a folder inside the list.
     Unfold(PathBuf),
     OpenMarketplace,
@@ -801,6 +802,7 @@ pub fn keymap_presets() -> [(
                 ("trash", "Ctrl+Backspace"),
                 ("details", "Ctrl+I"),
                 ("edit_path", "Ctrl+Shift+G"),
+                ("go_anywhere", "Ctrl+Shift+O"),
                 ("hidden", "Ctrl+Shift+Period"),
             ],
         ),

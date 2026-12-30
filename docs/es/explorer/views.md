@@ -41,6 +41,12 @@ los tamaños y del mapa, igual que de los informes.
 La medida no sale del disco de la carpeta (no cuenta otros sistemas de archivos montados) ni
 sigue enlaces simbólicos.
 
+### Carpetas que se abren dentro de la lista
+
+La flecha de una carpeta muestra lo que tiene debajo de su línea, sin salir de donde estás. Con el teclado,
+<kbd>→</kbd> la abre y <kbd>←</kbd> la cierra. Funciona mientras los archivos no estén bajo encabezados, y se
+desactiva en **Ajustes › Comportamiento › Las carpetas se abren dentro de la lista**.
+
 ## Cuadrícula
 
 ![Vista de cuadrícula](/screenshots/grid.png)

@@ -355,6 +355,7 @@ impl App {
                 "",
                 Command::SetPaneLayout(PaneLayout::Rows),
             ),
+            (tr("Tabs in the Sidebar"), "", Command::ToggleVerticalTabs),
             (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
             (
                 tr("Folder Tree in the Sidebar"),

@@ -181,6 +181,7 @@ impl App {
                 (&mut sec.devices, tr("Devices")),
                 (&mut sec.frequent, tr("Frequent folders")),
                 (&mut sec.tree, tr("Folder tree")),
+                (&mut self.settings.vertical_tabs, tr("Tabs, one above the other")),
             ],
         );
         if Button::new(tr("Reset layout"))

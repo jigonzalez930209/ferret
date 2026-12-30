@@ -413,6 +413,8 @@ pub struct Settings {
     /// Open files and folders with one click instead of two.
     /// An arrow opens each folder inside the list.
     pub unfold_folders: bool,
+    /// The tabs are in the sidebar.
+    pub vertical_tabs: bool,
     pub single_click: bool,
     pub folders_first: bool,
     /// What typing on the list does.
@@ -696,6 +698,7 @@ impl Default for Settings {
         Self {
             schema: SCHEMA,
             unfold_folders: true,
+            vertical_tabs: false,
             single_click: false,
             folders_first: true,
             typing: Typing::default(),

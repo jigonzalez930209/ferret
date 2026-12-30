@@ -874,6 +874,11 @@ impl App {
                     self.palette_selected = 0;
                 }
             }
+            Command::ToggleVerticalTabs => {
+                self.settings.vertical_tabs = !self.settings.vertical_tabs;
+                self.sidebar |= self.settings.vertical_tabs;
+                self.save_settings();
+            }
             Command::Unfold(dir) => {
                 let (hidden, waker) = (self.settings.show_hidden, self.waker.clone());
                 let tab = self.tab_mut();

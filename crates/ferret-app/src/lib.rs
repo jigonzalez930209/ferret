@@ -83,6 +83,7 @@ pub mod unfold;
 pub mod update_ui;
 pub mod updater;
 pub mod usage_ui;
+mod vertical_tabs;
 pub mod viewers;
 pub mod views;
 pub mod windows;

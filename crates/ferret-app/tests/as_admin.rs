@@ -48,7 +48,8 @@ fn a_refused_operation_is_done_as_administrator() {
 }
 
 fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) -> bool) {
-    for _ in 0..600 {
+    let since = std::time::Instant::now();
+    while since.elapsed() < Duration::from_secs(20) {
         h.step();
         if done(h) {
             return;

@@ -412,6 +412,13 @@ impl App {
         let sec = self.settings.sidebar_sections;
         Menu::new()
             .toggle(
+                "panel-left",
+                tr("Tabs in the Sidebar"),
+                "",
+                self.settings.vertical_tabs,
+                Command::ToggleVerticalTabs,
+            )
+            .toggle(
                 "folder-tree",
                 tr("Folder Tree"),
                 "",
@@ -563,6 +570,7 @@ impl App {
         crate::views::touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false])).show(ui, |ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
+            self.section_tabs(ui, radius, &mut commands);
             if let Some(home) = &home {
                 let row = place_row(ui, &mut self.icons, "house", tr("Home"), current.as_ref() == Some(home));
                 self.dnd.register_rect(
@@ -1331,49 +1339,8 @@ impl App {
 
     pub fn ui_tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
-        let pinned: Vec<bool> = self.tabs.iter().map(|t| t.pinned).collect();
-        let raw: Vec<String> = self.tabs.iter().map(|t| t.location.label()).collect();
-        let dirs: Vec<Option<PathBuf>> = self
-            .tabs
-            .iter()
-            .map(|t| t.location.dir().map(Path::to_path_buf))
-            .collect();
-        let colors: Vec<Option<String>> = self.tabs.iter().map(|t| t.color.clone()).collect();
-        let shown = crate::tabbar::disambiguate(&raw, &dirs);
-        let labels: Vec<(String, bool, bool)> = self
-            .tabs
-            .iter()
-            .zip(&shown)
-            .map(|(t, label)| {
-                (
-                    label.clone(),
-                    t.view == ferret_core::settings::ViewMode::Map,
-                    t.location == Location::MyPc,
-                )
-            })
-            .collect();
-        let items: Vec<crate::tabbar::TabBarItem<'_>> = labels
-            .iter()
-            .zip(&pinned)
-            .zip(&colors)
-            .map(|(((l, map, mypc), pinned), color)| {
-                let icon = if *pinned {
-                    "pin"
-                } else if *map {
-                    "chart-pie"
-                } else if *mypc {
-                    "monitor"
-                } else {
-                    "folder"
-                };
-                crate::tabbar::TabBarItem {
-                    label: l,
-                    icon,
-                    pinned: *pinned,
-                    color: color.as_deref(),
-                }
-            })
-            .collect();
+        let tabs = self.shown_tabs();
+        let items: Vec<crate::tabbar::TabBarItem<'_>> = tabs.iter().map(|t| t.item()).collect();
         let room = (self.pane_count() < crate::panes::MOST).then_some(self.central_rect);
         let event = crate::tabbar::show(
             ui,
@@ -1394,16 +1361,7 @@ impl App {
                 }
             },
         );
-        match event {
-            Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
-            Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
-            Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
-            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::OfferTab(i)),
-            Some(crate::tabbar::TabBarEvent::ToPane(i, slot)) => commands.push(Command::MoveTabToPane(i, slot)),
-            Some(crate::tabbar::TabBarEvent::NewPane(i)) => commands.push(Command::TabToNewPane(i)),
-            Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
-            None => {}
-        }
+        commands.extend(event.map(crate::vertical_tabs::command_of));
         if self.dnd.is_active() {
             let bar = ui.max_rect();
             let strip_right = (bar.right() - 40.0).max(bar.left() + 80.0);
@@ -1411,10 +1369,11 @@ impl App {
             let now = ui.input(|i| i.time);
             let radius = crisol::style::get(ui.ctx()).control();
             let mut x = bar.left() + 6.0;
-            for (i, (label, _, _)) in labels.iter().enumerate() {
+            for (i, tab) in tabs.iter().enumerate() {
+                let label = tab.item().label;
                 let text_width = ui
                     .painter()
-                    .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
+                    .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
                     .rect
                     .width();
                 let w = (text_width + 58.0).clamp(96.0, 240.0);
@@ -1427,7 +1386,7 @@ impl App {
                     break;
                 }
                 if i != self.active
-                    && let Some(dir) = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf)
+                    && let Some(dir) = tab.dir.clone()
                 {
                     self.dnd
                         .register_rect(ui, tab_rect, DropAction::MoveInto(dir), PRIORITY_HEADER, radius, label);

@@ -14,6 +14,15 @@
 Cada pestaña tiene su propio historial. Ir a una carpeta después de volver atrás borra el
 historial hacia adelante, como en un navegador web.
 
+## Ir a cualquier sitio
+
+<kbd>Ctrl</kbd>+<kbd>G</kbd> pide parte de un nombre. Primero salen las carpetas que más visitas, luego tus lugares y
+destacados, y después todo lo que hay en las carpetas con [búsqueda instantánea](search.md#busqueda-instantanea). Los
+acentos dan igual, y las pequeñas erratas también cuando nada tiene el nombre exacto. <kbd>Intro</kbd> va allí y
+<kbd>Ctrl</kbd>+<kbd>Intro</kbd> lo abre en una pestaña nueva.
+
+Lo que visitas se queda en este equipo. En **Ajustes › Comportamiento** se puede desactivar y borrar.
+
 ## Pestañas
 
 - <kbd>Ctrl</kbd>+<kbd>T</kbd> abre una pestaña en la carpeta actual.
@@ -107,6 +116,13 @@ marcha. Un clic abre sus archivos, y **Enviar a…** en el menú de un archivo s
   Windows, volúmenes en macOS, sistemas de archivos montados en Linux).
 
 Haz clic derecho en una entrada para abrirla en una pestaña nueva o quitarla de Destacados.
+
+Pulsa con el botón derecho en una parte vacía de la barra lateral para tener más:
+
+- **Árbol de carpetas**: unas dentro de otras. Se abre donde estás y acepta archivos soltados encima. Con el teclado,
+  <kbd>→</kbd> abre una carpeta y <kbd>←</kbd> la cierra.
+- **Pestañas en la barra lateral**: una encima de otra, útil cuando hay muchas. Si ocultas la barra, vuelven encima de
+  los archivos.
 
 ## Actualizar
 

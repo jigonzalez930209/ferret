@@ -962,6 +962,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "toolbar_extra",
             "status_bar",
             "sidebar_sections",
+            "vertical_tabs",
             "section_order",
             "list_zebra",
             "list_dividers",

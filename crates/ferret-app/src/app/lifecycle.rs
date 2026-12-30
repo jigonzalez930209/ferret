@@ -512,7 +512,7 @@ impl WorkbenchApp for App {
         self.settings.sidebar_width_f32()
     }
     fn tab_strip_visible(&self) -> bool {
-        true
+        !self.tabs_are_vertical()
     }
     fn status_bar_visible(&self) -> bool {
         true
