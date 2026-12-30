@@ -42,6 +42,20 @@ preinstallSection = """
 Section "un.FoldersBack"
   ${If} $EXEDIR != $INSTDIR
     ExecWait '"$INSTDIR\\ferret-rs.exe" --uninstalling'
+    ; Windows may hold a program for a moment after it ends, and what follows tries to delete it
+    ; only once and says nothing. Not with another Ferret open: that is asked about later.
+    nsis_tauri_utils::FindProcess "ferret-rs.exe"
+    Pop $R0
+    ${If} $R0 <> 0
+      ${For} $R1 1 40
+        ClearErrors
+        Delete "$INSTDIR\\ferret-rs.exe"
+        ${IfNot} ${Errors}
+          ${ExitFor}
+        ${EndIf}
+        Sleep 250
+      ${Next}
+    ${EndIf}
   ${EndIf}
 SectionEnd
 """

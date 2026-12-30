@@ -53,6 +53,7 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int w, int h, bool paint);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint what, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint key, uint what);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -136,15 +137,20 @@ function Drag($from, $to) {
     }
     Start-Sleep -Milliseconds 400; Button $false; Start-Sleep -Milliseconds 300
 }
-function Keys($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 250 }
-# Ctrl and a key, as a keyboard sends them. SendKeys has ways of its own, and on Windows 10
-# not all of it arrives.
-function Ctrl($key) {
-    [Desk]::keybd_event(0x11, 0x1D, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
-    [Desk]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
-    [Desk]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
-    [Desk]::keybd_event(0x11, 0x1D, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250
+# Keys as a keyboard sends them, each with the place it has on it. SendKeys on Windows 10 gives
+# all of them the place of Escape, and then Ctrl also arrives as an Escape.
+function Press($key, [switch]$Ctrl) {
+    $far = if ($key -in 0x25..0x28) { 1 } else { 0 }
+    $place = [byte][Desk]::MapVirtualKey($key, 0)
+    if ($Ctrl) { [Desk]::keybd_event(0x11, 0x1D, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+    [Desk]::keybd_event($key, $place, $far, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    [Desk]::keybd_event($key, $place, ($far -bor 2), [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    if ($Ctrl) { [Desk]::keybd_event(0x11, 0x1D, 2, [UIntPtr]::Zero) }
 }
+function Key($key) { Press $key; Start-Sleep -Milliseconds 250 }
+function Ctrl($key) { Press $key -Ctrl; Start-Sleep -Milliseconds 250 }
+# Only letters and spaces, that have the number of their capital.
+function Write-Keys($text) { foreach ($c in $text.ToUpperInvariant().ToCharArray()) { Press ([byte]$c) }; Start-Sleep -Milliseconds 250 }
 function OnClipboard($when) {
     $process = [uint32]0
     [void][Desk]::GetWindowThreadProcessId([Desk]::GetClipboardOwner(), [ref]$process)
@@ -196,17 +202,17 @@ try {
     }
     Tried 'keyboard' {
         Click (Middle 'folder'); Heard 'folder'
-        Keys '{DOWN}'; Heard 'alpha.txt'
-        Keys '{DOWN}'; Heard 'beta.txt'
-        Ctrl 0x4B; Shot 'palette'; Keys 'new fol'; Heard 'New Folder'
-        Keys '{ESC}'; Heard 'beta.txt'
+        Key 0x28; Heard 'alpha.txt'
+        Key 0x28; Heard 'beta.txt'
+        Ctrl 0x4B; Shot 'palette'; Write-Keys 'new fol'; Heard 'New Folder'
+        Key 0x1B; Heard 'beta.txt'
         Ctrl 0xBC; Heard 'Search settings'
-        Keys '{ESC}'; Heard 'beta.txt'
+        Key 0x1B; Heard 'beta.txt'
     }
     Tried 'copied out' {
         Click (Middle 'beta.txt')
         OnClipboard 'before'
-        [Windows.Forms.SendKeys]::SendWait('^c')
+        Ctrl 0x43
         $script:seen = 0
         $got = Until 'files on the clipboard' {
             # Each change is told: something else may be put over the files.
@@ -226,7 +232,7 @@ try {
             $effect = if ($way -eq 'cut') { 2 } else { 5 }
             $data.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [BitConverter]::GetBytes([int]$effect))))
             [Windows.Forms.Clipboard]::SetDataObject($data, $true)
-            Click (Middle 'gamma.txt'); Keys '^v'
+            Click (Middle 'gamma.txt'); Ctrl 0x56
             [void](Until "$way.txt here" { Test-Path "$files\$way.txt" })
             Start-Sleep -Milliseconds 400
             if ((Test-Path "$outside\$way.txt") -ne ($way -eq 'copied')) { throw 'what is left outside is not right' }

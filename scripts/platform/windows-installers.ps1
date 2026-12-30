@@ -634,7 +634,13 @@ if ($uninstaller) {
   $code = RunInstaller $uninstaller @('/S')
   # It goes on in a copy of itself.
   for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
-  Record 'setup.exe: uninstalls' (-not (Test-Path $exe)) "exit=$code"
+  $left = if (Test-Path $exe) {
+    $files = @(Get-ChildItem (Split-Path $exe) -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '
+    $running = @(Get-Process ferret-rs, *uninst*, Un_* -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', '
+    $why = try { Remove-Item $exe -ErrorAction Stop; 'it can be deleted now' } catch { "$_" }
+    "left: $files; running: $running; $why"
+  }
+  Record 'setup.exe: uninstalls' (-not $left) "exit=$code $left"
   $verbs = FolderVerbs
   Record 'setup.exe: uninstalling gives the folders back' ($verbs.Count -eq 0) ($verbs -join ' ')
 }

@@ -35,6 +35,7 @@ All notable changes to Ferret are listed here. The format follows
   without other programs does not have.
 - **On Windows, Ferret has its icon** in the taskbar, the shortcuts and Settings > Apps. The published
   programs did not carry it inside.
+- **On Windows, removing Ferret does not leave the program behind** when Windows still holds it for a moment.
 
 ## [0.41.0] - 2026-12-29
 
