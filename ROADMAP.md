@@ -590,7 +590,7 @@ everything, and last macOS.
 - [ ] **The icons of the system**, as one more family. Ferret's own stay as they come.
 - [x] **New from a template**: the folder of templates of Linux, those of Windows, and any file made a template.
 - [x] **Links**: create symbolic links, hard links and shortcuts; a mark on them; follow them to where they go; notice a broken one.
-- [ ] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
+- [x] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
 - [x] **Which terminal opens**, among those installed.
 - [x] **Dragging with the right button** asks: copy, move or link.
 - [x] **Two fingers to go back and forward** on a touchpad.

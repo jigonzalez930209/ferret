@@ -231,6 +231,8 @@ pub struct App {
     pub(crate) template: Option<PathBuf>,
     pub(crate) dropped: Option<crate::links_ui::Dropped>,
     pub(crate) swiping: crate::swipe::Swipe,
+    /// What the operations that failed for want of permission were doing.
+    pub(crate) refused: std::sync::Arc<std::sync::Mutex<Vec<ferret_core::admin::Task>>>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
@@ -515,6 +517,7 @@ impl App {
             template: None,
             dropped: None,
             swiping: Default::default(),
+            refused: Default::default(),
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,

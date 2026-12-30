@@ -2,6 +2,7 @@
 //! cheap and pure (sorting, filtering, formatting) or meant to run on a worker thread
 //! (listing, search, sizes, hashes, previews), reporting through channels.
 
+pub mod admin;
 pub mod archive;
 pub mod attributes;
 pub mod cleanup;

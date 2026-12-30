@@ -54,6 +54,8 @@ pub struct CopyUi {
     /// The drives it reads and writes.
     pub drives: Vec<PathBuf>,
     asked: Asked,
+    /// Something failed that the administrator can do.
+    can_admin: bool,
     /// What it was told, to try again what failed.
     spec: JobSpec,
 }
@@ -67,6 +69,8 @@ enum Asked {
     First,
     /// Those that failed, again.
     Again,
+    /// The same, with the permission of the administrator.
+    Admin,
 }
 
 #[derive(Clone)]
@@ -124,6 +128,7 @@ impl CopyUi {
             waiting: spec.waits,
             drives: Vec::new(),
             asked: Asked::Nothing,
+            can_admin: false,
             spec: spec.clone(),
             handle: ferret_copy::start(spec, waker),
             op,
@@ -224,6 +229,13 @@ impl CopyUi {
         }
     }
 
+    /// Those that failed for want of permission.
+    fn refused(&self) -> Vec<(PathBuf, PathBuf)> {
+        let denied = |f: &&FileItem| matches!(&f.state, FileState::Failed(e) if ferret_core::admin::denied(e));
+        let files = self.files.iter().filter(denied);
+        files.map(|f| (f.src.clone(), f.dst.clone())).collect()
+    }
+
     /// Applies engine events; true when the job finished during this call.
     pub fn poll(&mut self) -> bool {
         let mut finished = false;
@@ -255,6 +267,7 @@ impl CopyUi {
                 Event::Log(line) => self.log.push(line),
                 Event::Finished(s) => {
                     self.summary = Some(s);
+                    self.can_admin = ferret_core::admin::CAN && !self.refused().is_empty();
                     finished = true;
                 }
             }
@@ -454,6 +467,15 @@ impl App {
         if let Some(i) = self.copies.iter().position(|c| c.asked == Asked::Again) {
             let old = self.copies.remove(i);
             self.begin_copy(old.of_failed());
+        }
+        if let Some(i) = self.copies.iter().position(|c| c.asked == Asked::Admin) {
+            use ferret_core::admin::Task;
+            let old = self.copies.remove(i);
+            let pairs = old.refused();
+            self.as_admin(match old.spec.op {
+                ferret_copy::Op::Copy => Task::Copy(pairs),
+                ferret_copy::Op::Move => Task::Move(pairs),
+            });
         }
         for i in whose_turn(&self.copies) {
             if let Some(copy) = self.copies.get_mut(i) {
@@ -997,6 +1019,15 @@ fn copy_body(
                         .clicked()
                 {
                     copy.asked = Asked::Again;
+                }
+                if copy.can_admin
+                    && Button::new(tr("As Administrator"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .on_hover_text(tr("The system asks for permission, and does only those"))
+                        .clicked()
+                {
+                    copy.asked = Asked::Admin;
                 }
                 if Button::new(tr("Open Folder"))
                     .variant(ButtonVariant::Secondary)

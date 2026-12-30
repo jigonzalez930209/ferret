@@ -103,6 +103,8 @@ pub enum Command {
     MakeLink(ferret_core::links::Kind),
     PasteLink,
     FollowLink(PathBuf),
+    /// What was refused, again with the permission of the administrator.
+    AsAdmin(ferret_core::admin::Task),
     /// What to do with what was dragged with the right button.
     DropAs(crate::links_ui::DropAs),
     ForgetDrop,

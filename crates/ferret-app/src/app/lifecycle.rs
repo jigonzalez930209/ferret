@@ -154,6 +154,7 @@ impl App {
                     // A new item is in sight, selected: no message needed.
                     self.record_step(step, (!message.is_empty()).then_some(message));
                 }
+                (_, Err(error)) if self.offer_admin(&error) => {}
                 (_, result) => self.toast_result(result),
             }
         }

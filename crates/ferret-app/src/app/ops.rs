@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
 use crisol::egui;
+use ferret_core::admin::{self, Task};
 use ferret_core::i18n::tr;
 use ferret_core::undo::Step;
 use ferret_core::watch::Change;
@@ -36,6 +37,44 @@ impl App {
             .push(worker::spawn("op", self.waker.clone(), move |out, _| {
                 out.send(f());
             }));
+    }
+
+    /// [`Self::run_op`], that can be done again as administrator when it is refused.
+    pub(crate) fn run_op_or_admin(&mut self, task: Task, f: impl FnOnce() -> OpDone + Send + 'static) {
+        let refused = self.refused.clone();
+        self.run_op(move || {
+            let done = f();
+            if admin::CAN
+                && done.result.as_ref().is_err_and(|e| admin::denied(e))
+                && let Ok(mut refused) = refused.lock()
+            {
+                refused.push(task);
+            }
+            done
+        });
+    }
+
+    /// Whether what failed can be done as administrator: then the message has the button.
+    pub(super) fn offer_admin(&mut self, error: &str) -> bool {
+        let task = admin::denied(error).then(|| self.refused.lock().ok()?.pop()).flatten();
+        let Some(task) = task else { return false };
+        let toast = Toast::new(ToastKind::Error, tr("Operation failed"))
+            .description(error)
+            .action(tr("As Administrator"))
+            .duration(20.0);
+        let id = self.toasts.add(toast);
+        self.toast_actions.push((id, Command::AsAdmin(task)));
+        true
+    }
+
+    pub(crate) fn as_admin(&mut self, task: Task) {
+        self.run_op(move || OpDone {
+            result: task.run().map(|()| tr("Done as administrator.").to_owned()),
+            select: None,
+            rename: false,
+            // What is of the administrator, Ferret cannot take back.
+            undo: None,
+        });
     }
 
     /// Has the system tell what changes in the folders in sight, and shows it.
@@ -342,7 +381,9 @@ impl App {
             PromptKind::NewFromTemplate => self.make_from_template(dir, text),
             PromptKind::NewFolder | PromptKind::NewFile => {
                 let folder = prompt.kind == PromptKind::NewFolder;
-                self.run_op(move || {
+                let path = dir.join(text.trim());
+                let task = if folder { Task::Folder(path) } else { Task::File(path) };
+                self.run_op_or_admin(task, move || {
                     let made = if folder {
                         ops::create_dir(&dir, &text)
                     } else {
@@ -417,7 +458,16 @@ impl App {
                 self.reload_current();
             }
             Err(e) => {
-                self.toasts.error(e.to_string());
+                let (error, to) = (e.to_string(), rename.path.with_file_name(rename.text.trim()));
+                if admin::CAN
+                    && admin::denied(&error)
+                    && let Ok(mut refused) = self.refused.lock()
+                {
+                    refused.push(Task::Move(vec![(rename.path, to)]));
+                }
+                if !self.offer_admin(&error) {
+                    self.toasts.error(error);
+                }
             }
         }
     }
@@ -489,7 +539,7 @@ impl App {
         if self.delete_on_server(&paths) {
             return;
         }
-        self.run_op(move || OpDone {
+        self.run_op_or_admin(Task::Delete(paths.clone()), move || OpDone {
             result: ops::delete_permanently(&paths)
                 .map(|()| trf!("Deleted {x}", x = format::items(paths.len() as u64)))
                 .map_err(|e| e.to_string()),

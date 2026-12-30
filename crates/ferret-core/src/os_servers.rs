@@ -206,7 +206,7 @@ fn unc(profile: &Profile) -> Result<String, String> {
 
 /// A text for PowerShell as the numbers of its characters: nothing in it can be read as
 /// code, and it does not depend on the encoding of the console.
-fn powershell_text(text: &str) -> String {
+pub(crate) fn powershell_text(text: &str) -> String {
     let numbers: Vec<String> = text.encode_utf16().map(|c| c.to_string()).collect();
     if numbers.is_empty() {
         "''".to_owned()
