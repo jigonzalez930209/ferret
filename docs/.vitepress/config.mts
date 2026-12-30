@@ -115,6 +115,7 @@ export default defineConfig({
         items: [
           { text: 'Building from source', link: '/develop/building' },
           { text: 'Architecture', link: '/develop/architecture' },
+          { text: 'What depends on the system', link: '/develop/systems' },
           { text: 'Crates and examples', link: '/develop/crates' },
           { text: 'Translating', link: '/develop/translating' },
           { text: 'Testing', link: '/develop/testing' },
@@ -126,6 +127,7 @@ export default defineConfig({
         items: [
           { text: 'Roadmap', link: '/project/roadmap' },
           { text: 'What users value', link: '/project/users' },
+          { text: 'How fast it is', link: '/project/times' },
           { text: 'Contributing', link: '/project/contributing' },
           { text: 'Changelog', link: '/project/changelog' },
           { text: 'Security', link: '/project/security' },

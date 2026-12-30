@@ -14,6 +14,16 @@
 Each tab has its own history. Going to a folder after going back clears the forward
 history, as in a web browser.
 
+## Go anywhere
+
+<kbd>Ctrl</kbd>+<kbd>G</kbd> asks for part of a name. The folders you visit most come first, then your places and starred
+items, and then everything in the folders with [instant search](search.md#instant-search). Accents do not matter, and
+neither do small mistakes when nothing has the exact name. <kbd>Enter</kbd> goes there and
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd> opens it in a new tab.
+
+What you visit stays on this computer. **Settings › Behavior › Remember recent files and folders** turns it off, and
+**Clear Recent Files and Folders** erases it.
+
 ## Tabs
 
 - <kbd>Ctrl</kbd>+<kbd>T</kbd> opens a tab on the current folder.
@@ -73,6 +83,10 @@ the same network; on Linux, also the servers that use mDNS. **Settings** can tur
 On Windows, mapped drives appear among the devices, and `\\computer` in the path bar
 lists its shared folders.
 
+Saved servers stay in the sidebar, under **Servers**, connected or not. One click connects and opens the folder. A
+green dot means connected; if a server does not answer, Ferret says so and offers **Try Again**. Right-click one to
+edit it, disconnect or remove it. **Settings › General** hides the section.
+
 ## USB sticks and cards
 
 Right-click on one, in the sidebar or in **My PC**:
@@ -104,6 +118,13 @@ opens their files, and **Send to…** in the menu of a file sends it to them.
   Windows, volumes on macOS, mounted file systems on Linux).
 
 Right-click a sidebar entry to open it in a new tab or remove it from Starred.
+
+Right-click an empty part of the sidebar for more:
+
+- **Folder Tree**: folders one inside another. It opens to where you are and takes files dropped on it. With the
+  keyboard, <kbd>→</kbd> opens a folder and <kbd>←</kbd> closes it.
+- **Tabs in the Sidebar**: the tabs one above the other, which helps when there are many. If you hide the sidebar they
+  go back above the files.
 
 ## Refreshing
 

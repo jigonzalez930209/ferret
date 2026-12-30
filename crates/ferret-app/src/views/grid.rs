@@ -192,7 +192,7 @@ impl App {
             Rect::from_center_size(pos2(rect.center().x, rect.top() + 42.0), Vec2::splat(64.0))
         };
         let icon_side = if big { 96.0 } else { 48.0 };
-        let thumb = if ferret_core::media::has_thumbnail(&entry.path) {
+        let thumb = if self.thumbs.has(entry) {
             self.thumbs.get(&entry.path)
         } else {
             None

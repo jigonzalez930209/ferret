@@ -214,12 +214,16 @@ const FOLDERS: [Mark; 9] = [
 ];
 
 /// As the palette and the settings call them.
-pub(crate) fn names() -> [(IconSet, &'static str); 3] {
-    [
+pub(crate) fn names() -> Vec<(IconSet, &'static str)> {
+    let mut all = vec![
         (IconSet::Material, tr("Icons: Material")),
         (IconSet::Neon, tr("Icons: Neon")),
         (IconSet::Classic, tr("Icons: Classic")),
-    ]
+    ];
+    if crate::system_icons::CAN {
+        all.push((IconSet::System, tr("Icons: Those of the System")));
+    }
+    all
 }
 
 impl crate::app::App {
@@ -277,7 +281,12 @@ pub(crate) fn icon_in(
     light: bool,
     size: f32,
 ) -> Option<egui::TextureHandle> {
-    if set != IconSet::Material {
+    if set == IconSet::System
+        && let Some(icon) = crate::system_icons::icon(ctx, path, folder, size)
+    {
+        return Some(icon);
+    }
+    if !matches!(set, IconSet::Material | IconSet::System) {
         return icons.texture_sized(ctx, &icon_of(set, path, folder), size);
     }
     let id = if folder {

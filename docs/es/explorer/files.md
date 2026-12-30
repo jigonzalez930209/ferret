@@ -45,6 +45,40 @@ nueva**, **Añadir a Destacados**, las de los complementos y **Detalles**. En el
 de una carpeta están **Carpeta nueva**, **Archivo nuevo**, **Pegar**, **Seleccionar todo**,
 **Mostrar archivos ocultos**, **Actualizar** y **Detalles de la carpeta…**
 
+Los controles que hay arriba en el menú de un archivo abren **Ajustes → General → Menú del botón derecho**: cambia el
+orden, pon entradas en **Más…** u ocúltalas. Lo oculto se sigue encontrando al escribir su nombre, y **Menú original**
+lo devuelve todo.
+
+## Convertir
+
+**Convertir a…**, en el menú de los archivos, muestra los formatos en que se pueden escribir todos los
+elegidos: las imágenes con Ferret, y otros con los complementos que tengas. El archivo nuevo queda
+junto al original, que no cambia, y <kbd>Ctrl</kbd>+<kbd>Z</kbd> lo deshace.
+
+## Plantillas
+
+Los archivos de la carpeta de plantillas del sistema (`~/Plantillas` en Linux) están en el menú **Nuevo** de todas las
+carpetas. Pulsa con el botón derecho en cualquier archivo o carpeta y elige **Usar como plantilla** para añadirlo;
+**Carpeta de plantillas** abre el sitio donde están.
+
+## Enlaces
+
+**Crear enlace** hace un enlace junto al original, y **Pegar como enlace** enlaza en esta carpeta lo que has copiado.
+Los enlaces llevan una flecha pequeña, y los que han perdido su original, una cadena rota. **Ir a donde apunta**
+muestra el original. **Crear enlace duro** da a un archivo un segundo nombre en el mismo disco.
+
+En Windows los enlaces piden el modo de desarrollador o ser administrador; sin eso, Ferret hace un acceso directo.
+
+## Arrastrar con el botón derecho
+
+Al soltar, pregunta: **Copiar aquí**, **Mover aquí** o **Enlazar aquí**.
+
+## Como administrador
+
+Cuando algo se rechaza por falta de permiso, el mensaje tiene el botón **Como administrador**. El sistema te pide la
+contraseña y solo se hace esa operación; Ferret nunca se ejecuta como administrador. Nunca escribe encima de lo que
+hay, y no se puede deshacer desde Ferret.
+
 ## Deshacer
 
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace lo último que se movió, copió, creó, envió a la
@@ -61,6 +95,39 @@ está anticuado en el otro lado y lo copia, y puede mover a la papelera lo que s
 
 <kbd>Shift</kbd>+<kbd>F3</kbd> añade una tercera y una cuarta carpeta, y <kbd>Ctrl</kbd>+<kbd>F3</kbd> cierra la que está delante.
 **Ver** las pone en columnas seguidas, en dos columnas o una encima de otra.
+
+## Carpetas sincronizadas
+
+**Ver › Carpetas sincronizadas…** mantiene iguales dos carpetas: un portátil y una memoria USB, o una carpeta y su copia
+en otro disco. Cada pareja queda guardada.
+
+1. Escribe las dos carpetas, o usa las que están en pantalla.
+2. Elige **en los dos sentidos** o **solo hacia la derecha**, donde la izquierda no se toca nunca.
+3. Pulsa **Comparar**. Verás cada cosa que se copiaría, y todavía no cambia nada.
+4. Desmarca lo que no quieras y pulsa **Sincronizar**.
+
+Ferret anota lo que tenían las dos carpetas, y así distingue un archivo nuevo de uno que se borró en el otro lado. Los
+borrados solo pasan al otro lado si lo pides, y van a la papelera. Cuando un archivo cambió en los dos lados, Ferret no
+toca ninguno hasta que digas cuál se queda. Si una carpeta aparece vacía de repente, como cuando su unidad no está
+conectada, se para y lo dice.
+
+Funciona cuando se lo pides, no en segundo plano, y con carpetas del equipo: discos, memorias USB y servidores que monta
+el sistema.
+
+## La ventana de Abrir y Guardar
+
+En Linux, Ferret puede ser la ventana con la que otros programas abren y guardan archivos: **Ajustes › Comportamiento ›
+Abrir y guardar archivos con Ferret**. **Devolver Abrir y Guardar** la deja como estaba.
+
+Sirve para los programas que piden esa ventana al escritorio: los de Flatpak y Snap, los hechos con GTK 4, y Chrome, Edge
+y los que se construyen como ellos. Firefox lo hace cuando `widget.use-xdg-desktop-portal.file-picker` vale `1` en
+`about:config`. Los demás siguen con su propia ventana.
+
+En esa ventana solo se ven los archivos que el programa acepta, <kbd>Esc</kbd> la cierra, y Ferret pregunta antes de
+sustituir un archivo. Para scripts: `ferret-rs --take-file-window` y `ferret-rs --give-back-file-window`.
+
+Windows no deja cambiar su ventana. Copia en Ferret la ruta de la carpeta con
+<kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>C</kbd>, pégala donde va el nombre y pulsa <kbd>Intro</kbd>: la ventana va allí.
 
 ## El cajón
 

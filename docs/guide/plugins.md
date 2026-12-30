@@ -13,6 +13,21 @@ right-click menu, or to show the state of a Git repository.
 Its help appears here, under **Plugins**, as soon as it is installed, and leaves when you
 uninstall it. The question mark of its card opens it too.
 
+## What they add
+
+Besides previews and actions, a plugin can add (Ferret 0.47):
+
+- **Columns** to the list: right-click on the titles to choose them.
+- **Small pictures** of its files in the grid, and their **text** for the search with `content:`.
+- Formats for **Convert to…**, in the menu of the files.
+- **Places** in the sidebar, that open as a folder.
+
+## Catalogs of others
+
+At the end of the **Marketplace**, **Catalogs of others** adds one by its address and its key, which
+whoever publishes it gives you. Its plugins always say **Not official** and where they are from, and
+they cannot take the name of another one. Nobody at Ferret looks at them: add only those you trust.
+
 ## When several can show the same
 
 The previewer has a button, **Shown with…**, to choose which one shows it. Ferret remembers it

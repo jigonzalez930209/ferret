@@ -641,6 +641,10 @@ pub struct Response {
     pub actions: Vec<String>,
     /// Files to rename or move, once the user agrees (capability `changes`).
     pub changes: Vec<Change>,
+    /// What the columns have, by file and column (`files/columns`, API 5).
+    pub columns: BTreeMap<String, BTreeMap<String, crate::api5::Value>>,
+    /// What a folder of a place has (`place/list`, API 5).
+    pub items: Vec<crate::api5::PlaceItem>,
 }
 
 /// A short text next to the name of a file.

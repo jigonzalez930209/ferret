@@ -1,7 +1,6 @@
 //! Storage cleanup: build outputs and caches that can be recreated, empty folders,
 //! broken links, and the trash (list, restore, empty old items).
 use crate::i18n::{later, tr};
-use crate::trf;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -232,106 +231,6 @@ pub fn leftovers(root: &Path, hidden: bool, cancel: &Cancel) -> Leftovers {
     out.empty_dirs.sort();
     out.broken_links.sort();
     out
-}
-
-/// One item in the trash.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrashEntry {
-    pub name: String,
-    pub original: PathBuf,
-    /// Seconds since 1970.
-    pub deleted: i64,
-    /// Bytes for files, entries for folders.
-    pub size: Option<u64>,
-    pub is_dir: bool,
-    item: TrashHandle,
-}
-
-#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
-type TrashHandle = trash::TrashItem;
-#[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
-type TrashHandle = ();
-
-/// Whether the trash can be listed and restored on this system.
-pub const TRASH_MANAGEMENT: bool = cfg!(any(target_os = "windows", all(unix, not(target_os = "macos"))));
-
-#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
-mod trash_impl {
-    use super::*;
-    use trash::TrashItemSize;
-    use trash::os_limited as os;
-
-    pub fn list() -> Result<Vec<TrashEntry>, String> {
-        let mut out: Vec<TrashEntry> = os::list()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|item| {
-                let meta = os::metadata(&item).ok();
-                let (size, is_dir) = match meta.map(|m| m.size) {
-                    Some(TrashItemSize::Bytes(b)) => (Some(b), false),
-                    Some(TrashItemSize::Entries(n)) => (Some(n as u64), true),
-                    None => (None, false),
-                };
-                TrashEntry {
-                    name: item.name.to_string_lossy().into_owned(),
-                    original: item.original_path(),
-                    deleted: item.time_deleted,
-                    size,
-                    is_dir,
-                    item,
-                }
-            })
-            .collect();
-        out.sort_by_key(|e| std::cmp::Reverse(e.deleted));
-        Ok(out)
-    }
-
-    pub fn restore(items: &[TrashEntry]) -> Result<(), String> {
-        os::restore_all(items.iter().map(|e| e.item.clone())).map_err(|e| match e {
-            trash::Error::RestoreCollision { path, .. } => {
-                trf!("{path} already exists: move it away first", path = path.display())
-            }
-            other => other.to_string(),
-        })
-    }
-
-    pub fn purge(items: &[TrashEntry]) -> Result<(), String> {
-        os::purge_all(items.iter().map(|e| &e.item)).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
-mod trash_impl {
-    use super::*;
-    pub fn list() -> Result<Vec<TrashEntry>, String> {
-        Err(tr("listing the trash is not supported on this system").into())
-    }
-    pub fn restore(_: &[TrashEntry]) -> Result<(), String> {
-        Err(tr("restoring from the trash is not supported on this system").into())
-    }
-    pub fn purge(_: &[TrashEntry]) -> Result<(), String> {
-        Err(tr("emptying the trash is not supported on this system").into())
-    }
-}
-
-pub fn trash_list() -> Result<Vec<TrashEntry>, String> {
-    trash_impl::list()
-}
-
-/// Puts items back where they were deleted from.
-pub fn trash_restore(items: &[TrashEntry]) -> Result<(), String> {
-    trash_impl::restore(items)
-}
-
-/// Deletes items from the trash for good.
-pub fn trash_purge(items: &[TrashEntry]) -> Result<(), String> {
-    trash_impl::purge(items)
-}
-
-/// Items deleted more than `days` ago (`now` in seconds since 1970).
-pub fn older_than(items: &[TrashEntry], days: u32, now: i64) -> Vec<TrashEntry> {
-    let cutoff = now - i64::from(days) * 86_400;
-    items.iter().filter(|e| e.deleted < cutoff).cloned().collect()
 }
 
 /// Bytes of files and folders, for "moved 1.2 GB to the trash" (folders measured).

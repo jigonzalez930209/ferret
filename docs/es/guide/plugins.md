@@ -13,6 +13,21 @@ menú del botón derecho o mostrar el estado de un repositorio de Git.
 Su ayuda aparece aquí, en **Complementos**, en cuanto lo instalas, y se va cuando lo
 desinstalas. El signo de interrogación de su tarjeta también la abre.
 
+## Qué añaden
+
+Además de vistas previas y acciones, un complemento puede añadir (Ferret 0.47):
+
+- **Columnas** a la lista: elígelas con el botón derecho sobre los títulos.
+- **Miniaturas** de sus archivos en la cuadrícula, y su **texto** para buscar con `content:`.
+- Formatos para **Convertir a…**, en el menú de los archivos.
+- **Sitios** en la barra lateral, que se abren como una carpeta.
+
+## Catálogos de otros
+
+Al final de la **Tienda**, **Catálogos de otros** añade uno con su dirección y su clave, que te da
+quien lo publica. Sus complementos siempre dicen **No oficial** y de dónde son, y no pueden tomar el
+nombre de otro. Nadie de Ferret los revisa: añade solo los que sean de confianza.
+
 ## Cuando varios sirven para lo mismo
 
 La vista previa tiene un botón, **Se muestra con…**, para elegir cuál lo muestra. Ferret lo

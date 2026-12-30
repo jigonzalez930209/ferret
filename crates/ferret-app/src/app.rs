@@ -84,12 +84,12 @@ pub struct Clip {
 pub enum PromptKind {
     NewFolder,
     NewFile,
+    NewFromTemplate,
     CopyTo,
     MoveTo,
     ExtractTo,
     ArchivePassword,
     ResizeImages,
-    ConvertImages,
     SaveWorkspace,
     SaveTabGroup,
     ExportSettings,
@@ -106,7 +106,7 @@ pub struct Prompt {
 
 /// What was sent to the trash, how much it was, and when.
 pub(crate) struct ToTrash {
-    done: ferret_core::ops::Trashed,
+    done: ferret_core::trash::Moved,
     bytes: u64,
     at: i64,
 }
@@ -226,6 +226,12 @@ pub struct App {
     /// A shared copy of `settings.file_labels` that tabs filter with; rebuilt on change.
     pub labels_arc: Arc<std::collections::BTreeMap<String, String>>,
     pub confirm_delete: Option<Vec<PathBuf>>,
+    /// The one of the name that is being asked.
+    pub(crate) template: Option<PathBuf>,
+    pub(crate) dropped: Option<crate::links_ui::Dropped>,
+    pub(crate) swiping: crate::swipe::Swipe,
+    /// What the operations that failed for want of permission were doing.
+    pub(crate) refused: std::sync::Arc<std::sync::Mutex<Vec<ferret_core::admin::Task>>>,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
@@ -238,6 +244,10 @@ pub struct App {
     pub plugin_jobs: Vec<Job<plugins::PluginDone>>,
     /// Those of the user, while they run.
     pub plugin_working: Vec<crate::plugin_v3::Working>,
+    pub(crate) extras: crate::plugin_v5::Extras,
+    /// The plugins that read texts for the search.
+    pub(crate) text_readers: Vec<Plugin>,
+    pub(crate) convert_menu: Option<crate::plugin_v5::ConvertMenu>,
     /// What plugins answered, the last one in front.
     pub plugin_windows: Vec<crate::plugin_v3::PluginWindow>,
     /// The box that is being drawn to select files.
@@ -265,8 +275,10 @@ pub struct App {
     pub focus_path_edit: bool,
     pub focus_filter: bool,
     pub(crate) folder_names: crate::pathbar::FolderNames,
-    op_jobs: Vec<Job<OpDone>>,
+    pub(crate) op_jobs: Vec<Job<OpDone>>,
     trash_jobs: Vec<Job<ToTrash>>,
+    /// Another program asks for a file, and this window is for it.
+    pub chooser: Option<crate::chooser_ui::Chooser>,
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
     pub sizes: crate::sizes::Sizes,
@@ -284,6 +296,7 @@ pub struct App {
     pub usage: crate::usage_ui::UsageState,
     pub cleanup: crate::cleanup_ui::CleanupState,
     pub remote: crate::remote_ui::RemoteState,
+    pub pairs: crate::pairs_ui::PairsWindow,
     /// Commands behind toast buttons ("Open" on a drive just plugged in).
     pub toast_actions: Vec<(crisol::components::ToastId, Command)>,
     /// Details of the drive shown in My PC: its mount, then what lsblk and SMART say.
@@ -301,7 +314,11 @@ pub struct App {
     >,
     reminded: bool,
     /// Modification time of the folder in front, to notice changes made by other programs.
-    dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
+    watch: ferret_core::watch::FolderWatch,
+    /// The folders being watched.
+    in_sight: Vec<PathBuf>,
+    /// What has changed and is not shown yet.
+    changes: Vec<ferret_core::watch::Change>,
     /// The last archive action started (tests check it; nothing runs under test).
     pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
     pub last_compress: Option<PathBuf>,
@@ -359,6 +376,8 @@ pub struct App {
     /// Where each pane without the keyboard was drawn, and all of them.
     pub(crate) pane_rects: Vec<(usize, egui::Rect)>,
     pub(crate) central_rect: egui::Rect,
+    pub goto: crate::goto::Goto,
+    pub tree: crate::tree::Tree,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
@@ -374,6 +393,7 @@ impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
         let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
         app.greet();
+        app.start_auto_update();
         app.system_clipboard = true;
         app.look_at_clipboard();
         app
@@ -390,9 +410,19 @@ impl App {
         let ctx2 = ctx.clone();
         let waker: Waker = Arc::new(move || ctx2.request_repaint());
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let (tabs, active) = if let Some(dir) = start.filter(|p| p.is_dir()) {
+        // Of a file, its folder with it selected.
+        let file = start
+            .clone()
+            .filter(|p| ferret_core::reach::is_no_folder(p) && ferret_core::reach::exists(p));
+        let start = match &file {
+            Some(file) => file.parent().map(PathBuf::from),
+            None => start,
+        };
+        let (tabs, active) = if let Some(dir) = start.filter(|p| !ferret_core::reach::is_no_folder(p)) {
             let view = settings.view_for(&dir);
-            (vec![Tab::new(Location::Dir(dir), view)], 0)
+            let mut tab = Tab::new(Location::Dir(dir), view);
+            tab.select_after_load = file;
+            (vec![tab], 0)
         } else if !settings.open_tabs.is_empty() {
             let restored = navigation::tabs_of(&settings.open_tabs);
             if restored.is_empty() {
@@ -468,6 +498,7 @@ impl App {
             preview: PreviewState::default(),
             other_preview: PreviewState::default(),
             other_show_preview: false,
+            watch: ferret_core::watch::FolderWatch::start(waker.clone()),
             thumbs: Thumbs::new(waker, thumb_disk),
             details: None,
             copies: Vec::new(),
@@ -492,6 +523,10 @@ impl App {
             labels_arc: Arc::default(),
             config_dir,
             confirm_delete: None,
+            template: None,
+            dropped: None,
+            swiping: Default::default(),
+            refused: Default::default(),
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,
@@ -501,6 +536,9 @@ impl App {
             plugin_errors,
             plugin_jobs: Vec::new(),
             plugin_working: Vec::new(),
+            extras: Default::default(),
+            text_readers: Vec::new(),
+            convert_menu: None,
             plugin_windows: Vec::new(),
             marquee: None,
             marquee_scroll: None,
@@ -541,7 +579,8 @@ impl App {
             device_info: None,
             device_info_job: None,
             reminded: false,
-            dir_stamp: None,
+            in_sight: Vec::new(),
+            changes: Vec::new(),
             last_archive_action: None,
             last_compress: None,
             last_mount: None,
@@ -563,6 +602,8 @@ impl App {
             schedule_dark: None,
             start_confirmed: false,
             fade: None,
+            chooser: None,
+            pairs: Default::default(),
             last_background: None,
             leaving: None,
             pointer_in: false,
@@ -581,6 +622,8 @@ impl App {
             slot: 0,
             pane_rects: Vec::new(),
             central_rect: egui::Rect::NOTHING,
+            goto: Default::default(),
+            tree: Default::default(),
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
@@ -599,7 +642,6 @@ impl App {
         app.reload_current();
         app.restore_other_pane();
         app.refresh_volumes();
-        app.start_auto_update();
         if let Some(problem) = settings_problem {
             app.toasts.add(Toast::new(ToastKind::Warning, problem).persistent());
         }

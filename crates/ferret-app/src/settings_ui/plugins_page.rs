@@ -76,6 +76,15 @@ impl App {
                 {
                     self.rediscover_plugins();
                 }
+                if Button::new(tr("New Plugin"))
+                    .size(Size::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .show(ui)
+                    .on_hover_text(tr("Makes a small one that works, for you to change"))
+                    .clicked()
+                {
+                    self.new_plugin();
+                }
             });
         });
         ui.add_space(6.0);
@@ -179,6 +188,9 @@ impl App {
                                     }
                                 });
                             });
+                            if let Some(source) = self.settings.plugin_sources.get(&m.id) {
+                                self.ui_plugin_origin(ui, Some(source));
+                            }
                             if !m.description.is_empty() {
                                 ui.label(
                                     RichText::new(&m.description)
@@ -454,6 +466,7 @@ impl App {
                                 }
                             });
                         });
+                        self.ui_plugin_origin(ui, entry.source.as_deref());
                         if !entry.description.is_empty() {
                             ui.label(
                                 RichText::new(&entry.description)
@@ -476,6 +489,7 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
+                self.ui_plugin_catalogs(ui);
                 if let Some((id, name)) = uninstall_target {
                     self.uninstall_plugin(&id, &name);
                 }

@@ -51,6 +51,18 @@ impl<T> Drop for Job<T> {
     }
 }
 
+/// The answer of `ask`, if it comes soon: for small questions to a disk that the window cannot
+/// go on without. A server that is gone never answers, and the window must not wait for it.
+pub fn soon<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    const SOON: std::time::Duration = std::time::Duration::from_millis(80);
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let spawned = std::thread::Builder::new().name("ferret-soon".into()).spawn(move || {
+        let _ = tx.send(ask());
+    });
+    spawned.ok()?;
+    rx.recv_timeout(SOON).ok()
+}
+
 /// Spawns `work(sender, cancel)`; every send wakes the UI.
 pub fn spawn<T, F>(name: &str, waker: Waker, work: F) -> Job<T>
 where

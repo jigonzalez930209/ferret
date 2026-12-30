@@ -52,7 +52,12 @@ pub enum Command {
     /// Rotate / flip / strip metadata of the selected images.
     ImageOp(ferret_core::image_ops::ImageOp),
     ResizeImages,
-    ConvertImages,
+    /// The menu with the formats that the selection can be written in.
+    ConvertTo,
+    ConvertInto(String),
+    ForgetConvert,
+    /// Shows or hides a column that a plugin fills in.
+    ToggleColumn(ferret_core::columns::ColumnId),
     /// Large thumbnails in Grid view.
     ToggleGallery,
     /// The Map view's usage report of the current folder.
@@ -95,6 +100,23 @@ pub enum Command {
     // File operations
     NewFolder,
     NewFile,
+    NewFromTemplate(PathBuf),
+    /// Keeps a copy of the selection among the templates.
+    UseAsTemplate,
+    OpenTemplates,
+    /// Links to the selection, beside it.
+    MakeLink(ferret_core::links::Kind),
+    PasteLink,
+    FollowLink(PathBuf),
+    /// Shows the rest of the menu that is open.
+    MenuMore,
+    /// Opens where the menu of the files is changed.
+    ArrangeMenu,
+    /// What was refused, again with the permission of the administrator.
+    AsAdmin(ferret_core::admin::Task),
+    /// What to do with what was dragged with the right button.
+    DropAs(crate::links_ui::DropAs),
+    ForgetDrop,
     Rename,
     /// Opens the batch rename dialog for the selection.
     BatchRename,
@@ -135,6 +157,8 @@ pub enum Command {
     DeletePermanently,
     /// Asks before deleting for good these, that the trash did not take.
     DeleteThese(Vec<PathBuf>),
+    /// To the trash again, once the program that had them is closed.
+    TrashThese(Vec<PathBuf>),
     CopyPath,
     ToggleFavorite(PathBuf),
     TogglePinnedPlace(PathBuf),
@@ -157,6 +181,10 @@ pub enum Command {
     /// The program that opens folders on this desktop.
     MakeDefaultManager,
     GiveBackFolders,
+    /// The Open and Save window of the other programs: taken, or given back.
+    TakeFileWindow(bool),
+    /// The selected files of a cloud service: always here, or only online.
+    KeepFromCloud(bool),
     UseIcons(ferret_core::settings::IconSet),
     OpenPhone(String),
     SendToPhone(String),
@@ -187,6 +215,8 @@ pub enum Command {
     ToggleSyncPanes,
     /// Copies to the other pane what is missing or older there, after a preview.
     SyncToOther,
+    /// The window of the folders that are kept the same.
+    SyncPairs,
     /// Color label of a tab.
     SetTabColor(usize, Option<String>),
     /// The current folder keeps its own order, or goes back to the general one.
@@ -205,6 +235,11 @@ pub enum Command {
     ZoomReset,
     // App
     CommandPalette,
+    /// Write a part of the name of any folder or file.
+    GoAnywhere,
+    ToggleVerticalTabs,
+    /// Opens or closes a folder inside the list.
+    Unfold(PathBuf),
     OpenMarketplace,
     Settings,
     CheckUpdates,
@@ -352,6 +387,7 @@ pub fn bindings() -> Vec<Binding> {
             Key::Space,
             Command::TogglePreviewLightbox,
         ),
+        b("go_anywhere", tr("Go anywhere"), G, ctrl, Key::G, Command::GoAnywhere),
         b("new_tab", tr("New tab"), G, ctrl, Key::T, Command::NewTab),
         b("pin_tab", tr("Pin / unpin tab"), G, ctrl, Key::P, Command::TogglePinTab),
         b(
@@ -777,6 +813,7 @@ pub fn keymap_presets() -> [(
                 ("trash", "Ctrl+Backspace"),
                 ("details", "Ctrl+I"),
                 ("edit_path", "Ctrl+Shift+G"),
+                ("go_anywhere", "Ctrl+Shift+O"),
                 ("hidden", "Ctrl+Shift+Period"),
             ],
         ),

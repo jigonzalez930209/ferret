@@ -37,6 +37,8 @@ pub struct Pending {
     pub confirmed: bool,
     /// Not an action: this listener is to be started.
     pub listener: Option<String>,
+    /// Not an action: this address is to be opened.
+    pub place: Option<String>,
 }
 
 impl Pending {
@@ -80,6 +82,20 @@ pub struct Working {
 }
 
 impl Working {
+    pub(crate) fn new(title: String, told: Arc<Mutex<Option<Progress>>>, cancel: Cancel) -> Self {
+        Self {
+            title,
+            told,
+            cancel,
+            since: Instant::now(),
+            toast: None,
+        }
+    }
+
+    pub(crate) fn is_for(&self, cancel: &Cancel) -> bool {
+        self.cancel.is_same(cancel)
+    }
+
     pub(crate) fn is_of(&self, job: &Job<PluginDone>) -> bool {
         self.cancel.is_same(&job.cancel)
     }
@@ -251,6 +267,10 @@ impl App {
         };
         if self.needs_consent(&p) {
             self.plugin_consent = Some(pending);
+            return;
+        }
+        if let Some(base) = pending.place {
+            self.navigate(crate::tab::Location::Server(base, String::new()));
             return;
         }
         if let Some(listener) = &pending.listener {

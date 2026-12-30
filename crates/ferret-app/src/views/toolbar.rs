@@ -279,6 +279,11 @@ impl App {
                     if ui.button(tr("New File…")).clicked() {
                         commands.push(Command::NewFile);
                     }
+                    let templates = self.template_items(crate::menu::Menu::new());
+                    if !templates.is_empty() {
+                        ui.separator();
+                        commands.extend(templates.show(ui, &mut self.icons));
+                    }
                 });
             }
             _ => {}
@@ -355,6 +360,24 @@ impl App {
             let service = service(&entry.path).unwrap_or(tr("Cloud"));
             ui.label(format!("{service}: {}", cloud.label().to_lowercase()));
         });
+    }
+
+    /// The mark of a link; another one when it goes nowhere.
+    pub(super) fn link_badge(&mut self, ui: &mut egui::Ui, entry: &Entry, center: egui::Pos2) {
+        let t = theme::current(ui.ctx());
+        let (icon, color, hint) = if entry.kind == ferret_core::entry::EntryKind::BrokenLink {
+            ("unlink", t.warning, tr("Broken link: what it points to is not there"))
+        } else {
+            (
+                "corner-up-right",
+                t.accent,
+                tr("Shortcut: this item points to another location"),
+            )
+        };
+        self.icons.paint(ui, icon, center, 12.0, color);
+        let hover = Rect::from_center_size(center, vec2(16.0, 16.0));
+        let id = ui.scope_id().with(("link-hint", &entry.path));
+        ui.interact(hover, id, Sense::hover()).on_hover_text(hint);
     }
 
     fn path_bar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
@@ -467,6 +490,10 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
+                        let name = match &location {
+                            Location::Server(base, _) => crate::server_ui::host(base),
+                            _ => name,
+                        };
                         crumbs.push((name, at(String::new())));
                         let mut acc = String::new();
                         for part in inner.split('/').filter(|p| !p.is_empty()) {

@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::form::Form;
 use crate::manifest::{
-    API_4_MANIFEST, API_VERSION, Action, CAPABILITIES, MANIFESTS, MAX_HELP_BYTES, MAX_MANIFEST_BYTES, MIN_API_VERSION,
-    Manifest, Permission, PluginError, Previewer, Side, When, is_valid_id, repository_folders, repository_of,
+    API_VERSION, Action, CAPABILITIES, MANIFESTS, MAX_HELP_BYTES, MAX_MANIFEST_BYTES, MIN_API_VERSION, Manifest,
+    Permission, PluginError, Previewer, Side, When, is_valid_id, repository_folders, repository_of,
 };
 use crate::protocol::{
     GridData, GridQuery, ImageFrame, Line, MAX_MARKS, MAX_MESSAGE_BYTES, MAX_RESPONSE, MAX_SCENE_BYTES, MAX_TEXT_BYTES,
@@ -102,17 +102,11 @@ pub struct Plugin {
 
 impl Plugin {
     pub fn load(dir: &Path) -> Result<Self, PluginError> {
-        let mut files = MANIFESTS.iter().map(|name| dir.join(name)).filter(|f| f.is_file());
-        let mut file = files.next().unwrap_or_else(|| dir.join("plugin.toml"));
-        // One for a later API 4, with things this Ferret does not have, leaves the place to
-        // the one before it.
-        if file.ends_with(API_4_MANIFEST)
-            && lacks_something(&file)
-            && let Some(older) = files.next()
-        {
-            log::info!("{} is for a newer Ferret: using {}", file.display(), older.display());
-            file = older;
-        }
+        let files: Vec<PathBuf> = MANIFESTS.iter().map(|n| dir.join(n)).filter(|f| f.is_file()).collect();
+        // One for a later Ferret, with things that this one does not have, leaves the place to
+        // the one before it. The last one says what is missing.
+        let fits = files.iter().find(|f| !lacks_something(f)).or(files.last());
+        let file = fits.cloned().unwrap_or_else(|| dir.join("plugin.toml"));
         let meta = std::fs::metadata(&file).map_err(|e| PluginError::Manifest(file.clone(), e.to_string()))?;
         if meta.len() > MAX_MANIFEST_BYTES {
             return Err(PluginError::Manifest(file, "plugin.toml is too large".into()));
@@ -135,7 +129,7 @@ impl Plugin {
                 format!("needs \"{missing}\", which this version of Ferret does not have: update Ferret"),
             ));
         }
-        if let Err(e) = manifest.check_api_4() {
+        if let Err(e) = manifest.check_api_4().and_then(|()| manifest.check_api_5()) {
             return Err(PluginError::Manifest(file, e));
         }
         for widget in &manifest.widgets {

@@ -79,6 +79,8 @@ const CELL_PAD: f32 = 8.0;
 pub const LOADING_DOTS_WIDTH: f32 = 18.0;
 /// The star toggle at the end of a list row.
 const STAR_WIDTH: f32 = 28.0;
+/// The most columns of the plugins at once.
+pub const MAX_EXTRA: usize = 8;
 /// The name column never gets narrower than this.
 const MIN_NAME: f32 = 120.0;
 
@@ -88,12 +90,16 @@ const MIN_NAME: f32 = 120.0;
 pub struct ListColumns {
     pub left: f32,
     pub name_end: f32,
+    /// Where the columns of the plugins end, one after another.
+    pub extra_ends: [f32; MAX_EXTRA],
+    pub extras: usize,
     pub size_end: f32,
     pub date_end: f32,
 }
 
 impl ListColumns {
-    pub fn fit(left: f32, width: f32, [size, modified]: [f32; 2]) -> Self {
+    /// Those of `extra` that have no room are left out.
+    pub fn fit(left: f32, width: f32, [size, modified]: [f32; 2], extra: &[f32]) -> Self {
         // Leave the star and the scroll bar their room.
         let room = (width - STAR_WIDTH - 12.0).max(0.0);
         let fixed = size + modified;
@@ -106,8 +112,23 @@ impl ListColumns {
         };
         let date_end = left + room;
         let size_end = date_end - modified;
-        let name_end = size_end - size;
+        let size_start = size_end - size;
+        let mut spare = size_start - left - MIN_NAME;
+        let fits = extra.iter().take(MAX_EXTRA).take_while(|w| {
+            spare -= **w;
+            spare >= 0.0
+        });
+        let extras = fits.count();
+        let name_end = size_start - extra[..extras].iter().sum::<f32>();
+        let mut extra_ends = [size_start; MAX_EXTRA];
+        let mut end = name_end;
+        for (at, width) in extra_ends.iter_mut().zip(&extra[..extras]) {
+            end += width;
+            *at = end;
+        }
         Self {
+            extra_ends,
+            extras,
             left,
             name_end,
             size_end,
@@ -124,13 +145,29 @@ impl ListColumns {
     }
 
     pub fn size(&self, rect: Rect) -> Rect {
-        Rect::from_x_y_ranges(self.name_end..=self.size_end, rect.y_range())
+        Rect::from_x_y_ranges(self.size_start()..=self.size_end, rect.y_range())
+    }
+
+    pub fn size_start(&self) -> f32 {
+        self.extra_ends
+            .get(self.extras.wrapping_sub(1))
+            .copied()
+            .unwrap_or(self.name_end)
+    }
+
+    /// The cell of the column number `i` of the plugins.
+    pub fn extra(&self, i: usize, rect: Rect) -> Rect {
+        let start = i.checked_sub(1).map_or(self.name_end, |before| self.extra_ends[before]);
+        Rect::from_x_y_ranges(start..=self.extra_ends[i], rect.y_range())
     }
 
     pub fn modified(&self, rect: Rect) -> Rect {
         Rect::from_x_y_ranges(self.size_end..=self.date_end, rect.y_range())
     }
 }
+
+/// After this without a single file, a folder says that it does not answer.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// Three dots that pulse one after the other, centred on `center`: something is
 /// being worked out. The caller keeps the window repainting while it shows them.
@@ -446,6 +483,20 @@ impl App {
                 let color = theme::current(ui.ctx()).text_muted;
                 ui.label(egui::RichText::new(trf!("Reading the folder: {found} so far…", found = found)).color(color));
             }
+            // Something that takes this long is waiting for somebody.
+            let slow = tab.so_far == 0 && tab.since.elapsed() > SLOW;
+            if slow {
+                let color = theme::current(ui.ctx()).text_muted;
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(tr("This place does not answer yet.")).color(color));
+                    if ui.button(tr("Try Again")).clicked() {
+                        commands.push(Command::Refresh);
+                    }
+                    if ui.button(tr("Back")).clicked() {
+                        commands.push(Command::Back);
+                    }
+                });
+            }
             crate::states::skeleton_rows(ui, list_row(ui.ctx()));
             return commands;
         }
@@ -655,7 +706,10 @@ impl App {
             commands.push(Command::OpenInNewTab(entry.path.clone()));
         }
         if response.drag_started_by(egui::PointerButton::Primary) && self.marquee.is_none() {
-            self.start_item_drag(ui.ctx(), &entry.path);
+            self.start_item_drag(ui.ctx(), &entry.path, false);
+        }
+        if response.drag_started_by(egui::PointerButton::Secondary) && self.marquee.is_none() {
+            self.start_item_drag(ui.ctx(), &entry.path, true);
         }
         self.item_menu(response, entry, commands);
         if entry.is_dir() && response.hovered() {

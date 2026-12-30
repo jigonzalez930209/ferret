@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
 use crisol::egui;
+use ferret_core::admin::{self, Task};
 use ferret_core::i18n::tr;
 use ferret_core::undo::Step;
+use ferret_core::watch::Change;
 use ferret_core::{format, ops, settings, trf, worker};
 
 use crate::commands::Command;
-use crate::copier::CopyUi;
 use crate::tab::Location;
 
 use super::{App, Clip, OpDone, Prompt, PromptKind, ToTrash};
@@ -38,27 +39,132 @@ impl App {
             }));
     }
 
-    /// Reloads the folder in front (and measures its sizes again, reusing the
-    /// unchanged subfolders) when another program changed it.
-    pub(super) fn watch_current_dir(&mut self) {
-        let Some(dir) = self.current_dir() else {
-            self.dir_stamp = None;
-            return;
+    /// [`Self::run_op`], that can be done again as administrator when it is refused.
+    pub(crate) fn run_op_or_admin(&mut self, task: Task, f: impl FnOnce() -> OpDone + Send + 'static) {
+        let refused = self.refused.clone();
+        self.run_op(move || {
+            let done = f();
+            if admin::CAN
+                && done.result.as_ref().is_err_and(|e| admin::denied(e))
+                && let Ok(mut refused) = refused.lock()
+            {
+                refused.push(task);
+            }
+            done
+        });
+    }
+
+    /// Whether what failed can be done as administrator: then the message has the button.
+    pub(super) fn offer_admin(&mut self, error: &str) -> bool {
+        let task = admin::denied(error).then(|| self.refused.lock().ok()?.pop()).flatten();
+        let Some(task) = task else { return false };
+        let toast = Toast::new(ToastKind::Error, tr("Operation failed"))
+            .description(error)
+            .action(tr("As Administrator"))
+            .duration(20.0);
+        let id = self.toasts.add(toast);
+        self.toast_actions.push((id, Command::AsAdmin(task)));
+        true
+    }
+
+    pub(crate) fn as_admin(&mut self, task: Task) {
+        self.run_op(move || OpDone {
+            result: task.run().map(|()| tr("Done as administrator.").to_owned()),
+            select: None,
+            rename: false,
+            // What is of the administrator, Ferret cannot take back.
+            undo: None,
+        });
+    }
+
+    /// Has the system tell what changes in the folders in sight, and shows it.
+    pub(super) fn watch_folders(&mut self) {
+        let tabs = |app: &Self| -> Vec<PathBuf> {
+            let sides = app.other.iter().chain(&app.more).filter_map(super::SidePane::dir);
+            app.current_dir().into_iter().chain(sides).collect()
         };
-        let now = std::time::Instant::now();
-        if let Some((d, _, at)) = &self.dir_stamp
-            && *d == dir
-            && now.duration_since(*at) < std::time::Duration::from_millis(1500)
-        {
-            return;
+        let shown = [&self.preview, &self.other_preview]
+            .into_iter()
+            .filter_map(|p| p.loaded.as_ref().map(|l| (l.props.path.clone(), l.props.is_dir)));
+        let mut now = tabs(self);
+        for (path, folder) in shown {
+            // A file is told of by its folder. One that has to be asked, is asked for itself.
+            if !folder {
+                now.extend(path.parent().map(Path::to_path_buf));
+            }
+            if folder || self.has_to_be_asked(&path) {
+                now.push(path);
+            }
         }
-        let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
-        let changed = matches!(&self.dir_stamp, Some((d, m, _)) if *d == dir && *m != mtime);
-        self.dir_stamp = Some((dir, mtime, now));
-        if changed && self.tab().loading.is_none() && self.tab().rename.is_none() {
+        let sides = self.other.iter().chain(&self.more).flat_map(|s| s.tabs.get(s.active));
+        let open = std::iter::once(self.tab()).chain(sides).flat_map(|t| t.unfolded.dirs());
+        now.extend(open.cloned());
+        if self.settings.sidebar_sections.tree {
+            now.extend(self.tree.watched().cloned());
+        }
+        now.sort();
+        now.dedup();
+        if now != self.in_sight {
+            // A tab that was behind may have changed meanwhile.
+            let new: Vec<PathBuf> = tabs(self).into_iter().filter(|d| !self.in_sight.contains(d)).collect();
+            for dir in new {
+                self.changes.push(Change {
+                    folder: dir,
+                    paths: None,
+                });
+            }
+            let follow = now.iter().map(|d| (d.clone(), self.has_to_be_asked(d))).collect();
+            self.watch.follow(follow);
+            self.in_sight = now;
+        }
+        for change in self.watch.poll() {
+            self.peek.forget(&change);
+            self.tree.changed(&change);
+            for preview in [&mut self.preview, &mut self.other_preview] {
+                if preview.path.as_ref().is_some_and(|p| change.touches(p)) {
+                    preview.look_now();
+                }
+            }
+            match self.changes.iter_mut().find(|c| c.folder == change.folder) {
+                Some(waiting) => waiting.join(change),
+                None => self.changes.push(change),
+            }
+        }
+        // One whose list is being read, or where a name is being written, waits.
+        for change in std::mem::take(&mut self.changes) {
+            let sides = self.other.iter_mut().chain(&mut self.more);
+            let inside = self.tabs.iter_mut().chain(sides.flat_map(|s| s.tabs.iter_mut()));
+            for tab in inside {
+                tab.read_inside(&change.folder, self.settings.show_hidden, &self.waker);
+            }
+            let sides = self.other.iter_mut().chain(&mut self.more);
+            let mut tabs: Vec<&mut crate::tab::Tab> = self
+                .tabs
+                .iter_mut()
+                .chain(sides.flat_map(|s| s.tabs.iter_mut()))
+                .filter(|t| t.location.dir() == Some(&change.folder))
+                .collect();
+            if tabs.iter().any(|t| t.is_busy()) {
+                self.changes.push(change);
+                continue;
+            }
             self.sizes.forget();
-            self.reload_all();
+            for tab in &mut tabs {
+                match &change.paths {
+                    Some(paths) => tab.look_at(paths.clone(), self.settings.show_hidden, &self.waker),
+                    None => super::reload_tab(tab, &self.settings, &self.history, &self.waker),
+                }
+            }
         }
+    }
+
+    /// Whether the system does not tell what changes there, or watching it is a nuisance.
+    fn has_to_be_asked(&self, path: &Path) -> bool {
+        use ferret_core::places::DriveKind;
+        let volume = self.drive_of(path);
+        ferret_core::remote::is_remote(path)
+            // Windows does not let a drive out while one of its folders is watched.
+            || volume.is_some_and(|v| v.kind == DriveKind::Network || (ferret_core::watch::HOLDS_DRIVES && v.is_removable))
     }
 
     pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {
@@ -80,18 +186,41 @@ impl App {
             return;
         }
         // Said before, and not in a window that ends with nothing done.
-        let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let to = whole(&dest);
-        let (inside, sources): (Vec<_>, Vec<_>) = sources
-            .into_iter()
-            .partition(|p| p.is_dir() && !p.is_symlink() && to.starts_with(whole(p)));
+        let to = dest.clone();
+        let split = worker::soon(move || {
+            let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let to = whole(&to);
+            sources
+                .into_iter()
+                .partition(|p| p.is_dir() && !p.is_symlink() && to.starts_with(whole(p)))
+        });
+        let Some((inside, sources)): Option<(Vec<_>, Vec<_>)> = split else {
+            self.toasts.error(tr("This place does not answer yet."));
+            return;
+        };
         if !inside.is_empty() {
             self.toasts.warning(tr("A folder cannot be put inside itself"));
         }
         if sources.is_empty() {
             return;
         }
-        let mut spec = ferret_copy::JobSpec::new(op, sources, dest);
+        self.copy_as_set(ferret_copy::JobSpec::new(op, sources, dest), conflict);
+    }
+
+    /// Each one exactly to its place.
+    pub(crate) fn start_exact_copy(
+        &mut self,
+        exact: Vec<(PathBuf, PathBuf)>,
+        dest: PathBuf,
+        conflict: settings::ConflictPolicy,
+    ) {
+        let sources = exact.iter().map(|(from, _)| from.clone()).collect();
+        let mut spec = ferret_copy::JobSpec::new(ferret_copy::Op::Copy, sources, dest);
+        spec.exact = exact;
+        self.copy_as_set(spec, conflict);
+    }
+
+    fn copy_as_set(&mut self, mut spec: ferret_copy::JobSpec, conflict: settings::ConflictPolicy) {
         let c = &self.settings.copy;
         spec.verify = c.verify.then_some(c.hash);
         spec.conflict = conflict;
@@ -99,11 +228,10 @@ impl App {
         spec.resume = c.resume;
         spec.retries = c.retries.min(10);
         spec.limit = (c.limit_mb > 0).then(|| u64::from(c.limit_mb) * 1_000_000);
-        self.copies
-            .push(CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify));
+        self.begin_copy(spec);
     }
 
-    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path) {
+    pub(crate) fn start_item_drag(&mut self, ctx: &egui::Context, entry_path: &Path, asking: bool) {
         if self.tab().rename.is_some() {
             return;
         }
@@ -115,7 +243,11 @@ impl App {
             tab.selected.insert(entry_path.to_path_buf());
             vec![entry_path.to_path_buf()]
         };
-        self.dnd.start_local(ctx, paths);
+        if asking {
+            self.dnd.start_asking(ctx, paths);
+        } else {
+            self.dnd.start_local(ctx, paths);
+        }
     }
 
     pub fn execute_drop(&mut self, drop: crate::dnd::CompletedDrop) {
@@ -257,7 +389,6 @@ impl App {
             PromptKind::ExtractTo => return self.submit_extract_to(&prompt.text),
             PromptKind::ArchivePassword => return self.submit_archive_password(prompt.text),
             PromptKind::ResizeImages => return self.submit_resize(&prompt.text),
-            PromptKind::ConvertImages => return self.submit_convert(&prompt.text),
             PromptKind::SaveWorkspace
             | PromptKind::SaveTabGroup
             | PromptKind::ExportSettings
@@ -274,9 +405,12 @@ impl App {
             PromptKind::NewFolder | PromptKind::NewFile if self.tab().location.server().is_some() => {
                 self.make_on_server(text, prompt.kind == PromptKind::NewFolder);
             }
+            PromptKind::NewFromTemplate => self.make_from_template(dir, text),
             PromptKind::NewFolder | PromptKind::NewFile => {
                 let folder = prompt.kind == PromptKind::NewFolder;
-                self.run_op(move || {
+                let path = dir.join(text.trim());
+                let task = if folder { Task::Folder(path) } else { Task::File(path) };
+                self.run_op_or_admin(task, move || {
                     let made = if folder {
                         ops::create_dir(&dir, &text)
                     } else {
@@ -304,7 +438,7 @@ impl App {
                 let dest = PathBuf::from(&text);
                 let server = ferret_core::net_client::split(&dest)
                     .is_some_and(|(base, _)| ferret_core::net_client::connected().contains(&base));
-                if !dest.is_dir() && !server {
+                if !ferret_core::reach::is_dir(&dest) && !server {
                     self.prompt = Some(Prompt {
                         error: Some(tr("Not a folder").into()),
                         ..prompt
@@ -351,7 +485,16 @@ impl App {
                 self.reload_current();
             }
             Err(e) => {
-                self.toasts.error(e.to_string());
+                let (error, to) = (e.to_string(), rename.path.with_file_name(rename.text.trim()));
+                if admin::CAN
+                    && admin::denied(&error)
+                    && let Ok(mut refused) = self.refused.lock()
+                {
+                    refused.push(Task::Move(vec![(rename.path, to)]));
+                }
+                if !self.offer_admin(&error) {
+                    self.toasts.error(error);
+                }
             }
         }
     }
@@ -362,7 +505,7 @@ impl App {
                 // Measured first: the summary says how much space it was.
                 let size = |p: &[PathBuf]| ferret_core::cleanup::bytes_of(p, &worker::Cancel::new());
                 let (before, at) = (size(&paths), crate::undo_ui::unix_now() as i64);
-                let done = ops::trash_each(&paths);
+                let done = ferret_core::trash::put_each(&paths);
                 let bytes = before.saturating_sub(size(&done.left));
                 out.send(ToTrash { done, bytes, at });
             }));
@@ -402,10 +545,19 @@ impl App {
                         ),
                         many => format!("{}: {why}", format::items(many.len() as u64)),
                     })
-                    .action(tr("Delete Permanently…"))
+                    .action(if done.in_use {
+                        tr("Try Again")
+                    } else {
+                        tr("Delete Permanently…")
+                    })
                     .duration(20.0),
             );
-            self.toast_actions.push((id, Command::DeleteThese(done.left)));
+            let next = if done.in_use {
+                Command::TrashThese(done.left)
+            } else {
+                Command::DeleteThese(done.left)
+            };
+            self.toast_actions.push((id, next));
         }
         any
     }
@@ -414,7 +566,7 @@ impl App {
         if self.delete_on_server(&paths) {
             return;
         }
-        self.run_op(move || OpDone {
+        self.run_op_or_admin(Task::Delete(paths.clone()), move || OpDone {
             result: ops::delete_permanently(&paths)
                 .map(|()| trf!("Deleted {x}", x = format::items(paths.len() as u64)))
                 .map_err(|e| e.to_string()),

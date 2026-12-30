@@ -58,6 +58,7 @@ x11rb = { version = "0.13", default-features = false, features = ["shape"] }
 
 [target.'cfg(windows)'.dependencies]
 ferret-confine.workspace = true
+file_icon_provider = "1.0.3"
 
 [build-dependencies]
 embed-resource = "3"

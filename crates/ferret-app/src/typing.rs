@@ -30,10 +30,13 @@ pub fn chords() -> Vec<(&'static str, &'static str, Command)> {
     for (keys, name, dir) in [
         ("gd", tr("Go to Downloads"), dirs::download_dir()),
         ("go", tr("Go to Documents"), dirs::document_dir()),
-        ("gt", tr("Go to the trash"), ferret_core::places::trash_dir()),
     ] {
         all.extend(go(dir).map(|c| (keys, name, c)));
     }
+    // Where it is not a folder, its list.
+    let trash = go(ferret_core::trash::folder());
+    let trash = trash.unwrap_or(Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash));
+    all.push(("gt", tr("Go to the trash"), trash));
     all
 }
 

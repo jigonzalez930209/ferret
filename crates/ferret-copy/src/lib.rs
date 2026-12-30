@@ -6,6 +6,7 @@
 //! so a cancelled or failed copy never leaves a truncated file under the real name.
 //! A failing file is logged and the job continues with the next one.
 mod engine;
+mod many;
 mod plan;
 
 use std::path::PathBuf;
@@ -37,6 +38,12 @@ pub struct JobSpec {
     pub retries: u32,
     /// Bytes per second at most (None = as fast as possible).
     pub limit: Option<u64>,
+    /// How many small files are copied at once. On a disk that spins, more than one is slower.
+    pub at_once: usize,
+    /// Does nothing until [`Control::Resume`].
+    pub waits: bool,
+    /// Exactly these, each to its own place, instead of `sources`: those that failed before.
+    pub exact: Vec<(PathBuf, PathBuf)>,
 }
 
 impl JobSpec {
@@ -51,6 +58,9 @@ impl JobSpec {
             resume: true,
             retries: 3,
             limit: None,
+            at_once: 1,
+            waits: false,
+            exact: Vec::new(),
         }
     }
 }

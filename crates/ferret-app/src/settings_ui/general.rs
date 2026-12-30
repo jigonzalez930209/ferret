@@ -4,7 +4,7 @@ use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::i18n::tr;
 use ferret_core::props::HashAlgo;
-use ferret_core::settings::{ConflictPolicy, ViewMode};
+use ferret_core::settings::{ConflictPolicy, Turns, ViewMode};
 use ferret_core::trf;
 
 use crate::app::App;
@@ -81,6 +81,19 @@ impl App {
         changed |= Select::new(tr("Speed limit"), &mut self.settings.copy.limit_mb, &limits)
             .width(200.0)
             .show(ui);
+        let turns = [
+            (Turns::Auto, tr("On hard disks and USB").to_owned()),
+            (Turns::Always, tr("Always").to_owned()),
+            (Turns::Never, tr("Never: all at once").to_owned()),
+        ];
+        changed |= Select::new(tr("One copy after another"), &mut self.settings.copy.turns, &turns)
+            .width(200.0)
+            .show(ui);
+        let mut at_once = vec![(0u32, tr("What suits each drive").to_owned())];
+        at_once.extend([1u32, 2, 4, 8, 16].map(|n| (n, n.to_string())));
+        changed |= Select::new(tr("Small files at once"), &mut self.settings.copy.at_once, &at_once)
+            .width(200.0)
+            .show(ui);
         let retries = [
             (0u32, tr("Don't retry").to_owned()),
             (1, tr("Once").to_owned()),
@@ -116,7 +129,7 @@ impl App {
                 "Looks for computers and servers that announce themselves (WS-Discovery, and mDNS on Linux)",
             ))
             .changed();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Give up connecting after"));
             changed |= ui
                 .add(
@@ -144,6 +157,7 @@ impl App {
     fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         changed |= self.toolbar_editor(ui);
+        changed |= self.menu_editor(ui);
         heading(ui, tr("Status bar"));
         let sb = &mut self.settings.status_bar;
         changed |= switch_grid(
@@ -165,7 +179,10 @@ impl App {
             &mut [
                 (&mut sec.starred, tr("Starred")),
                 (&mut sec.devices, tr("Devices")),
+                (&mut sec.servers, tr("Servers")),
                 (&mut sec.frequent, tr("Frequent folders")),
+                (&mut sec.tree, tr("Folder tree")),
+                (&mut self.settings.vertical_tabs, tr("Tabs, one above the other")),
             ],
         );
         if Button::new(tr("Reset layout"))
@@ -220,7 +237,7 @@ impl App {
             for line in &lines {
                 ui.label(RichText::new(format!("• {line}")).font(crate::fonts::monospace(ui.ctx(), 12.0)));
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if Button::new(tr("Apply")).size(Size::Sm).show(ui).clicked() {
                     preset.apply(&mut self.settings);
                     self.apply_appearance(&ctx);
@@ -284,7 +301,7 @@ impl App {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
         }
         if !self.settings.hidden_items.is_empty() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(trf!(
                     "Hidden by you in Ferret: {what}",
                     what = ferret_core::format::items(self.settings.hidden_items.len() as u64)
@@ -309,6 +326,19 @@ impl App {
                     (&mut self.settings.list_dividers, tr("Row dividers in List view")),
                 ],
             );
+            let offered = self.offered_columns();
+            if !offered.is_empty() {
+                ui.label(tr("Columns of the plugins in List view"));
+                ui.horizontal_wrapped(|ui| {
+                    for column in offered {
+                        let mut on = self.settings.extra_columns.iter().any(|c| c.id == column.id);
+                        let title = format!("{} ({})", column.title, column.plugin);
+                        if ui.checkbox(&mut on, title).changed() {
+                            self.toggle_column(column.id);
+                        }
+                    }
+                });
+            }
         }
         let views = [
             (ViewMode::List, tr("List").to_owned()),
@@ -323,7 +353,7 @@ impl App {
         });
         spotlight(ui, &view.response, tr("Default view"));
         changed |= view.inner;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(trf!(
                 "{n} folders remember their own view.",
                 n = self.settings.folder_views.len()
@@ -429,7 +459,7 @@ impl App {
                 tr("Leave them out of folder sizes and the disk usage map too"),
             )],
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Old files: unused for"));
             changed |= ui
                 .add(
@@ -455,7 +485,7 @@ impl App {
             )],
         );
         ui.add_enabled_ui(self.settings.cleanup_tools, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(tr("Remind me to clean up every"));
                 changed |= ui
                     .add(
@@ -489,7 +519,7 @@ impl App {
         ) {
             changed = true;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Saved thumbnails up to"));
             let r = ui.add(
                 egui::DragValue::new(&mut self.settings.thumb_cache_mb)
@@ -525,7 +555,7 @@ impl App {
                 };
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Slideshow: each picture for"));
             changed |= ui
                 .add(

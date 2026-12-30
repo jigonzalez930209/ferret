@@ -1,6 +1,7 @@
 //! Settings dialog: appearance and themes, plugins, shortcuts, copy engine, general.
 mod appearance;
 mod general;
+mod plugin_catalogs;
 mod plugin_permissions;
 mod plugins_page;
 mod shortcuts;
@@ -215,7 +216,9 @@ impl App {
                         if self.settings_search(ui, opens) {
                             return;
                         }
-                        egui::ScrollArea::vertical()
+                        // Sideways too: what a computer has (names, fonts) never widens the
+                        // window.
+                        egui::ScrollArea::both()
                             .max_width(content)
                             .auto_shrink(false)
                             .show(ui, |ui| {

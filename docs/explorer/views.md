@@ -20,6 +20,10 @@ the rest of the width and long names end in "…" at the column line. Double-cli
 to restore the default widths. Widths are saved, and when the window is too narrow the
 size and date columns shrink before the names do.
 
+**Columns of the plugins.** Right-click on the titles to show or hide those of the plugins that
+you have (pages, artist, camera…). They can be sorted, resized and used in the filter by their
+name, as in `pages:>10`.
+
 **Folder sizes.** A folder shows its number of items and the size of everything inside
 it, `12 items / 3.4 GB`. While a folder is being measured, moving dots follow the item
 count. Sorting by size uses these sizes once they are in.
@@ -38,6 +42,12 @@ trees. To keep the numbers right:
 Measuring stays on the folder's own disk (other mounted file systems are not counted)
 and does not follow symbolic links. **Settings › General › Disk usage** can leave names,
 patterns or folders out of the sizes and the map, as it does with the usage reports.
+
+### Folders that open inside the list
+
+The arrow of a folder shows what it has below its line, without leaving where you are. With the keyboard, <kbd>→</kbd>
+opens it and <kbd>←</kbd> closes it. It works while the files are not under headings, and
+**Settings › Behavior › Folders open inside the list** turns it off.
 
 ## Grid
 
@@ -106,6 +116,9 @@ In the folders of Dropbox, OneDrive, Nextcloud and iCloud Drive a small mark say
 a file is only online, on this computer, always kept here, or a copy in conflict. Point at
 it to read it. Only what the service itself writes on the disk is used: Ferret does not
 sign in to your account.
+
+On Windows, right-click one of these files or folders for **Always Keep on This Computer** and **Free Up Space**. The
+service does it in its own time.
 
 ## Hidden files
 

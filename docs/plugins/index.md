@@ -38,7 +38,7 @@ If a manifest is invalid, the page shows the error and the other plugins keep wo
 
 ## Next
 
-- [Write a plugin](/plugins/writing) in five minutes, or start from a template in
+- [Write a plugin](/plugins/writing) in five minutes with **New Plugin**, or start from a template in
   `plugins/templates` (Python, JavaScript or Rust).
 - [Protocol reference](/plugins/protocol).
 - [Bundled examples](/plugins/examples): `word-count` and `csv-preview`.

@@ -174,7 +174,7 @@ impl App {
     }
 
     /// Changes the filter, and searches again when it was a search.
-    pub(crate) fn set_filter(&mut self, text: String) {
+    pub fn set_filter(&mut self, text: String) {
         let (hidden, gitignore) = (self.settings.show_hidden, self.settings.search_gitignore);
         let waker = self.waker.clone();
         let index = self.index_for(self.tab().location.dir());

@@ -58,7 +58,7 @@ fn suggestions_leftovers_and_trash() {
 
     // The trash part runs in a child process whose trash is inside the temporary
     // folder, so the user's own trash is never touched.
-    if !cleanup::TRASH_MANAGEMENT {
+    if !ferret_core::trash::CAN_LIST {
         return;
     }
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -81,9 +81,9 @@ fn trash_in_a_private_folder() {
     let victim = r.join("py/__pycache__");
     let bytes = cleanup::bytes_of(std::slice::from_ref(&victim), &Cancel::new());
     assert_eq!(bytes, 3_000);
-    ferret_core::ops::trash(std::slice::from_ref(&victim)).unwrap();
+    ferret_core::trash::put(std::slice::from_ref(&victim)).unwrap();
     assert!(!victim.exists());
-    let items = cleanup::trash_list().unwrap();
+    let items = ferret_core::trash::list().unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
     // Windows may give the folder in its short 8.3 form (RUNNER~1): compare resolved.
     let resolved = |p: &std::path::Path| {
@@ -93,13 +93,13 @@ fn trash_in_a_private_folder() {
             .join(p.file_name().unwrap())
     };
     assert_eq!(resolved(&items[0].original), resolved(&victim));
-    cleanup::trash_restore(&items).unwrap();
+    ferret_core::trash::restore(&items).unwrap();
     assert!(victim.join("m.pyc").is_file(), "restored with its content");
-    ferret_core::ops::trash(std::slice::from_ref(&victim)).unwrap();
-    let items = cleanup::trash_list().unwrap();
+    ferret_core::trash::put(std::slice::from_ref(&victim)).unwrap();
+    let items = ferret_core::trash::list().unwrap();
     let now = items[0].deleted;
-    assert!(cleanup::older_than(&items, 30, now).is_empty());
-    assert_eq!(cleanup::older_than(&items, 30, now + 31 * 86_400).len(), 1);
-    cleanup::trash_purge(&items).unwrap();
-    assert!(cleanup::trash_list().unwrap().is_empty());
+    assert!(ferret_core::trash::older_than(&items, 30, now).is_empty());
+    assert_eq!(ferret_core::trash::older_than(&items, 30, now + 31 * 86_400).len(), 1);
+    ferret_core::trash::purge(&items).unwrap();
+    assert!(ferret_core::trash::list().unwrap().is_empty());
 }

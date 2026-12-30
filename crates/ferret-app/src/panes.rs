@@ -217,7 +217,7 @@ impl App {
                     paths: paths.clone(),
                     at: crate::undo_ui::unix_now() as i64,
                 }),
-                result: ferret_core::ops::trash(&paths)
+                result: ferret_core::trash::put(&paths)
                     .map(|()| trf!("Moved {x} to the trash", x = format::items(paths.len() as u64)))
                     .map_err(|e| e.to_string()),
                 select: None,
@@ -297,7 +297,7 @@ impl App {
         } else {
             return;
         };
-        if target != there && target.is_dir() {
+        if target != there && ferret_core::reach::is_dir(&target) {
             self.open_in_other(target);
         }
     }

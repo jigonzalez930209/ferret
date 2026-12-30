@@ -3,9 +3,13 @@
 
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> first
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> reader
+    scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> system
+    scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> chooser
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> share <wayland|x11> <wayland|x11>
 
-`first` is the first quarter of an hour of somebody new, `reader` what Orca says, and
+`first` is the first quarter of an hour of somebody new, `reader` what Orca says, `system`
+what the desktop and Ferret ask of each other, `chooser` the
+Open and Save window of other programs, and
 `share` files that go to and come from another program, by dragging and with the clipboard,
 with the window system of Ferret and that of the other one.
 """
@@ -128,7 +132,12 @@ def reader():
     says("folder", lambda: click(*middle(window, "folder")))
     says("alpha.txt", lambda: key("Down"))
     says("beta.txt", lambda: key("Down"))
-    says("New Folder", lambda: key("Control", "k"), lambda: write("new fo"))
+    # Orca stops, inside of its own library, when the list changes while it still reads the
+    # window that has just come: it is typed once it has said it.
+    says("Go Anywhere", lambda: key("Control", "k"))
+    while size != (size := log.stat().st_size):
+        time.sleep(1)
+    says("New Folder", lambda: write("new fo"))
     key("Escape")
     says("Settings", lambda: key("Control", ","))
     says("Follow the system light", *[lambda: key("Tab")] * 4)
@@ -213,6 +222,127 @@ def share(mine, other):
     assert set(results.values()) == {"yes"}
 
 
+def system():
+    """What the desktop and other programs ask of Ferret, and what it asks of them."""
+    program, window = ferret()
+    entry = HOME / ".local/share/applications/ferret-rs.desktop"
+    entry.parent.mkdir(parents=True)
+    source = (HERE.parent.parent / "packaging/linux/ferret-rs.desktop").read_text()
+    entry.write_text(source.replace("Exec=ferret-rs", f"Exec={sys.argv[1]}"))
+    subprocess.run(["update-desktop-database", str(entry.parent)], check=False)
+    subprocess.run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=ferret-desk"], check=True)
+
+    def new(what, *command):
+        """The window that comes when something is asked."""
+        before = {w["pid"] for w in desk.windows()}
+        env = {**os.environ, "WAYLAND_DISPLAY": "ferret-desk"}
+        subprocess.run(command, check=True, env=env, stdout=subprocess.DEVNULL)
+        got = until(what, lambda: [w for w in desk.windows() if w["pid"] not in before], 20)
+        until(f"the files of {what}", lambda: named(got[0]["pid"], "beta.txt"))
+        desk.shot(what.replace(" ", "-"))
+        return got[0]["pid"]
+
+    # Folders with Ferret, and what "Show in folder" does.
+    subprocess.run([sys.argv[1], "--take-folders"], check=True)
+    uri = (FILES / "beta.txt").as_uri()
+    ask = ["gdbus", "call", "--session", "-d", "org.freedesktop.FileManager1", "-o", "/org/freedesktop/FileManager1",
+           "-m", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""]
+    os.kill(new("shown in its folder", *ask), signal.SIGTERM)
+    os.kill(new("a folder opened by the desktop", "gio", "open", FILES.as_uri()), signal.SIGTERM)
+    subprocess.run([sys.argv[1], "--give-back-folders"], check=False)
+    service = HOME / ".local/share/dbus-1/services/org.freedesktop.FileManager1.service"
+    assert not service.exists(), "the file of the bus stays"
+
+    # The right button asks at the end.
+    window = place(program.pid, 0, 40, 900, 900)
+    drag(middle(window, "alpha.txt"), middle(window, "folder"), 3)
+    until("the question", lambda: named(program.pid, "Link Here"))
+    desk.shot("right-button")
+    click(*middle(window, "Link Here"))
+    until("the link", lambda: (FILES / "folder/alpha.txt").is_symlink())
+
+    # Two fingers: back, and forward.
+    click(*middle(window, "folder"))
+    key("Return")
+    until("the folder open", lambda: not named(program.pid, "gamma.txt"))
+    desk.move(600, 600)
+    desk.swipe(1)
+    until("back with two fingers", lambda: named(program.pid, "gamma.txt"))
+    desk.swipe(-1)
+    until("forward with two fingers", lambda: not named(program.pid, "gamma.txt"))
+    program.close()
+
+
+def chooser():
+    """Another program opens and saves with Ferret, through the portal of the desktop."""
+    from gi.repository import Gio, GLib
+
+    _, first_window = ferret()
+    subprocess.run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=ferret-desk", "XDG_CURRENT_DESKTOP=GNOME"],
+                   check=True)
+    subprocess.run([sys.argv[1], "--take-file-window"], check=True)
+    mine = HOME / ".config/xdg-desktop-portal/gnome-portals.conf"
+    assert "FileChooser=ferret;" in mine.read_text(), mine.read_text()
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    answers = []
+
+    def said(_bus, _from, _path, _of, _name, values):
+        answers.append(values.unpack())
+
+    bus.signal_subscribe("org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", None, None,
+                         Gio.DBusSignalFlags.NO_MATCH_RULE, said)
+    bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch",
+                  GLib.Variant("(s)", ("type='signal',interface='org.freedesktop.portal.Request'",)), None, 0, -1)
+
+    def ask(method, title, **options):
+        """The window that comes, and what is answered to who asked."""
+        answers.clear()
+        before = {w["pid"] for w in desk.windows()}
+        # The user is in another program when it asks.
+        click(first_window["x"] + 450, first_window["y"] + 700)
+        bus.call_sync("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                      "org.freedesktop.portal.FileChooser", method,
+                      GLib.Variant("(ssa{sv})", ("", title, options)), None, 0, 30000)
+        got = until(title, lambda: [w for w in desk.windows() if w["pid"] not in before], 20)[0]
+        until(f"the files of {title}", lambda: named(got["pid"], "folder"))
+        time.sleep(0.5)
+        # It has to come in front, with the keyboard, without anybody looking for it.
+        front = desk.js("global.display.focus_window ? global.display.focus_window.get_pid() : 0")
+        assert front == got["pid"], f"{title} is behind"
+        return place(got["pid"], 300, 100, 1040, 700)
+
+    def answer():
+        def come():
+            GLib.MainContext.default().iteration(False)
+            return answers
+        return until("the answer", come)[0]
+
+    folder = GLib.Variant("ay", bytes(FILES) + b"\0")
+    texts = GLib.Variant("a(sa(us))", [("Letters", [(0, "a*.txt")]), ("Everything", [(0, "*")])])
+    window = ask("OpenFile", "Open a letter", current_folder=folder, filters=texts,
+                 accept_label=GLib.Variant("s", "_Take it"))
+    assert not named(window["pid"], "beta.txt"), "the filter does nothing"
+    click(*middle(window, "alpha.txt"))
+    desk.shot("chooser-open")
+    click(*middle(window, "Take it"))
+    code, results = answer()
+    assert (code, results["uris"]) == (0, [(FILES / "alpha.txt").as_uri()]), (code, results)
+
+    window = ask("SaveFile", "Keep it", current_folder=folder, current_name=GLib.Variant("s", "new.txt"))
+    write("mine")
+    desk.shot("chooser-save")
+    key("Return")
+    code, results = answer()
+    assert (code, results["uris"]) == (0, [(FILES / "mine.txt").as_uri()]), (code, results)
+
+    ask("OpenFile", "Nothing", current_folder=folder)
+    key("Escape")
+    assert answer()[0] == 1
+
+    subprocess.run([sys.argv[1], "--give-back-file-window"], check=True)
+    assert not mine.exists()
+
+
 desk.start()
-{"first": first, "reader": reader, "share": share}[sys.argv[2]](*sys.argv[3:])
+{"chooser": chooser, "first": first, "reader": reader, "share": share, "system": system}[sys.argv[2]](*sys.argv[3:])
 print("done")

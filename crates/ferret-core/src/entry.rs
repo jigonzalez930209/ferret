@@ -126,6 +126,12 @@ pub fn list_dir_telling(dir: &Path, show_hidden: bool, mut so_far: impl FnMut(us
     Ok(out)
 }
 
+/// One item as a listing of its folder would have it: `None` when it is gone or not shown.
+pub fn look(path: &Path, show_hidden: bool, count: bool) -> Option<Entry> {
+    let entry = Entry::from_path(path, count).ok()?;
+    (show_hidden || !entry.hidden).then_some(entry)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SortKey {
@@ -134,6 +140,8 @@ pub enum SortKey {
     Size,
     Modified,
     Kind,
+    /// By a column that a plugin fills in.
+    Column(crate::columns::ColumnId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -199,6 +207,8 @@ fn key_ord(a: &Entry, b: &Entry, key: SortKey, dir: SortDir) -> Ordering {
         SortKey::Size => a.size.cmp(&b.size),
         SortKey::Modified => a.modified.cmp(&b.modified),
         SortKey::Kind => a.extension().cmp(&b.extension()),
+        // See `sort_by_column`.
+        SortKey::Column(_) => Ordering::Equal,
     }
     .then_with(|| natural_cmp(&a.name, &b.name));
     if dir == SortDir::Desc { ord.reverse() } else { ord }
@@ -222,9 +232,35 @@ impl Default for Sort {
     }
 }
 
+/// Files with nothing in the column go last, both ways.
+fn sort_by_column(entries: &mut [Entry], column: crate::columns::ColumnId, sort: Sort) {
+    use crate::columns::{Cell, cell, compare};
+    let filled = |c: &Cell| !c.text.is_empty();
+    let known: std::collections::HashMap<std::path::PathBuf, Cell> = entries
+        .iter()
+        .filter_map(|e| Some((e.path.clone(), cell(&e.path, column).filter(filled)?)))
+        .collect();
+    entries.sort_by(|a, b| {
+        let folders = if sort.folders_first {
+            b.is_dir().cmp(&a.is_dir())
+        } else {
+            Ordering::Equal
+        };
+        let by_column = || match (known.get(&a.path), known.get(&b.path)) {
+            (Some(x), Some(y)) if sort.dir == SortDir::Desc => compare(y, x),
+            (Some(x), Some(y)) => compare(x, y),
+            (x, y) => y.is_some().cmp(&x.is_some()),
+        };
+        folders.then_with(by_column).then_with(|| natural_cmp(&a.name, &b.name))
+    });
+}
+
 /// [`sort_entries`], with folders first only when asked.
 pub fn sort_with(entries: &mut [Entry], sort: Sort) {
     use rayon::slice::ParallelSliceMut as _;
+    if let SortKey::Column(column) = sort.key {
+        return sort_by_column(entries, column, sort);
+    }
     if sort.folders_first {
         return sort_entries(entries, sort.key, sort.dir);
     }

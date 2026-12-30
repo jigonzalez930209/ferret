@@ -1,4 +1,5 @@
 //! Archives: list, extract, compress and test ZIP, TAR (plain, gz, bz2, xz, zst) and 7z.
+//! RAR archives are only read.
 //!
 //! Everything here is pure Rust and blocking: call it from a worker. Extraction is
 //! hardened: entry names that leave the target folder (zip-slip), absolute names and
@@ -13,6 +14,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::worker::Cancel;
 
+mod rar;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Zip,
@@ -22,6 +25,7 @@ pub enum Format {
     TarXz,
     TarZst,
     SevenZ,
+    Rar,
 }
 
 impl Format {
@@ -34,6 +38,7 @@ impl Format {
             Self::TarXz => "TAR.XZ",
             Self::TarZst => "TAR.ZST",
             Self::SevenZ => "7Z",
+            Self::Rar => "RAR",
         }
     }
 
@@ -47,6 +52,7 @@ impl Format {
             Self::TarXz => "tar.xz",
             Self::TarZst => "tar.zst",
             Self::SevenZ => "7z",
+            Self::Rar => "rar",
         }
     }
 
@@ -75,6 +81,7 @@ pub fn detect(path: &Path) -> Option<Format> {
         (".epub", Format::Zip),
         (".cbz", Format::Zip),
         (".7z", Format::SevenZ),
+        (".rar", Format::Rar),
     ];
     if let Some((_, f)) = by_name.iter().find(|(ext, _)| name.ends_with(ext)) {
         return Some(*f);
@@ -182,6 +189,7 @@ pub fn list(path: &Path, password: Option<&str>) -> Result<Vec<ArchiveEntry>> {
     let mut out = match format {
         Format::Zip => list_zip(path)?,
         Format::SevenZ => list_7z(path, password)?,
+        Format::Rar => rar::list(path, password)?,
         _ => list_tar(path, format)?,
     };
     add_implied_dirs(&mut out);
@@ -250,7 +258,7 @@ fn tar_reader(path: &Path, format: Format) -> Result<Box<dyn Read>> {
         Format::TarZst => {
             Box::new(ruzstd::decoding::StreamingDecoder::new(file).map_err(|e| ArchiveError::Corrupt(e.to_string()))?)
         }
-        Format::Zip | Format::SevenZ => return Err(ArchiveError::Unsupported),
+        Format::Zip | Format::SevenZ | Format::Rar => return Err(ArchiveError::Unsupported),
     })
 }
 
@@ -421,6 +429,7 @@ pub fn extract(
     match format {
         Format::Zip => extract_zip(archive, password, &wanted, &mut sink)?,
         Format::SevenZ => extract_7z(archive, password, &wanted, &mut sink)?,
+        Format::Rar => rar::extract(archive, password, &wanted, &mut sink)?,
         _ => extract_tar(archive, format, &wanted, &mut sink)?,
     }
     Ok(sink.report)
@@ -733,6 +742,7 @@ pub fn test(archive: &Path, password: Option<&str>, cancel: &Cancel) -> Result<T
                 return Err(e);
             }
         }
+        Format::Rar => rar::test(archive, password, &mut |name, data| check(name, data, &mut report))?,
         _ => {
             let mut tar = tar::Archive::new(tar_reader(archive, format)?);
             let entries = match tar.entries() {

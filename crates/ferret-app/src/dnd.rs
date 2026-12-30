@@ -221,6 +221,19 @@ pub fn is_real_dir(path: &Path) -> bool {
 /// existing children of a selected folder, no folder into itself or a descendant, and
 /// nothing already directly in `dest`.
 pub fn plan_move(paths: &[PathBuf], dest: &Path) -> MovePlan {
+    // It is asked in each picture while something is dragged.
+    let nothing = || MovePlan {
+        missing_dest: true,
+        ..Default::default()
+    };
+    if !ferret_core::reach::is_dir(dest) {
+        return nothing();
+    }
+    let (paths, dest) = (paths.to_vec(), dest.to_path_buf());
+    ferret_core::worker::soon(move || plan_on_disk(&paths, &dest)).unwrap_or_else(nothing)
+}
+
+fn plan_on_disk(paths: &[PathBuf], dest: &Path) -> MovePlan {
     let mut plan = MovePlan::default();
     if !dest.is_dir() {
         plan.missing_dest = true;
@@ -299,21 +312,22 @@ pub fn action_accepts_kind(kind: DragKind, action: &DropAction, paths: &[PathBuf
                     use ferret_core::net_client::split;
                     let from_server = paths.first().is_some_and(|p| split(p).is_some());
                     if split(dest).is_some() {
-                        return !from_server && paths.iter().any(|p| fs::symlink_metadata(p).is_ok());
+                        return !from_server && paths.iter().any(|p| ferret_core::reach::exists(p));
                     }
                     if from_server {
-                        return dest.is_dir();
+                        return ferret_core::reach::is_dir(dest);
                     }
                     !plan_move(paths, dest).accepted.is_empty()
-                        || dest.is_dir() && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
+                        || ferret_core::reach::is_dir(dest)
+                            && paths.first().is_some_and(|p| crate::tab::split_archive(p).is_some())
                 }
                 DropAction::AddToArchive(archive, _) => {
-                    paths.iter().any(|p| p != archive && fs::symlink_metadata(p).is_ok())
+                    paths.iter().any(|p| p != archive && ferret_core::reach::exists(p))
                 }
                 DropAction::Favorite | DropAction::Trash | DropAction::Gather => {
-                    paths.iter().any(|p| fs::symlink_metadata(p).is_ok())
+                    paths.iter().any(|p| ferret_core::reach::exists(p))
                 }
-                DropAction::PinPlace => paths.iter().any(|p| is_real_dir(p)),
+                DropAction::PinPlace => paths.iter().any(|p| ferret_core::reach::is_dir(p)),
                 DropAction::ReorderPinned { .. } | DropAction::ReorderFavorite { .. } => false,
             }
         }
@@ -441,6 +455,8 @@ fn watch_bus(bus_dir: Option<PathBuf>, enabled: bool, waker: Waker) -> Receiver<
 }
 
 pub struct DndState {
+    /// This drag is of the right button.
+    pub(crate) asks: bool,
     targets: Vec<DropTarget>,
     pub active: Option<ActiveDrag>,
     local_session_id: Option<String>,
@@ -466,6 +482,7 @@ impl DndState {
     pub fn new(bus_dir: Option<PathBuf>, watch_enabled: bool, waker: Waker) -> Self {
         let remote_rx = watch_bus(bus_dir.clone(), watch_enabled, waker);
         Self {
+            asks: false,
             targets: Vec::new(),
             active: None,
             local_session_id: None,
@@ -536,15 +553,27 @@ impl DndState {
         }
     }
 
+    /// A drag with the right button, which asks at its end. It stays in this window: the system
+    /// and the other windows only know those of the left one.
+    pub fn start_asking(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.asks = true;
+        let kind = DragKind::Files;
+        egui::DragAndDrop::set_payload(ctx, DragItems { kind, paths });
+    }
+
     pub fn start_local(&mut self, ctx: &Context, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
+        self.asks = false;
         let copy = copy_modifier_held(ctx);
         // Not in tests, that do not have the pointer.
         #[cfg(target_os = "linux")]
         if self.native {
-            let canonical: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+            let canonical: Vec<PathBuf> = ferret_core::reach::real(&paths);
             if !canonical.is_empty() {
                 crate::file_clipboard::prepare_x11(&canonical);
             }
@@ -621,6 +650,7 @@ impl DndState {
 
     pub fn begin_frame(&mut self, ctx: &Context) {
         self.targets.clear();
+        self.asks &= egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
         if log::log_enabled!(log::Level::Debug) {
             let dragged = egui::DragAndDrop::has_payload_of_type::<DragItems>(ctx);
             // Which part of the window egui thinks is held: of a drag that does not begin.
@@ -691,6 +721,11 @@ impl DndState {
         }
 
         if let Some(payload) = egui::DragAndDrop::payload::<DragItems>(ctx) {
+            if payload.kind == DragKind::Files && !focused && self.asks {
+                egui::DragAndDrop::clear_payload(ctx);
+                self.active = None;
+                return;
+            }
             if payload.kind == DragKind::Files && !focused {
                 // Window lost focus (e.g. Alt+Tab): hand off to the cross-window bus.
                 self.handoff_local_to_bus(ctx, payload.paths.clone(), copy);
@@ -920,6 +955,7 @@ impl DndState {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         if let Some(payload) = egui::DragAndDrop::payload::<DragItems>(ctx)
             && payload.kind == DragKind::Files
+            && !self.asks
         {
             let inner_rect = ctx.content_rect().shrink(2.0);
             let (outside, switch_mod) = ctx.input(|i| {
@@ -938,8 +974,7 @@ impl DndState {
                     #[cfg(target_os = "linux")]
                     {
                         let _ = frame;
-                        let canonical: Vec<PathBuf> =
-                            payload.paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+                        let canonical: Vec<PathBuf> = ferret_core::reach::real(&payload.paths);
                         let icon = render_drag_badge(ctx, &payload.paths);
                         let start = || {
                             if canonical.is_empty() {
@@ -1106,7 +1141,7 @@ impl DndState {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 fn start_native_outbound_drag(frame: &eframe::Frame, paths: &[PathBuf]) -> bool {
-    let canonical: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+    let canonical: Vec<PathBuf> = ferret_core::reach::real(paths);
     if canonical.is_empty() {
         return false;
     }
@@ -1451,6 +1486,19 @@ mod tests {
         assert_eq!(drag(&mut dnd), 0, "egui needs to be told");
     }
 
+    /// The disk has a short time to answer, so that the window never waits. While something is
+    /// dragged it is asked again in each picture: the tests ask again too.
+    fn answered(paths: &[PathBuf], dest: &Path) -> MovePlan {
+        for _ in 0..100 {
+            let plan = plan_move(paths, dest);
+            if !plan.missing_dest {
+                return plan;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        plan_move(paths, dest)
+    }
+
     #[test]
     fn plan_move_validates_and_deduplicates() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1467,19 +1515,19 @@ mod tests {
         fs::write(&file_in_src, b"inner").unwrap();
         fs::write(&file_in_dest, b"already").unwrap();
 
-        let self_plan = plan_move(std::slice::from_ref(&src_dir), &src_dir);
+        let self_plan = answered(std::slice::from_ref(&src_dir), &src_dir);
         assert!(self_plan.into_self);
         assert!(self_plan.accepted.is_empty());
 
-        let desc_plan = plan_move(std::slice::from_ref(&src_dir), &sub_dir);
+        let desc_plan = answered(std::slice::from_ref(&src_dir), &sub_dir);
         assert!(desc_plan.into_self);
         assert!(desc_plan.accepted.is_empty());
 
-        let same_plan = plan_move(std::slice::from_ref(&file_in_dest), &dest_dir);
+        let same_plan = answered(std::slice::from_ref(&file_in_dest), &dest_dir);
         assert!(same_plan.same_place);
         assert!(same_plan.accepted.is_empty());
 
-        let plan = plan_move(
+        let plan = answered(
             &[
                 file_in_src.clone(),
                 src_dir.clone(),
@@ -1502,7 +1550,13 @@ mod tests {
         fs::write(&file, b"hi").unwrap();
 
         assert!(!action_accepts(&DropAction::PinPlace, std::slice::from_ref(&file)));
-        assert!(action_accepts(&DropAction::PinPlace, std::slice::from_ref(&dir)));
+        // Asked again, as while dragging: a busy computer may take longer than the window waits.
+        assert!((0..100).any(|_| {
+            action_accepts(&DropAction::PinPlace, std::slice::from_ref(&dir)) || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                false
+            }
+        }));
         assert!(action_accepts(&DropAction::Favorite, std::slice::from_ref(&file)));
         assert!(action_accepts(&DropAction::Trash, std::slice::from_ref(&file)));
     }

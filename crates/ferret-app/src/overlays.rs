@@ -29,9 +29,12 @@ impl App {
         self.ui_plugin_working(&ctx);
         commands.extend(self.ui_automation(&ctx));
         commands.extend(self.ui_command_palette(&ctx));
+        commands.extend(self.ui_goto(&ctx));
         self.ui_prompt(&ctx);
         self.ui_batch_rename(&ctx);
         self.ui_confirm_delete(&ctx);
+        commands.extend(self.ui_dropped(&ctx));
+        commands.extend(self.ui_convert_menu(&ctx));
         commands.extend(self.ui_plugin_windows(&ctx));
         self.ui_plugin_ask(&ctx);
         self.ui_plugin_form(&ctx);
@@ -44,6 +47,7 @@ impl App {
         self.paint_fade(&ctx);
         self.ui_icon_picker(&ctx);
         self.ui_sync(&ctx);
+        self.ui_pairs(&ctx);
         self.ui_about(&ctx);
         for event in self.toasts.show(&ctx, &mut self.icons) {
             match event {
@@ -77,6 +81,7 @@ impl App {
         let (title, label, confirm, description) = match prompt.kind {
             PromptKind::NewFolder => (tr("New Folder"), tr("Name"), tr("Create"), ""),
             PromptKind::NewFile => (tr("New File"), tr("Name"), tr("Create"), ""),
+            PromptKind::NewFromTemplate => (tr("New From a Template"), tr("Name"), tr("Create"), ""),
             PromptKind::CopyTo => (
                 tr("Copy To"),
                 tr("Destination folder"),
@@ -143,12 +148,6 @@ impl App {
                 tr("Import"),
                 tr("Replaces the shortcuts you changed."),
             ),
-            PromptKind::ConvertImages => (
-                tr("Convert Images"),
-                tr("Format: png, jpg, webp, bmp, tiff or gif"),
-                tr("Convert"),
-                tr("Saved next to the originals, which are kept."),
-            ),
         };
         let error = prompt.error.clone();
         let action = NameDialog::new(title, label, &mut prompt.text)
@@ -159,7 +158,9 @@ impl App {
         // The field remembers the cursor of the last time, which was for another text.
         if opens && let Some(field) = ctx.memory(|m| m.focused()) {
             let end = match prompt.kind {
-                PromptKind::NewFile => prompt.text.rfind('.').unwrap_or(prompt.text.len()),
+                PromptKind::NewFile | PromptKind::NewFromTemplate => {
+                    prompt.text.rfind('.').unwrap_or(prompt.text.len())
+                }
                 _ => prompt.text.len(),
             };
             let end = prompt.text[..end].chars().count();
@@ -217,6 +218,7 @@ impl App {
         }
         let background = self.listener_commands();
         let mut entries: Vec<(&str, &str, Command)> = vec![
+            (tr("Go Anywhere…"), "Ctrl+G", Command::GoAnywhere),
             (tr("New Tab"), "Ctrl+T", Command::NewTab),
             (tr("Duplicate Tab"), "Ctrl+Shift+D", Command::DuplicateTab),
             (tr("Reopen Closed Tab"), "Ctrl+Shift+T", Command::ReopenClosedTab),
@@ -231,6 +233,20 @@ impl App {
             (tr("Compare Folder with Next Tab"), "", Command::CompareWithNextTab),
             (tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder),
             (tr("New File…"), "Ctrl+Alt+N", Command::NewFile),
+            (tr("Change the Right-Click Menu"), "", Command::ArrangeMenu),
+            (tr("Folder of Templates"), "", Command::OpenTemplates),
+            (tr("Use as a Template"), "", Command::UseAsTemplate),
+            (
+                tr("Create Link"),
+                "",
+                Command::MakeLink(ferret_core::links::Kind::Symbolic),
+            ),
+            (
+                tr("Create Hard Link"),
+                "",
+                Command::MakeLink(ferret_core::links::Kind::Hard),
+            ),
+            (tr("Paste as Link"), "", Command::PasteLink),
             (tr("Cut"), "Ctrl+X", Command::Cut),
             (tr("Copy"), "Ctrl+C", Command::Copy),
             (tr("Paste"), "Ctrl+V", Command::Paste),
@@ -290,7 +306,7 @@ impl App {
             ),
             (tr("Strip Image Metadata"), "", Command::ImageOp(ImageOp::StripMetadata)),
             (tr("Resize Images…"), "", Command::ResizeImages),
-            (tr("Convert Images…"), "", Command::ConvertImages),
+            (tr("Convert to…"), "", Command::ConvertTo),
             (tr("View as Columns"), "Ctrl+3", Command::SetView(ViewMode::Columns)),
             (tr("View as Photos"), "Ctrl+5", Command::SetView(ViewMode::Photos)),
             (tr("View Disk Usage Map"), "Ctrl+4", Command::SetView(ViewMode::Map)),
@@ -335,7 +351,13 @@ impl App {
                 "",
                 Command::SetPaneLayout(PaneLayout::Rows),
             ),
+            (tr("Tabs in the Sidebar"), "", Command::ToggleVerticalTabs),
             (tr("Toggle Hidden Files"), "Ctrl+H", Command::ToggleHidden),
+            (
+                tr("Folder Tree in the Sidebar"),
+                "",
+                Command::ToggleSidebarSection("tree"),
+            ),
             (tr("Hide the Selection in Ferret"), "", Command::HideSelection),
             (tr("Search in Folder"), "Ctrl+F", Command::Find),
             (tr("Edit Path"), "Ctrl+L", Command::EditPath),
@@ -382,6 +404,7 @@ impl App {
                 Command::ToggleSyncPanes,
             ),
             (tr("Update Other Side…"), "", Command::SyncToOther),
+            (tr("Synchronized Folders…"), "", Command::SyncPairs),
             (tr("Keep Own Order for This Folder"), "", Command::ToggleFolderSort),
             (tr("Forget This Folder's View and Order"), "", Command::ForgetFolder),
             (tr("Clear Recent Files and Frequent Folders"), "", Command::ClearHistory),
@@ -411,6 +434,10 @@ impl App {
         if ferret_core::default_manager::CAN {
             entries.push((tr("Open Folders with Ferret"), "", Command::MakeDefaultManager));
             entries.push((tr("Give Folders Back to the System"), "", Command::GiveBackFolders));
+        }
+        if ferret_core::default_manager::CAN_TAKE_FILE_WINDOW {
+            entries.push((tr("Open and Save Files with Ferret"), "", Command::TakeFileWindow(true)));
+            entries.push((tr("Give Open and Save Back"), "", Command::TakeFileWindow(false)));
         }
         for (set, name) in crate::icon_sets::names() {
             entries.push((name, "", Command::UseIcons(set)));

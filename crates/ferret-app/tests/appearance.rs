@@ -378,6 +378,7 @@ fn marketplace_cards_keep_their_place() {
         description: format!("About {id}."),
         extensions: vec!["abc".into()],
         assets: Default::default(),
+        source: (id == "last").then(|| "https://ana.dev/plugins.json".to_owned()),
     };
     let dir = tmp.path().join("old");
     fs::create_dir_all(&dir).unwrap();
@@ -401,5 +402,26 @@ fn marketplace_cards_keep_their_place() {
             let file = Path::new(&out).join(format!("marketplace-{n}.png"));
             h.render().unwrap().save(file).unwrap();
         }
+    }
+    // One of another catalog says so, and a wrong key is explained.
+    assert!(
+        h.query_all_by_label("Not official: https://ana.dev/plugins.json")
+            .next()
+            .is_some()
+    );
+    h.get_by_label("Catalogs of others").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("Catalogs of others").click();
+    settle(&mut h);
+    settle(&mut h);
+    h.get_by_label("Add Catalog").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("Add Catalog").click();
+    settle(&mut h);
+    assert!(h.query_all_by_label("Catalog URL must use HTTPS").next().is_some());
+    let wrong = h.state_mut().add_plugin_catalog("https://ana.dev/plugins.json", "abc");
+    assert!(wrong.unwrap_err().contains("64"));
+    if let Some(out) = std::env::var_os("FERRET_SHOTS") {
+        h.render().unwrap().save(Path::new(&out).join("catalogs.png")).unwrap();
     }
 }

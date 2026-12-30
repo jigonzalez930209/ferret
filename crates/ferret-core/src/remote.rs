@@ -121,6 +121,20 @@ impl Profile {
         uri
     }
 
+    /// Whether something answers at its address, as fast as `wait`.
+    pub fn answers(&self, wait: Duration) -> bool {
+        use std::net::{TcpStream, ToSocketAddrs};
+        let port = if self.port == 0 {
+            self.protocol.default_port()
+        } else {
+            self.port
+        };
+        let host = self.host.trim().trim_matches(['[', ']']);
+        (host, port)
+            .to_socket_addrs()
+            .is_ok_and(|mut all| all.any(|at| TcpStream::connect_timeout(&at, wait).is_ok()))
+    }
+
     /// The name to show: the given one, or `user@host`.
     pub fn title(&self) -> String {
         if !self.name.trim().is_empty() {

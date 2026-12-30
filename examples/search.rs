@@ -34,6 +34,7 @@ fn main() {
                 }
             }
             SearchMsg::Progress(folders) => eprintln!("… {folders} folders"),
+            SearchMsg::Similar => eprintln!("nothing has that name; like it:"),
             SearchMsg::Done => break,
         }
     }

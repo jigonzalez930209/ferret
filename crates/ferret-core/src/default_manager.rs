@@ -55,10 +55,21 @@ mod system {
         {
             let _ = std::fs::write(file, before);
         }
+        // The folders are open already without it: it is only said.
+        if let (Some(data), Ok(exe)) = (dirs::data_dir(), std::env::current_exe()) {
+            match crate::show_items::install(&data, &exe) {
+                Ok(()) => crate::show_items::tell_bus(),
+                Err(e) => log::warn!("other programs will not show their files in Ferret: {e}"),
+            }
+        }
         Ok(())
     }
 
     pub fn give_back() -> Result<(), String> {
+        if let Some(data) = dirs::data_dir() {
+            let _ = crate::show_items::remove(&data);
+            crate::show_items::tell_bus();
+        }
         // Never what another program has now.
         if !is_default() {
             return Ok(());
@@ -298,11 +309,33 @@ mod system {
 
 pub use system::{give_back, is_default, make_default};
 
+/// Whether the Open and Save window of the other programs can be chosen here.
+pub const CAN_TAKE_FILE_WINDOW: bool = cfg!(target_os = "linux");
+
+/// Ferret as the window with which the other programs open and save.
+#[cfg(target_os = "linux")]
+pub fn take_file_window() -> Result<(), String> {
+    crate::file_portal::take()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn take_file_window() -> Result<(), String> {
+    Err(crate::i18n::tr("This system does not let its Open and Save window be changed.").into())
+}
+
+/// The one that there was.
+pub fn give_back_file_window() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    crate::file_portal::give_back()?;
+    Ok(())
+}
+
 /// This copy of Ferret goes away. Another one that has the folders keeps them.
 pub fn leaving() -> Result<(), String> {
     #[cfg(windows)]
     if !system::is_this_copy() {
         return Ok(());
     }
+    give_back_file_window()?;
     give_back()
 }

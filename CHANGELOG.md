@@ -6,6 +6,115 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-30
+
+This version prepares Ferret for macOS.
+
+### Added
+
+- **RAR archives** are opened like the other archives: what is inside is seen in the preview, they are browsed as
+  folders, tested and extracted, also with a password. Ferret does not make them, and those split in several parts
+  are not opened yet.
+
+### Changed
+
+- What depends on the system is now behind one door for each thing (trash, drives, icons, default manager, dragging,
+  sandbox and updates). What they do on Linux and Windows does not change.
+
+### Fixed
+
+- On Windows, the keys that go to the trash (`g` `t`) looked for a folder that does not exist there. They open the
+  list of the recycle bin.
+- On Windows, the search did not see what changed after Ferret had read the folders.
+- With large text or long names, the settings could become wider than the window.
+- With large text, the cleaning window went out of the screen when the trash had long names.
+
+## [0.48.0] - 2026-12-30
+
+### Added
+
+- **The Open and Save window** of other programs on Linux can be Ferret, for those that ask the desktop for it. It is
+  chosen in Settings, with a way back.
+- **Synchronized Folders**: saved pairs, in one or both ways. Everything that would change is shown first; deletions go
+  to the trash, and a file that changed on both sides is never touched without asking.
+- **Servers in the sidebar**: the saved ones stay there and connect with one click. One that does not answer says so.
+- **Cloud folders on Windows**: **Always Keep on This Computer** and **Free Up Space**.
+
+## [0.47.0] - 2026-12-30
+
+### Added
+
+- **Plugin API 5**. Plugins of API 1 to 4 keep working. A plugin can now give:
+  - **columns** for the list, to sort and filter by them;
+  - the **small picture** of its formats in the grid;
+  - the **text** of its formats, found with `content:`;
+  - **places** in the sidebar that are browsed as folders, with copies from them and to them;
+  - formats for **Convert to…**.
+- **Catalogs of others**, by their address and their key. Their plugins always say that they are not official, and
+  cannot take the name of another one.
+- **New Plugin** in Settings: a small one that works, to begin with.
+
+### Changed
+
+- **Convert to…** is one single menu, for pictures and for what the plugins convert. It shows only the formats that all
+  the chosen files can have, and can be undone.
+
+## [0.46.0] - 2026-12-30
+
+### Added
+
+- **Go anywhere** (Ctrl+G): part of a name is enough, the most visited first.
+- **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
+- **Folders that open inside the list**, with their arrow and with → and ←.
+- **Vertical tabs**, in the sidebar.
+- **Search without accents and with small mistakes**: when nothing has the exact name, those like it are shown.
+
+### Changed
+
+- **The index is kept in memory and up to date** with what the system tells. Among a million names, the first results
+  come in under 10 ms on the computer where it was measured.
+
+## [0.45.0] - 2026-12-30
+
+### Added
+
+- **New from a template**: the files in the folder of templates of the system are in the New menu, and any file or
+  folder can be made one.
+- **Links**: create symbolic and hard links, paste as link, and go to where one points. Broken ones have their own mark.
+- **Dragging with the right button** asks whether to copy, move or link.
+- **As administrator**: what is refused can be done again with the permission of the system, one operation at a time.
+- **The right-click menu is yours**: change its order, put entries under More… or hide them, and go back to how it came.
+- **The icons of the system**, as one more family of icons.
+- **Which terminal opens**, among those installed.
+- **Two fingers on the touchpad** go back and forward.
+- **"Show in folder"** of other Linux programs opens Ferret with the file selected, when Ferret opens the folders.
+- A script that writes the files for winget, Scoop and the AUR.
+
+### Fixed
+
+- **Opening a folder from the Linux desktop** showed the last tabs instead of that folder when the desktop gave it as a
+  `file://` address.
+- Ferret opened with a file as argument now shows it in its folder.
+
+## [0.43.0] - 2026-12-30
+
+### Added
+
+- **Copies take turns** on hard disks and USB drives, where two at once are slower. One can start now or go
+  next, and the settings say when they wait.
+- **Try Again** in a copy with errors copies only what failed, and also when the trash finds a file in use.
+- **Conflicts show both files**: their picture, size and date, side by side.
+- A folder that does not answer says so, with a button to try again.
+- A page with [how fast Ferret is](https://jigonzalez930209.github.io/ferret/project/times), and the script
+  that measures it.
+
+### Changed
+
+- **The system tells Ferret what changes** in every folder in sight, also in the panes that are not in front.
+  The list keeps its place, its selection and the name being written.
+- **Small files are copied several at once**, and the disk is asked to keep them all in one go: 20,000 files
+  that took 89 s take 1 s. The originals of a move only go after the disk confirms its copies.
+
 ## [0.42.1] - 2026-12-29
 
 ### Fixed
@@ -971,7 +1080,8 @@ First public version.
   sanitized plugin environments and capped JSON-RPC responses, atomic private
   settings writes, and validated `redb` cache paths.
 
-[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.42.1...HEAD
+[Unreleased]: https://github.com/jigonzalez930209/ferret/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/jigonzalez930209/ferret/compare/v0.42.1...v0.43.0
 [0.42.1]: https://github.com/jigonzalez930209/ferret/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/jigonzalez930209/ferret/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/jigonzalez930209/ferret/compare/v0.40.0...v0.41.0

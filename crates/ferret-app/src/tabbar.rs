@@ -302,6 +302,30 @@ fn tab_button(
     if response.secondary_clicked() && !active {
         menu_event = Some(TabBarEvent::Select(index));
     }
+    if let Some(event) = tab_menu(&response, icons, index, tab) {
+        menu_event = Some(event);
+    }
+    let event = if menu_event.is_some() {
+        menu_event
+    } else if close.clicked() || response.middle_clicked() {
+        Some(TabBarEvent::Close(index))
+    } else if response.clicked() {
+        Some(TabBarEvent::Select(index))
+    } else {
+        None
+    };
+    (rect, event)
+}
+
+/// The menu of a tab, wherever the tabs are.
+pub(crate) fn tab_menu(
+    response: &egui::Response,
+    icons: &mut crisol::Icons,
+    index: usize,
+    tab: &TabBarItem<'_>,
+) -> Option<TabBarEvent> {
+    let t = crisol::theme::current(&response.ctx);
+    let mut menu_event = None;
     response.context_menu(|ui| {
         let menu = Menu::new()
             .item(
@@ -364,14 +388,5 @@ fn tab_button(
             }
         });
     });
-    let event = if menu_event.is_some() {
-        menu_event
-    } else if close.clicked() || response.middle_clicked() {
-        Some(TabBarEvent::Close(index))
-    } else if response.clicked() {
-        Some(TabBarEvent::Select(index))
-    } else {
-        None
-    };
-    (rect, event)
+    menu_event
 }

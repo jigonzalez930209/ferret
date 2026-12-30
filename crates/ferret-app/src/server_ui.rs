@@ -110,9 +110,12 @@ fn card_error(e: NetError) -> ArchiveError {
     }
 }
 
-/// `sftp://ana@nas:2222` → `ana@nas:2222`.
-pub(crate) fn host(base: &str) -> &str {
-    base.split_once("://").map_or(base, |(_, h)| h)
+/// `sftp://ana@nas:2222` → `ana@nas:2222`, and the title of a place of a plugin.
+pub(crate) fn host(base: &str) -> String {
+    match net::place(base) {
+        Some(place) => place.title(),
+        None => base.split_once("://").map_or(base, |(_, h)| h).to_owned(),
+    }
 }
 
 /// What a folder of a server shows.
@@ -175,9 +178,12 @@ impl App {
             | Command::CompareFiles
             | Command::ImageOp(_)
             | Command::ResizeImages
-            | Command::ConvertImages
+            | Command::ConvertTo
             | Command::SetLabel(_)
             | Command::Attributes
+            | Command::MakeLink(_)
+            | Command::PasteLink
+            | Command::UseAsTemplate
             | Command::Details
             | Command::AnalyzeUsage(None)
             | Command::UsageReport

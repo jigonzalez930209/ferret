@@ -1,6 +1,6 @@
 //! One explorer tab: location, history, listing, selection, filter and search.
 use ferret_core::i18n::tr;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -60,7 +60,7 @@ impl Location {
             }
             Self::Server(base, inner) => match inner.rsplit('/').next() {
                 Some(last) if !inner.is_empty() => last.to_owned(),
-                _ => crate::server_ui::host(base).to_owned(),
+                _ => crate::server_ui::host(base),
             },
         }
     }
@@ -241,6 +241,8 @@ pub struct Search {
     /// Where the text is, in each one.
     pub lines: HashMap<PathBuf, ferret_core::query::Line>,
     pub visited: u64,
+    /// Nothing had that name, and what is shown is only like it.
+    pub similar: bool,
     pub done: bool,
 }
 
@@ -251,6 +253,9 @@ pub struct Rename {
     pub focus: bool,
 }
 
+/// Items as they are now: `None` for those that are gone.
+type Looked = Vec<(PathBuf, Option<Entry>)>;
+
 pub struct Tab {
     pub location: Location,
     /// Password for the archive this tab is inside, for this session only.
@@ -258,6 +263,8 @@ pub struct Tab {
     pub back: Vec<Location>,
     pub forward: Vec<Location>,
     pub entries: Vec<Entry>,
+    /// The folders that are open inside the list.
+    pub unfolded: crate::unfold::Unfolded,
     /// Indices into `entries` after the filter (or into `search.results`).
     pub visible: Vec<usize>,
     pub group_by: GroupBy,
@@ -270,9 +277,18 @@ pub struct Tab {
     /// Keyboard cursor, an index into `visible`.
     pub cursor: Option<usize>,
     pub filter: String,
+    /// What can be chosen, in the window of another program.
+    pub only: Option<std::sync::Arc<crate::chooser_ui::Shown>>,
     pub search: Option<Search>,
     pub error: Option<String>,
     pub loading: Option<Job<ListMsg>>,
+    /// Items that have changed, being looked at.
+    looking: Option<Job<Looked>>,
+    /// When its list began to be read.
+    pub since: std::time::Instant,
+    /// The line at the top of the list, and how many it has to move to stay where it is.
+    pub top_line: usize,
+    pub moved_lines: isize,
     /// Items found while loading.
     pub so_far: usize,
     pub rename: Option<Rename>,
@@ -300,6 +316,7 @@ impl Tab {
             back: Vec::new(),
             forward: Vec::new(),
             entries: Vec::new(),
+            unfolded: Default::default(),
             visible: Vec::new(),
             group_by: GroupBy::None,
             groups: Vec::new(),
@@ -308,9 +325,14 @@ impl Tab {
             anchor: None,
             cursor: None,
             filter: String::new(),
+            only: None,
             search: None,
             error: None,
             loading: None,
+            looking: None,
+            since: std::time::Instant::now(),
+            top_line: 0,
+            moved_lines: 0,
             so_far: 0,
             rename: None,
             view,
@@ -328,7 +350,7 @@ impl Tab {
     pub fn shown(&self) -> &[Entry] {
         match &self.search {
             Some(s) => &s.results,
-            None => &self.entries,
+            None => self.unfolded.flat().unwrap_or(&self.entries),
         }
     }
 
@@ -375,6 +397,9 @@ impl Tab {
             self.error = None;
             self.refilter();
         }
+        self.read_all_inside(show_hidden, waker);
+        self.looking = None;
+        self.since = std::time::Instant::now();
         self.loading = Some(worker::spawn("list", waker.clone(), move |out, _cancel| {
             let result = match &location {
                 Location::Dir(dir) => {
@@ -418,36 +443,115 @@ impl Tab {
         }));
     }
 
+    /// Looks at some items of the folder again, on a worker.
+    pub fn look_at(&mut self, paths: BTreeSet<PathBuf>, show_hidden: bool, waker: &Waker) {
+        let count = !self.location.dir().is_some_and(ferret_core::remote::is_remote);
+        self.looking = Some(worker::spawn("look", waker.clone(), move |out, _| {
+            let look = |p: PathBuf| {
+                let entry = entry::look(&p, show_hidden, count);
+                (p, entry)
+            };
+            out.send(paths.into_iter().map(look).collect());
+        }));
+    }
+
+    /// Whether its list is being read, or a name is being written in it.
+    pub fn is_busy(&self) -> bool {
+        self.loading.is_some() || self.looking.is_some() || self.rename.is_some()
+    }
+
+    /// Puts the items that were looked at in their place.
+    fn take_looked(&mut self, looked: Looked, sort: Sort) {
+        let mut looked: HashMap<PathBuf, Option<Entry>> = looked.into_iter().collect();
+        self.entries.retain_mut(|old| match looked.remove(&old.path) {
+            Some(Some(mut new)) => {
+                new.total = old.total;
+                // A folder has other things inside: its size is measured again.
+                self.sized &= !new.is_dir();
+                *old = new;
+                true
+            }
+            Some(None) => {
+                self.selected.remove(&old.path);
+                false
+            }
+            None => true,
+        });
+        for new in looked.into_values().flatten() {
+            self.sized &= !new.is_dir();
+            self.entries.push(new);
+        }
+        entry::sort_with(&mut self.entries, sort);
+    }
+
+    /// Does something to the entries, with the list, the cursor and what is selected staying
+    /// where they were.
+    pub(crate) fn staying(&mut self, change: impl FnOnce(&mut Self)) {
+        let path_at = |tab: &Self, row: Option<usize>| row.and_then(|r| tab.visible_entry(r)).map(|e| e.path.clone());
+        let top = (self.top_line > 0)
+            .then(|| self.line(self.top_line).ok())
+            .flatten()
+            .and_then(|row| path_at(self, Some(row)));
+        let (cursor, anchor) = (path_at(self, self.cursor), path_at(self, self.anchor));
+        change(self);
+        self.refilter();
+        if let Some(row) = cursor.and_then(|p| self.row_of(&p)) {
+            self.cursor = Some(row);
+        }
+        if let Some(row) = anchor.and_then(|p| self.row_of(&p)) {
+            self.anchor = Some(row);
+        }
+        if let Some(row) = top.and_then(|p| self.row_of(&p)) {
+            let now = self.line_of(row);
+            self.moved_lines += now as isize - self.top_line as isize;
+            self.top_line = now;
+        }
+    }
+
     /// Applies finished worker results. Returns true when something changed.
-    pub fn poll(&mut self, _sort: Sort) -> bool {
-        let mut changed = false;
+    pub fn poll(&mut self, sort: Sort) -> bool {
+        let mut changed = self.poll_inside(sort);
+        if let Some(looked) = self.looking.as_ref().and_then(|job| job.drain().pop()) {
+            self.looking = None;
+            self.staying(|tab| tab.take_looked(looked, sort));
+            changed = true;
+        }
         let last = self.loading.as_ref().and_then(|job| job.drain().pop());
         if let Some(ListMsg::SoFar(n)) = last {
             self.so_far = n;
             changed = true;
         } else if let Some(ListMsg::Loaded(result)) = last {
             {
-                match result {
-                    Ok(entries) => {
-                        self.entries = entries;
-                        self.error = None;
-                    }
-                    Err(e) => {
-                        self.entries.clear();
-                        self.error = Some(e);
-                    }
-                }
                 self.loading = None;
-                // Keep the selection that still exists.
-                let existing: BTreeSet<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
-                self.selected.retain(|p| existing.contains(p));
-                if let Some(path) = self.select_after_load.take()
-                    && existing.contains(&path)
+                let first = self.entries.is_empty();
+                let wanted = self.select_after_load.take();
+                let mut found = false;
+                self.staying(|tab| {
+                    match result {
+                        Ok(entries) => {
+                            tab.entries = entries;
+                            tab.error = None;
+                        }
+                        Err(e) => {
+                            tab.entries.clear();
+                            tab.error = Some(e);
+                        }
+                    }
+                    // Keep the selection that still exists.
+                    if !tab.selected.is_empty() || wanted.is_some() {
+                        let existing: HashSet<&Path> = tab.entries.iter().map(|e| e.path.as_path()).collect();
+                        tab.selected
+                            .retain(|p| existing.contains(p.as_path()) || tab.unfolded.has(p));
+                        if let Some(path) = wanted.filter(|p| existing.contains(p.as_path())) {
+                            tab.selected = BTreeSet::from([path]);
+                            found = true;
+                        }
+                    }
+                });
+                // One that was already in sight stays where it was.
+                if (first || found)
+                    && let Some(path) = self.selected.iter().next().cloned()
                 {
-                    self.selected = BTreeSet::from([path]);
-                }
-                self.refilter();
-                if let Some(path) = self.selected.iter().next().cloned() {
                     self.cursor = self.row_of(&path);
                     self.scroll_to_cursor = true;
                 }
@@ -463,6 +567,7 @@ impl Tab {
                     SearchMsg::Found(found) => search.results.extend(found),
                     SearchMsg::Lines(lines) => search.lines.extend(lines),
                     SearchMsg::Progress(n) => search.visited = n,
+                    SearchMsg::Similar => search.similar = true,
                     SearchMsg::Done => done = true,
                 }
                 changed = true;
@@ -486,15 +591,19 @@ impl Tab {
 
     pub fn refilter(&mut self) {
         self.photos = None;
+        self.flatten();
         self.visible = match &self.search {
             Some(_) => (0..self.shown().len()).collect(),
             None => {
                 let labels = &self.labels;
                 let label_of = |p: &Path| labels.get(&*p.to_string_lossy()).cloned();
-                ferret_core::query::filter(&self.entries, &self.filter, std::time::SystemTime::now(), &label_of)
+                ferret_core::query::filter(self.shown(), &self.filter, std::time::SystemTime::now(), &label_of)
             }
         };
         let mut visible = std::mem::take(&mut self.visible);
+        if self.only.is_some() {
+            visible.retain(|&i| self.shown().get(i).is_some_and(|e| crate::chooser_ui::shows(self, e)));
+        }
         self.groups = group::arrange(self.shown(), &mut visible, self.group_by, std::time::SystemTime::now());
         self.visible = visible;
         if let Some(c) = self.cursor
@@ -506,6 +615,7 @@ impl Tab {
 
     pub fn resort(&mut self, sort: Sort) {
         entry::sort_with(&mut self.entries, sort);
+        self.sort_inside(sort);
         if let Some(s) = &mut self.search {
             entry::sort_with(&mut s.results, sort);
         }
@@ -528,7 +638,10 @@ impl Tab {
         {
             self.select_after_load = Some(prev.clone());
         }
+        self.looking = None;
+        (self.top_line, self.moved_lines) = (0, 0);
         self.entries.clear();
+        self.unfolded = Default::default();
         self.visible.clear();
         self.groups.clear();
         self.selected.clear();
@@ -580,6 +693,7 @@ impl Tab {
             results: Vec::new(),
             lines: HashMap::new(),
             visited: 0,
+            similar: false,
             done: false,
         });
         self.selected.clear();

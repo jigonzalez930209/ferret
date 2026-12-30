@@ -39,11 +39,6 @@ pub fn user_places() -> Vec<Place> {
         .collect()
 }
 
-/// The freedesktop trash files folder.
-pub fn trash_dir() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("Trash/files"))
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Volume {
     pub label: String,

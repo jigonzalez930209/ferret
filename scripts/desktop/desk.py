@@ -65,8 +65,8 @@ def move(x, y):
     time.sleep(0.02)
 
 
-def button(down):
-    js(f"global.hand.notify_button(imports.gi.GLib.get_monotonic_time(), 1, {int(down)}); 1")
+def button(down, which=1):
+    js(f"global.hand.notify_button(imports.gi.GLib.get_monotonic_time(), {which}, {int(down)}); 1")
     time.sleep(0.05)
 
 
@@ -79,16 +79,28 @@ def click(x, y):
     button(False)
 
 
-def drag(begin, end):
+def drag(begin, end, which=1):
     move(*begin)
-    button(True)
+    button(True, which)
     for i in range(1, 21):
         move(*(a + (b - a) * i / 20 for a, b in zip(begin, end)))
     # As a hand does: it stops before it lets go.
     for i in range(6):
         move(end[0] + i % 2, end[1])
         time.sleep(0.05)
-    button(False)
+    button(False, which)
+
+
+def swipe(way):
+    """Two fingers on a touchpad, to the right (1) or to the left (-1)."""
+    for i in range(12):
+        end = "HORIZONTAL" if i == 11 else "NONE"
+        # The desktop counts to where the view goes, which is the other way.
+        js(f"""const {{Clutter}} = imports.gi;
+               global.hand.notify_scroll_continuous(imports.gi.GLib.get_monotonic_time(), {-25 * way}, 0,
+                   Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.{end}); 1""")
+        time.sleep(0.02)
+    time.sleep(0.5)
 
 
 def key(*names):

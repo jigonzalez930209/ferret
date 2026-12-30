@@ -148,7 +148,28 @@ impl App {
                 Command::TogglePinnedPlace(entry.path.clone()),
             );
         }
-        m = m.item("link", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
+        m = m.item("clipboard-list", tr("Copy Path"), "Ctrl+Shift+C", Command::CopyPath);
+        if single && (entry.is_symlink || ferret_core::shortcut::is_shortcut(&entry.path)) {
+            m = m.item(
+                "corner-up-right",
+                tr("Go to Where It Points"),
+                "",
+                Command::FollowLink(entry.path.clone()),
+            );
+        }
+        if self.current_dir().is_some() {
+            use ferret_core::links::Kind;
+            m = m
+                .item("link", tr("Create Link"), "", Command::MakeLink(Kind::Symbolic))
+                .item_if(
+                    !entry.is_dir(),
+                    "link-2",
+                    tr("Create Hard Link"),
+                    "",
+                    Command::MakeLink(Kind::Hard),
+                )
+                .item("file-plus", tr("Use as a Template"), "", Command::UseAsTemplate);
+        }
         let chosen = self.tab().selected_paths();
         m = if ferret_core::hidden::by_user(&entry.path) {
             m.item("eye", tr("Stop Hiding"), "", Command::SetHidden(chosen, false))
@@ -162,6 +183,26 @@ impl App {
                 Command::SetHidden(chosen, true),
             )
         };
+        if ferret_core::cloud::CAN_ASK
+            && let Some(state) = entry.cloud
+        {
+            use ferret_core::cloud::State;
+            m = m
+                .item_if(
+                    state != State::Kept,
+                    "pin",
+                    tr("Always Keep on This Computer"),
+                    "",
+                    Command::KeepFromCloud(true),
+                )
+                .item_if(
+                    state != State::Online || entry.is_dir(),
+                    "cloud",
+                    tr("Free Up Space"),
+                    "",
+                    Command::KeepFromCloud(false),
+                );
+        }
         for phone in &self.phones.list {
             let label = trf!("Send to {name}", name = phone.name);
             m = m.item("smartphone", label, "", Command::SendToPhone(phone.id.clone()));
@@ -173,7 +214,13 @@ impl App {
                 .item("folder-output", tr("Extract To…"), "", Command::ExtractTo)
                 .item("shield-check", tr("Test Archive"), "", Command::TestArchive);
         }
-        m = m.item("package", tr("Compress…"), "", Command::CompressTo);
+        m = m.item("package", tr("Compress…"), "", Command::CompressTo).item_if(
+            self.can_convert(),
+            "repeat",
+            tr("Convert to…"),
+            "",
+            Command::ConvertTo,
+        );
         if !entry.is_dir() && ferret_core::image_ops::editable(&entry.path) {
             m = m
                 .separator()
@@ -196,7 +243,6 @@ impl App {
                     Command::ImageOp(ImageOp::FlipHorizontal),
                 )
                 .item("scaling", tr("Resize…"), "", Command::ResizeImages)
-                .item("file-image", tr("Convert…"), "", Command::ConvertImages)
                 .item(
                     "eraser",
                     tr("Strip Metadata"),
@@ -252,9 +298,15 @@ impl App {
         if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
-        let menu = self.item_menu_def(entry).pinned_first(&self.settings.menu_pins);
+        let menu = self
+            .item_menu_def(entry)
+            .arranged(&self.settings.menu_layout, &self.settings.menu_pins)
+            .pinned_first(&self.settings.menu_pins);
         let (icons, search) = (&mut self.icons, &mut self.menu_search);
-        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
+        // Its rows close it, but the one that shows the rest.
+        egui::Popup::context_menu(response)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| commands.extend(menu.show_search(ui, icons, search)));
     }
 
     pub(crate) fn has_own_order(&self) -> bool {
@@ -283,7 +335,9 @@ impl App {
         let cut = self.clipboard.as_ref().is_some_and(|clip| clip.cut);
         let mut m = Menu::new()
             .item("folder-plus", tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder)
-            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile)
+            .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile);
+        m = self
+            .template_items(m)
             .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
             .separator()
             .item(
@@ -293,6 +347,13 @@ impl App {
                 Command::Paste,
             )
             .enabled(self.clipboard.is_some())
+            .item_if(
+                self.clipboard.is_some() && self.current_dir().is_some(),
+                "link",
+                tr("Paste as Link"),
+                "",
+                Command::PasteLink,
+            )
             .item("list-checks", tr("Select All"), "Ctrl+A", Command::SelectAll)
             .separator()
             .item(

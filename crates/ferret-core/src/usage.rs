@@ -304,6 +304,7 @@ struct Ctx<'a> {
     seen_bytes: AtomicU64,
     progress: &'a (dyn Fn(u64, u64) + Sync),
     /// Files with several hard links, counted once (device, inode).
+    #[cfg_attr(not(unix), allow(dead_code))]
     linked: Mutex<HashSet<(u64, u64)>>,
 }
 

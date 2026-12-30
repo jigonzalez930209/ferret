@@ -19,7 +19,7 @@ use super::{App, OpDone, SidePane};
 
 /// The saved tabs whose folder is still there.
 pub(crate) fn tabs_of(saved: &[settings::SavedTab]) -> Vec<Tab> {
-    let there = saved.iter().filter(|t| t.location.is_dir());
+    let there = saved.iter().filter(|t| !ferret_core::reach::is_no_folder(&t.location));
     let open = |t: &settings::SavedTab| {
         let mut tab = Tab::new(Location::Dir(t.location.clone()), t.view);
         tab.pinned = t.pinned;
@@ -212,7 +212,7 @@ impl App {
         let before = TabGroup::of(&self.settings, tr("The tabs before"));
         let more = || group.more_panes.iter().flat_map(|p| &p.tabs);
         let all = group.tabs.len() + group.other_tabs.len() + more().count();
-        let there = |t: &&settings::SavedTab| t.location.is_dir();
+        let there = |t: &&settings::SavedTab| !ferret_core::reach::is_no_folder(&t.location);
         let missing = all
             - group
                 .tabs
@@ -289,6 +289,9 @@ impl App {
     }
 
     pub fn sync_session_state(&mut self) {
+        if self.chooser.is_some() {
+            return;
+        }
         self.settings.open_tabs = saved_tabs(&self.tabs);
         self.settings.active_tab = self.active.min(self.settings.open_tabs.len().saturating_sub(1));
         self.settings.split_open = self.other.is_some();
@@ -314,6 +317,9 @@ impl App {
     }
 
     pub(super) fn sync_window_geometry(&mut self, ctx: &egui::Context) {
+        if self.chooser.is_some() {
+            return;
+        }
         let (outer, inner, maximized, close_requested, now) = ctx.input(|i| {
             (
                 i.viewport().outer_rect,
@@ -449,6 +455,9 @@ impl App {
     /// from the listing, so no file-system call happens here.
     pub fn open(&mut self, path: PathBuf) {
         let is_dir = self.tab().shown().iter().find(|e| e.path == path).map(|e| e.is_dir());
+        if is_dir != Some(true) && self.choose_file(&path) {
+            return;
+        }
         if let Some((archive, _)) = self.tab().location.archive() {
             let archive = archive.to_path_buf();
             let inner = crate::tab::archive_inner(&archive, &path).unwrap_or_default();
@@ -502,6 +511,14 @@ impl App {
         }
     }
 
+    /// Its folder, with it selected.
+    pub(crate) fn go_to_item(&mut self, path: PathBuf) {
+        if let Some(parent) = path.parent().map(Path::to_path_buf) {
+            self.navigate(Location::Dir(parent));
+            self.tab_mut().select_after_load = Some(path);
+        }
+    }
+
     pub(super) fn open_in_terminal(&mut self, path: Option<PathBuf>) {
         let Some(dir) = path.or_else(|| self.current_dir()) else {
             return;
@@ -510,8 +527,9 @@ impl App {
         if self.suppress_window_spawn {
             return;
         }
+        let chosen = self.settings.terminal.clone();
         self.run_op(move || OpDone {
-            result: ferret_core::platform::open_in_terminal(&dir)
+            result: ferret_core::terminals::open(&dir, &chosen)
                 .map(|()| String::new())
                 .map_err(|e| trf!("Cannot open terminal: {e}", e = e)),
             select: None,

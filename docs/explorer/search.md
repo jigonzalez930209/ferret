@@ -29,7 +29,7 @@ The search:
 
 | Write | Finds |
 |---|---|
-| `content:"two words"` | Files with that text inside |
+| `content:"two words"` | Files with that text inside, also those that a plugin can read |
 | `re:^IMG_\d+` | Names that match a regular expression |
 | `duration:>10m` | Sounds and videos longer than that (also `90s`, `1h30m`, `<1:30`) |
 | `width:>=1920`, `height:<600` | Pictures and videos by their size in pixels |
@@ -51,6 +51,9 @@ Mark **Also what is inside the files** and Ferret also reads, little by little, 
 pictures and videos of those folders. After that, `content:` opens only the files that may have
 the text, and the filters of duration and size answer at once. The texts are not kept, only marks
 of what they have, in a file that only you can read. Files that have changed are read again.
+
+**Up to date at every moment** has the system tell Ferret what changes, so that a new file is found in about a second.
+On Linux there is a limit of folders that can be watched; past it, each search looks at the disk, which is slower.
 
 ## Rules with plugins
 

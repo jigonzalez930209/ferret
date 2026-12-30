@@ -20,6 +20,10 @@ el resto y los nombres largos terminan en «…». Haz doble clic en una línea 
 anchos de fábrica. Los anchos se guardan, y si la ventana es muy estrecha se encogen antes
 el tamaño y la fecha que los nombres.
 
+**Columnas de los complementos.** Con el botón derecho sobre los títulos eliges las de los
+complementos que tengas (páginas, artista, cámara…). Se puede ordenar por ellas, cambiar su ancho y
+usarlas en el filtro por su nombre, como en `pages:>10`.
+
 **Tamaño de las carpetas.** Una carpeta muestra su número de elementos y el tamaño de todo
 lo que contiene, `12 elementos / 3.4 GB`. Mientras se mide, unos puntos en movimiento siguen
 al número. Ordenar por tamaño usa estos datos cuando ya están.
@@ -40,6 +44,12 @@ los tamaños y del mapa, igual que de los informes.
 
 La medida no sale del disco de la carpeta (no cuenta otros sistemas de archivos montados) ni
 sigue enlaces simbólicos.
+
+### Carpetas que se abren dentro de la lista
+
+La flecha de una carpeta muestra lo que tiene debajo de su línea, sin salir de donde estás. Con el teclado,
+<kbd>→</kbd> la abre y <kbd>←</kbd> la cierra. Funciona mientras los archivos no estén bajo encabezados, y se
+desactiva en **Ajustes › Comportamiento › Las carpetas se abren dentro de la lista**.
 
 ## Cuadrícula
 
@@ -104,6 +114,9 @@ En las carpetas de Dropbox, OneDrive, Nextcloud e iCloud Drive, una pequeña mar
 un archivo está solo en línea, en este equipo, siempre guardado aquí, o es una copia en
 conflicto. Apunta a ella para leerla. Solo se usa lo que el propio servicio escribe en el
 disco: Ferret no entra en tu cuenta.
+
+En Windows, el botón derecho sobre uno de estos archivos o carpetas ofrece **Conservar siempre en este equipo** y
+**Liberar espacio**. El servicio lo hace a su ritmo.
 
 ## Archivos ocultos
 

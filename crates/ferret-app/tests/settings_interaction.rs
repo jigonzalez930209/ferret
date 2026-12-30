@@ -361,11 +361,21 @@ fn hidden_copy_lives_bottom_left_and_comes_back_on_click() {
 fn the_settings_keep_their_size_while_searching() {
     let tmp = tempfile::tempdir().unwrap();
     let (dir, config) = (tmp.path().to_path_buf(), tmp.path().join("cfg"));
-    for screen in [egui::vec2(1280.0, 1000.0), egui::vec2(700.0, 460.0)] {
+    let small = egui::vec2(700.0, 460.0);
+    // Also with large letters and everything in sight: long names must not widen it.
+    for (screen, scale, all) in [
+        (egui::vec2(1280.0, 1000.0), 100, false),
+        (small, 100, false),
+        (small, 125, true),
+    ] {
         let (dir, config) = (dir.clone(), config.clone());
         let mut h = Harness::builder()
             .with_size(screen)
             .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(dir), Some(config)));
+        h.state_mut().settings.text_size = scale;
+        h.state_mut().settings.advanced_settings = all;
+        let ctx = h.ctx.clone();
+        h.state_mut().apply_appearance(&ctx);
         settle(&mut h);
         open(&mut h, SettingsPage::General);
         let size = |h: &Harness<'_, App>| {
@@ -391,15 +401,15 @@ fn the_settings_keep_their_size_while_searching() {
             settle(&mut h);
             seen.push((tag, query, size(&h)));
         }
-        for page in [
-            SettingsPage::Appearance,
-            SettingsPage::Plugins,
-            SettingsPage::Copy,
-            SettingsPage::Behavior,
+        for (name, page) in [
+            ("appearance", SettingsPage::Appearance),
+            ("plugins", SettingsPage::Plugins),
+            ("copy", SettingsPage::Copy),
+            ("behavior", SettingsPage::Behavior),
         ] {
             h.state_mut().settings_page = page;
             settle(&mut h);
-            seen.push(("page", "", size(&h)));
+            seen.push(("page", name, size(&h)));
         }
         let wrong: Vec<_> = seen.iter().filter(|s| (s.2 - first).length() > 0.5).collect();
         assert!(wrong.is_empty(), "{first:?} in {screen:?}: {wrong:?}");

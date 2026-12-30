@@ -19,7 +19,7 @@ const EVERY: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Indexing {
-    job: Option<Job<SearchMsg>>,
+    job: Option<(PathBuf, Job<SearchMsg>)>,
     waiting: Vec<PathBuf>,
     last: Option<Instant>,
     /// To delete: on Windows, not while a search still has them open.
@@ -27,7 +27,7 @@ pub struct Indexing {
 }
 
 impl App {
-    fn index_file(&self, root: &Path) -> Option<PathBuf> {
+    pub(crate) fn index_file(&self, root: &Path) -> Option<PathBuf> {
         let dir = if self.tips_on {
             index::default_dir()?
         } else {
@@ -61,6 +61,7 @@ impl App {
             self.indexing.waiting.push(folder.to_path_buf());
         } else if let Some(file) = self.index_file(folder) {
             self.indexing.job = None;
+            ferret_core::live::forget(&file);
             self.indexing.forget.extend([index::facts_for(&file), file]);
             self.forget_files();
         }
@@ -87,10 +88,12 @@ impl App {
             self.indexing.last = Some(Instant::now());
             self.indexing.waiting.clone_from(&self.settings.indexed_folders);
         }
-        if let Some(job) = &self.indexing.job
+        if let Some((root, job)) = &self.indexing.job
             && job.drain().iter().any(|m| matches!(m, SearchMsg::Done))
         {
+            let read = root.clone();
             self.indexing.job = None;
+            self.follow_index(&read);
         }
         if self.indexing.job.is_some() {
             return;
@@ -99,10 +102,13 @@ impl App {
             return;
         };
         // A disconnected drive must not empty its index.
-        let Some(folder) = self.index_for(Some(&root)).filter(|_| root.is_dir()) else {
+        let Some(folder) = self
+            .index_for(Some(&root))
+            .filter(|_| ferret_core::reach::is_dir(&root))
+        else {
             return;
         };
-        self.indexing.job = Some(worker::spawn("index", self.waker.clone(), move |out, cancel| {
+        let job = worker::spawn("index", self.waker.clone(), move |out, cancel| {
             let request = Request {
                 root: &folder.root,
                 query: "",
@@ -112,7 +118,18 @@ impl App {
                 label_of: Arc::new(|_| None),
             };
             index::search(&folder.root, &folder.file, &folder.options, &request, out, cancel);
-        }));
+        });
+        self.indexing.job = Some((root, job));
+    }
+
+    /// From now on the system tells what changes there, when that is wanted.
+    fn follow_index(&self, root: &Path) {
+        if let Some(folder) = self
+            .index_for(Some(root))
+            .filter(|f| self.settings.index_live && f.root == root)
+        {
+            ferret_core::live::keep(&folder.root, &folder.file, &folder.options);
+        }
     }
 
     /// In Settings: the folders, what is left out and the limit.
@@ -181,6 +198,24 @@ impl App {
                 self.save_settings();
             }
         });
+        let live = ui
+            .checkbox(
+                &mut self.settings.index_live,
+                tr("Up to date at every moment, and not only every few minutes"),
+            )
+            .on_hover_text(tr(
+                "The system tells Ferret what changes in these folders. On Linux there is a limit of folders: past it, each search looks at the disk.",
+            ));
+        if live.changed() {
+            for root in &self.settings.indexed_folders {
+                if self.settings.index_live {
+                    self.follow_index(root);
+                } else if let Some(file) = self.index_file(root) {
+                    ferret_core::live::forget(&file);
+                }
+            }
+            self.save_settings();
+        }
         let inside = ui
             .checkbox(
                 &mut self.settings.index_contents,

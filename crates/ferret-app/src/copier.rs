@@ -49,6 +49,28 @@ pub struct CopyUi {
     /// What each source becomes, when none of those names was in use: only then can the
     /// whole transfer be undone without touching anything older.
     fresh: Option<Vec<(PathBuf, PathBuf)>>,
+    /// It has not begun: another one uses its drive.
+    pub waiting: bool,
+    /// The drives it reads and writes.
+    pub drives: Vec<PathBuf>,
+    asked: Asked,
+    /// Something failed that the administrator can do.
+    can_admin: bool,
+    /// What it was told, to try again what failed.
+    spec: JobSpec,
+}
+
+/// What was clicked in the window, for the app to do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Asked {
+    #[default]
+    Nothing,
+    /// Before the others that wait.
+    First,
+    /// Those that failed, again.
+    Again,
+    /// The same, with the permission of the administrator.
+    Admin,
 }
 
 #[derive(Clone)]
@@ -97,11 +119,17 @@ impl CopyUi {
             .map(|s| Some((s.clone(), dest.join(s.file_name()?))))
             .map(|pair| pair.filter(|(_, to)| std::fs::symlink_metadata(to).is_err()))
             .collect();
+        let fresh = if spec.exact.is_empty() { fresh } else { None };
         let algo = spec.verify.unwrap_or_default();
         let limit_mb = spec.limit.map_or(0, |l| (l / 1_000_000).max(1) as u32);
         Self {
             limit_mb,
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            waiting: spec.waits,
+            drives: Vec::new(),
+            asked: Asked::Nothing,
+            can_admin: false,
+            spec: spec.clone(),
             handle: ferret_copy::start(spec, waker),
             op,
             dest,
@@ -161,6 +189,53 @@ impl CopyUi {
         Some((f64::from(after_secs) - (now - since)).max(0.0))
     }
 
+    /// Its turn has come.
+    pub fn begin(&mut self) {
+        if std::mem::take(&mut self.waiting) {
+            self.handle.resume();
+        }
+    }
+
+    /// How much is done, from 0 to 1. Nothing, while it is not known how much there is.
+    pub fn fraction(&self) -> f32 {
+        if self.progress.total_files == 0 && !self.finished() {
+            return 0.0;
+        }
+        self.progress.fraction()
+    }
+
+    /// The next of those that wait.
+    pub fn put_first(&mut self) {
+        self.asked = Asked::First;
+    }
+
+    /// It is using its drives now.
+    fn at_work(&self) -> bool {
+        !self.waiting && !self.finished() && !self.paused
+    }
+
+    /// The same copy, only with what failed.
+    fn of_failed(&self) -> JobSpec {
+        let failed = |f: &&FileItem| matches!(f.state, FileState::Failed(_));
+        let exact: Vec<_> = (self.files.iter().filter(failed))
+            .map(|f| (f.src.clone(), f.dst.clone()))
+            .collect();
+        JobSpec {
+            sources: exact.iter().map(|(src, _)| src.clone()).collect(),
+            exact,
+            verify: self.verify.then_some(self.algo),
+            waits: false,
+            ..self.spec.clone()
+        }
+    }
+
+    /// Those that failed for want of permission.
+    fn refused(&self) -> Vec<(PathBuf, PathBuf)> {
+        let denied = |f: &&FileItem| matches!(&f.state, FileState::Failed(e) if ferret_core::admin::denied(e));
+        let files = self.files.iter().filter(denied);
+        files.map(|f| (f.src.clone(), f.dst.clone())).collect()
+    }
+
     /// Applies engine events; true when the job finished during this call.
     pub fn poll(&mut self) -> bool {
         let mut finished = false;
@@ -192,6 +267,7 @@ impl CopyUi {
                 Event::Log(line) => self.log.push(line),
                 Event::Finished(s) => {
                     self.summary = Some(s);
+                    self.can_admin = ferret_core::admin::CAN && !self.refused().is_empty();
                     finished = true;
                 }
             }
@@ -234,7 +310,7 @@ fn tone(copy: &CopyUi, t: &theme::Theme) -> Color32 {
     match &copy.summary {
         Some(s) if s.cancelled || s.failed > 0 => t.danger,
         Some(_) => t.success,
-        None if copy.paused || copy.conflict.is_some() => t.warning,
+        None if copy.paused || copy.waiting || copy.conflict.is_some() => t.warning,
         None => t.accent,
     }
 }
@@ -321,7 +397,93 @@ fn stat(ui: &mut egui::Ui, width: f32, label: &str, value: &str, t: &theme::Them
     ui.painter().galley(rect.left_top() + vec2(10.0, 22.0), value_g, t.text);
 }
 
+/// Which of the copies that wait can begin: those whose drives nobody before them uses.
+fn whose_turn(copies: &[CopyUi]) -> Vec<usize> {
+    let mut taken: Vec<&PathBuf> = copies.iter().filter(|c| c.at_work()).flat_map(|c| &c.drives).collect();
+    let mut turn = Vec::new();
+    for (i, copy) in copies.iter().enumerate().filter(|(_, c)| c.waiting) {
+        if !copy.drives.iter().any(|d| taken.contains(&d)) {
+            turn.push(i);
+        }
+        // One that waits is not overtaken by the next.
+        taken.extend(&copy.drives);
+    }
+    turn
+}
+
 impl App {
+    /// The drive where `path` is.
+    pub(crate) fn drive_of(&self, path: &std::path::Path) -> Option<&ferret_core::places::Volume> {
+        self.volumes
+            .iter()
+            .filter(|v| path.starts_with(&v.mount))
+            .max_by_key(|v| v.mount.as_os_str().len())
+    }
+
+    /// Begins a copy, or puts it to wait for those that use its drives.
+    pub(crate) fn begin_copy(&mut self, mut spec: JobSpec) {
+        use ferret_core::places::DriveKind;
+        use ferret_core::settings::Turns;
+        let mut used: Vec<_> = spec.sources.iter().filter_map(|p| self.drive_of(p)).collect();
+        used.extend(self.drive_of(&spec.dest_dir));
+        used.dedup_by_key(|v| &v.mount);
+        let copy = &self.settings.copy;
+        spec.at_once = match copy.at_once {
+            0 => {
+                let of = |kind| match kind {
+                    DriveKind::Nvme | DriveKind::Ssd => 8,
+                    DriveKind::Network => 4,
+                    DriveKind::Hdd | DriveKind::Usb | DriveKind::Unknown => 1,
+                };
+                used.iter().map(|v| of(v.kind)).min().unwrap_or(1)
+            }
+            n => n.min(32) as usize,
+        };
+        let slow = |kind| matches!(kind, DriveKind::Hdd | DriveKind::Usb);
+        let drives: Vec<PathBuf> = used
+            .iter()
+            .filter(|v| match copy.turns {
+                Turns::Always => true,
+                Turns::Never => false,
+                Turns::Auto => slow(v.kind),
+            })
+            .map(|v| v.mount.clone())
+            .collect();
+        spec.waits = !drives.is_empty();
+        let mut copy = CopyUi::new(spec, self.waker.clone(), self.settings.copy.verify);
+        copy.drives = drives;
+        self.copies.push(copy);
+        self.give_turns();
+    }
+
+    /// Does what was asked in the windows, and lets begin those whose turn it is.
+    pub(crate) fn give_turns(&mut self) {
+        if let Some(i) = self.copies.iter().position(|c| c.asked == Asked::First) {
+            let mut copy = self.copies.remove(i);
+            copy.asked = Asked::Nothing;
+            let first = self.copies.iter().position(|c| c.waiting).unwrap_or(i);
+            self.copies.insert(first.min(i), copy);
+        }
+        if let Some(i) = self.copies.iter().position(|c| c.asked == Asked::Again) {
+            let old = self.copies.remove(i);
+            self.begin_copy(old.of_failed());
+        }
+        if let Some(i) = self.copies.iter().position(|c| c.asked == Asked::Admin) {
+            use ferret_core::admin::Task;
+            let old = self.copies.remove(i);
+            let pairs = old.refused();
+            self.as_admin(match old.spec.op {
+                ferret_copy::Op::Copy => Task::Copy(pairs),
+                ferret_copy::Op::Move => Task::Move(pairs),
+            });
+        }
+        for i in whose_turn(&self.copies) {
+            if let Some(copy) = self.copies.get_mut(i) {
+                copy.begin();
+            }
+        }
+    }
+
     pub fn ui_copies(&mut self, ctx: &egui::Context) {
         let verify_algo = self.settings.copy.hash;
         let auto_close = self.settings.copy.auto_close_secs;
@@ -355,6 +517,7 @@ impl App {
             let mut open = true;
             let files = copy.files.len().max(copy.sources.len());
             let title = match (copy.op, &copy.summary) {
+                (_, None) if copy.waiting => trf!("{items}, waiting", items = format::items(files as u64)),
                 (Op::Copy, None) => trf!("Copying {items}", items = format::items(files as u64)),
                 (Op::Move, None) => trf!("Moving {items}", items = format::items(files as u64)),
                 (_, Some(s)) if s.cancelled => tr("Transfer cancelled").to_owned(),
@@ -390,6 +553,7 @@ impl App {
             }
         }
         self.copies.retain(|c| !c.closed);
+        self.give_turns();
         if let Some(dir) = open_folder {
             self.navigate(crate::tab::Location::Dir(dir));
         }
@@ -432,6 +596,7 @@ fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, 
                 (Some(s), _) if s.failed > 0 || s.cancelled => "circle-x",
                 (Some(_), _) => "circle-check",
                 (None, _) if copy.paused => "pause",
+                (None, _) if copy.waiting => "clock",
                 (None, Op::Copy) => "copy",
                 (None, Op::Move) => "folder-input",
             };
@@ -440,9 +605,10 @@ fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, 
                 Some(s) if s.cancelled => tr("Cancelled").to_owned(),
                 Some(s) if s.failed > 0 => trf!("{failed} failed", failed = s.failed),
                 Some(_) => tr("Done").to_owned(),
-                None if copy.paused => trf!("Paused · {x}%", x = format!("{:.0}", p.fraction() * 100.0)),
+                None if copy.paused => trf!("Paused · {x}%", x = format!("{:.0}", copy.fraction() * 100.0)),
                 None if copy.conflict.is_some() => tr("Needs your answer").to_owned(),
-                None => format!("{:.0}%", p.fraction() * 100.0),
+                None if copy.waiting => tr("Waiting").to_owned(),
+                None => format!("{:.0}%", copy.fraction() * 100.0),
             };
             let verb = if copy.op == Op::Copy {
                 tr("Copying to")
@@ -465,14 +631,7 @@ fn mini_card(ctx: &egui::Context, icons: &mut crisol::Icons, copy: &mut CopyUi, 
                 color,
             );
             let bar = egui::Rect::from_min_size(rect.left_top() + vec2(38.0, 33.0), vec2(W - 50.0, 6.0));
-            paint_bar(
-                ui,
-                bar,
-                p.fraction(),
-                color,
-                t.border,
-                copy.summary.is_none() && !copy.paused,
-            );
+            paint_bar(ui, bar, copy.fraction(), color, t.border, copy.at_work());
             let detail = match (&copy.summary, p.eta) {
                 (Some(_), _) => format!("{} · {}", format::size(p.done_bytes), format::duration(p.elapsed)),
                 (None, Some(eta)) if p.speed > 0.0 => {
@@ -557,7 +716,7 @@ fn copy_body(
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 ui.label(
-                    RichText::new(format!("{:.0}%", p.fraction() * 100.0))
+                    RichText::new(format!("{:.0}%", copy.fraction() * 100.0))
                         .size(crate::fonts::size(ui.ctx(), 26.0))
                         .color(color)
                         .strong(),
@@ -571,10 +730,10 @@ fn copy_body(
     paint_bar(
         ui,
         bar,
-        p.fraction(),
+        copy.fraction(),
         color,
         t.border,
-        running && !copy.paused && copy.conflict.is_none(),
+        copy.at_work() && copy.conflict.is_none(),
     );
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -591,6 +750,7 @@ fn copy_body(
                 (Some(_), _) => trf!("Took {duration}", duration = format::duration(p.elapsed)),
                 (None, _) if copy.paused => tr("Paused").to_owned(),
                 (None, _) if copy.conflict.is_some() => tr("Waiting for your answer").to_owned(),
+                (None, _) if copy.waiting => tr("Waiting for another copy on the same drive").to_owned(),
                 (None, Some(eta)) => trf!("About {duration} left", duration = format::duration(eta)),
                 (None, None) => tr("Estimating…").to_owned(),
             };
@@ -777,6 +937,28 @@ fn copy_body(
                 {
                     copy.handle.cancel();
                 }
+                if copy.waiting {
+                    if Button::new(tr("Start Now"))
+                        .variant(ButtonVariant::Primary)
+                        .show(ui)
+                        .on_hover_text(tr("At the same time as the others"))
+                        .clicked()
+                    {
+                        copy.begin();
+                    }
+                    if Button::new(tr("Next in Line"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .on_hover_text(tr("Before the other copies that wait"))
+                        .clicked()
+                    {
+                        copy.put_first();
+                    }
+                    if Button::new(tr("Hide")).variant(ButtonVariant::Ghost).show(ui).clicked() {
+                        copy.hidden = true;
+                    }
+                    return;
+                }
                 let pause = if copy.paused { tr("Resume") } else { tr("Pause") };
                 if Button::new(pause).variant(ButtonVariant::Secondary).show(ui).clicked() {
                     if copy.paused {
@@ -829,6 +1011,24 @@ fn copy_body(
                 {
                     copy.closed = true;
                 }
+                if copy.summary.as_ref().is_some_and(|s| s.failed > 0)
+                    && Button::new(tr("Try Again"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .on_hover_text(tr("Copies again only what failed"))
+                        .clicked()
+                {
+                    copy.asked = Asked::Again;
+                }
+                if copy.can_admin
+                    && Button::new(tr("As Administrator"))
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui)
+                        .on_hover_text(tr("The system asks for permission, and does only those"))
+                        .clicked()
+                {
+                    copy.asked = Asked::Admin;
+                }
                 if Button::new(tr("Open Folder"))
                     .variant(ButtonVariant::Secondary)
                     .show(ui)
@@ -877,8 +1077,8 @@ fn conflict_card(
                 (Some(s), Some(d)) if s < d => ("", tr(" · newer")),
                 _ => ("", ""),
             };
-            ui.add_space(4.0);
-            for (label, path, size, modified, newer) in [
+            ui.add_space(6.0);
+            let sides = [
                 (
                     tr("Incoming"),
                     &conflict.src,
@@ -893,21 +1093,45 @@ fn conflict_card(
                     conflict.dst_modified,
                     newer_dst,
                 ),
-            ] {
-                ui.horizontal(|ui| {
-                    if ferret_core::preview::is_image(path)
-                        && let Some(tex) = thumbs.get(path)
-                    {
-                        ui.add(egui::Image::new(&tex).fit_to_exact_size(vec2(56.0, 42.0)));
+            ];
+            let same_size = conflict.src_size == conflict.dst_size;
+            ui.columns(2, |columns| {
+                for (ui, (label, path, size, modified, newer)) in columns.iter_mut().zip(sides) {
+                    let small = crate::fonts::size(ui.ctx(), 11.5);
+                    let picture = (ferret_core::preview::is_image(path) || ferret_core::media::has_thumbnail(path))
+                        .then(|| thumbs.get(path))
+                        .flatten();
+                    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
+                    ui.painter().rect_filled(rect, radius, t.hover);
+                    match picture {
+                        Some(picture) => {
+                            let fits = egui::Image::new(&picture)
+                                .calc_size(rect.shrink(4.0).size(), Some(picture.resolution_vec2()));
+                            let place = egui::Rect::from_center_size(rect.center(), fits);
+                            egui::Image::new(&picture).paint_at(ui, place);
+                        }
+                        None => {
+                            icons.paint(ui, "file", rect.center(), 32.0, t.text_muted);
+                        }
                     }
+                    response.on_hover_text(path.display().to_string());
                     ui.label(
-                        RichText::new(format!("{label}: {} · {}{newer}", format::size(size), when(modified)))
-                            .size(crate::fonts::size(ui.ctx(), 11.5))
-                            .color(t.text_muted),
-                    )
-                    .on_hover_text(path.display().to_string());
-                });
-            }
+                        RichText::new(format!("{label}{newer}"))
+                            .strong()
+                            .color(t.text)
+                            .size(small),
+                    );
+                    let bytes = if same_size {
+                        trf!("{size} (same size)", size = format::size(size))
+                    } else {
+                        format::size(size)
+                    };
+                    ui.label(RichText::new(bytes).size(small).color(t.text_muted));
+                    let exact = modified.map(format::absolute).unwrap_or_default();
+                    ui.label(RichText::new(when(modified)).size(small).color(t.text_muted))
+                        .on_hover_text(exact);
+                }
+            });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 for (label, r, variant) in [

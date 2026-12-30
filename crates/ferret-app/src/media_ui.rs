@@ -94,18 +94,6 @@ impl App {
         });
     }
 
-    pub fn convert_images_prompt(&mut self) {
-        if self.selected_images().is_empty() {
-            self.toasts.info(tr("Select one or more images to convert"));
-            return;
-        }
-        self.prompt = Some(Prompt {
-            kind: PromptKind::ConvertImages,
-            text: "png".into(),
-            error: None,
-        });
-    }
-
     pub fn submit_resize(&mut self, text: &str) {
         match text.trim().trim_end_matches("px").trim().parse::<u32>() {
             Ok(max) if (16..=20_000).contains(&max) => self.run_image_op(ImageOp::Resize { max }),
@@ -116,20 +104,6 @@ impl App {
                     error: Some(tr("Type a size between 16 and 20000 pixels").into()),
                 });
             }
-        }
-    }
-
-    pub fn submit_convert(&mut self, text: &str) {
-        let ext = text.trim().trim_start_matches('.').to_ascii_lowercase();
-        let ext = if ext == "jpeg" { "jpg".to_owned() } else { ext };
-        if image_ops::WRITABLE.contains(&ext.as_str()) {
-            self.run_image_op(ImageOp::Convert { ext });
-        } else {
-            self.prompt = Some(Prompt {
-                kind: PromptKind::ConvertImages,
-                text: text.to_owned(),
-                error: Some(trf!("Choose one of: {join}", join = image_ops::WRITABLE.join(", "))),
-            });
         }
     }
 

@@ -14,9 +14,18 @@ use crate::button::Button;
 use crate::commands::{self, Command};
 use crate::settings_ui::switch_grid;
 
+/// Whether this system has the setting of that name: not all can do all.
+pub fn offered(label: &str) -> bool {
+    match label {
+        "Open Folders with Ferret" => ferret_core::default_manager::CAN,
+        "Open and Save Files with Ferret" => ferret_core::default_manager::CAN_TAKE_FILE_WINDOW,
+        _ => true,
+    }
+}
+
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 69] = {
+pub const INDEX: [(SettingsPage, &str, bool); 74] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -27,6 +36,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 69] = {
         (A, later("Opacity of the window"), false),
         (A, later("Family of icons"), false),
         (B, later("Open Folders with Ferret"), false),
+        (B, later("Open and Save Files with Ferret"), false),
         (A, later("Corners"), true),
         (A, later("Card corners"), true),
         (A, later("Flat (no shadows)"), true),
@@ -51,11 +61,14 @@ pub const INDEX: [(SettingsPage, &str, bool); 69] = {
         (B, later("Phones paired with KDE Connect"), false),
         (G, later("Instant search"), true),
         (B, later("Open with one click"), false),
+        (B, later("Folders open inside the list"), false),
         (B, later("Folders before files"), false),
         (B, later("Open sound, video and pictures in Ferret"), false),
         (B, later("Typing on the list"), false),
         (B, later("Backspace goes back"), true),
         (B, later("Remember recent files and folders"), false),
+        (B, later("Terminal"), false),
+        (B, later("Two fingers on the touchpad: back and forward"), false),
         (B, later("Show tips"), false),
         (B, later("Selection summary over the files"), true),
         (B, later("Move both folders of a split together"), true),
@@ -67,6 +80,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 69] = {
         (G, later("Language"), false),
         (G, later("Behavior preset"), false),
         (G, later("Toolbar"), true),
+        (G, later("Right-click menu"), true),
         (G, later("Status bar"), true),
         (G, later("Item count"), true),
         (G, later("Selection size"), true),
@@ -175,7 +189,7 @@ impl App {
                 let mut any = false;
                 for (page, label, advanced) in INDEX {
                     let text = format!("{label} {}", tr(label)).to_lowercase();
-                    if words.iter().all(|w| text.contains(w)) {
+                    if offered(label) && words.iter().all(|w| text.contains(w)) {
                         any = true;
                         if ui.selectable_label(false, tr(label)).clicked() {
                             go = Some((page, label, advanced));
@@ -248,6 +262,7 @@ impl App {
             ui,
             &mut [
                 (&mut self.settings.single_click, tr("Open with one click")),
+                (&mut self.settings.unfold_folders, tr("Folders open inside the list")),
                 (&mut self.settings.folders_first, tr("Folders before files")),
                 (
                     &mut self.settings.open_media_here,
@@ -266,11 +281,15 @@ impl App {
                     tr("Starred folders, recent files and tabs in My PC"),
                 ),
                 (&mut self.settings.phones, tr("Phones paired with KDE Connect")),
+                (
+                    &mut self.settings.swipe_back,
+                    tr("Two fingers on the touchpad: back and forward"),
+                ),
             ],
         );
         if ferret_core::default_manager::CAN {
             let label = tr("Open Folders with Ferret");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let take = ui.button(label);
                 spotlight(ui, &take, label);
                 if take.clicked() {
@@ -280,6 +299,45 @@ impl App {
                     self.handle(&ui.ctx().clone(), Command::GiveBackFolders);
                 }
             });
+        }
+        if ferret_core::default_manager::CAN_TAKE_FILE_WINDOW {
+            let label = tr("Open and Save Files with Ferret");
+            ui.horizontal_wrapped(|ui| {
+                let take = ui.button(label).on_hover_text(tr(
+                    "The window of other programs to open and save, in those that ask the desktop for it",
+                ));
+                spotlight(ui, &take, label);
+                if take.clicked() {
+                    self.handle(&ui.ctx().clone(), Command::TakeFileWindow(true));
+                }
+                if ui.button(tr("Give Open and Save Back")).clicked() {
+                    self.handle(&ui.ctx().clone(), Command::TakeFileWindow(false));
+                }
+            });
+        }
+        ui.add_space(8.0);
+        // The first time it looks for them in the disk.
+        let here = ferret_core::worker::soon(ferret_core::terminals::installed).unwrap_or_default();
+        let mut ids = vec![""];
+        let mut names = vec![tr("The first one found")];
+        for terminal in here {
+            ids.push(terminal.id);
+            names.push(terminal.name);
+        }
+        let chosen = self.settings.terminal.clone();
+        if !ids.contains(&chosen.as_str()) {
+            // Chosen in another computer: it is kept.
+            ids.push(&chosen);
+            names.push(&chosen);
+        }
+        let options: Vec<(usize, String)> = names.iter().map(|n| (*n).to_owned()).enumerate().collect();
+        let mut at = ids.iter().position(|id| *id == chosen).unwrap_or(0);
+        ui.label(tr("Terminal"));
+        if select(ui, tr("Terminal"), &mut at, &options)
+            && let Some(id) = ids.get(at)
+        {
+            self.settings.terminal = (*id).to_owned();
+            changed = true;
         }
         ui.add_space(8.0);
         let places = [
@@ -351,7 +409,7 @@ impl App {
                 (&mut self.settings.show_tips, tr("Show tips")),
             ],
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if Button::new(tr("Clear Recent Files and Folders"))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Ghost)
@@ -894,7 +952,10 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
         ],
         SettingsPage::Behavior => &[
             "single_click",
+            "unfold_folders",
             "open_media_here",
+            "terminal",
+            "swipe_back",
             "drawer_on_drag",
             "spring_ms",
             "group_by",
@@ -921,13 +982,17 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "language",
             "toolbar",
             "toolbar_order",
+            "menu_layout",
+            "menu_pins",
             "toolbar_extra",
             "status_bar",
             "sidebar_sections",
+            "vertical_tabs",
             "section_order",
             "list_zebra",
             "list_dividers",
             "list_columns",
+            "extra_columns",
             "browse_archives",
             "gallery",
             "thumb_cache_mb",
@@ -935,6 +1000,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "index_exclude",
             "index_limit_k",
             "index_contents",
+            "index_live",
             "scan_exclude",
             "scan_exclude_sizes",
             "scan_one_filesystem",

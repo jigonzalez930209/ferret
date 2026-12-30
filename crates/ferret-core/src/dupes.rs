@@ -336,7 +336,7 @@ pub fn replace(keep: &Path, dup: &Path, how: Resolve) -> Result<(), String> {
     let made = match how {
         Resolve::HardLink => fs::hard_link(keep, &tmp).map_err(|e| e.to_string()),
         Resolve::Reflink => reflink(keep, &tmp),
-        Resolve::Trash => return crate::ops::trash(&[dup.to_path_buf()]).map_err(|e| e.to_string()),
+        Resolve::Trash => return crate::trash::put(&[dup.to_path_buf()]).map_err(|e| e.to_string()),
     };
     made?;
     fs::rename(&tmp, dup).map_err(|e| {

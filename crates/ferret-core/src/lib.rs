@@ -2,10 +2,13 @@
 //! cheap and pure (sorting, filtering, formatting) or meant to run on a worker thread
 //! (listing, search, sizes, hashes, previews), reporting through channels.
 
+pub mod admin;
 pub mod archive;
 pub mod attributes;
+pub mod chooser;
 pub mod cleanup;
 pub mod cloud;
+pub mod columns;
 pub mod compare;
 #[cfg(target_os = "linux")]
 pub mod dbus;
@@ -20,22 +23,30 @@ pub mod dupes;
 pub mod entry;
 pub mod error;
 pub mod facts;
+#[cfg(target_os = "linux")]
+pub mod file_portal;
 pub mod firewall;
+pub mod fold;
 pub mod format;
 pub mod group;
 pub mod hidden;
 pub mod history;
 pub mod i18n;
+#[cfg(target_os = "linux")]
+pub mod icon_theme;
 pub mod image_ops;
 pub mod index;
 #[cfg(target_os = "linux")]
 pub mod kio;
 pub mod labels;
+pub mod links;
+pub mod live;
 pub mod media;
 pub mod net_client;
 pub mod network_drives;
 pub mod ops;
 pub mod os_servers;
+pub mod pairs;
 pub mod phones;
 pub mod photos;
 pub mod places;
@@ -45,6 +56,7 @@ pub mod presets;
 pub mod preview;
 pub mod props;
 pub mod query;
+pub mod reach;
 pub mod remote;
 pub mod rename;
 pub mod rules;
@@ -53,12 +65,18 @@ pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod shortcut;
+#[cfg(target_os = "linux")]
+pub mod show_items;
+pub mod templates;
+pub mod terminals;
 pub mod theme_file;
 pub mod thumbcache;
+pub mod trash;
 pub mod treemap;
 pub mod undo;
 pub mod usage;
 pub mod usage_chart;
+pub mod watch;
 pub mod worker;
 pub mod wsd;
 

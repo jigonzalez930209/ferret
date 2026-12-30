@@ -9,7 +9,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ferret_app::App;
 use ferret_app::commands::Command;
-use ferret_app::preferences::INDEX;
+use ferret_app::preferences::{INDEX, offered};
 use ferret_app::tab::Location;
 use ferret_core::settings::Typing;
 
@@ -83,7 +83,7 @@ fn every_setting_the_search_knows_is_on_its_page() {
     h.state_mut().settings.advanced_settings = true;
     run(&mut h, Command::Settings);
     let mut missing = Vec::new();
-    for (page, label, _) in INDEX {
+    for (page, label, _) in INDEX.into_iter().filter(|(_, label, _)| offered(label)) {
         h.state_mut().settings_page = page;
         h.step();
         h.step();

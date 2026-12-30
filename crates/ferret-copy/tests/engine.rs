@@ -442,3 +442,114 @@ fn speed_limit_slows_the_copy_and_can_change() {
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(fs::read(dest.join("file.bin")).unwrap().len(), 1_500_000);
 }
+
+/// Several small files at once end as they do one by one.
+#[cfg(unix)]
+#[test]
+fn many_at_once_are_as_good_as_one_by_one() {
+    use std::os::unix::fs::PermissionsExt;
+    for (op, at_once, verify) in [
+        (Op::Copy, 8, true),
+        (Op::Copy, 1, false),
+        (Op::Move, 8, false),
+        (Op::Move, 8, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+        for d in 0..6 {
+            fs::create_dir_all(src.join(format!("d{d}/in"))).unwrap();
+            for f in 0..150 {
+                fs::write(src.join(format!("d{d}/in/{f}.txt")), format!("{d} {f}").repeat(f)).unwrap();
+            }
+        }
+        let run = src.join("d0/in/7.txt");
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o750)).unwrap();
+        std::os::unix::fs::symlink("d0", src.join("link")).unwrap();
+        // One is there already, and there is a large one among them.
+        fs::write(src.join("d3/in/large.bin"), vec![7u8; 3 << 20]).unwrap();
+        fs::create_dir_all(dest.join("src/d2/in")).unwrap();
+        fs::write(dest.join("src/d2/in/5.txt"), "mine").unwrap();
+        let date = fs::metadata(&run).unwrap().modified().unwrap();
+        let mut spec = JobSpec::new(op, vec![src.clone()], dest.clone());
+        (spec.at_once, spec.verify) = (at_once, verify.then(Default::default));
+        // The folder is there, so that moving is not renaming.
+        let mut asked = Vec::new();
+        let (summary, events) = finish(&ferret_copy::start(spec, noop_waker()), |c| {
+            asked.push(c.dst.clone());
+            (Resolution::Skip, false)
+        });
+        assert_eq!(asked, [dest.join("src/d2/in/5.txt")]);
+        assert_eq!((summary.failed, summary.skipped), (0, 1));
+        // Each one is told to be finished, and only once.
+        let mut told: Vec<usize> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::State(i, state) if state.is_finished() => Some(*i),
+                _ => None,
+            })
+            .collect();
+        told.sort_unstable();
+        assert_eq!(told, (0..told.len()).collect::<Vec<_>>());
+        assert_eq!(told.len(), 6 * 150 + 13 + 2);
+        assert_eq!(fs::read_to_string(dest.join("src/d2/in/5.txt")).unwrap(), "mine");
+        for d in 0..6 {
+            for f in (0..150).filter(|f| (d, *f) != (2, 5)) {
+                let text = fs::read_to_string(dest.join(format!("src/d{d}/in/{f}.txt"))).unwrap();
+                assert_eq!(text, format!("{d} {f}").repeat(f));
+            }
+        }
+        let meta = fs::metadata(dest.join("src/d0/in/7.txt")).unwrap();
+        assert_eq!(
+            (meta.permissions().mode() & 0o777, meta.modified().unwrap()),
+            (0o750, date)
+        );
+        assert!(walk(&dest).iter().all(|p| !p.to_string_lossy().contains("ferret-part")));
+        // What was skipped stays where it was, and nothing else does.
+        let left = walk(&src).iter().filter(|p| p.is_file()).count();
+        assert_eq!(left, if op == Op::Move { 1 } else { 6 * 150 + 1 });
+    }
+}
+
+#[test]
+fn many_at_once_can_be_cancelled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (src, dest) = (tmp.path().join("src"), tmp.path().join("dest"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dest).unwrap();
+    for f in 0..3000 {
+        fs::write(src.join(format!("{f}.txt")), vec![b'x'; 20_000]).unwrap();
+    }
+    let mut spec = JobSpec::new(Op::Move, vec![src.clone()], dest.clone());
+    spec.at_once = 4;
+    // A target that is there: moving is not renaming.
+    fs::create_dir(dest.join("src")).unwrap();
+    let handle = ferret_copy::start(spec, noop_waker());
+    let (mut paused, mut finished) = (false, None);
+    for event in handle.events.iter() {
+        match event {
+            Event::State(_, FileState::Done) if !paused => {
+                paused = true;
+                handle.pause();
+            }
+            Event::Paused(true) => {
+                std::thread::sleep(Duration::from_millis(200));
+                let before = walk(&dest).len();
+                std::thread::sleep(Duration::from_millis(200));
+                assert_eq!(walk(&dest).len(), before, "nothing goes on while it is paused");
+                handle.cancel();
+            }
+            Event::Finished(s) => finished = Some(s),
+            _ => {}
+        }
+        if finished.is_some() {
+            break;
+        }
+    }
+    assert!(finished.unwrap().cancelled);
+    assert_eq!(
+        walk(&src).iter().filter(|p| p.is_file()).count(),
+        3000,
+        "the originals stay"
+    );
+    assert!(walk(&dest).iter().all(|p| !p.to_string_lossy().contains("ferret-part")));
+}

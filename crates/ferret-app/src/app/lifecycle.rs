@@ -37,7 +37,7 @@ impl App {
             .flat_map(|side| side.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
             tab.sized = false;
-            for entry in &mut tab.entries {
+            for entry in tab.entries.iter_mut().chain(tab.unfolded.entries_mut()) {
                 entry.total = None;
             }
         }
@@ -89,6 +89,7 @@ impl App {
         self.poll_batch();
         self.poll_undo();
         self.poll_sync();
+        self.poll_pairs();
         self.poll_look(ctx);
         self.poll_index();
         self.poll_player();
@@ -109,11 +110,7 @@ impl App {
         if !std::mem::replace(&mut self.reminded, true) {
             self.cleanup_reminder();
         }
-        self.watch_current_dir();
-        // With nobody moving the mouse, what other programs do has to be seen too.
-        if ctx.input(|i| i.focused) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(1600));
-        }
+        self.watch_folders();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {
@@ -129,9 +126,13 @@ impl App {
             }
         }
         let mut finished = Vec::new();
+        let working = &mut self.plugin_working;
         self.op_jobs.retain(|job| {
             let msgs = job.drain();
             let done = !msgs.is_empty();
+            if done {
+                working.retain(|w| !w.is_for(&job.cancel));
+            }
             finished.extend(msgs);
             !done
         });
@@ -158,6 +159,7 @@ impl App {
                     // A new item is in sight, selected: no message needed.
                     self.record_step(step, (!message.is_empty()).then_some(message));
                 }
+                (_, Err(error)) if self.offer_admin(&error) => {}
                 (_, result) => self.toast_result(result),
             }
         }
@@ -183,6 +185,7 @@ impl App {
             let message = step.describe();
             self.record_step(step, Some(message));
         }
+        self.give_turns();
         if copy_finished {
             self.sizes.forget();
             self.reload_all();
@@ -197,6 +200,7 @@ impl App {
         self.poll_grid_exports();
         self.poll_listeners(ctx);
         self.poll_marks(ctx);
+        self.poll_extras(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
         if self.theme_changes.try_recv().is_ok() {
@@ -300,6 +304,9 @@ impl App {
         if ctx.egui_wants_keyboard_input() || self.tab().rename.is_some() {
             return;
         }
+        if self.chooser_keys(ctx) {
+            return;
+        }
         // egui-winit turns Ctrl+C / Ctrl+X / Ctrl+V into clipboard events, not key presses.
         let clip_events: Vec<egui::Event> = ctx.input(|i| {
             i.events
@@ -368,8 +375,12 @@ impl App {
         };
         let beside = self.tab().cursor.filter(|_| photos && (up || down));
         let beside = beside.map(|c| (c, self.photos.step(c, down).unwrap_or(c)));
+        let unfolds = self.settings.unfold_folders && (left || right) && !shift;
+        let (hidden, waker) = (self.settings.show_hidden, self.waker.clone());
         let tab = self.tab_mut();
-        if let Some((from, to)) = beside {
+        if unfolds && !grid && ctx.input(|i| i.modifiers.is_none()) {
+            tab.unfold_key(right, hidden, &waker);
+        } else if let Some((from, to)) = beside {
             tab.move_cursor(to as isize - from as isize, shift);
         } else if up || down {
             tab.move_cursor(step(tab, down), shift);
@@ -441,6 +452,7 @@ impl eframe::App for App {
             crate::fonts::snap_if_scale_changed(ctx);
         }
         self.poll_workers(ctx);
+        self.sync_chooser();
         self.dnd.poll_remote();
         self.keyboard(ctx);
         self.preview_follow_selection();
@@ -471,8 +483,14 @@ impl eframe::App for App {
         }
         let (light, wait) = (!self.is_dark(), self.settings.spring_ms);
         self.dnd.cascade(&ctx, &mut self.icons, light, wait, &self.waker);
+        if let Some(command) = self.swipe(&ctx) {
+            self.handle(&ctx, command);
+        }
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
-            self.execute_drop(completed);
+            match completed.action {
+                crate::dnd::DropAction::MoveInto(dest) if self.dnd.asks => self.ask_drop(&ctx, completed.paths, dest),
+                _ => self.execute_drop(completed),
+            }
         }
         if !crisol::is_maximized(&ctx) {
             let t = crisol::theme::current(&ctx);
@@ -504,7 +522,7 @@ impl WorkbenchApp for App {
         self.settings.sidebar_width_f32()
     }
     fn tab_strip_visible(&self) -> bool {
-        true
+        !self.tabs_are_vertical()
     }
     fn status_bar_visible(&self) -> bool {
         true
@@ -531,6 +549,7 @@ impl WorkbenchApp for App {
     }
     fn central(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         crate::fonts::area(ui, self.settings.list_text, |ui| {
+            self.ui_chooser(ui);
             let height = self.drawer_height(ui.ctx());
             let whole = ui.available_rect_before_wrap();
             let cut = (whole.bottom() - height).max(whole.top());
@@ -588,7 +607,7 @@ fn poll_listings(
 
 /// Puts the known folder sizes into a tab's entries (for the size column and sorting).
 fn fill_totals(tab: &mut Tab, sizes: &crate::sizes::Sizes) {
-    for entry in &mut tab.entries {
+    for entry in tab.entries.iter_mut().chain(tab.unfolded.entries_mut()) {
         if entry.is_dir() {
             entry.total = sizes.totals(&entry.path).map(|t| t.bytes);
         }

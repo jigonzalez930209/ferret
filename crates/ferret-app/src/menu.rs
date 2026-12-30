@@ -38,6 +38,11 @@ pub struct Menu {
     pub entries: Vec<Entry>,
     /// The names of the pinned entries, in the menus that have them.
     pins: Option<Vec<String>>,
+    /// What opens with "More…", and what is only found by its name.
+    pub(crate) more: Vec<Entry>,
+    pub(crate) hidden: Vec<Entry>,
+    /// It has the button to change it.
+    pub(crate) own: bool,
 }
 
 impl Menu {
@@ -103,6 +108,10 @@ impl Menu {
         } else {
             self
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     pub fn separator(mut self) -> Self {
@@ -197,6 +206,16 @@ impl Menu {
             *search = MenuSearch::default();
         }
         search.seen = frame;
+        let more = std::mem::take(&mut self.more);
+        if !search.text.is_empty() {
+            self.entries.extend(more);
+            self.entries.append(&mut self.hidden);
+        } else if search.more {
+            self = self.separator();
+            self.entries.extend(more);
+        } else if !more.is_empty() {
+            self = self.separator().item("ellipsis", tr("More…"), "", Command::MenuMore);
+        }
         let width = self.width(ui.ctx()) + PIN;
         if !search.text.is_empty() {
             let words = search.text.to_lowercase();
@@ -226,10 +245,21 @@ impl Menu {
             && let Some(Entry::Item { command, .. }) = search.chosen.and_then(|i| self.entries.get(i))
         {
             let command = command.clone();
+            if command == Command::MenuMore {
+                search.more = true;
+                ui.ctx().request_repaint();
+                return None;
+            }
             ui.close();
             return Some(command);
         }
-        self.paint(ui, icons, Some((search, width)))
+        let command = self.paint(ui, icons, Some((search, width)));
+        if command == Some(Command::MenuMore) {
+            search.more = true;
+            ui.ctx().request_repaint();
+            return None;
+        }
+        command
     }
 
     fn paint(self, ui: &mut egui::Ui, icons: &mut Icons, search: Option<(&mut MenuSearch, f32)>) -> Option<Command> {
@@ -266,6 +296,18 @@ impl Menu {
                 color,
             );
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            if self.own {
+                let at = egui::Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, height));
+                let arrange = ui.interact(at, response.id.with("arrange"), Sense::click());
+                let tip = tr("Change the Right-Click Menu");
+                arrange.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+                let color = if arrange.hovered() { t.text } else { t.text_muted };
+                icons.paint(ui, "settings-2", at.center(), 13.0, color);
+                if arrange.on_hover_text(tip).clicked() {
+                    clicked = Some(Command::ArrangeMenu);
+                    ui.close();
+                }
+            }
             ui.painter()
                 .hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, t.border));
             if self.entries.is_empty() {
@@ -368,7 +410,10 @@ impl Menu {
                     });
                     if response.clicked() {
                         clicked = Some(command);
-                        ui.close();
+                        // Its popup stays: it only grows.
+                        if clicked != Some(Command::MenuMore) {
+                            ui.close();
+                        }
                     }
                 }
             }
@@ -381,7 +426,10 @@ impl Menu {
 /// that differ by what they do keep all of it.
 pub fn command_id(command: &Command) -> String {
     let whole = format!("{command:?}");
-    if matches!(command, Command::ImageOp(_) | Command::RunPluginAction { .. }) {
+    if matches!(
+        command,
+        Command::ImageOp(_) | Command::MakeLink(_) | Command::RunPluginAction { .. }
+    ) {
         return whole;
     }
     let end = whole.find(['(', ' ', '{']).unwrap_or(whole.len());
@@ -395,6 +443,8 @@ pub struct MenuSearch {
     chosen: Option<usize>,
     step: i32,
     go: bool,
+    /// The rest of the menu is in sight.
+    more: bool,
     /// The last picture that had the menu.
     seen: u64,
 }

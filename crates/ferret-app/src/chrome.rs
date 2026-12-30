@@ -59,6 +59,10 @@ fn place_tint() -> egui::Id {
     egui::Id::unique("ferret-place-tint")
 }
 
+pub(crate) fn row_height(ctx: &egui::Context) -> f32 {
+    (ROW_HEIGHT.max(crate::fonts::size(ctx, 13.0) * 1.95) * density_factor(ctx)).round()
+}
+
 fn place_row_with_sense(
     ui: &mut egui::Ui,
     icons: &mut crisol::Icons,
@@ -69,7 +73,7 @@ fn place_row_with_sense(
 ) -> egui::Response {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
+    let height = row_height(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     let radius = crisol::style::get(ui.ctx()).control();
     if selected {
@@ -109,7 +113,7 @@ fn folder_name(path: &Path) -> String {
 fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, label: &str) -> egui::Rect {
     let t = theme::current(ui.ctx());
     let width = ui.available_width();
-    let height = (ROW_HEIGHT.max(crate::fonts::size(ui.ctx(), 13.0) * 1.95) * density_factor(ui.ctx())).round();
+    let height = row_height(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let radius = crisol::style::get(ui.ctx()).control();
     let fill = if response.hovered() {
@@ -346,6 +350,7 @@ impl App {
                 "",
                 Command::SyncToOther,
             )
+            .item("folder-sync", tr("Synchronized Folders…"), "", Command::SyncPairs)
             .item_if(
                 self.other.is_some(),
                 "link-2",
@@ -388,6 +393,7 @@ impl App {
             .enabled(!tab.forward.is_empty())
             .item("arrow-up", tr("Parent Folder"), "Alt+Up", Command::Up)
             .enabled(tab.location.has_parent())
+            .item("search", tr("Go Anywhere…"), "Ctrl+G", Command::GoAnywhere)
             .item("house", tr("Home"), "Alt+Home", Command::Home)
             .separator()
             .item("text-cursor-input", tr("Location…"), "Ctrl+L", Command::EditPath)
@@ -406,6 +412,20 @@ impl App {
     fn sidebar_menu(&self) -> Menu {
         let sec = self.settings.sidebar_sections;
         Menu::new()
+            .toggle(
+                "panel-left",
+                tr("Tabs in the Sidebar"),
+                "",
+                self.settings.vertical_tabs,
+                Command::ToggleVerticalTabs,
+            )
+            .toggle(
+                "folder-tree",
+                tr("Folder Tree"),
+                "",
+                sec.tree,
+                Command::ToggleSidebarSection("tree"),
+            )
             .toggle(
                 "star",
                 tr("Starred"),
@@ -426,6 +446,13 @@ impl App {
                 "",
                 sec.devices,
                 Command::ToggleSidebarSection("devices"),
+            )
+            .toggle(
+                "server",
+                tr("Servers"),
+                "",
+                sec.servers,
+                Command::ToggleSidebarSection("servers"),
             )
             .separator()
             .item("panel-left-close", tr("Hide Sidebar"), "F9", Command::ToggleSidebar)
@@ -463,7 +490,11 @@ impl App {
 
     pub fn ui_title_bar(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
-        let title = self.tab().location.label();
+        // Another program says what the file is for.
+        let asked = self.chooser.as_ref().map(|c| c.request.title.clone());
+        let title = asked
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| self.tab().location.label());
         let mut bar = TitleBar::new("Ferret");
         bar.title = &title;
         bar.logo = "logo";
@@ -551,6 +582,7 @@ impl App {
         crate::views::touch_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false])).show(ui, |ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
+            self.section_tabs(ui, radius, &mut commands);
             if let Some(home) = &home {
                 let row = place_row(ui, &mut self.icons, "house", tr("Home"), current.as_ref() == Some(home));
                 self.dnd.register_rect(
@@ -589,7 +621,20 @@ impl App {
             if starred_row.clicked() {
                 commands.push(Command::Go(Location::Starred));
             }
-            if cfg!(target_os = "windows") {
+            if let Some(trash) = ferret_core::trash::folder() {
+                let row = place_row(
+                    ui,
+                    &mut self.icons,
+                    "trash-2",
+                    tr("Trash"),
+                    current.as_ref() == Some(&trash),
+                );
+                self.dnd
+                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, tr("Trash"));
+                if row.clicked() {
+                    commands.push(Command::Go(Location::Dir(trash)));
+                }
+            } else {
                 let trash_active = self.cleanup.open && self.cleanup.tab == crate::cleanup_ui::CleanupTab::Trash;
                 let row = place_row(ui, &mut self.icons, "trash-2", tr("Recycle Bin"), trash_active);
                 self.dnd.register_rect(
@@ -603,19 +648,6 @@ impl App {
                 if row.clicked() {
                     commands.push(Command::Cleanup(crate::cleanup_ui::CleanupTab::Trash));
                 }
-            } else if let Some(trash) = ferret_core::places::trash_dir() {
-                let row = place_row(
-                    ui,
-                    &mut self.icons,
-                    "trash-2",
-                    tr("Trash"),
-                    current.as_ref() == Some(&trash),
-                );
-                self.dnd
-                    .register_rect(ui, row.rect, DropAction::Trash, PRIORITY_ITEM, radius, tr("Trash"));
-                if row.clicked() {
-                    commands.push(Command::Go(Location::Dir(trash)));
-                }
             }
             ui.add_space(6.0);
             ui.separator();
@@ -626,6 +658,8 @@ impl App {
                     "starred" => self.section_starred(ui, current.as_ref(), radius, &mut commands),
                     "frequent" => self.section_frequent(ui, &mut commands),
                     "collections" => self.section_collections(ui, &mut commands),
+                    "servers" => self.section_servers(ui, &mut commands),
+                    "tree" => self.section_tree(ui, current.as_ref(), radius, &mut commands),
                     "widgets" => self.section_widgets(ui, &mut commands),
                     _ => self.section_devices(ui, current.as_ref(), radius, &mut commands),
                 }
@@ -648,7 +682,7 @@ impl App {
     }
 
     /// The title of a section: a click folds it, its menu moves it.
-    fn section_title(
+    pub(crate) fn section_title(
         &mut self,
         ui: &mut egui::Ui,
         id: &'static str,
@@ -836,6 +870,20 @@ impl App {
                 }
                 commands.extend(menu.show(ui, icons));
             });
+        }
+        let here = self.tab().location.server().map(|(base, _)| base.to_owned());
+        for place in self.plugin_places() {
+            let on = here.as_ref() == Some(&place.base);
+            let row = place_row(ui, &mut self.icons, place.icon, &place.title, on);
+            self.sidebar_hot |= row.hovered();
+            if row.on_hover_text(&place.plugin).clicked() {
+                let pending = crate::plugin_v3::Pending {
+                    plugin: place.id,
+                    place: Some(place.base),
+                    ..Default::default()
+                };
+                commands.push(Command::RunPluginOn(Box::new(pending)));
+            }
         }
         if dragging_folder {
             let slot_rect = sidebar_drop_slot(ui, &mut self.icons, "pin", tr("Drop folder to pin"));
@@ -1107,6 +1155,59 @@ impl App {
         }
     }
 
+    /// The saved servers. They stay here connected or not, and open with one click.
+    fn section_servers(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        if self.settings.remote_profiles.is_empty() || !self.settings.sidebar_sections.servers {
+            return;
+        }
+        self.refresh_mounts(false);
+        let (_, open) = self.section_title(ui, "servers", tr("SERVERS"), commands);
+        let t = theme::current(ui.ctx());
+        let profiles = self.settings.remote_profiles.clone();
+        for (i, p) in profiles.iter().enumerate().filter(|_| open) {
+            let title = p.title();
+            let place = self.place_of_server(p);
+            let here = place.as_ref().is_some_and(|place| self.is_in_server(place));
+            let busy = self.remote.connecting.as_deref() == Some(title.as_str());
+            let absent = self.remote.absent.contains(&p.uri());
+            let row = place_row(ui, &mut self.icons, p.protocol.icon(), &title, here);
+            self.sidebar_hot |= row.hovered();
+            let mark = egui::pos2(row.rect.right() - 14.0, row.rect.center().y);
+            let state = if busy {
+                let size = Vec2::splat(12.0);
+                egui::Spinner::new().paint_at(ui, egui::Rect::from_center_size(mark, size));
+                tr("Connecting…")
+            } else if place.is_some() {
+                ui.painter().circle_filled(mark, 3.5, t.success);
+                tr("Connected")
+            } else if absent {
+                self.icons.paint(ui, "cloud-off", mark, 14.0, t.warning);
+                tr("It did not answer the last time")
+            } else {
+                tr("Not connected: it connects when it is opened")
+            };
+            row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}, {state}")));
+            let row = row.on_hover_text(format!("{}\n{state}", p.uri()));
+            if row.clicked() {
+                commands.push(Command::ConnectProfile(i));
+            }
+            let base = place.as_ref().map(|_| self.address_of_server(p));
+            let icons = &mut self.icons;
+            row.context_menu(|ui| {
+                let menu = Menu::new()
+                    .item("folder-open", tr("Open"), "", Command::ConnectProfile(i))
+                    .item("pencil", tr("Edit…"), "", Command::ConnectServer(Some(i)))
+                    .separator();
+                let menu = match base {
+                    Some(base) => menu.item("unplug", tr("Disconnect"), "", Command::DisconnectServer(base)),
+                    None => menu,
+                };
+                let menu = menu.item("trash-2", tr("Remove"), "", Command::RemoveProfile(i));
+                commands.extend(menu.show(ui, icons));
+            });
+        }
+    }
+
     fn section_devices(
         &mut self,
         ui: &mut egui::Ui,
@@ -1318,49 +1419,8 @@ impl App {
 
     pub fn ui_tab_strip(&mut self, ui: &mut egui::Ui) -> Vec<Command> {
         let mut commands = Vec::new();
-        let pinned: Vec<bool> = self.tabs.iter().map(|t| t.pinned).collect();
-        let raw: Vec<String> = self.tabs.iter().map(|t| t.location.label()).collect();
-        let dirs: Vec<Option<PathBuf>> = self
-            .tabs
-            .iter()
-            .map(|t| t.location.dir().map(Path::to_path_buf))
-            .collect();
-        let colors: Vec<Option<String>> = self.tabs.iter().map(|t| t.color.clone()).collect();
-        let shown = crate::tabbar::disambiguate(&raw, &dirs);
-        let labels: Vec<(String, bool, bool)> = self
-            .tabs
-            .iter()
-            .zip(&shown)
-            .map(|(t, label)| {
-                (
-                    label.clone(),
-                    t.view == ferret_core::settings::ViewMode::Map,
-                    t.location == Location::MyPc,
-                )
-            })
-            .collect();
-        let items: Vec<crate::tabbar::TabBarItem<'_>> = labels
-            .iter()
-            .zip(&pinned)
-            .zip(&colors)
-            .map(|(((l, map, mypc), pinned), color)| {
-                let icon = if *pinned {
-                    "pin"
-                } else if *map {
-                    "chart-pie"
-                } else if *mypc {
-                    "monitor"
-                } else {
-                    "folder"
-                };
-                crate::tabbar::TabBarItem {
-                    label: l,
-                    icon,
-                    pinned: *pinned,
-                    color: color.as_deref(),
-                }
-            })
-            .collect();
+        let tabs = self.shown_tabs();
+        let items: Vec<crate::tabbar::TabBarItem<'_>> = tabs.iter().map(|t| t.item()).collect();
         let room = (self.pane_count() < crate::panes::MOST).then_some(self.central_rect);
         let event = crate::tabbar::show(
             ui,
@@ -1381,16 +1441,7 @@ impl App {
                 }
             },
         );
-        match event {
-            Some(crate::tabbar::TabBarEvent::Select(i)) => commands.push(Command::SelectTab(i)),
-            Some(crate::tabbar::TabBarEvent::Close(i)) => commands.push(Command::CloseTab(i)),
-            Some(crate::tabbar::TabBarEvent::Command(command)) => commands.push(command),
-            Some(crate::tabbar::TabBarEvent::TearOff(i)) => commands.push(Command::OfferTab(i)),
-            Some(crate::tabbar::TabBarEvent::ToPane(i, slot)) => commands.push(Command::MoveTabToPane(i, slot)),
-            Some(crate::tabbar::TabBarEvent::NewPane(i)) => commands.push(Command::TabToNewPane(i)),
-            Some(crate::tabbar::TabBarEvent::Move { from, to }) => commands.push(Command::MoveTab(from, to)),
-            None => {}
-        }
+        commands.extend(event.map(crate::vertical_tabs::command_of));
         if self.dnd.is_active() {
             let bar = ui.max_rect();
             let strip_right = (bar.right() - 40.0).max(bar.left() + 80.0);
@@ -1398,10 +1449,11 @@ impl App {
             let now = ui.input(|i| i.time);
             let radius = crisol::style::get(ui.ctx()).control();
             let mut x = bar.left() + 6.0;
-            for (i, (label, _, _)) in labels.iter().enumerate() {
+            for (i, tab) in tabs.iter().enumerate() {
+                let label = tab.item().label;
                 let text_width = ui
                     .painter()
-                    .layout_no_wrap(label.clone(), font.clone(), egui::Color32::WHITE)
+                    .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
                     .rect
                     .width();
                 let w = (text_width + 58.0).clamp(96.0, 240.0);
@@ -1414,7 +1466,7 @@ impl App {
                     break;
                 }
                 if i != self.active
-                    && let Some(dir) = self.tabs.get(i).and_then(|t| t.location.dir()).map(Path::to_path_buf)
+                    && let Some(dir) = tab.dir.clone()
                 {
                     self.dnd
                         .register_rect(ui, tab_rect, DropAction::MoveInto(dir), PRIORITY_HEADER, radius, label);
@@ -1448,6 +1500,9 @@ impl App {
                 )));
             }
         } else if let Some(search) = &tab.search {
+            if search.similar {
+                left.push(StatusItem::new(tr("Nothing has that name: these are like it")));
+            }
             left.push(StatusItem::new(trf!(
                 "{x} found{x2}",
                 x = format::items(search.results.len() as u64),
@@ -1503,7 +1558,7 @@ impl App {
                 .copies
                 .iter()
                 .filter(|c| !c.finished())
-                .map(|c| c.progress.fraction())
+                .map(|c| c.fraction())
                 .sum::<f32>()
                 / running as f32;
             right.insert(

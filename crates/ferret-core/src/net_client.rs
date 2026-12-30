@@ -140,6 +140,7 @@ pub fn split(path: &Path) -> Option<(String, String)> {
     let scheme = PROTOCOLS
         .iter()
         .map(|p| p.scheme())
+        .chain([PLACE_SCHEME])
         .find(|s| text.strip_prefix(s).is_some_and(|r| r.starts_with(":/")))?;
     let text = if cfg!(windows) {
         text.replace('\\', "/")
@@ -206,7 +207,52 @@ pub struct Item {
     pub modified: Option<SystemTime>,
 }
 
+/// The addresses of the places that something else gives (a plugin): `plugin://id.place`.
+pub const PLACE_SCHEME: &str = "plugin";
+
+/// A place that is browsed as a server is. Folders are `a/b`, and `""` the first one.
+pub trait Place: Send + Sync {
+    fn title(&self) -> String;
+    /// Whether anything can be changed in it.
+    fn writes(&self) -> bool;
+    fn list(&self, folder: &str) -> Result<Vec<Item>>;
+    /// Gives a file to `sink`, which stops it with an error. With nothing to give yet, it is
+    /// called with nothing now and then.
+    fn read(&self, file: &str, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>;
+    /// Writes a new file with what `source` gives, until it gives nothing.
+    fn write(&self, file: &str, source: &mut dyn FnMut(&mut [u8]) -> Result<usize>) -> Result<()>;
+    fn mkdir(&self, folder: &str) -> Result<()>;
+    fn rename(&self, from: &str, name: &str) -> Result<()>;
+    /// Deletes a file or an empty folder.
+    fn remove(&self, path: &str) -> Result<()>;
+}
+
+type Places = HashMap<String, Arc<dyn Place>>;
+static PLACES: Mutex<Option<Places>> = Mutex::new(None);
+
+/// Changes the places that there are, by their addresses.
+pub fn set_places(places: Places) {
+    *PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(places);
+}
+
+pub fn place(base: &str) -> Option<Arc<dyn Place>> {
+    let places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    places.as_ref()?.get(base).cloned()
+}
+
+/// The place at that address, to change something in it.
+fn writable(place: &Arc<dyn Place>) -> Result<&Arc<dyn Place>> {
+    if place.writes() {
+        Ok(place)
+    } else {
+        Err(NetError::Other(
+            tr("Nothing can be changed in this place, only copied from it.").to_owned(),
+        ))
+    }
+}
+
 enum Client {
+    Place(Arc<dyn Place>),
     Sftp {
         // Closes the connection when it is dropped.
         _ssh: Box<client::Handle<Checker>>,
@@ -500,6 +546,7 @@ impl Client {
 
     fn alive(&mut self) -> bool {
         match self {
+            Self::Place(_) => true,
             Self::Sftp { sftp, .. } => runtime().is_ok_and(|r| r.block_on(sftp.canonicalize("/")).is_ok()),
             Self::Ftp(ftp) => ftp.noop().is_ok(),
         }
@@ -507,6 +554,7 @@ impl Client {
 
     fn home(&mut self) -> String {
         let home = match self {
+            Self::Place(_) => None,
             Self::Sftp { sftp, .. } => runtime()
                 .ok()
                 .and_then(|r| r.block_on(sftp.canonicalize(".")).ok())
@@ -520,6 +568,7 @@ impl Client {
     fn list(&mut self, folder: &str) -> Result<Vec<Item>> {
         let path = absolute(folder);
         let mut items = match self {
+            Self::Place(place) => place.list(folder.trim_matches('/'))?,
             Self::Sftp { sftp, .. } => runtime()?.block_on(async {
                 let mut items = Vec::new();
                 for entry in sftp.read_dir(&path).await.map_err(sftp_error)? {
@@ -582,6 +631,7 @@ impl Client {
         let path = absolute(file);
         let mut buffer = vec![0; CHUNK];
         match self {
+            Self::Place(place) => place.read(file.trim_matches('/'), sink),
             Self::Sftp { sftp, .. } => runtime()?.block_on(async {
                 let mut file = sftp.open(&path).await.map_err(sftp_error)?;
                 loop {
@@ -614,6 +664,7 @@ impl Client {
         let path = absolute(file);
         let mut buffer = vec![0; CHUNK];
         match self {
+            Self::Place(place) => writable(place)?.write(file.trim_matches('/'), source),
             Self::Sftp { sftp, .. } => runtime()?.block_on(async {
                 let mut file = sftp.create(&path).await.map_err(sftp_error)?;
                 loop {
@@ -647,6 +698,7 @@ impl Client {
     fn mkdir(&mut self, folder: &str) -> Result<()> {
         let path = absolute(folder);
         match self {
+            Self::Place(place) => writable(place)?.mkdir(folder.trim_matches('/')),
             Self::Sftp { sftp, .. } => runtime()?.block_on(sftp.create_dir(&path)).map_err(sftp_error),
             Self::Ftp(ftp) => ftp.mkdir(&path).map_err(ftp_error),
         }
@@ -655,6 +707,10 @@ impl Client {
     fn rename(&mut self, from: &str, to: &str) -> Result<()> {
         let (from, to) = (absolute(from), absolute(to));
         match self {
+            Self::Place(place) => {
+                let name = to.rsplit('/').next().unwrap_or(&to);
+                writable(place)?.rename(from.trim_matches('/'), name)
+            }
             Self::Sftp { sftp, .. } => runtime()?.block_on(sftp.rename(&from, &to)).map_err(sftp_error),
             Self::Ftp(ftp) => {
                 // Replaced without a word, and hidden files are often not in the listing.
@@ -670,6 +726,7 @@ impl Client {
     fn remove(&mut self, inner: &str, folder: bool) -> Result<()> {
         let path = absolute(inner);
         match self {
+            Self::Place(place) => writable(place)?.remove(inner.trim_matches('/')),
             Self::Sftp { sftp, .. } => runtime()?
                 .block_on(async {
                     if folder {
@@ -749,11 +806,16 @@ pub fn disconnect(base: &str) {
 pub fn connected() -> Vec<String> {
     let mut all = servers(|all| all.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
     all.sort();
+    let places = PLACES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    all.extend(places.iter().flat_map(|p| p.keys().cloned()));
     all
 }
 
 /// Does `act` with the connection of short questions.
 fn with<T>(base: &str, act: impl FnOnce(&mut Client) -> Result<T>) -> Result<T> {
+    if let Some(place) = place(base) {
+        return act(&mut Client::Place(place));
+    }
     let found = servers(|all| all.get(base).map(|o| (o.login.clone(), o.client.clone())))?;
     let (login, client) = found.ok_or(NetError::NotConnected)?;
     let mut slot = client.lock().map_err(other)?;
@@ -772,6 +834,9 @@ fn with<T>(base: &str, act: impl FnOnce(&mut Client) -> Result<T>) -> Result<T> 
 
 /// Another connection, for a transfer: the folders can be looked at meanwhile.
 fn another(base: &str) -> Result<Client> {
+    if let Some(place) = place(base) {
+        return Ok(Client::Place(place));
+    }
     let login = servers(|all| all.get(base).map(|o| o.login.clone()))?;
     Client::open(&login.ok_or(NetError::NotConnected)?)
 }
@@ -1056,7 +1121,13 @@ pub fn upload(
         }
         let mut file = std::fs::File::open(&step.from).map_err(|e| other(format!("{}: {e}", step.from.display())))?;
         let (above, name) = target.rsplit_once('/').unwrap_or(("", &target));
-        let part = child(above, &format!(".{name}.ferret-part"));
+        // A place takes whole files: there is no half of one to hide.
+        let whole = matches!(client, Client::Place(_));
+        let part = if whole {
+            target.clone()
+        } else {
+            child(above, &format!(".{name}.ferret-part"))
+        };
         let sent = client.write(&part, &mut |buffer| {
             if cancel.is_cancelled() {
                 return Err(NetError::Cancelled);
@@ -1066,7 +1137,11 @@ pub fn upload(
             progress(moved.bytes.min(total), total);
             Ok(n)
         });
-        if let Err(e) = sent.and_then(|()| client.rename(&part, &target)) {
+        let done = sent.and_then(|()| if whole { Ok(()) } else { client.rename(&part, &target) });
+        if let Err(e) = done {
+            if whole {
+                return Err(e);
+            }
             // The connection may be the problem, or be in the middle of the file.
             if client.remove(&part, false).is_err()
                 && let Ok(mut fresh) = another(base)

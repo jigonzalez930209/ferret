@@ -28,7 +28,7 @@ Los resultados aparecen a medida que se encuentran. La búsqueda:
 
 | Escribe | Encuentra |
 |---|---|
-| `content:"dos palabras"` | Archivos con ese texto dentro |
+| `content:"dos palabras"` | Archivos con ese texto dentro, también los que sabe leer un complemento |
 | `re:^IMG_\d+` | Nombres que cumplen una expresión regular |
 | `duration:>10m` | Sonidos y vídeos más largos (también `90s`, `1h30m`, `<1:30`) |
 | `width:>=1920`, `height:<600` | Imágenes y vídeos por su tamaño en píxeles |
@@ -51,6 +51,9 @@ Marca **También lo que hay dentro de los archivos** y Ferret leerá además, po
 imágenes y vídeos de esas carpetas. Después, `content:` solo abre los archivos que pueden tener el
 texto, y los filtros de duración y tamaño responden al momento. Los textos no se guardan, solo
 marcas de lo que contienen, en un archivo que solo tú puedes leer. Lo que cambia se vuelve a leer.
+
+**Al día en todo momento** hace que el sistema avise a Ferret de lo que cambia, y un archivo nuevo se encuentra en un
+segundo más o menos. En Linux hay un límite de carpetas vigiladas; si se pasa, cada búsqueda mira el disco, y es más lenta.
 
 ## Reglas con complementos
 

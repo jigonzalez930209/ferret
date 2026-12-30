@@ -116,12 +116,12 @@ fn trash_existing(paths: Vec<PathBuf>) -> Result<(), String> {
     if there.is_empty() {
         return Err(tr("the files are not there any more").into());
     }
-    crate::ops::trash(&there).map_err(|e| e.to_string())
+    crate::trash::put(&there).map_err(|e| e.to_string())
 }
 
 /// Brings `paths` back from the trash: for each, the last deletion not older than `since`.
 fn restore(paths: &[PathBuf], since: i64) -> Result<(), String> {
-    let listed = crate::cleanup::trash_list()?;
+    let listed = crate::trash::list()?;
     let mut items = Vec::new();
     for path in paths {
         if exists(path) {
@@ -136,7 +136,7 @@ fn restore(paths: &[PathBuf], since: i64) -> Result<(), String> {
             None => return Err(trf!("{name} is not in the trash any more", name = name(path))),
         }
     }
-    crate::cleanup::trash_restore(&items)
+    crate::trash::restore(&items)
 }
 
 /// The trash stores the resolved folder, which differs when a parent is a link.

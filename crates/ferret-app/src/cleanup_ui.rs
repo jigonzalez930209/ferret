@@ -11,7 +11,7 @@ use crate::button::Button;
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
-use ferret_core::cleanup::{self, Leftovers, Suggestion, TrashEntry};
+use ferret_core::cleanup::{self, Leftovers, Suggestion};
 use ferret_core::dupes::{self, FindOptions, Group, KeepRule, Resolve, Stage};
 use ferret_core::format;
 use ferret_core::settings::ViewMode;
@@ -47,7 +47,7 @@ pub enum CleanMsg {
     Similar(Option<Vec<Vec<PathBuf>>>),
     Suggestions(Vec<Suggestion>),
     Leftovers(Leftovers),
-    Trash(Result<Vec<TrashEntry>, String>),
+    Trash(Result<Vec<ferret_core::trash::Entry>, String>),
     /// An action finished: summary, or error.
     Done(Result<String, String>),
 }
@@ -73,7 +73,7 @@ pub struct CleanupState {
     pub home_caches: bool,
     pub checked: BTreeSet<PathBuf>,
     pub leftovers: Option<Leftovers>,
-    pub trash: Option<Result<Vec<TrashEntry>, String>>,
+    pub trash: Option<Result<Vec<ferret_core::trash::Entry>, String>>,
     pub trash_days: u32,
 }
 
@@ -229,7 +229,7 @@ impl App {
 
     pub fn load_trash(&mut self) {
         self.spawn_clean(|out, _| {
-            out.send(CleanMsg::Trash(cleanup::trash_list()));
+            out.send(CleanMsg::Trash(ferret_core::trash::list()));
         });
     }
 
@@ -240,7 +240,7 @@ impl App {
         }
         self.spawn_clean(move |out, cancel| {
             let bytes = cleanup::bytes_of(&paths, cancel);
-            let r = ferret_core::ops::trash(&paths)
+            let r = ferret_core::trash::put(&paths)
                 .map(|()| {
                     trf!(
                         "Moved {x} ({size}) to the trash",
@@ -825,7 +825,7 @@ impl App {
 
     fn trash_tab(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
-        if !cleanup::TRASH_MANAGEMENT {
+        if !ferret_core::trash::CAN_LIST {
             ui.label(tr("Listing and restoring the trash is not available on this system."));
             return;
         }
@@ -840,7 +840,7 @@ impl App {
             }
             Some(Ok(items)) => items.clone(),
         };
-        let old = cleanup::older_than(&items, self.cleanup.trash_days, now_secs());
+        let old = ferret_core::trash::older_than(&items, self.cleanup.trash_days, now_secs());
         ui.horizontal_wrapped(|ui| {
             ui.label(trf!("{x} in the trash.", x = format::items(items.len() as u64)));
             ui.label(tr("Empty items deleted over"));
@@ -859,7 +859,7 @@ impl App {
             {
                 self.spawn_clean(move |out, _| {
                     let n = old.len();
-                    out.send(CleanMsg::Done(cleanup::trash_purge(&old).map(|()| {
+                    out.send(CleanMsg::Done(ferret_core::trash::purge(&old).map(|()| {
                         trf!("Deleted {items} from the trash", items = format::items(n as u64))
                     })));
                 });
@@ -869,10 +869,12 @@ impl App {
         let mut restore = None;
         let mut purge = None;
         // The date and the buttons have their place, and the name and the folder share the rest.
-        let half = ((ui.available_width() - 3.0 * 14.0 - 190.0) / 2.0).max(80.0);
+        // The date is text: it grows with it.
+        let fixed = crate::fonts::size(ui.ctx(), 190.0);
+        let half = ((ui.available_width() - 3.0 * 14.0 - fixed) / 2.0).max(80.0);
         egui::Grid::new("trash-items")
             .num_columns(4)
-            .max_col_width(half.max(130.0))
+            .max_col_width(half.max(crate::fonts::size(ui.ctx(), 130.0)))
             .spacing([14.0, 4.0])
             .striped(true)
             .show(ui, |ui| {
@@ -912,7 +914,7 @@ impl App {
             self.spawn_clean(move |out, _| {
                 let name = item.name.clone();
                 out.send(CleanMsg::Done(
-                    cleanup::trash_restore(&[item]).map(|()| trf!("Restored {name}", name = name)),
+                    ferret_core::trash::restore(&[item]).map(|()| trf!("Restored {name}", name = name)),
                 ));
             });
         }
@@ -920,7 +922,7 @@ impl App {
             self.spawn_clean(move |out, _| {
                 let name = item.name.clone();
                 out.send(CleanMsg::Done(
-                    cleanup::trash_purge(&[item]).map(|()| trf!("Deleted {name} for good", name = name)),
+                    ferret_core::trash::purge(&[item]).map(|()| trf!("Deleted {name} for good", name = name)),
                 ));
             });
         }

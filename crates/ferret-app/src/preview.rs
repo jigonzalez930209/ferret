@@ -134,13 +134,9 @@ pub struct PreviewState {
     filled: std::collections::BTreeMap<PathBuf, crate::fill::Written>,
     /// The plugins that can show the item.
     pub viewers: crate::viewers::Viewers,
-    /// The date that the item has now, looked at from time to time.
+    /// Its date has to be looked at, and the one it has now.
+    ask: bool,
     look: Option<Job<(PathBuf, Option<SystemTime>)>>,
-    looked: Option<std::time::Instant>,
-    /// The new date it had the last time: it is read again once it stays still.
-    newer: Option<SystemTime>,
-    /// Ferret itself has just done something: a new date needs no second look.
-    done_here: bool,
     /// What is shown is older than the item, that has to be read again.
     old: bool,
 }
@@ -148,16 +144,13 @@ pub struct PreviewState {
 impl PreviewState {
     /// Something has been done with files: what is shown may be old.
     pub(crate) fn look_now(&mut self) {
-        self.looked = None;
-        self.look = None;
-        self.done_here = true;
+        self.ask = true;
         // On some drives the date of a folder does not change with what arrives in it.
         self.cache.retain(|c| !c.loaded.props.is_dir);
     }
 
-    /// Whether the item shown has changed on the disk, and has stopped changing.
+    /// Whether the item shown is not what is on the disk now. It is looked at after [`Self::look_now`].
     fn is_old(&mut self, waker: &worker::Waker) -> bool {
-        const EACH: std::time::Duration = std::time::Duration::from_millis(1000);
         if self.job.is_some() {
             return false;
         }
@@ -166,30 +159,19 @@ impl PreviewState {
         if Some(&loaded.props.path) != self.path.as_ref() || ferret_core::remote::is_remote(&loaded.props.path) {
             return false;
         }
-        if let Some((path, now)) = self.look.as_ref().and_then(|job| job.drain().pop()) {
-            self.look = None;
-            let same = now == loaded.props.modified && !(self.done_here && loaded.props.is_dir);
-            // Deleted: the list says so, and there is nothing to read.
-            if path != loaded.props.path || now.is_none() || same {
-                self.newer = None;
-                self.done_here = false;
-            } else if self.newer == now || self.done_here {
-                self.newer = None;
-                self.done_here = false;
-                return true;
-            } else {
-                self.newer = now;
-            }
-        }
-        if self.look.is_none() && self.looked.is_none_or(|at| at.elapsed() >= EACH) {
-            self.looked = Some(std::time::Instant::now());
+        if std::mem::take(&mut self.ask) {
             let path = loaded.props.path.clone();
             self.look = Some(worker::spawn("preview-date", waker.clone(), move |out, _| {
                 let date = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
                 out.send((path, date));
             }));
         }
-        false
+        let Some((path, now)) = self.look.as_ref().and_then(|job| job.drain().pop()) else {
+            return false;
+        };
+        self.look = None;
+        // Deleted: the list says so, and there is nothing to read.
+        path == loaded.props.path && now.is_some() && (now != loaded.props.modified || loaded.props.is_dir)
     }
 
     /// Whether a preview is still being made.
@@ -613,8 +595,10 @@ impl App {
             self.preview.shown = Default::default();
         }
         if let Some(path) = target {
-            self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, path.is_dir()));
-            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            // The list knows it already: a server that does not answer must not stop the window.
+            let known = self.tab().shown().iter().find(|e| e.path == path);
+            let (is_dir, modified) = known.map_or((false, None), |e| (e.is_dir(), e.modified));
+            self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, is_dir));
             let opts = self.preview.opts;
             let chosen = self.preview.chosen.clone();
             if chosen == Chosen::default()

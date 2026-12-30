@@ -566,18 +566,18 @@ everything, and last macOS.
 - [x] The installation page says what is really published: `.deb`, `.rpm`, AppImage, Flatpak, `.msi` and `setup.exe`, and where the only official downloads are.
 
 ### `v0.43.0` — Always up to date, and fast with files
-- [ ] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.
-- [ ] **Several small files at once** in the copier, only where it helps: not on a spinning disk. With **Verify** as safe as today.
-- [ ] **Copy queue**: one after another or all at once, for each disk, and to put one first.
-- [ ] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.
-- [ ] **A file in use** names the program that has it, on Linux and Windows, with **Try again**.
-- [ ] **A server that does not answer** never stops the window, and says so in its tab.
-- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin.
+- [x] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.
+- [x] **Several small files at once** in the copier, only where it helps: not on a spinning disk. With **Verify** as safe as today.
+- [x] **Copy queue**: one after another or all at once, for each disk, and to put one first.
+- [x] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.
+- [x] **A file in use** names the program that has it on Windows, with **Try again**. Linux lets it be copied, moved and deleted all the same.
+- [x] **A server that does not answer** never stops the window, and says so in its tab.
+- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 
 *Done when*: a folder of 100,000 files that changes all the time can be scrolled without jumps, and copying 20,000 small files on an SSD is not slower than the file manager of the system.
 
 ### `v0.44.0` — Easy to get
-- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them.
+- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
 - [ ] **ARM64** packages for Windows and Linux, tried on machines of that kind.
 - [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
@@ -586,48 +586,50 @@ everything, and last macOS.
 
 ### `v0.45.0` — At home in the system
 - [ ] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it.
-- [ ] **Choose what the menu has**: order, hide and group, with a way back.
-- [ ] **The icons of the system**, as one more family. Ferret's own stay as they come.
-- [ ] **New from a template**: the folder of templates of Linux, those of Windows, and any file made a template.
-- [ ] **Links**: create symbolic links, hard links and shortcuts; a mark on them; follow them to where they go; notice a broken one.
-- [ ] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
-- [ ] **Which terminal opens**, among those installed.
-- [ ] **Dragging with the right button** asks: copy, move or link.
-- [ ] **Two fingers to go back and forward** on a touchpad.
-- [ ] **"Show in folder"** of other programs opens Ferret on Linux (`org.freedesktop.FileManager1`), with the file selected.
+- [x] **Choose what the menu has**: order, hide and group, with a way back.
+- [ ] **The icons of the system**, as one more family. Ferret's own stay as they come. *Done on Linux; written for Windows, to be seen on one.*
+- [x] **New from a template**: the folder of templates of Linux, those of Windows, and any file made a template.
+- [x] **Links**: create symbolic links, hard links and shortcuts; a mark on them; follow them to where they go; notice a broken one.
+- [x] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
+- [x] **Which terminal opens**, among those installed.
+- [x] **Dragging with the right button** asks: copy, move or link.
+- [x] **Two fingers to go back and forward** on a touchpad.
+- [x] **"Show in folder"** of other programs opens Ferret on Linux (`org.freedesktop.FileManager1`), with the file selected.
 
 ### `v0.46.0` — Tree, and finding anything
-- [ ] **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
-- [ ] **Folders that open inside the list**, with their arrow and with the keys → and ←.
-- [ ] **Go anywhere** by writing part of its name, the most visited first. What was visited stays on the computer and can be erased or turned off.
-- [ ] **An index always up to date**, with the notices of `v0.43.0`. On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
-- [ ] **Search as people write**: accents and small mistakes, and the filters as pieces that can be clicked.
-- [ ] **Vertical tabs**, as an option.
+- [x] **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.
+- [x] **Folders that open inside the list**, with their arrow and with the keys → and ←.
+- [x] **Go anywhere** by writing part of its name, the most visited first. What was visited stays on the computer and can be erased or turned off.
+- [x] **An index always up to date**, with the notices of `v0.43.0`.
+- [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
+- [x] **Search as people write**: accents and small mistakes, and the filters as pieces that can be clicked.
+- [x] **Vertical tabs**, as an option.
 
 *Done when*: any file of a disk with a million is found in under 100 ms while writing, and a new file appears in the search in under 2 s.
 
 ### `v0.47.0` — Plugin API 5
-- [ ] **`columns`**: a plugin adds columns to the list (camera, artist, pages, state in Git), that can be sorted and filtered.
-- [ ] **`thumbnails`**: a plugin gives the small picture of its formats in the grid.
-- [ ] **`text`**: a plugin gives the text of its formats to the search, so that PDFs, Office and scanned pages are found by what they say.
-- [ ] **`places`**: a plugin gives a place that can be browsed as a folder, with copies by the copier of Ferret.
-- [ ] **`convert`**: what turns one format into another appears in one single **Convert to…** menu.
-- [ ] **Catalogs of others**: add one by its address, with its key, always told apart from the official one.
-- [ ] **The plugin kit published**, with a template that works in five minutes. Plugins of API 1 to 4 keep working.
+- [x] **`columns`**: a plugin adds columns to the list (camera, artist, pages, state in Git), that can be sorted and filtered.
+- [x] **`thumbnails`**: a plugin gives the small picture of its formats in the grid.
+- [x] **`text`**: a plugin gives the text of its formats to the search, so that PDFs, Office and scanned pages are found by what they say.
+- [x] **`places`**: a plugin gives a place that can be browsed as a folder, with copies by the copier of Ferret.
+- [x] **`convert`**: what turns one format into another appears in one single **Convert to…** menu.
+- [x] **Catalogs of others**: add one by its address, with its key, always told apart from the official one.
+- [x] **A template that works in five minutes**: **New Plugin** in Settings. Plugins of API 1 to 4 keep working.
+- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 
 ### `v0.48.0` — Open and Save, and more places
-- [ ] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.
-- [ ] **On Windows, without injecting anything**: study a key that takes the Open or Save window in front to the folder of Ferret. If it cannot be done cleanly, it is not done, and it is said.
-- [ ] **Servers that stay** in the sidebar, connect on opening them and say if they are not there.
-- [ ] **Synchronize two folders**: a saved pair, what would change before doing it, and in one or both ways.
-- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state.
+- [x] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.
+- [x] **On Windows, without injecting anything**: study a key that takes the Open or Save window in front to the folder of Ferret. If it cannot be done cleanly, it is not done, and it is said. *Studied, and not done: it needs Ferret always listening for a key, and writing in the window of another program, which Windows does not promise to keep working and which fails with programs that run as administrator. Copying the path and pasting it in the name does the same, and the documentation says how.*
+- [x] **Servers that stay** in the sidebar, connect on opening them and say if they are not there.
+- [x] **Synchronize two folders**: a saved pair, what would change before doing it, and in one or both ways.
+- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
 ### `v0.49.0` — Freeze, measure and prepare
-- [ ] No new features. Every issue open is closed or answered.
+- [ ] No new features. Every issue open is closed or answered. *The three open ones (#54, #55, #56) are repaired since `v0.42.1`; answering them is left.*
 - [ ] The times of `v0.43.0` taken again: none is worse.
 - [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
-- [ ] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows.
-- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not.
+- [x] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows. *The list is in `docs/develop/systems.md`, and a test keeps it.*
+- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Proposed, to be confirmed: macOS 13 as the oldest, tried on 15 and 26; Apple silicon and Intel in the betas, and Intel until GitHub has no machines for it; the signature paid before the first version that is not a beta, and the betas without it, with a page that explains each step.*
 
 ### `v0.50.0` — macOS
 Published first as `v0.50.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.49.x`.

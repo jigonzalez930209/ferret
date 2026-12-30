@@ -80,6 +80,20 @@ pub struct CopySettings {
     pub retries: u32,
     /// Speed limit in MB/s (0 = none).
     pub limit_mb: u32,
+    /// Small files copied at once (0 = what suits each drive).
+    pub at_once: u32,
+    pub turns: Turns,
+}
+
+/// Whether the copies that use the same drive go one after another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turns {
+    /// On the drives where two at once are slower than one: those that spin, and USB.
+    #[default]
+    Auto,
+    Always,
+    Never,
 }
 
 impl Default for CopySettings {
@@ -93,6 +107,8 @@ impl Default for CopySettings {
             resume: true,
             retries: 3,
             limit_mb: 0,
+            at_once: 0,
+            turns: Turns::Auto,
         }
     }
 }
@@ -110,6 +126,30 @@ pub enum Typing {
     Shortcuts,
     /// `h j k l`, `gg`, `G` and `/`, besides the two-key shortcuts.
     Vim,
+}
+
+/// A catalog of plugins that is not the one of Ferret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginCatalog {
+    pub name: String,
+    pub url: String,
+    /// What it must be signed with (Ed25519, 64 hexadecimal digits).
+    pub key: String,
+}
+
+/// A column of a plugin in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraColumn {
+    pub id: crate::columns::ColumnId,
+    pub width: u16,
+}
+
+impl ExtraColumn {
+    pub const WIDTH: u16 = 110;
+
+    pub fn new(id: crate::columns::ColumnId) -> Self {
+        Self { id, width: Self::WIDTH }
+    }
 }
 
 /// How a folder is sorted when it has its own order.
@@ -139,6 +179,8 @@ pub enum IconSet {
     Neon,
     /// Cardboard folders and sheets of paper.
     Classic,
+    /// Those of the system itself.
+    System,
 }
 
 /// Where a new tab opens.
@@ -350,10 +392,23 @@ pub struct SidebarSections {
     pub devices: bool,
     /// Folders visited most.
     pub frequent: bool,
+    /// The folders, one inside another.
+    pub tree: bool,
+    /// The saved servers, connected or not.
+    pub servers: bool,
 }
 
 /// The sidebar sections that can be folded and moved, in the default order.
-pub const SECTIONS: [&str; 6] = ["pinned", "starred", "frequent", "collections", "devices", "widgets"];
+pub const SECTIONS: [&str; 8] = [
+    "pinned",
+    "starred",
+    "frequent",
+    "collections",
+    "tree",
+    "devices",
+    "servers",
+    "widgets",
+];
 
 impl Default for SidebarSections {
     fn default() -> Self {
@@ -361,8 +416,21 @@ impl Default for SidebarSections {
             starred: true,
             devices: true,
             frequent: false,
+            tree: false,
+            servers: true,
         }
     }
+}
+
+/// The menu of the files, as its user wants it: names of its entries.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MenuLayout {
+    /// All of them, with `-` for a line; empty for the order it comes with.
+    pub order: Vec<String>,
+    /// Those under "More…".
+    pub more: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,6 +439,10 @@ pub struct Settings {
     /// Format of this file (see [`SCHEMA`]).
     pub schema: u32,
     /// Open files and folders with one click instead of two.
+    /// An arrow opens each folder inside the list.
+    pub unfold_folders: bool,
+    /// The tabs are in the sidebar.
+    pub vertical_tabs: bool,
     pub single_click: bool,
     pub folders_first: bool,
     /// What typing on the list does.
@@ -473,6 +545,8 @@ pub struct Settings {
     /// Widths of the list's Size and Modified columns, in points (the name column
     /// takes the rest).
     pub list_columns: [u16; 2],
+    /// The columns of the plugins that the list shows, in their order.
+    pub extra_columns: Vec<ExtraColumn>,
     /// Size of the whole interface (text, icons, spacing), in percent (one of
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
@@ -481,6 +555,10 @@ pub struct Settings {
     pub hidden_items: BTreeSet<PathBuf>,
     /// A double click on sound, video or a picture opens it in Ferret.
     pub open_media_here: bool,
+    /// Two fingers to one side on a touchpad go back and forward.
+    pub swipe_back: bool,
+    /// Program of the terminal that opens; empty for the first one found.
+    pub terminal: String,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
     pub cleanup_tools: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
@@ -507,6 +585,8 @@ pub struct Settings {
     pub index_limit_k: u32,
     /// Keep also what is inside the files of those folders.
     pub index_contents: bool,
+    /// The system tells what changes in them.
+    pub index_live: bool,
     /// "Old files": not used for this many months…
     pub old_files_months: u16,
     /// …and at least this many MB.
@@ -527,6 +607,10 @@ pub struct Settings {
     pub plugin_asked: BTreeMap<String, Vec<String>>,
     /// What plugins do in the background from the beginning, as `plugin/listener`.
     pub plugin_listeners: Vec<String>,
+    /// Catalogs of others, besides the official one.
+    pub plugin_catalogs: Vec<PluginCatalog>,
+    /// The catalog that a plugin came from, by its address, when it is not the official one.
+    pub plugin_sources: BTreeMap<String, String>,
     /// What previews each kind when several plugins can: a plugin id, or nothing for
     /// Ferret's own preview, by extension, `/folder` or `/repository`.
     pub preview_with: BTreeMap<String, String>,
@@ -536,6 +620,8 @@ pub struct Settings {
     pub notify_devices: bool,
     /// Saved server connections (no passwords).
     pub remote_profiles: Vec<crate::remote::Profile>,
+    /// Folders that are kept the same.
+    pub sync_pairs: Vec<crate::pairs::Pair>,
     /// Look for servers on the local network (WS-Discovery, mDNS) in My PC.
     pub discover_servers: bool,
     /// Seconds to wait for a server before giving up.
@@ -574,6 +660,7 @@ pub struct Settings {
     pub spring_ms: u16,
     /// Entries of the file menus that go first, by the name of their command.
     pub menu_pins: Vec<String>,
+    pub menu_layout: MenuLayout,
     pub enabled_plugins: Vec<String>,
     pub copy: CopySettings,
     pub updates: UpdateSettings,
@@ -646,6 +733,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             schema: SCHEMA,
+            unfold_folders: true,
+            vertical_tabs: false,
             single_click: false,
             folders_first: true,
             typing: Typing::default(),
@@ -704,10 +793,13 @@ impl Default for Settings {
             text_size: 100,
             language: String::new(),
             list_columns: DEFAULT_LIST_COLUMNS,
+            extra_columns: Vec::new(),
             ui_scale: 100,
             show_hidden: false,
             hidden_items: BTreeSet::new(),
             open_media_here: true,
+            swipe_back: true,
+            terminal: String::new(),
             cleanup_tools: false,
             browse_archives: true,
             gallery: false,
@@ -721,6 +813,7 @@ impl Default for Settings {
             index_exclude: vec!["node_modules".into(), "target".into(), ".git".into()],
             index_limit_k: 1000,
             index_contents: false,
+            index_live: true,
             old_files_months: 12,
             old_files_min_mb: 10,
             cleanup_reminder_days: 0,
@@ -731,10 +824,13 @@ impl Default for Settings {
             plugin_grants: Default::default(),
             plugin_asked: Default::default(),
             plugin_listeners: Vec::new(),
+            plugin_catalogs: Vec::new(),
+            plugin_sources: BTreeMap::new(),
             preview_with: BTreeMap::new(),
             rules: Vec::new(),
             notify_devices: true,
             remote_profiles: Vec::new(),
+            sync_pairs: Vec::new(),
             discover_servers: true,
             remote_timeout_secs: 20,
             show_preview: true,
@@ -758,6 +854,7 @@ impl Default for Settings {
             drawer_on_drag: true,
             spring_ms: 500,
             menu_pins: Vec::new(),
+            menu_layout: MenuLayout::default(),
             enabled_plugins: Vec::new(),
             copy: CopySettings::default(),
             updates: UpdateSettings::default(),
