@@ -126,6 +126,12 @@ pub fn list_dir_telling(dir: &Path, show_hidden: bool, mut so_far: impl FnMut(us
     Ok(out)
 }
 
+/// One item as a listing of its folder would have it: `None` when it is gone or not shown.
+pub fn look(path: &Path, show_hidden: bool, count: bool) -> Option<Entry> {
+    let entry = Entry::from_path(path, count).ok()?;
+    (show_hidden || !entry.hidden).then_some(entry)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SortKey {

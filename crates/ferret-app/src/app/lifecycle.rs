@@ -109,11 +109,7 @@ impl App {
         if !std::mem::replace(&mut self.reminded, true) {
             self.cleanup_reminder();
         }
-        self.watch_current_dir();
-        // With nobody moving the mouse, what other programs do has to be seen too.
-        if ctx.input(|i| i.focused) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(1600));
-        }
+        self.watch_folders();
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {

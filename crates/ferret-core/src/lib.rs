@@ -59,6 +59,7 @@ pub mod treemap;
 pub mod undo;
 pub mod usage;
 pub mod usage_chart;
+pub mod watch;
 pub mod worker;
 pub mod wsd;
 

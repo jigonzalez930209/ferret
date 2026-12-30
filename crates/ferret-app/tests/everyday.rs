@@ -564,3 +564,53 @@ fn what_the_trash_refuses_can_be_deleted_after_asking() {
     h.get_by_label("Delete").click();
     until(&mut h, "it is deleted", |_| !file.exists());
 }
+
+/// What other programs do is seen, and what one was doing is not disturbed.
+#[test]
+fn a_folder_that_changes_outside_does_not_disturb() {
+    let (_tmp, root, mut h) = setup();
+    let has = |a: &App, name: &str| a.tab().entries.iter().any(|e| e.name == name);
+    let row = h.state().tab().row_of(&root.join("beta.txt"));
+    let tab = h.state_mut().tab_mut();
+    tab.selected = [root.join("beta.txt")].into_iter().collect();
+    tab.cursor = row;
+    fs::write(root.join("aaa.txt"), "x").unwrap();
+    until(&mut h, "one that comes", |a| has(a, "aaa.txt"));
+    assert_eq!(selected(&h), ["beta.txt"]);
+    let tab = h.state().tab();
+    assert_eq!(
+        tab.cursor,
+        tab.row_of(&root.join("beta.txt")),
+        "the cursor goes with its file"
+    );
+    fs::write(root.join("beta.txt"), "longer than before").unwrap();
+    until(&mut h, "a new size", |a| {
+        a.tab().entries.iter().any(|e| e.name == "beta.txt" && e.size == 18)
+    });
+
+    // While a name is being written nothing moves, and it is seen afterwards.
+    run(&mut h, Command::Rename);
+    assert!(h.state().tab().rename.is_some());
+    fs::remove_file(root.join("aaa.txt")).unwrap();
+    for _ in 0..80 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(h.state().tab().rename.is_some());
+    assert!(has(h.state(), "aaa.txt"));
+    h.state_mut().tab_mut().rename = None;
+    until(&mut h, "one that has gone", |a| !has(a, "aaa.txt"));
+
+    // Also in the pane that is not in front.
+    run(&mut h, Command::ToggleSplit);
+    let other = h.state().other.as_ref().map(|o| o.tabs[o.active].location.clone());
+    assert_eq!(other, Some(Location::Dir(root.clone())));
+    fs::write(root.join("both.txt"), "x").unwrap();
+    until(&mut h, "both panes", |a| {
+        let there = a
+            .other
+            .as_ref()
+            .is_some_and(|o| o.tabs[o.active].entries.iter().any(|e| e.name == "both.txt"));
+        there && has(a, "both.txt")
+    });
+}

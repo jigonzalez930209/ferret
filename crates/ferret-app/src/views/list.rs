@@ -216,6 +216,16 @@ impl App {
                 current
             };
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
+            self.tab_mut().moved_lines = 0;
+        }
+        let moved = std::mem::take(&mut self.tab_mut().moved_lines);
+        if moved != 0 {
+            // Files came or went above: what is being looked at stays.
+            let current: f32 = ui
+                .ctx()
+                .memory(|m| m.data.get_temp(ui.scope_id().with("ferret-list-offset")))
+                .unwrap_or(0.0);
+            scroll = scroll.vertical_scroll_offset((current + moved as f32 * list_row(ui.ctx())).max(0.0));
         }
         if self.settings.sync_panes && self.other.is_some() && self.drawing_other {
             scroll = scroll.vertical_scroll_offset(self.sync_scroll);
@@ -253,6 +263,7 @@ impl App {
                 .collect();
         }
         self.follow_marquee(ui, side, rows, &output);
+        self.tab_mut().top_line = (output.state.clamped_offset().y / list_row(ui.ctx())).ceil() as usize;
         ui.ctx().memory_mut(|m| {
             m.data.insert_temp(
                 ui.scope_id().with("ferret-list-offset"),

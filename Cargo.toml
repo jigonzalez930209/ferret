@@ -32,6 +32,7 @@ ferret-copy = { path = "crates/ferret-copy" }
 ferret-plugins = { path = "crates/ferret-plugins" }
 ferret-confine = { path = "crates/ferret-confine" }
 crisol = { version = "1.21.0", default-features = false, features = ["lucide-icons", "material-icons", "plot", "serde"] }
+notify = "8.2"
 crossbeam-channel = "0.5"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

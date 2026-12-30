@@ -26,6 +26,15 @@ pub struct Peek {
     found: Option<Found>,
 }
 
+impl Peek {
+    /// What is known of the folder looked into is old, if it is one of these.
+    pub(crate) fn forget(&mut self, change: &ferret_core::watch::Change) {
+        if self.over.as_ref().is_some_and(|(folder, _)| change.touches(folder)) {
+            *self = Self::default();
+        }
+    }
+}
+
 impl App {
     /// The mouse is over a folder of the list.
     pub(crate) fn peek_over(&mut self, ui: &egui::Ui, folder: &Path) {

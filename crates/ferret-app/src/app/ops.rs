@@ -5,6 +5,7 @@ use crisol::components::prelude::*;
 use crisol::egui;
 use ferret_core::i18n::tr;
 use ferret_core::undo::Step;
+use ferret_core::watch::Change;
 use ferret_core::{format, ops, settings, trf, worker};
 
 use crate::commands::Command;
@@ -38,27 +39,86 @@ impl App {
             }));
     }
 
-    /// Reloads the folder in front (and measures its sizes again, reusing the
-    /// unchanged subfolders) when another program changed it.
-    pub(super) fn watch_current_dir(&mut self) {
-        let Some(dir) = self.current_dir() else {
-            self.dir_stamp = None;
-            return;
+    /// Has the system tell what changes in the folders in sight, and shows it.
+    pub(super) fn watch_folders(&mut self) {
+        let tabs = |app: &Self| -> Vec<PathBuf> {
+            let sides = app.other.iter().chain(&app.more).filter_map(super::SidePane::dir);
+            app.current_dir().into_iter().chain(sides).collect()
         };
-        let now = std::time::Instant::now();
-        if let Some((d, _, at)) = &self.dir_stamp
-            && *d == dir
-            && now.duration_since(*at) < std::time::Duration::from_millis(1500)
-        {
-            return;
+        let shown = [&self.preview, &self.other_preview]
+            .into_iter()
+            .filter_map(|p| p.loaded.as_ref().map(|l| (l.props.path.clone(), l.props.is_dir)));
+        let mut now = tabs(self);
+        for (path, folder) in shown {
+            // A file is told of by its folder. One that has to be asked, is asked for itself.
+            if !folder {
+                now.extend(path.parent().map(Path::to_path_buf));
+            }
+            if folder || self.has_to_be_asked(&path) {
+                now.push(path);
+            }
         }
-        let mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
-        let changed = matches!(&self.dir_stamp, Some((d, m, _)) if *d == dir && *m != mtime);
-        self.dir_stamp = Some((dir, mtime, now));
-        if changed && self.tab().loading.is_none() && self.tab().rename.is_none() {
+        now.sort();
+        now.dedup();
+        if now != self.in_sight {
+            // A tab that was behind may have changed meanwhile.
+            let new: Vec<PathBuf> = tabs(self).into_iter().filter(|d| !self.in_sight.contains(d)).collect();
+            for dir in new {
+                self.changes.push(Change {
+                    folder: dir,
+                    paths: None,
+                });
+            }
+            let follow = now.iter().map(|d| (d.clone(), self.has_to_be_asked(d))).collect();
+            self.watch.follow(follow);
+            self.in_sight = now;
+        }
+        for change in self.watch.poll() {
+            self.peek.forget(&change);
+            for preview in [&mut self.preview, &mut self.other_preview] {
+                if preview.path.as_ref().is_some_and(|p| change.touches(p)) {
+                    preview.look_now();
+                }
+            }
+            match self.changes.iter_mut().find(|c| c.folder == change.folder) {
+                Some(waiting) => waiting.join(change),
+                None => self.changes.push(change),
+            }
+        }
+        // One whose list is being read, or where a name is being written, waits.
+        for change in std::mem::take(&mut self.changes) {
+            let sides = self.other.iter_mut().chain(&mut self.more);
+            let mut tabs: Vec<&mut crate::tab::Tab> = self
+                .tabs
+                .iter_mut()
+                .chain(sides.flat_map(|s| s.tabs.iter_mut()))
+                .filter(|t| t.location.dir() == Some(&change.folder))
+                .collect();
+            if tabs.iter().any(|t| t.is_busy()) {
+                self.changes.push(change);
+                continue;
+            }
             self.sizes.forget();
-            self.reload_all();
+            for tab in &mut tabs {
+                match &change.paths {
+                    Some(paths) => tab.look_at(paths.clone(), self.settings.show_hidden, &self.waker),
+                    None => super::reload_tab(tab, &self.settings, &self.history, &self.waker),
+                }
+            }
         }
+    }
+
+    /// Whether the system does not tell what changes there, or watching it is a nuisance.
+    fn has_to_be_asked(&self, path: &Path) -> bool {
+        use ferret_core::places::DriveKind;
+        let volume = self
+            .volumes
+            .iter()
+            .filter(|v| path.starts_with(&v.mount))
+            .max_by_key(|v| v.mount.as_os_str().len());
+        ferret_core::remote::is_remote(path)
+            // Windows does not let a drive out while one of its folders is watched.
+            || volume.is_some_and(|v| v.kind == DriveKind::Network || (cfg!(windows) && v.is_removable))
     }
 
     pub fn start_copy(&mut self, op: ferret_copy::Op, sources: Vec<PathBuf>, dest: PathBuf) {

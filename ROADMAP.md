@@ -566,7 +566,7 @@ everything, and last macOS.
 - [x] The installation page says what is really published: `.deb`, `.rpm`, AppImage, Flatpak, `.msi` and `setup.exe`, and where the only official downloads are.
 
 ### `v0.43.0` — Always up to date, and fast with files
-- [ ] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.
+- [x] **The system tells Ferret what changes** (inotify, ReadDirectoryChangesW) in every open pane, instead of looking at the date each 1.5 s. Servers and disks that do not tell are still asked. The selection, the scroll and a name being written stay as they are.
 - [ ] **Several small files at once** in the copier, only where it helps: not on a spinning disk. With **Verify** as safe as today.
 - [ ] **Copy queue**: one after another or all at once, for each disk, and to put one first.
 - [ ] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.

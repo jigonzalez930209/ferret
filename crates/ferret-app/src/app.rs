@@ -301,7 +301,11 @@ pub struct App {
     >,
     reminded: bool,
     /// Modification time of the folder in front, to notice changes made by other programs.
-    dir_stamp: Option<(PathBuf, Option<std::time::SystemTime>, std::time::Instant)>,
+    watch: ferret_core::watch::FolderWatch,
+    /// The folders being watched.
+    in_sight: Vec<PathBuf>,
+    /// What has changed and is not shown yet.
+    changes: Vec<ferret_core::watch::Change>,
     /// The last archive action started (tests check it; nothing runs under test).
     pub last_archive_action: Option<crate::archive_ui::ArchiveAction>,
     pub last_compress: Option<PathBuf>,
@@ -468,6 +472,7 @@ impl App {
             preview: PreviewState::default(),
             other_preview: PreviewState::default(),
             other_show_preview: false,
+            watch: ferret_core::watch::FolderWatch::start(waker.clone()),
             thumbs: Thumbs::new(waker, thumb_disk),
             details: None,
             copies: Vec::new(),
@@ -541,7 +546,8 @@ impl App {
             device_info: None,
             device_info_job: None,
             reminded: false,
-            dir_stamp: None,
+            in_sight: Vec::new(),
+            changes: Vec::new(),
             last_archive_action: None,
             last_compress: None,
             last_mount: None,

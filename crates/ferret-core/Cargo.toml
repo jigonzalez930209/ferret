@@ -37,6 +37,7 @@ ignore.workspace = true
 similar.workspace = true
 kamadak-exif.workspace = true
 rayon.workspace = true
+notify.workspace = true
 serde_json.workspace = true
 fluent-bundle = "0.16"
 sys-locale = "0.3"
