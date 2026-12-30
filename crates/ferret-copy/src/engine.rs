@@ -12,6 +12,7 @@ use ferret_core::ops::unique_path;
 use ferret_core::props::hash_file;
 use ferret_core::worker::{Cancel, Waker};
 
+use crate::many::{self, Small};
 use crate::plan::{self, Item, Kind};
 use crate::{
     Conflict, ConflictPolicy, Control, Event, FileItem, FileState, JobSpec, Op, Progress, Resolution, Summary,
@@ -44,6 +45,13 @@ pub struct Engine {
     samples: VecDeque<(Instant, u64)>,
     last_emit: Instant,
     states: Vec<FileState>,
+    /// Small files waiting to go together, and their bytes.
+    together: Vec<Small>,
+    together_bytes: u64,
+    /// The folder of the last one, and whether its drive is the one of the target.
+    same_drive: Option<(PathBuf, bool)>,
+    /// Something was written that the disk has not been told to keep.
+    unkept: bool,
 }
 
 impl Engine {
@@ -63,6 +71,10 @@ impl Engine {
             samples: VecDeque::new(),
             last_emit: now,
             states: Vec::new(),
+            together: Vec::new(),
+            together_bytes: 0,
+            same_drive: None,
+            unkept: false,
         }
     }
 
@@ -86,13 +98,18 @@ impl Engine {
     /// Handles pending controls; blocks while paused.
     fn poll(&mut self) -> Result<(), Cancelled> {
         while let Ok(control) = self.control.try_recv() {
-            match control {
-                Control::Cancel => return Err(Cancelled),
-                Control::Pause => self.pause()?,
-                Control::SetVerify(v) => self.spec.verify = v,
-                Control::SetLimit(l) => self.set_limit(l),
-                Control::Resume | Control::Resolve { .. } => {}
-            }
+            self.obey(control)?;
+        }
+        Ok(())
+    }
+
+    fn obey(&mut self, control: Control) -> Result<(), Cancelled> {
+        match control {
+            Control::Cancel => return Err(Cancelled),
+            Control::Pause => self.pause()?,
+            Control::SetVerify(v) => self.spec.verify = v,
+            Control::SetLimit(l) => self.set_limit(l),
+            Control::Resume | Control::Resolve { .. } => {}
         }
         Ok(())
     }
@@ -298,34 +315,147 @@ impl Engine {
             let Some(item) = items.get(index).cloned() else {
                 continue;
             };
-            self.progress.current = Some(index);
-            self.progress.current_done = 0;
-            self.progress.current_size = item.size;
-            let before = self.progress.done_bytes;
-            let state = match self.transfer(index, &item) {
-                Ok(Outcome::Done) => FileState::Done,
-                Ok(Outcome::Verified) => FileState::Verified,
-                Ok(Outcome::Skipped) => FileState::Skipped,
-                Err(TransferError::Cancelled) => {
-                    self.set_state(index, FileState::Failed("cancelled".into()));
-                    return Err(Cancelled);
+            if self.goes_together(&item) {
+                self.together_bytes += item.size;
+                self.together.push(Small {
+                    index,
+                    src: item.src,
+                    dst: item.dst,
+                });
+                if self.together.len() >= many::FILES || self.together_bytes >= many::BYTES {
+                    self.copy_together(&items)?;
                 }
-                Err(TransferError::Io(message)) => {
-                    self.log(format!("{}: {message}", item.src.display()));
-                    FileState::Failed(message)
-                }
-            };
-            // Skipped and failed files still count as processed bytes for the bar.
-            self.progress.done_bytes = before + item.size;
-            self.progress.done_files += 1;
-            self.set_state(index, state);
-            self.emit_progress();
+                continue;
+            }
+            // Folders are made while the files wait: those that come after are inside.
+            if item.kind != Kind::Dir {
+                self.copy_together(&items)?;
+            }
+            self.copy_alone(index, &item)?;
         }
+        self.copy_together(&items)?;
         self.progress.current = None;
+        // The originals only go once the disk has their copies.
+        if self.unkept && !many::drive_to_disk(&self.spec.dest_dir) {
+            self.log(tr("The disk does not confirm that it has the copies").into());
+            if self.spec.op == Op::Move {
+                self.log(tr("The originals have not been removed").into());
+                return Ok(self.summary());
+            }
+        }
         if self.spec.op == Op::Move {
             self.remove_moved_sources(&items, &renamed);
         }
         Ok(self.summary())
+    }
+
+    /// Whether it is a small file with nothing at its target, and there is something to win.
+    fn goes_together(&mut self, item: &Item) -> bool {
+        // One by one there is still something to win where the disk can be told once for all.
+        let useful = self.spec.at_once > 1 || cfg!(target_os = "linux");
+        if !useful || self.spec.limit.is_some() || item.kind != Kind::File || item.size > many::SMALL {
+            return false;
+        }
+        let Some(folder) = item.dst.parent() else { return false };
+        if self.same_drive.as_ref().is_none_or(|(last, _)| last != folder) {
+            let same = many::drive_of(folder) == many::drive_of(&self.spec.dest_dir);
+            self.same_drive = Some((folder.to_path_buf(), same));
+        }
+        self.same_drive.as_ref().is_some_and(|(_, same)| *same) && fs::symlink_metadata(&item.dst).is_err()
+    }
+
+    /// Copies the small files that were waiting. Those that fail are done again, alone.
+    fn copy_together(&mut self, items: &[Item]) -> Result<(), Cancelled> {
+        let files = std::mem::take(&mut self.together);
+        self.together_bytes = 0;
+        if files.is_empty() {
+            return Ok(());
+        }
+        let (orders, workers, verify) = (many::Orders::default(), self.spec.at_once.max(1), self.spec.verify);
+        let to_disk = !cfg!(target_os = "linux");
+        self.unkept |= !to_disk;
+        let mut failed = Vec::new();
+        let (tell, told) = crossbeam_channel::unbounded();
+        let result = std::thread::scope(|scope| {
+            let (files, orders) = (&files, &orders);
+            scope.spawn(move || many::copy(files, workers, verify, to_disk, orders, &tell));
+            let mut result = Ok(());
+            // It ends when the last worker does.
+            loop {
+                match told.recv_timeout(Duration::from_millis(50)) {
+                    Ok((index, true)) => {
+                        let size = items.get(index).map_or(0, |i| i.size);
+                        self.progress.current = Some(index);
+                        self.progress.current_size = size;
+                        self.progress.current_done = 0;
+                        self.progress.done_files += 1;
+                        self.set_state(
+                            index,
+                            if verify.is_some() {
+                                FileState::Verified
+                            } else {
+                                FileState::Done
+                            },
+                        );
+                        self.account(size);
+                    }
+                    Ok((index, false)) => failed.push(index),
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                }
+                while result.is_ok()
+                    && let Ok(control) = self.control.try_recv()
+                {
+                    if control == Control::Pause {
+                        orders.paused.store(true, Ordering::Relaxed);
+                    }
+                    result = self.obey(control);
+                    orders.paused.store(false, Ordering::Relaxed);
+                    orders.cancelled.store(result.is_err(), Ordering::Relaxed);
+                }
+            }
+            result
+        });
+        result?;
+        // A slow disk is told each time: if not, everything would seem done and it would be
+        // still writing.
+        if workers < 2 && !to_disk {
+            many::drive_to_disk(&self.spec.dest_dir);
+        }
+        failed.sort_unstable();
+        for index in failed {
+            self.poll()?;
+            if let Some(item) = items.get(index) {
+                self.copy_alone(index, item)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn copy_alone(&mut self, index: usize, item: &Item) -> Result<(), Cancelled> {
+        self.progress.current = Some(index);
+        self.progress.current_done = 0;
+        self.progress.current_size = item.size;
+        let before = self.progress.done_bytes;
+        let state = match self.transfer(index, item) {
+            Ok(Outcome::Done) => FileState::Done,
+            Ok(Outcome::Verified) => FileState::Verified,
+            Ok(Outcome::Skipped) => FileState::Skipped,
+            Err(TransferError::Cancelled) => {
+                self.set_state(index, FileState::Failed("cancelled".into()));
+                return Err(Cancelled);
+            }
+            Err(TransferError::Io(message)) => {
+                self.log(format!("{}: {message}", item.src.display()));
+                FileState::Failed(message)
+            }
+        };
+        // Skipped and failed files still count as processed bytes for the bar.
+        self.progress.done_bytes = before + item.size;
+        self.progress.done_files += 1;
+        self.set_state(index, state);
+        self.emit_progress();
+        Ok(())
     }
 
     /// Deletes sources whose copy succeeded, children first.
@@ -595,7 +725,7 @@ const FLUSH_EVERY: u64 = 16 << 20;
 
 static PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn create_part_file(dst: &Path) -> io::Result<(PathBuf, fs::File)> {
+pub(crate) fn create_part_file(dst: &Path) -> io::Result<(PathBuf, fs::File)> {
     let pid = std::process::id();
     let name = dst
         .file_name()
@@ -654,7 +784,7 @@ fn open_resumable(src: &Path, meta: &fs::Metadata, dst: &Path) -> io::Result<(Pa
 /// Bytes compared before continuing a partial copy.
 const RESUME_CHECK: u64 = 1 << 20;
 
-fn strip_special_bits(perms: fs::Permissions) -> fs::Permissions {
+pub(crate) fn strip_special_bits(perms: fs::Permissions) -> fs::Permissions {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
