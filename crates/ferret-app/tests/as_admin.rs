@@ -59,7 +59,7 @@ fn until(h: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) 
     panic!("timed out: {what}");
 }
 
-fn accept(h: &mut Harness<'_, App>, done: impl Fn() -> bool) {
+fn accept(h: &mut Harness<'_, App>, locked: &Path, done: impl Fn() -> bool) {
     until(h, "the offer", |h| h.query_by_label("As Administrator").is_some());
     for _ in 0..3 {
         h.step();
@@ -67,6 +67,10 @@ fn accept(h: &mut Harness<'_, App>, done: impl Fn() -> bool) {
     h.get_by_label("As Administrator").click();
     until(h, "the operation", |_| done());
     until(h, "the end of it", |h| h.query_by_label("As Administrator").is_none());
+    // What was done is seen before the tool ends: the next one has to find the folder locked.
+    until(h, "the folder locked again", |_| {
+        fs::metadata(locked).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o555)
+    });
 }
 
 fn with_a_false_administrator(root: &Path) {
@@ -82,7 +86,7 @@ fn with_a_false_administrator(root: &Path) {
     h.state_mut().handle(&ctx, Command::NewFolder);
     h.state_mut().prompt.as_mut().unwrap().text = "mine".into();
     h.state_mut().submit_prompt();
-    accept(&mut h, || locked.join("mine").is_dir());
+    accept(&mut h, &locked, || locked.join("mine").is_dir());
 
     fs::write(root.join("from.txt"), "from").unwrap();
     h.state_mut()
@@ -91,9 +95,9 @@ fn with_a_false_administrator(root: &Path) {
 
     h.state_mut()
         .start_copy(ferret_copy::Op::Copy, vec![root.join("from.txt")], locked.clone());
-    accept(&mut h, || locked.join("from.txt").exists());
+    accept(&mut h, &locked, || locked.join("from.txt").exists());
 
     h.state_mut().delete_permanently(vec![locked.join("old.txt")]);
-    accept(&mut h, || !locked.join("old.txt").exists());
+    accept(&mut h, &locked, || !locked.join("old.txt").exists());
     assert_eq!(fs::read_to_string(locked.join("from.txt")).unwrap(), "from");
 }
