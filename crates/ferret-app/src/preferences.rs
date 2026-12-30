@@ -14,6 +14,15 @@ use crate::button::Button;
 use crate::commands::{self, Command};
 use crate::settings_ui::switch_grid;
 
+/// Whether this system has the setting of that name: not all can do all.
+pub fn offered(label: &str) -> bool {
+    match label {
+        "Open Folders with Ferret" => ferret_core::default_manager::CAN,
+        "Open and Save Files with Ferret" => ferret_core::default_manager::CAN_TAKE_FILE_WINDOW,
+        _ => true,
+    }
+}
+
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
 pub const INDEX: [(SettingsPage, &str, bool); 74] = {
@@ -180,7 +189,7 @@ impl App {
                 let mut any = false;
                 for (page, label, advanced) in INDEX {
                     let text = format!("{label} {}", tr(label)).to_lowercase();
-                    if words.iter().all(|w| text.contains(w)) {
+                    if offered(label) && words.iter().all(|w| text.contains(w)) {
                         any = true;
                         if ui.selectable_label(false, tr(label)).clicked() {
                             go = Some((page, label, advanced));
