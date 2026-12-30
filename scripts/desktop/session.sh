@@ -11,7 +11,9 @@ export HOME="$base/home" XDG_RUNTIME_DIR="$base/run" DESK_LOGS="${DESK_LOGS:-$ba
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$DESK_LOGS"
 chmod 700 "$XDG_RUNTIME_DIR"
 unset DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER XDG_SESSION_ID \
-    XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME GNOME_SETUP_DISPLAY
+    XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME GNOME_SETUP_DISPLAY
+# The bus looks for the real home, whatever HOME says.
+export XDG_DATA_HOME="$HOME/.local/share"
 # An empty one, and not that of the computer: the desktop would tell it that somebody has come in.
 export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$base/system"
 dbus-daemon --session --nofork --nopidfile --address="$DBUS_SYSTEM_BUS_ADDRESS" 2>/dev/null &

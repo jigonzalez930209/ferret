@@ -497,6 +497,8 @@ pub struct Settings {
     pub hidden_items: BTreeSet<PathBuf>,
     /// A double click on sound, video or a picture opens it in Ferret.
     pub open_media_here: bool,
+    /// Two fingers to one side on a touchpad go back and forward.
+    pub swipe_back: bool,
     /// Program of the terminal that opens; empty for the first one found.
     pub terminal: String,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
@@ -726,6 +728,7 @@ impl Default for Settings {
             show_hidden: false,
             hidden_items: BTreeSet::new(),
             open_media_here: true,
+            swipe_back: true,
             terminal: String::new(),
             cleanup_tools: false,
             browse_archives: true,

@@ -468,6 +468,9 @@ impl eframe::App for App {
         }
         let (light, wait) = (!self.is_dark(), self.settings.spring_ms);
         self.dnd.cascade(&ctx, &mut self.icons, light, wait, &self.waker);
+        if let Some(command) = self.swipe(&ctx) {
+            self.handle(&ctx, command);
+        }
         if let Some(completed) = self.dnd.finish_frame(&ctx, Some(frame), self.current_dir()) {
             match completed.action {
                 crate::dnd::DropAction::MoveInto(dest) if self.dnd.asks => self.ask_drop(&ctx, completed.paths, dest),

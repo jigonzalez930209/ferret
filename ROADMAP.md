@@ -593,8 +593,8 @@ everything, and last macOS.
 - [ ] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
 - [x] **Which terminal opens**, among those installed.
 - [x] **Dragging with the right button** asks: copy, move or link.
-- [ ] **Two fingers to go back and forward** on a touchpad.
-- [ ] **"Show in folder"** of other programs opens Ferret on Linux (`org.freedesktop.FileManager1`), with the file selected.
+- [x] **Two fingers to go back and forward** on a touchpad.
+- [x] **"Show in folder"** of other programs opens Ferret on Linux (`org.freedesktop.FileManager1`), with the file selected.
 
 ### `v0.46.0` — Tree, and finding anything
 - [ ] **Folder tree** in the sidebar, that follows where you are and takes files dropped on it.

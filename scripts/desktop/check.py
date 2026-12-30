@@ -3,9 +3,11 @@
 
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> first
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> reader
+    scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> system
     scripts/desktop/session.sh scripts/desktop/check.py <ferret-rs> share <wayland|x11> <wayland|x11>
 
-`first` is the first quarter of an hour of somebody new, `reader` what Orca says, and
+`first` is the first quarter of an hour of somebody new, `reader` what Orca says, `system`
+what the desktop and Ferret ask of each other, and
 `share` files that go to and come from another program, by dragging and with the clipboard,
 with the window system of Ferret and that of the other one.
 """
@@ -213,6 +215,57 @@ def share(mine, other):
     assert set(results.values()) == {"yes"}
 
 
+def system():
+    """What the desktop and other programs ask of Ferret, and what it asks of them."""
+    program, window = ferret()
+    entry = HOME / ".local/share/applications/ferret-rs.desktop"
+    entry.parent.mkdir(parents=True)
+    source = (HERE.parent.parent / "packaging/linux/ferret-rs.desktop").read_text()
+    entry.write_text(source.replace("Exec=ferret-rs", f"Exec={sys.argv[1]}"))
+    subprocess.run(["update-desktop-database", str(entry.parent)], check=False)
+    subprocess.run(["dbus-update-activation-environment", "WAYLAND_DISPLAY=ferret-desk"], check=True)
+
+    def new(what, *command):
+        """The window that comes when something is asked."""
+        before = {w["pid"] for w in desk.windows()}
+        env = {**os.environ, "WAYLAND_DISPLAY": "ferret-desk"}
+        subprocess.run(command, check=True, env=env, stdout=subprocess.DEVNULL)
+        got = until(what, lambda: [w for w in desk.windows() if w["pid"] not in before], 20)
+        until(f"the files of {what}", lambda: named(got[0]["pid"], "beta.txt"))
+        desk.shot(what.replace(" ", "-"))
+        return got[0]["pid"]
+
+    # Folders with Ferret, and what "Show in folder" does.
+    subprocess.run([sys.argv[1], "--take-folders"], check=True)
+    uri = (FILES / "beta.txt").as_uri()
+    ask = ["gdbus", "call", "--session", "-d", "org.freedesktop.FileManager1", "-o", "/org/freedesktop/FileManager1",
+           "-m", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""]
+    os.kill(new("shown in its folder", *ask), signal.SIGTERM)
+    os.kill(new("a folder opened by the desktop", "gio", "open", FILES.as_uri()), signal.SIGTERM)
+    subprocess.run([sys.argv[1], "--give-back-folders"], check=False)
+    service = HOME / ".local/share/dbus-1/services/org.freedesktop.FileManager1.service"
+    assert not service.exists(), "the file of the bus stays"
+
+    # The right button asks at the end.
+    window = place(program.pid, 0, 40, 900, 900)
+    drag(middle(window, "alpha.txt"), middle(window, "folder"), 3)
+    until("the question", lambda: named(program.pid, "Link Here"))
+    desk.shot("right-button")
+    click(*middle(window, "Link Here"))
+    until("the link", lambda: (FILES / "folder/alpha.txt").is_symlink())
+
+    # Two fingers: back, and forward.
+    click(*middle(window, "folder"))
+    key("Return")
+    until("the folder open", lambda: not named(program.pid, "gamma.txt"))
+    desk.move(600, 600)
+    desk.swipe(1)
+    until("back with two fingers", lambda: named(program.pid, "gamma.txt"))
+    desk.swipe(-1)
+    until("forward with two fingers", lambda: not named(program.pid, "gamma.txt"))
+    program.close()
+
+
 desk.start()
-{"first": first, "reader": reader, "share": share}[sys.argv[2]](*sys.argv[3:])
+{"first": first, "reader": reader, "share": share, "system": system}[sys.argv[2]](*sys.argv[3:])
 print("done")

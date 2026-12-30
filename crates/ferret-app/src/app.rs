@@ -230,6 +230,7 @@ pub struct App {
     /// The one of the name that is being asked.
     pub(crate) template: Option<PathBuf>,
     pub(crate) dropped: Option<crate::links_ui::Dropped>,
+    pub(crate) swiping: crate::swipe::Swipe,
     pub settings_open: bool,
     pub settings_page: SettingsPage,
     pub custom_themes: Vec<LoadedTheme>,
@@ -398,9 +399,19 @@ impl App {
         let ctx2 = ctx.clone();
         let waker: Waker = Arc::new(move || ctx2.request_repaint());
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        // Of a file, its folder with it selected.
+        let file = start
+            .clone()
+            .filter(|p| ferret_core::reach::is_no_folder(p) && ferret_core::reach::exists(p));
+        let start = match &file {
+            Some(file) => file.parent().map(PathBuf::from),
+            None => start,
+        };
         let (tabs, active) = if let Some(dir) = start.filter(|p| !ferret_core::reach::is_no_folder(p)) {
             let view = settings.view_for(&dir);
-            (vec![Tab::new(Location::Dir(dir), view)], 0)
+            let mut tab = Tab::new(Location::Dir(dir), view);
+            tab.select_after_load = file;
+            (vec![tab], 0)
         } else if !settings.open_tabs.is_empty() {
             let restored = navigation::tabs_of(&settings.open_tabs);
             if restored.is_empty() {
@@ -503,6 +514,7 @@ impl App {
             confirm_delete: None,
             template: None,
             dropped: None,
+            swiping: Default::default(),
             settings_open: false,
             settings_page: SettingsPage::Appearance,
             custom_themes,

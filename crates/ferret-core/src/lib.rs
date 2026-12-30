@@ -55,6 +55,8 @@ pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod shortcut;
+#[cfg(target_os = "linux")]
+pub mod show_items;
 pub mod templates;
 pub mod terminals;
 pub mod theme_file;

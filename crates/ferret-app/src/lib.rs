@@ -67,6 +67,7 @@ mod sheet;
 pub mod sizes;
 pub mod solid;
 pub mod states;
+mod swipe;
 pub mod tab;
 pub mod tabbar;
 pub mod theme_editor;

@@ -34,6 +34,20 @@ fn main() -> eframe::Result {
         }
         std::process::exit(i32::from(done.is_err()));
     }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == ferret_core::show_items::ARGUMENT)
+    {
+        let done = std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| ferret_core::show_items::serve(&exe));
+        if let Err(e) = &done {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{e}");
+        }
+        std::process::exit(i32::from(done.is_err()));
+    }
     // Kept in memory too, for the diagnostic report.
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
         .format(|out, record| {
@@ -56,7 +70,7 @@ fn main() -> eframe::Result {
     let start = std::env::args_os()
         .nth(1)
         .map(whole_drive)
-        .map(PathBuf::from)
+        .map(address)
         .and_then(|p| p.canonicalize().ok())
         .map(|p| ferret_core::places::strip_verbatim(&p));
     let initial_settings = ferret_core::settings::load();
@@ -99,6 +113,19 @@ fn whole_drive(arg: std::ffi::OsString) -> std::ffi::OsString {
         Some(drive) if cfg!(windows) => format!("{drive}\\").into(),
         _ => arg,
     }
+}
+
+/// The desktop gives a folder as an address: `file:///home/me`.
+fn address(arg: std::ffi::OsString) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Some(path) = arg
+        .to_str()
+        .filter(|a| a.starts_with("file://"))
+        .and_then(ferret_core::show_items::path_of)
+    {
+        return path;
+    }
+    PathBuf::from(arg)
 }
 
 fn folders(arg: &std::ffi::OsStr) -> Option<Result<(), String>> {

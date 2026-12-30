@@ -16,7 +16,7 @@ use crate::settings_ui::switch_grid;
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 70] = {
+pub const INDEX: [(SettingsPage, &str, bool); 71] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -57,6 +57,7 @@ pub const INDEX: [(SettingsPage, &str, bool); 70] = {
         (B, later("Backspace goes back"), true),
         (B, later("Remember recent files and folders"), false),
         (B, later("Terminal"), false),
+        (B, later("Two fingers on the touchpad: back and forward"), false),
         (B, later("Show tips"), false),
         (B, later("Selection summary over the files"), true),
         (B, later("Move both folders of a split together"), true),
@@ -267,6 +268,10 @@ impl App {
                     tr("Starred folders, recent files and tabs in My PC"),
                 ),
                 (&mut self.settings.phones, tr("Phones paired with KDE Connect")),
+                (
+                    &mut self.settings.swipe_back,
+                    tr("Two fingers on the touchpad: back and forward"),
+                ),
             ],
         );
         if ferret_core::default_manager::CAN {
@@ -921,6 +926,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "single_click",
             "open_media_here",
             "terminal",
+            "swipe_back",
             "drawer_on_drag",
             "spring_ms",
             "group_by",

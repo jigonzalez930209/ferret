@@ -55,10 +55,21 @@ mod system {
         {
             let _ = std::fs::write(file, before);
         }
+        // The folders are open already without it: it is only said.
+        if let (Some(data), Ok(exe)) = (dirs::data_dir(), std::env::current_exe()) {
+            match crate::show_items::install(&data, &exe) {
+                Ok(()) => crate::show_items::tell_bus(),
+                Err(e) => log::warn!("other programs will not show their files in Ferret: {e}"),
+            }
+        }
         Ok(())
     }
 
     pub fn give_back() -> Result<(), String> {
+        if let Some(data) = dirs::data_dir() {
+            let _ = crate::show_items::remove(&data);
+            crate::show_items::tell_bus();
+        }
         // Never what another program has now.
         if !is_default() {
             return Ok(());

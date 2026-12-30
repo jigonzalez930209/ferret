@@ -27,5 +27,5 @@ one() {
     fi
 }
 export -f one
-printf '%s\0' first reader "share wayland wayland" "share x11 x11" "share wayland x11" "share x11 wayland" |
+printf '%s\0' first reader system "share wayland wayland" "share x11 x11" "share wayland x11" "share x11 wayland" |
     xargs -0 -P "${DESK_AT_ONCE:-2}" -I{} bash -c 'one "{}"'
