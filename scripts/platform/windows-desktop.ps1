@@ -163,10 +163,15 @@ function Heard($name) {
     $script:on = ''
     try {
         [void](Until "the keyboard on $name" {
-            $now = [Windows.Automation.AutomationElement]::FocusedElement
-            if ($now) { $script:on = "'$($now.Current.Name)' of $((Get-Process -Id $now.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName)" }
+            # What has the keyboard can go while it is being read, and then it is looked at again.
+            try {
+                $now = [Windows.Automation.AutomationElement]::FocusedElement.Current
+                $its, $help, $process = $now.Name, $now.HelpText, $now.ProcessId
+            } catch { return $false }
+            if (-not $process) { return $false }
+            $script:on = "'$its' of $((Get-Process -Id $process -ErrorAction SilentlyContinue).ProcessName)"
             # The hint of a field is told as help.
-            $now -and ("$($now.Current.Name) $($now.Current.HelpText)" -like "*$name*")
+            "$its $help" -like "*$name*"
         })
     } catch { throw "$_; it was on $script:on" }
 }

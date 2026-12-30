@@ -36,7 +36,7 @@ jobs:
         include:
           - os: windows-2025
             name: windows
-          # macOS is deferred until after v0.50.0 (see ROADMAP.md).
+          # macOS comes back in v0.50.0 (see ROADMAP.md).
           # - os: macos-latest
           #   name: macos
     runs-on: ${{ matrix.os }}
@@ -56,6 +56,12 @@ jobs:
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/shots
         run: cargo test -p ferret-app --test platforms --test split -- --test-threads=1
+      - name: Deleting (read-only, in use, FAT, a drive without a recycle bin)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\platform\windows-drives.ps1
+          exit $LASTEXITCODE
       - name: Desktop (names, dragging, clipboard)
         if: runner.os == 'Windows'
         shell: powershell

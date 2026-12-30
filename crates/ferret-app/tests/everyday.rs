@@ -514,3 +514,53 @@ fn the_copy_key_takes_the_selected_text_or_the_files() {
     settle(&mut h);
     assert_eq!(copy(&mut h), (false, true), "another file");
 }
+
+fn folder_preview(app: &App) -> Option<usize> {
+    use ferret_app::preview::Body;
+    use ferret_core::preview::Preview;
+    match app.preview.loaded.as_ref()?.body.as_ref().ok()? {
+        Body::Core(Preview::Folder { entries, .. }) => Some(entries.len()),
+        _ => None,
+    }
+}
+
+/// Issue 54: a new folder looked empty in the previewer after copying files into it.
+#[test]
+fn the_previewer_sees_what_arrives_in_a_folder() {
+    let (_tmp, root, mut h) = setup();
+    h.state_mut().settings.show_preview = true;
+    let folder = root.join("backup");
+    h.state_mut().tab_mut().selected = [folder.clone()].into_iter().collect();
+    until(&mut h, "the empty folder", |a| folder_preview(a) == Some(0));
+
+    // Copied by Ferret.
+    h.state_mut()
+        .start_copy(ferret_copy::Op::Copy, vec![root.join("alpha.txt")], folder.clone());
+    until(&mut h, "what Ferret copied", |a| folder_preview(a) == Some(1));
+
+    // Written by another program.
+    fs::write(folder.join("other.txt"), "x").unwrap();
+    until(&mut h, "what another program wrote", |a| folder_preview(a) == Some(2));
+
+    // And a text that is saved again.
+    h.state_mut().tab_mut().selected = [root.join("beta.txt")].into_iter().collect();
+    until(&mut h, "the text", |a| {
+        a.preview.loaded.as_ref().is_some_and(|l| l.props.size == 8)
+    });
+    fs::write(root.join("beta.txt"), "longer than before").unwrap();
+    until(&mut h, "the text saved again", |a| {
+        a.preview.loaded.as_ref().is_some_and(|l| l.props.size == 18)
+    });
+}
+
+/// Issue 56: when the trash does not take something, it is offered to delete it, and asked.
+#[test]
+fn what_the_trash_refuses_can_be_deleted_after_asking() {
+    let (_tmp, root, mut h) = setup();
+    let file = root.join("alpha.txt");
+    run(&mut h, Command::DeleteThese(vec![file.clone()]));
+    assert!(file.exists(), "nothing is deleted before asking");
+    h.get_by_label("Delete permanently?");
+    h.get_by_label("Delete").click();
+    until(&mut h, "it is deleted", |_| !file.exists());
+}

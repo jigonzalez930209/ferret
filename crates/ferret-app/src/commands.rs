@@ -133,6 +133,8 @@ pub enum Command {
     PinMenuEntry(String),
     Trash,
     DeletePermanently,
+    /// Asks before deleting for good these, that the trash did not take.
+    DeleteThese(Vec<PathBuf>),
     CopyPath,
     ToggleFavorite(PathBuf),
     TogglePinnedPlace(PathBuf),

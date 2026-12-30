@@ -119,7 +119,155 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// Moves items to the desktop trash (freedesktop spec on Linux).
 pub fn trash(paths: &[PathBuf]) -> Result<()> {
-    trash::delete_all(paths).map_err(|e| Error::Trash(e.to_string()))
+    trash::delete_all(paths).map_err(|e| Error::Trash(why_not_trashed(&e, paths)))
+}
+
+/// What became of the items sent to the trash.
+#[derive(Debug, Default)]
+pub struct Trashed {
+    pub moved: Vec<PathBuf>,
+    /// Still where they were, and why.
+    pub left: Vec<PathBuf>,
+    pub why: Option<String>,
+}
+
+/// [`trash`], that says what was moved when not everything could be.
+pub fn trash_each(paths: &[PathBuf]) -> Trashed {
+    let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
+    let before: Vec<PathBuf> = paths.iter().filter(|p| there(p)).cloned().collect();
+    let why = trash(paths).err().map(|e| match e {
+        Error::Trash(why) => why,
+        other => other.to_string(),
+    });
+    let (left, moved) = match why {
+        Some(_) => before.into_iter().partition(there),
+        None => (Vec::new(), before),
+    };
+    Trashed { moved, left, why }
+}
+
+/// In plain words. The system often gives only a number.
+fn why_not_trashed(error: &trash::Error, paths: &[PathBuf]) -> String {
+    let programs = users_of(paths);
+    if !programs.is_empty() {
+        return trf!("it is in use by {programs}", programs = programs.join(", "));
+    }
+    let trash::Error::Os { code, .. } = error else {
+        return error.to_string();
+    };
+    #[cfg(windows)]
+    if let Some(known) = windows_reason(*code) {
+        return known.to_owned();
+    }
+    log::warn!("not moved to the trash ({code:#010x}): {error}");
+    tr("the system does not say why. The drive may have no trash, or another program may be using it").to_owned()
+}
+
+/// The codes of the shell of Windows (`sherrors.h`) that people meet.
+#[cfg(windows)]
+fn windows_reason(code: i32) -> Option<&'static str> {
+    Some(match code as u32 {
+        0x8027_0021 | 0x8027_0022 | 0x8007_0005 => tr("Access denied"),
+        0x8027_0027 | 0x8027_0028 | 0x8007_0020 => tr("The file is in use by another program"),
+        0x8027_0036 | 0x8027_003A => tr("this drive has no recycle bin"),
+        0x8027_0037 => tr("it is too large for the recycle bin"),
+        0x8027_0038 => tr("its path is too long for the recycle bin"),
+        _ => return None,
+    })
+}
+
+/// The programs that have any of these files open, or one inside of these folders. Only
+/// Windows refuses to delete them, so it is only asked there.
+fn users_of(paths: &[PathBuf]) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        const ENOUGH: usize = 500;
+        let mut files = Vec::new();
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for path in paths {
+            match fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_dir() => folders.push(path.clone()),
+                Ok(_) => files.push(path.clone()),
+                Err(_) => {}
+            }
+        }
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                    Ok(kind) if kind.is_file() => files.push(entry.path()),
+                    _ => {}
+                }
+            }
+            if files.len() >= ENOUGH {
+                break;
+            }
+        }
+        files.truncate(ENOUGH);
+        let mut names: Vec<String> = ferret_confine::drives::users_of(&files)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = paths;
+        Vec::new()
+    }
+}
+
+/// Windows does not delete what is marked as read-only on some drives, and folders of Google
+/// Drive come with that mark. It was already said to delete them.
+#[cfg(windows)]
+#[allow(clippy::permissions_set_readonly_false)] // Only the mark of Windows.
+fn take_marks_off(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else { return };
+    // Never what a link goes to.
+    if meta.is_symlink() {
+        return;
+    }
+    let mut marks = meta.permissions();
+    if marks.readonly() {
+        marks.set_readonly(false);
+        if let Err(e) = fs::set_permissions(path, marks) {
+            log::warn!("still read-only: {}: {e}", path.display());
+        }
+    }
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+            take_marks_off(&entry.path());
+        }
+    }
+}
+
+fn delete_one(path: &Path, folder: bool) -> std::io::Result<()> {
+    let delete = || {
+        if folder {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    };
+    let first = delete();
+    #[cfg(windows)]
+    if first
+        .as_ref()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    {
+        take_marks_off(path);
+        // A program that synchronizes the folder holds it for a moment.
+        for wait in [0, 150, 500] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            if delete().is_ok() || fs::symlink_metadata(path).is_err() {
+                return Ok(());
+            }
+        }
+    }
+    first
 }
 
 /// Deletes for good. Folders recursively; symlinks themselves, never their target.
@@ -129,10 +277,16 @@ pub fn delete_permanently(paths: &[PathBuf]) -> Result<()> {
             return Err(Error::Invalid(tr("cannot delete a filesystem root").into()));
         }
         let meta = fs::symlink_metadata(path).map_err(|e| Error::io(path, e))?;
-        if meta.is_dir() {
-            fs::remove_dir_all(path).map_err(|e| Error::io(path, e))?;
-        } else {
-            fs::remove_file(path).map_err(|e| Error::io(path, e))?;
+        if let Err(e) = delete_one(path, meta.is_dir()) {
+            let programs = users_of(std::slice::from_ref(path));
+            if programs.is_empty() {
+                return Err(Error::io(path, e));
+            }
+            return Err(Error::Invalid(trf!(
+                "{path}: it is in use by {programs}",
+                path = path.display(),
+                programs = programs.join(", ")
+            )));
         }
     }
     Ok(())
@@ -141,6 +295,88 @@ pub fn delete_permanently(paths: &[PathBuf]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_cannot_go_to_the_trash_is_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("never was");
+        let there = dir.path().join("there.txt");
+        fs::write(&there, "x").unwrap();
+        // One that is not there makes the library refuse them all.
+        let done = trash_each(&[gone.clone(), there.clone()]);
+        assert!(done.why.is_some());
+        assert!(!done.moved.contains(&gone), "it was not moved: it never was");
+        assert_eq!(done.left.contains(&there), there.exists());
+        assert_eq!(done.moved.contains(&there), !there.exists());
+    }
+
+    /// `FERRET_FAT` is a folder on a drive with FAT, where Windows minds the mark.
+    #[cfg(windows)]
+    #[test]
+    fn read_only_is_deleted_for_good() {
+        let on_fat = std::env::var_os("FERRET_FAT").map(PathBuf::from);
+        for base in on_fat.into_iter().chain([std::env::temp_dir()]) {
+            let dir = tempfile::tempdir_in(base).unwrap();
+            let folder = dir.path().join("shared");
+            fs::create_dir_all(folder.join("inside")).unwrap();
+            let files = [folder.join("desktop.ini"), folder.join("inside").join("a.txt")];
+            for f in &files {
+                fs::write(f, "x").unwrap();
+            }
+            for p in files.iter().chain([&folder.join("inside"), &folder]) {
+                let mut marks = fs::metadata(p).unwrap().permissions();
+                marks.set_readonly(true);
+                fs::set_permissions(p, marks).unwrap();
+            }
+            println!("without help on {}: {:?}", folder.display(), fs::remove_file(&files[1]));
+            delete_permanently(std::slice::from_ref(&folder)).unwrap();
+            assert!(!folder.exists());
+        }
+    }
+
+    /// `FERRET_NO_BIN` is a folder on a drive without a recycle bin.
+    #[cfg(windows)]
+    #[test]
+    fn without_a_bin_nothing_is_lost_and_it_is_said() {
+        let Some(base) = std::env::var_os("FERRET_NO_BIN") else {
+            return;
+        };
+        let dir = tempfile::tempdir_in(base).unwrap();
+        let folder = dir.path().join("mlkk  k");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "x").unwrap();
+        let done = trash_each(std::slice::from_ref(&folder));
+        println!("without a bin: {done:?}");
+        assert!(folder.join("a.txt").exists(), "deleted for good without asking");
+        assert_eq!(done.left, std::slice::from_ref(&folder));
+        let why = done.why.unwrap();
+        assert!(!why.contains("0x"), "a number says nothing: {why}");
+        delete_permanently(std::slice::from_ref(&folder)).unwrap();
+        assert!(!folder.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_says_who_has_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("busy");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("open.txt");
+        fs::write(&file, "x").unwrap();
+        // Others can read it, and not delete it.
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        let done = trash_each(std::slice::from_ref(&folder));
+        println!("{done:?}");
+        assert_eq!(done.left, std::slice::from_ref(&folder));
+        assert!(done.why.unwrap().contains("in use by"));
+        let error = delete_permanently(std::slice::from_ref(&folder))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("in use by"), "{error}");
+        drop(held);
+        delete_permanently(std::slice::from_ref(&folder)).unwrap();
+    }
 
     #[test]
     fn create_rename_delete() {

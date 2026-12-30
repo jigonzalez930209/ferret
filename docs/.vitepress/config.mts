@@ -51,6 +51,10 @@ export default defineConfig({
               { text: 'Ajustes', link: '/es/customize/settings' },
             ],
           },
+          {
+            text: 'Proyecto',
+            items: [{ text: 'Qué valoran los usuarios', link: '/es/project/users' }],
+          },
         ],
       },
     },
@@ -121,6 +125,7 @@ export default defineConfig({
         text: 'Project',
         items: [
           { text: 'Roadmap', link: '/project/roadmap' },
+          { text: 'What users value', link: '/project/users' },
           { text: 'Contributing', link: '/project/contributing' },
           { text: 'Changelog', link: '/project/changelog' },
           { text: 'Security', link: '/project/security' },

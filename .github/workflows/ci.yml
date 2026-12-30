@@ -94,7 +94,7 @@ jobs:
         include:
           - { os: ubuntu-latest, name: linux }
           - { os: windows-2025, name: windows }
-          # macOS is deferred until after v0.50.0 (see ROADMAP.md).
+          # macOS comes back in v0.50.0 (see ROADMAP.md).
           # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

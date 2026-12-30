@@ -104,6 +104,13 @@ pub struct Prompt {
     pub error: Option<String>,
 }
 
+/// What was sent to the trash, how much it was, and when.
+pub(crate) struct ToTrash {
+    done: ferret_core::ops::Trashed,
+    bytes: u64,
+    at: i64,
+}
+
 /// Result of a file operation run on a worker.
 pub struct OpDone {
     pub result: Result<String, String>,
@@ -259,6 +266,7 @@ pub struct App {
     pub focus_filter: bool,
     pub(crate) folder_names: crate::pathbar::FolderNames,
     op_jobs: Vec<Job<OpDone>>,
+    trash_jobs: Vec<Job<ToTrash>>,
     pub config_dir: Option<PathBuf>,
     pub column_load: Option<crate::columns::ColumnLoad>,
     pub sizes: crate::sizes::Sizes,
@@ -513,6 +521,7 @@ impl App {
             focus_filter: bool::default(),
             folder_names: Default::default(),
             op_jobs: Vec::new(),
+            trash_jobs: Vec::new(),
             column_load: None,
             settings,
             map_mode,
@@ -628,6 +637,10 @@ impl App {
         for side in self.other.iter_mut().chain(&mut self.more) {
             side.reload(&self.settings, &self.history, &self.waker);
         }
+        // What was known of the folders is old too.
+        self.peek = Default::default();
+        self.preview.look_now();
+        self.other_preview.look_now();
     }
 
     pub(crate) fn current_dir(&self) -> Option<PathBuf> {

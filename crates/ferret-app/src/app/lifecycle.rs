@@ -110,6 +110,10 @@ impl App {
             self.cleanup_reminder();
         }
         self.watch_current_dir();
+        // With nobody moving the mouse, what other programs do has to be seen too.
+        if ctx.input(|i| i.focused) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(1600));
+        }
         if let Some(job) = &self.mount_job
             && let Some(result) = job.drain().pop()
         {
@@ -131,7 +135,7 @@ impl App {
             finished.extend(msgs);
             !done
         });
-        let any_op = !finished.is_empty();
+        let any_op = !finished.is_empty() | self.poll_trash();
         for done in finished {
             if let Some(path) = done.select {
                 self.anim.pulse_row(path.clone(), ctx.input(|i| i.time));
