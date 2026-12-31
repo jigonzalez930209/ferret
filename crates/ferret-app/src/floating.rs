@@ -8,9 +8,44 @@ use crisol::egui;
 use crisol::theme;
 use ferret_core::i18n::tr;
 
-/// Shows a window. `open` becomes false when the close mark is clicked.
-/// The window stays movable by dragging its surface.
+/// Shows a window. `open` becomes false when the close mark is clicked, with Esc and with a
+/// click outside. The window stays movable by dragging its surface.
 pub fn show<R>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    title: &str,
+    open: &mut bool,
+    configure: impl FnOnce(egui::Window<'_>) -> egui::Window<'_>,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<egui::InnerResponse<R>> {
+    // Asked before: a list that is open inside takes the key or the click for itself.
+    let list_open = egui::Popup::is_any_open(ctx);
+    let shown = show_staying(ctx, id, title, open, configure, body);
+    if !list_open
+        && let Some(shown) = &shown
+        && dismissed(ctx, &shown.response)
+    {
+        *open = false;
+        ctx.request_repaint();
+    }
+    shown
+}
+
+/// Esc for the window in front, or a press on what is behind every window.
+fn dismissed(ctx: &egui::Context, window: &egui::Response) -> bool {
+    let front = ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)) == Some(window.layer_id);
+    if front && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return true;
+    }
+    let press = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+    press.is_some_and(|at| {
+        // With the margin where it is resized from.
+        !window.rect.expand(8.0).contains(at) && ctx.layer_id_at(at).is_none_or(|l| l.order == egui::Order::Background)
+    })
+}
+
+/// A window that only its close mark closes: what it shows goes on by itself.
+pub fn show_staying<R>(
     ctx: &egui::Context,
     id: egui::Id,
     title: &str,

@@ -525,7 +525,7 @@ impl App {
                 (_, Some(_)) => tr("Transfer complete").to_owned(),
             };
             let copy_id = copy.id;
-            let _shown = crate::floating::show(
+            let _shown = crate::floating::show_staying(
                 ctx,
                 egui::Id::unique(("ferret-copy", copy_id)),
                 &title,

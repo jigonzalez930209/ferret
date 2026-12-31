@@ -6,6 +6,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Floating windows such as Automation Rules or Compress close with Esc and with a click outside. The
+  copy window stays.
+
 ## [0.49.2] - 2026-12-31
 
 ### Added
