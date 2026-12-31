@@ -196,7 +196,8 @@ fn shot(h: &mut Harness<'_, App>, name: &str) {
 fn a_long_document_is_read_where_it_is_looked_at() {
     let (tmp, mut h) = setup("book-read");
     select(&mut h, "long.book");
-    assert!(h.query_by_label("Page 1 of 3000").is_some());
+    // The page, and on a slow computer also the words it has until its picture comes.
+    assert!(h.query_all_by_label("Page 1 of 3000").next().is_some());
     let (pages, tiles) = kept(&h);
     assert!(pages.contains(&0) && pages.len() < 12 && tiles == 0, "{pages:?}");
     shot(&mut h, "lazy-first");
