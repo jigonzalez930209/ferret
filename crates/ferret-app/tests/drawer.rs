@@ -290,6 +290,24 @@ fn a_menu_shortened_by_a_search_grows_back() {
 }
 
 #[test]
+fn the_compress_window_ends_under_its_buttons() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    menu_of(&mut h, "one.txt");
+    h.get_by_label("Compress…").click();
+    settle(&mut h);
+    let id = egui::Id::unique("ferret-compress");
+    let window = h.ctx.memory(|m| m.area_rect(id)).unwrap();
+    let button = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Compress")
+        .rect();
+    let below = window.bottom() - button.bottom();
+    assert!(below < 30.0, "a band of {below} points under the buttons");
+}
+
+#[test]
 fn a_pinned_action_goes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path().join("work");

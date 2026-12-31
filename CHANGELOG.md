@@ -8,6 +8,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- The Compress window no longer has an empty band under its buttons.
 - The search of the right-click menu is a box that can be clicked into, ready to write in, also with
   an input method as on Wayland.
 - Open and Save Files with Ferret, and showing a file from other programs, work again after Ferret
