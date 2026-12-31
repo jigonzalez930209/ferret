@@ -272,6 +272,24 @@ fn the_search_of_a_menu_is_a_box_that_an_input_method_writes_in() {
 }
 
 #[test]
+fn a_menu_shortened_by_a_search_grows_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    menu_of(&mut h, "one.txt");
+    type_text(&mut h, "drawer");
+    for _ in 0.."drawer".len() {
+        h.key_press(egui::Key::Backspace);
+        settle(&mut h);
+    }
+    // The last one is in sight again, so the pointer reaches it.
+    h.get_by_label("Details…").click();
+    settle(&mut h);
+    assert!(h.state().details.is_some(), "the menu stayed short");
+}
+
+#[test]
 fn a_pinned_action_goes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path().join("work");

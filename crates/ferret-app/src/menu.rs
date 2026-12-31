@@ -430,7 +430,10 @@ impl Menu {
         // A menu taller than the window is scrolled.
         let room = (ctx.content_rect().height() - 2.0 * height - 16.0).max(4.0 * height);
         let pins = self.pins;
-        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+        // As tall as its entries up to that room, whatever it measured before: a search shortens
+        // it and it grows again.
+        let list = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room);
+        list.show(ui, |ui| {
             for (i, entry) in self.entries.into_iter().enumerate() {
                 match entry {
                     Entry::Group { icon, label, entries } => {
