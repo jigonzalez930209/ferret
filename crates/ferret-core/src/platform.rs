@@ -354,3 +354,29 @@ mod eject_tests {
         assert_eq!(parent_disk("/dev/nvme0n1p2"), "/dev/nvme0n1");
     }
 }
+
+/// Where the program that is running is. Linux adds " (deleted)" to the path once its file has
+/// been replaced, as an update does: the new one is in the same place.
+pub fn this_program() -> std::io::Result<std::path::PathBuf> {
+    std::env::current_exe().map(replaced_in_place)
+}
+
+fn replaced_in_place(exe: std::path::PathBuf) -> std::path::PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) if cfg!(unix) => path.into(),
+        _ => exe,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod replaced_tests {
+    #[test]
+    fn a_replaced_program_is_where_it_was() {
+        let of = |p: &str| super::replaced_in_place(p.into());
+        assert_eq!(of("/usr/bin/ferret-rs (deleted)"), of("/usr/bin/ferret-rs"));
+        assert_eq!(
+            of("/opt/a (deleted)/ferret-rs").to_str(),
+            Some("/opt/a (deleted)/ferret-rs")
+        );
+    }
+}

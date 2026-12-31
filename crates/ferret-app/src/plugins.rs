@@ -85,7 +85,11 @@ pub struct CatalogState {
     pub query: String,
     pub filter: MarketplaceFilter,
     pub fetched_once: bool,
-    /// Updates still to install.
+    /// What is searched among the installed ones.
+    pub own_query: String,
+    /// Chosen in the marketplace, to install together.
+    pub chosen: std::collections::BTreeSet<String>,
+    /// Updates and chosen plugins still to install.
     queue: Vec<CatalogEntry>,
     /// Say it when the catalog has updates (asked for at the start).
     announce: bool,
@@ -649,6 +653,13 @@ impl App {
 
     pub fn update_all_plugins(&mut self) {
         self.plugin_catalog.queue = self.plugin_catalog.updates(&self.plugins);
+        self.next_plugin_update();
+    }
+
+    /// Installs them one after another, in the order they are listed.
+    pub fn install_plugins(&mut self, mut entries: Vec<CatalogEntry>) {
+        entries.reverse();
+        self.plugin_catalog.queue = entries;
         self.next_plugin_update();
     }
 

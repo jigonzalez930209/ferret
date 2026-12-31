@@ -2,6 +2,7 @@
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
+use ferret_core::entry::{SortDir, SortKey};
 use ferret_core::i18n::tr;
 use ferret_core::props::HashAlgo;
 use ferret_core::settings::{ConflictPolicy, Turns, ViewMode};
@@ -9,7 +10,7 @@ use ferret_core::trf;
 
 use crate::app::App;
 use crate::button::Button;
-use crate::preferences::{heading, spotlight};
+use crate::preferences::{folded, heading, setting};
 
 use super::switch_grid;
 
@@ -29,9 +30,16 @@ impl App {
             (HashAlgo::Blake3, tr("BLAKE3 (fast)").to_owned()),
             (HashAlgo::Sha256, "SHA-256".to_owned()),
         ];
-        changed |= Select::new(tr("Checksum"), &mut self.settings.copy.hash, &algos)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Checksum"),
+            tr("How a copy is compared with its original, when verifying."),
+            |ui| {
+                Select::new(tr("Checksum"), &mut self.settings.copy.hash, &algos)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let policies = [
             (ConflictPolicy::Ask, tr("Ask").to_owned()),
             (ConflictPolicy::Overwrite, tr("Overwrite").to_owned()),
@@ -39,18 +47,32 @@ impl App {
             (ConflictPolicy::Skip, tr("Skip").to_owned()),
             (ConflictPolicy::Rename, tr("Keep both (rename)").to_owned()),
         ];
-        changed |= Select::new(tr("When a file exists"), &mut self.settings.copy.conflict, &policies)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("When a file exists"),
+            tr("What happens when the destination has one with that name."),
+            |ui| {
+                Select::new(tr("When a file exists"), &mut self.settings.copy.conflict, &policies)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let buffers = [
             (256u32, "256 KiB".to_owned()),
             (1024, "1 MiB".to_owned()),
             (4096, "4 MiB".to_owned()),
             (16384, "16 MiB".to_owned()),
         ];
-        changed |= Select::new(tr("Buffer"), &mut self.settings.copy.buffer_kib, &buffers)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Buffer"),
+            tr("Read in one go. More can be faster with large files."),
+            |ui| {
+                Select::new(tr("Buffer"), &mut self.settings.copy.buffer_kib, &buffers)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let mut closes = vec![
             (0u32, tr("Never").to_owned()),
             (2, tr("After 2 s").to_owned()),
@@ -62,9 +84,16 @@ impl App {
         if !closes.iter().any(|(secs, _)| *secs == current) {
             closes.push((current, trf!("After {current} s", current = current)));
         }
-        changed |= Select::new(tr("Close when done"), &mut self.settings.copy.auto_close_secs, &closes)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Close when done"),
+            tr("When a copy window without errors closes by itself."),
+            |ui| {
+                Select::new(tr("Close when done"), &mut self.settings.copy.auto_close_secs, &closes)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let mut limits = vec![
             (0u32, tr("No limit").to_owned()),
             (1, tr("1 MB/s").to_owned()),
@@ -78,31 +107,59 @@ impl App {
         if !limits.iter().any(|(mb, _)| *mb == current) {
             limits.push((current, format!("{current} MB/s")));
         }
-        changed |= Select::new(tr("Speed limit"), &mut self.settings.copy.limit_mb, &limits)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Speed limit"),
+            tr("Leaves the drive or the network free for other things."),
+            |ui| {
+                Select::new(tr("Speed limit"), &mut self.settings.copy.limit_mb, &limits)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let turns = [
             (Turns::Auto, tr("On hard disks and USB").to_owned()),
             (Turns::Always, tr("Always").to_owned()),
             (Turns::Never, tr("Never: all at once").to_owned()),
         ];
-        changed |= Select::new(tr("One copy after another"), &mut self.settings.copy.turns, &turns)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("One copy after another"),
+            tr("Whether a new copy waits for the one that runs."),
+            |ui| {
+                Select::new(tr("One copy after another"), &mut self.settings.copy.turns, &turns)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let mut at_once = vec![(0u32, tr("What suits each drive").to_owned())];
         at_once.extend([1u32, 2, 4, 8, 16].map(|n| (n, n.to_string())));
-        changed |= Select::new(tr("Small files at once"), &mut self.settings.copy.at_once, &at_once)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Small files at once"),
+            tr("How many small files are copied at the same time."),
+            |ui| {
+                Select::new(tr("Small files at once"), &mut self.settings.copy.at_once, &at_once)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         let retries = [
             (0u32, tr("Don't retry").to_owned()),
             (1, tr("Once").to_owned()),
             (3, tr("3 times").to_owned()),
             (5, tr("5 times").to_owned()),
         ];
-        changed |= Select::new(tr("Retry on errors"), &mut self.settings.copy.retries, &retries)
-            .width(200.0)
-            .show(ui);
+        changed |= setting(
+            ui,
+            tr("Retry on errors"),
+            tr("How many times a file that failed is tried again."),
+            |ui| {
+                Select::new(tr("Retry on errors"), &mut self.settings.copy.retries, &retries)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
         changed |= ui
             .checkbox(
                 &mut self.settings.copy.resume,
@@ -156,8 +213,8 @@ impl App {
     /// Toolbar buttons, status bar segments and sidebar sections to show.
     fn layout_section(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        changed |= self.toolbar_editor(ui);
-        changed |= self.menu_editor(ui);
+        folded(ui, tr("Toolbar"), |ui| changed |= self.toolbar_editor(ui));
+        folded(ui, tr("Right-click menu"), |ui| changed |= self.menu_editor(ui));
         heading(ui, tr("Status bar"));
         let sb = &mut self.settings.status_bar;
         changed |= switch_grid(
@@ -273,7 +330,9 @@ impl App {
         } else {
             tr("Language (language)")
         };
-        let shown = ui.scope(|ui| Select::new(label, &mut at, &names).width(260.0).show(ui));
+        let shown = setting(ui, label, "", |ui| {
+            ui.scope(|ui| Select::new(label, &mut at, &names).width(230.0).show(ui))
+        });
         crate::preferences::spotlight(ui, &shown.response, tr("Language"));
         if shown.inner
             && let Some((code, _)) = options.get(at)
@@ -289,13 +348,9 @@ impl App {
         Label::new(tr("General")).strong().show(ui);
         ui.add_space(6.0);
         self.language_section(ui);
-        self.presets_section(ui);
         let all = self.settings.advanced_settings;
         let mut changed = false;
-        if all {
-            changed |= self.layout_section(ui);
-            self.layouts_section(ui);
-        }
+        heading(ui, tr("Files and views"));
         let mut hidden = self.settings.show_hidden;
         if switch_grid(ui, &mut [(&mut hidden, tr("Show hidden files"))]) {
             self.handle(&ui.ctx().clone(), crate::commands::Command::ToggleHidden);
@@ -346,17 +401,40 @@ impl App {
             (ViewMode::Columns, tr("Columns").to_owned()),
             (ViewMode::Photos, tr("Photos").to_owned()),
         ];
-        let view = ui.scope(|ui| {
-            Select::new(tr("Default view"), &mut self.settings.view, &views)
-                .width(200.0)
+        changed |= setting(
+            ui,
+            tr("Default view"),
+            tr("How a folder that was never changed is shown."),
+            |ui| {
+                Select::new(tr("Default view"), &mut self.settings.view, &views)
+                    .width(230.0)
+                    .show(ui)
+            },
+        );
+        let keys = [
+            (SortKey::Name, tr("Name").to_owned()),
+            (SortKey::Size, tr("Size").to_owned()),
+            (SortKey::Modified, tr("Modified").to_owned()),
+            (SortKey::Kind, tr("Kind").to_owned()),
+        ];
+        changed |= setting(ui, tr("Default order"), tr("By what its files are ordered."), |ui| {
+            Select::new(tr("Default order"), &mut self.settings.sort_key, &keys)
+                .width(230.0)
                 .show(ui)
         });
-        spotlight(ui, &view.response, tr("Default view"));
-        changed |= view.inner;
+        let ways = [
+            (SortDir::Asc, tr("Ascending").to_owned()),
+            (SortDir::Desc, tr("Descending").to_owned()),
+        ];
+        changed |= setting(ui, tr("Order direction"), "", |ui| {
+            Select::new(tr("Order direction"), &mut self.settings.sort_dir, &ways)
+                .width(230.0)
+                .show(ui)
+        });
         ui.horizontal_wrapped(|ui| {
             ui.label(trf!(
                 "{n} folders remember their own view.",
-                n = self.settings.folder_views.len()
+                n = self.remembered_folders()
             ));
             if Button::new(tr("Forget"))
                 .size(Size::Sm)
@@ -365,9 +443,20 @@ impl App {
                 .clicked()
             {
                 self.settings.folder_views.clear();
+                self.settings.folder_view_inherit.clear();
+                self.settings.folder_sorts.clear();
+                self.settings.folder_columns.clear();
+                self.settings.folder_groups.clear();
                 changed = true;
             }
         });
+        ui.add_space(10.0);
+        self.presets_section(ui);
+        if all {
+            heading(ui, tr("Window"));
+            changed |= self.layout_section(ui);
+            folded(ui, tr("Layouts"), |ui| self.layouts_section(ui));
+        }
         if all {
             changed |= self.media_section(ui);
             changed |= self.usage_section(ui);
@@ -578,5 +667,14 @@ impl App {
         };
         ui.label(RichText::new(msg).color(color).size(crate::fonts::size(ui.ctx(), 11.5)));
         changed
+    }
+
+    /// The places with a view, an order or a grouping of their own.
+    fn remembered_folders(&self) -> usize {
+        let s = &self.settings;
+        let mut places: std::collections::BTreeSet<&String> = s.folder_views.keys().collect();
+        places.extend(s.folder_sorts.keys());
+        places.extend(s.folder_groups.keys());
+        places.len()
     }
 }

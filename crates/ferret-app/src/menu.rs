@@ -18,6 +18,8 @@ const CHECK: f32 = 20.0;
 const MIN_WIDTH: f32 = 170.0;
 /// The room of the pin at the end of an entry.
 const PIN: f32 = 20.0;
+/// Over this many entries, those of a kind are put together in a menu at the side.
+const LONG: usize = 14;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
@@ -31,6 +33,12 @@ pub enum Entry {
         command: Command,
     },
     Separator,
+    /// Entries of one kind, which open at the side: see [`Menu::folded`].
+    Group {
+        icon: &'static str,
+        label: String,
+        entries: Vec<Entry>,
+    },
 }
 
 #[derive(Default)]
@@ -148,6 +156,8 @@ impl Menu {
                         + PAD_RIGHT,
                 ),
                 Entry::Separator => None,
+                // Room for its icon and the arrow.
+                Entry::Group { label, .. } => Some(PAD_LEFT + measure(label, LABEL_SIZE) + CHECK + PAD_RIGHT),
             })
             .fold(MIN_WIDTH, f32::max)
             .ceil()
@@ -176,7 +186,7 @@ impl Menu {
                 let id = command_id(command);
                 pins.iter().position(|p| *p == id)
             }
-            Entry::Separator => None,
+            Entry::Separator | Entry::Group { .. } => None,
         };
         first.sort_by_key(place);
         first.push(Entry::Separator);
@@ -193,6 +203,69 @@ impl Menu {
         self
     }
 
+    /// Puts together what is of one kind, so that a long menu fits and is read at a glance.
+    /// Pinned entries stay where they are. `plugin_name` is what a plugin is called.
+    pub fn folded(mut self, plugin_name: &dyn Fn(&str) -> String) -> Self {
+        if self.entries.iter().filter(|e| matches!(e, Entry::Item { .. })).count() <= LONG {
+            return self;
+        }
+        let pins = self.pins.clone().unwrap_or_default();
+        let kind_of = |e: &Entry| match e {
+            Entry::Item { command, .. } if !pins.contains(&command_id(command)) => kind(command),
+            _ => None,
+        };
+        let kinds: Vec<Option<Kind>> = self.entries.iter().map(kind_of).collect();
+        let many = |k: &Kind| kinds.iter().flatten().filter(|o| *o == k).count() > 1;
+        // A plugin with one entry goes with the others like it.
+        let alone = kinds
+            .iter()
+            .flatten()
+            .filter(|k| matches!(k, Kind::Plugin(_)) && !many(k))
+            .count();
+        let kinds: Vec<Option<Kind>> = kinds
+            .iter()
+            .map(|k| match k {
+                Some(k) if many(k) => Some(k.clone()),
+                Some(Kind::Plugin(_)) if alone > 1 => Some(Kind::Plugins),
+                _ => None,
+            })
+            .collect();
+        let mut out: Vec<Entry> = Vec::new();
+        let mut places: Vec<(Kind, usize)> = Vec::new();
+        for (entry, kind) in std::mem::take(&mut self.entries).into_iter().zip(kinds) {
+            let Some(kind) = kind else {
+                out.push(entry);
+                continue;
+            };
+            let at = places.iter().find(|p| p.0 == kind).map(|p| p.1);
+            let at = at.unwrap_or_else(|| {
+                let (icon, label) = kind.shown(plugin_name);
+                out.push(Entry::Group {
+                    icon,
+                    label,
+                    entries: Vec::new(),
+                });
+                places.push((kind, out.len() - 1));
+                out.len() - 1
+            });
+            if let Some(Entry::Group { entries, .. }) = out.get_mut(at) {
+                entries.push(entry);
+            }
+        }
+        for entry in &mut out {
+            if let Entry::Group { label, entries, .. } = entry {
+                shorten(label, entries);
+            }
+        }
+        // Without lines that have nothing left between them.
+        out.dedup_by(|a, b| *a == Entry::Separator && *b == Entry::Separator);
+        if out.last() == Some(&Entry::Separator) {
+            out.pop();
+        }
+        self.entries = out;
+        self
+    }
+
     /// Paints the menu inside a popup `ui`; returns the clicked command and closes it.
     pub fn show(self, ui: &mut egui::Ui, icons: &mut Icons) -> Option<Command> {
         self.paint(ui, icons, None)
@@ -200,13 +273,25 @@ impl Menu {
 
     /// Like [`Self::show`]: typing looks for an entry, the arrows choose one, and the pin at
     /// the end of each puts it first.
-    pub fn show_search(mut self, ui: &mut egui::Ui, icons: &mut Icons, search: &mut MenuSearch) -> Option<Command> {
+    pub fn show_search(
+        mut self,
+        ui: &mut egui::Ui,
+        icons: &mut Icons,
+        search: &mut MenuSearch,
+        plugin_name: &dyn Fn(&str) -> String,
+    ) -> Option<Command> {
         let frame = ui.ctx().cumulative_frame_nr();
         if frame > search.seen + 1 {
             *search = MenuSearch::default();
         }
         search.seen = frame;
         let more = std::mem::take(&mut self.more);
+        // What is searched is all in sight, and so is what the arrows go through. What "More…"
+        // adds is not folded again: it was asked for.
+        search.flat |= search.step != 0;
+        if search.text.is_empty() && !search.flat {
+            self = self.folded(plugin_name);
+        }
         if !search.text.is_empty() {
             self.entries.extend(more);
             self.entries.append(&mut self.hidden);
@@ -221,7 +306,7 @@ impl Menu {
             let words = search.text.to_lowercase();
             let fits = |e: &Entry| match e {
                 Entry::Item { label, .. } => words.split_whitespace().all(|w| label.to_lowercase().contains(w)),
-                Entry::Separator => false,
+                Entry::Separator | Entry::Group { .. } => false,
             };
             self.entries.retain(fits);
         }
@@ -262,19 +347,27 @@ impl Menu {
         command
     }
 
-    fn paint(self, ui: &mut egui::Ui, icons: &mut Icons, search: Option<(&mut MenuSearch, f32)>) -> Option<Command> {
+    fn paint(
+        self,
+        ui: &mut egui::Ui,
+        icons: &mut Icons,
+        mut search: Option<(&mut MenuSearch, f32)>,
+    ) -> Option<Command> {
         crisol::compact_menu(ui);
         ui.spacing_mut().item_spacing.y = 0.0;
         let ctx = ui.ctx().clone();
         let t = theme::current(&ctx);
         let style = crisol::style::get(&ctx);
-        let width = search.as_ref().map_or_else(|| self.width(&ctx), |(_, w)| *w);
+        let width = search.as_ref().map_or_else(
+            || self.width(&ctx) + if self.pins.is_some() { PIN } else { 0.0 },
+            |(_, w)| *w,
+        );
         ui.set_min_width(width);
         ui.set_max_width(width);
         let height = Self::row_height(&ctx);
         let mut clicked = None;
         let chosen = search.as_ref().and_then(|(s, _)| s.chosen);
-        if let Some((search, _)) = &search {
+        if let Some((search, _)) = &mut search {
             let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             icons.paint(
                 ui,
@@ -283,19 +376,30 @@ impl Menu {
                 ICON,
                 t.text_muted,
             );
-            let (text, color) = if search.text.is_empty() {
-                (tr("Type to find an action"), t.text_muted)
-            } else {
-                (search.text.as_str(), t.text)
-            };
-            ui.painter().text(
-                pos2(rect.left() + PAD_LEFT, rect.center().y),
-                Align2::LEFT_CENTER,
-                text,
-                style.font(LABEL_SIZE),
-                color,
+            let hint = tr("Type to find an action");
+            let at = egui::Rect::from_min_max(
+                pos2(rect.left() + PAD_LEFT, rect.top()),
+                pos2(rect.right() - 30.0, rect.bottom()),
             );
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            // A real box: it is clicked into, and the input methods of the desktop write in it.
+            let field = ui.place(
+                at,
+                egui::TextEdit::singleline(&mut search.text)
+                    .id(search_field())
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::ZERO)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .font(style.font(LABEL_SIZE))
+                    .hint_text(hint),
+            );
+            if field.changed() {
+                search.chosen = None;
+                ui.ctx().request_repaint();
+            }
+            if !std::mem::replace(&mut search.focused, true) || ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
+            }
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, hint));
             if self.own {
                 let at = egui::Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, height));
                 let arrange = ui.interact(at, response.id.with("arrange"), Sense::click());
@@ -323,103 +427,220 @@ impl Menu {
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, none));
             }
         }
-        for (i, entry) in self.entries.into_iter().enumerate() {
-            match entry {
-                Entry::Separator => {
-                    let (rect, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
-                    ui.painter()
-                        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.border));
-                }
-                Entry::Item {
-                    icon,
-                    label,
-                    key,
-                    enabled,
-                    danger,
-                    checked,
-                    command,
-                } => {
-                    let sense = if enabled { Sense::click() } else { Sense::hover() };
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-                    let over = ui.rect_contains_pointer(rect);
-                    if enabled && (over || chosen == Some(i)) {
-                        ui.painter().rect_filled(rect, style.item(), t.hover);
+        // A menu taller than the window is scrolled.
+        let room = (ctx.content_rect().height() - 2.0 * height - 16.0).max(4.0 * height);
+        let pins = self.pins;
+        // As tall as its entries up to that room, whatever it measured before: a search shortens
+        // it and it grows again.
+        let list = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room);
+        list.show(ui, |ui| {
+            for (i, entry) in self.entries.into_iter().enumerate() {
+                match entry {
+                    Entry::Group { icon, label, entries } => {
+                        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+                        if ui.rect_contains_pointer(rect) {
+                            ui.painter().rect_filled(rect, style.item(), t.hover);
+                        }
+                        icons.paint(ui, icon, pos2(rect.left() + 15.0, rect.center().y), ICON, t.text_muted);
+                        ui.painter().text(
+                            pos2(rect.left() + PAD_LEFT, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            style.font(LABEL_SIZE),
+                            t.text,
+                        );
+                        let arrow = pos2(rect.right() - PAD_RIGHT - 6.0, rect.center().y);
+                        icons.paint(ui, "chevron-right", arrow, ICON, t.text_muted);
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &label));
+                        let side = Menu {
+                            entries,
+                            pins: pins.clone(),
+                            ..Menu::default()
+                        };
+                        egui::containers::menu::SubMenu::new().show(ui, &response, |ui| {
+                            if let Some(command) = side.paint(ui, icons, None) {
+                                clicked = Some(command);
+                            }
+                        });
                     }
-                    if chosen == Some(i) {
-                        crate::states::paint_focus_ring(ui, rect, 4);
+                    Entry::Separator => {
+                        let (rect, _) = ui.allocate_exact_size(vec2(width, 9.0), Sense::hover());
+                        ui.painter()
+                            .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.border));
                     }
-                    let color = if !enabled {
-                        t.text_muted.gamma_multiply(0.6)
-                    } else if danger {
-                        t.danger
-                    } else {
-                        t.text
-                    };
-                    let icon_color = if danger && enabled { t.danger } else { t.text_muted };
-                    icons.paint(ui, icon, pos2(rect.left() + 15.0, rect.center().y), ICON, icon_color);
-                    ui.painter().text(
-                        pos2(rect.left() + PAD_LEFT, rect.center().y),
-                        Align2::LEFT_CENTER,
-                        &label,
-                        style.font(LABEL_SIZE),
-                        color,
-                    );
-                    let mut right = rect.right() - PAD_RIGHT;
-                    if let Some(pins) = &self.pins {
-                        let id = command_id(&command);
-                        let pinned = pins.contains(&id);
-                        let at = egui::Rect::from_center_size(pos2(right - 6.0, rect.center().y), vec2(20.0, height));
-                        if over || pinned {
-                            // Over the row, so that it takes the click.
-                            let pin = ui.interact(at, response.id.with("pin"), Sense::click());
-                            let text = if pinned {
-                                trf!("Unpin {name}", name = label)
-                            } else {
-                                trf!("Pin {name} at the top", name = label)
-                            };
-                            pin.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
-                            let color = if pin.hovered() { t.text } else { t.text_muted };
-                            let glyph = if pinned && pin.hovered() { "pin-off" } else { "pin" };
-                            icons.paint(ui, glyph, at.center(), 12.0, color);
-                            if pin.on_hover_text(&text).clicked() {
-                                clicked = Some(Command::PinMenuEntry(id));
+                    Entry::Item {
+                        icon,
+                        label,
+                        key,
+                        enabled,
+                        danger,
+                        checked,
+                        command,
+                    } => {
+                        let sense = if enabled { Sense::click() } else { Sense::hover() };
+                        let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+                        let over = ui.rect_contains_pointer(rect);
+                        if enabled && (over || chosen == Some(i)) {
+                            ui.painter().rect_filled(rect, style.item(), t.hover);
+                        }
+                        if chosen == Some(i) {
+                            crate::states::paint_focus_ring(ui, rect, 4);
+                        }
+                        let color = if !enabled {
+                            t.text_muted.gamma_multiply(0.6)
+                        } else if danger {
+                            t.danger
+                        } else {
+                            t.text
+                        };
+                        let icon_color = if danger && enabled { t.danger } else { t.text_muted };
+                        icons.paint(ui, icon, pos2(rect.left() + 15.0, rect.center().y), ICON, icon_color);
+                        ui.painter().text(
+                            pos2(rect.left() + PAD_LEFT, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            style.font(LABEL_SIZE),
+                            color,
+                        );
+                        let mut right = rect.right() - PAD_RIGHT;
+                        if let Some(pins) = &pins {
+                            let id = command_id(&command);
+                            let pinned = pins.contains(&id);
+                            let at =
+                                egui::Rect::from_center_size(pos2(right - 6.0, rect.center().y), vec2(20.0, height));
+                            if over || pinned {
+                                // Over the row, so that it takes the click.
+                                let pin = ui.interact(at, response.id.with("pin"), Sense::click());
+                                let text = if pinned {
+                                    trf!("Unpin {name}", name = label)
+                                } else {
+                                    trf!("Pin {name} at the top", name = label)
+                                };
+                                pin.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+                                let color = if pin.hovered() { t.text } else { t.text_muted };
+                                let glyph = if pinned && pin.hovered() { "pin-off" } else { "pin" };
+                                icons.paint(ui, glyph, at.center(), 12.0, color);
+                                if pin.on_hover_text(&text).clicked() {
+                                    clicked = Some(Command::PinMenuEntry(id));
+                                    ui.close();
+                                }
+                            }
+                            right -= PIN;
+                        }
+                        if let Some(on) = checked {
+                            if on {
+                                icons.paint(ui, "check", pos2(right - 7.0, rect.center().y), ICON, t.accent);
+                            }
+                            right -= CHECK;
+                        }
+                        if !key.is_empty() {
+                            ui.painter().text(
+                                pos2(right, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                key,
+                                style.font(KEY_SIZE),
+                                t.text_muted,
+                            );
+                        }
+                        response.widget_info(|| {
+                            let mut info = egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, &label);
+                            info.selected = checked;
+                            info
+                        });
+                        if response.clicked() {
+                            clicked = Some(command);
+                            // Its popup stays: it only grows.
+                            if clicked != Some(Command::MenuMore) {
                                 ui.close();
                             }
-                        }
-                        right -= PIN;
-                    }
-                    if let Some(on) = checked {
-                        if on {
-                            icons.paint(ui, "check", pos2(right - 7.0, rect.center().y), ICON, t.accent);
-                        }
-                        right -= CHECK;
-                    }
-                    if !key.is_empty() {
-                        ui.painter().text(
-                            pos2(right, rect.center().y),
-                            Align2::RIGHT_CENTER,
-                            key,
-                            style.font(KEY_SIZE),
-                            t.text_muted,
-                        );
-                    }
-                    response.widget_info(|| {
-                        let mut info = egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, &label);
-                        info.selected = checked;
-                        info
-                    });
-                    if response.clicked() {
-                        clicked = Some(command);
-                        // Its popup stays: it only grows.
-                        if clicked != Some(Command::MenuMore) {
-                            ui.close();
                         }
                     }
                 }
             }
-        }
+        });
         clicked
     }
+}
+
+/// What goes together in a long menu.
+#[derive(Clone, PartialEq)]
+enum Kind {
+    CopyAndMove,
+    Links,
+    Picture,
+    Archive,
+    Organize,
+    View,
+    Templates,
+    Plugin(String),
+    Plugins,
+}
+
+impl Kind {
+    fn shown(&self, plugin_name: &dyn Fn(&str) -> String) -> (&'static str, String) {
+        let (icon, label) = match self {
+            Self::CopyAndMove => ("folder-input", tr("Copy and move")),
+            Self::Links => ("link", tr("Path and links")),
+            Self::Picture => ("image", tr("Edit the picture")),
+            Self::Archive => ("package", tr("Compress and convert")),
+            Self::Organize => ("star", tr("Organize")),
+            Self::View => ("layout-list", tr("View of this folder")),
+            Self::Templates => ("file-plus", tr("New from a template")),
+            Self::Plugin(id) => return ("puzzle", plugin_name(id)),
+            Self::Plugins => ("puzzle", tr("Plugins")),
+        };
+        (icon, label.to_owned())
+    }
+}
+
+fn kind(command: &Command) -> Option<Kind> {
+    use Command as C;
+    Some(match command {
+        C::CopyTo | C::MoveTo | C::AddToDrawer | C::SendToPhone(_) => Kind::CopyAndMove,
+        C::CopyPath | C::MakeLink(_) | C::UseAsTemplate | C::FollowLink(_) => Kind::Links,
+        C::ImageOp(_) | C::ResizeImages => Kind::Picture,
+        C::ExtractHere | C::ExtractTo | C::TestArchive | C::CompressTo | C::ConvertTo => Kind::Archive,
+        C::ToggleFavorite(_)
+        | C::Reveal(_)
+        | C::RevealInNewTab(_)
+        | C::OpenInOtherPane(_)
+        | C::TogglePinnedPlace(_)
+        | C::SetHidden(..)
+        | C::KeepFromCloud(_) => Kind::Organize,
+        C::ApplyViewToSubfolders | C::ToggleFolderSort | C::ForgetFolder => Kind::View,
+        C::NewFromTemplate(_) => Kind::Templates,
+        C::RunPluginAction { plugin, .. } => Kind::Plugin(plugin.clone()),
+        _ => return None,
+    })
+}
+
+/// `Git: history` and `Git: stage` are `history` and `stage` under `Git`.
+fn shorten(title: &mut String, entries: &mut [Entry]) {
+    let said = |e: &Entry| match e {
+        Entry::Item { label, .. } => label.split_once(": ").map(|(who, _)| who.to_owned()),
+        _ => None,
+    };
+    let Some(who) = entries.first().and_then(said) else {
+        return;
+    };
+    if entries.iter().any(|e| said(e).as_ref() != Some(&who)) {
+        return;
+    }
+    for entry in entries {
+        if let Entry::Item { label, .. } = entry
+            && let Some((_, rest)) = label.split_once(": ")
+        {
+            let mut letters = rest.chars();
+            *label = letters
+                .next()
+                .map(char::to_uppercase)
+                .into_iter()
+                .flatten()
+                .chain(letters)
+                .collect();
+        }
+    }
+    *title = who;
 }
 
 /// The name of a command whatever it is about, to remember its entry: `CopyTo`, `Open`. Those
@@ -443,24 +664,35 @@ pub struct MenuSearch {
     chosen: Option<usize>,
     step: i32,
     go: bool,
+    /// The keys went through it: nothing is folded away.
+    flat: bool,
     /// The rest of the menu is in sight.
     more: bool,
     /// The last picture that had the menu.
     seen: u64,
+    /// The box has had the keyboard since the menu was opened.
+    focused: bool,
+}
+
+/// The box where the name of an action is written.
+fn search_field() -> egui::Id {
+    egui::Id::unique("ferret-menu-search")
 }
 
 impl MenuSearch {
     /// Takes the keys for the open menu. False when there is none.
     pub(crate) fn take_keys(&mut self, ctx: &egui::Context) -> bool {
         let open = self.seen > 0 && ctx.cumulative_frame_nr() <= self.seen + 1;
-        if !open || ctx.egui_wants_keyboard_input() || !egui::Popup::is_any_open(ctx) {
+        // In its box, what is written and erased is the box's: only the keys of the list are taken.
+        let field = ctx.memory(|m| m.has_focus(search_field()));
+        if !open || (!field && ctx.egui_wants_keyboard_input()) || !egui::Popup::is_any_open(ctx) {
             return false;
         }
         use egui::{Event, Key};
         ctx.input_mut(|i| {
             i.events.retain(|event| {
                 match event {
-                    Event::Text(text) => {
+                    Event::Text(text) if !field => {
                         // A space first is not a word.
                         if !(self.text.is_empty() && text.trim().is_empty()) {
                             self.text.push_str(text);
@@ -476,12 +708,12 @@ impl MenuSearch {
                         Key::ArrowDown => self.step += 1,
                         Key::ArrowUp => self.step -= 1,
                         Key::Enter if self.chosen.is_some() => self.go = true,
-                        Key::Backspace => {
+                        Key::Backspace if !field => {
                             self.text.pop();
                             self.chosen = None;
                         }
                         // To close it, or to go through it.
-                        Key::Escape | Key::Tab | Key::Enter | Key::Space => return true,
+                        Key::Escape | Key::Tab | Key::Enter | Key::Space | Key::Backspace => return true,
                         _ => {}
                     },
                     _ => return true,
@@ -498,4 +730,60 @@ pub fn expected_size(menu: &Menu, ctx: &egui::Context) -> egui::Vec2 {
     let rows = menu.entries.iter().filter(|e| matches!(e, Entry::Item { .. })).count() as f32;
     let seps = menu.entries.iter().filter(|e| matches!(e, Entry::Separator)).count() as f32;
     vec2(menu.width(ctx), rows * Menu::row_height(ctx) + seps * 9.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(plugin: &str, action: &str) -> Command {
+        Command::RunPluginAction {
+            plugin: plugin.into(),
+            action: action.into(),
+        }
+    }
+
+    fn label_of(entry: &Entry) -> &str {
+        match entry {
+            Entry::Item { label, .. } => label,
+            _ => "",
+        }
+    }
+
+    #[test]
+    fn a_long_menu_keeps_each_kind_together_and_a_short_one_does_not() {
+        let name = |id: &str| format!("The {id}");
+        let short = Menu::new()
+            .item("a", "Copy to…", "", Command::CopyTo)
+            .item("a", "Move to…", "", Command::MoveTo);
+        assert_eq!(short.folded(&name).entries.len(), 2);
+
+        let mut menu = Menu::new()
+            .item("a", "Copy to…", "", Command::CopyTo)
+            .item("a", "Move to…", "", Command::MoveTo)
+            .item("a", "Git: stage", "", run("git", "stage"))
+            .item("a", "Git: history", "", run("git", "history"))
+            .item("a", "Send", "", run("nearby", "send"))
+            .item("a", "Code", "", run("qr", "code"));
+        for _ in 0..LONG {
+            menu = menu.item("a", "Other", "", Command::Refresh);
+        }
+        let folded = menu.folded(&name);
+        let groups: Vec<(&str, Vec<&str>)> = folded
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Group { label, entries, .. } => Some((label.as_str(), entries.iter().map(label_of).collect())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (tr("Copy and move"), vec!["Copy to…", "Move to…"]),
+                ("Git", vec!["Stage", "History"]),
+                (tr("Plugins"), vec!["Send", "Code"]),
+            ]
+        );
+    }
 }

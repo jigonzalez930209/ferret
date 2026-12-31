@@ -25,7 +25,7 @@ pub fn offered(label: &str) -> bool {
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 74] = {
+pub const INDEX: [(SettingsPage, &str, bool); 76] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -98,6 +98,8 @@ pub const INDEX: [(SettingsPage, &str, bool); 74] = {
         (G, later("Row dividers in List view"), true),
         (G, later("Show the previewer"), false),
         (G, later("Default view"), false),
+        (G, later("Default order"), false),
+        (G, later("Order direction"), false),
         (G, later("Updates"), false),
         (G, later("Enable update checks"), false),
         (G, later("Export and import"), false),
@@ -145,6 +147,36 @@ pub(crate) fn spotlight(ui: &egui::Ui, response: &egui::Response, label: &str) {
 pub(crate) fn heading(ui: &mut egui::Ui, label: &str) {
     let r = Label::new(label).size(Size::Sm).tone(Tone::Muted).show(ui);
     spotlight(ui, &r, label);
+}
+
+/// A setting with its name, what it does, and its control at the right.
+pub(crate) fn setting<R>(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let t = theme::current(ui.ctx());
+    let control = 240.0_f32.min(ui.available_width() * 0.45);
+    let row = ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - control - ui.spacing().item_spacing.x).max(80.0));
+            ui.label(name);
+            if !help.is_empty() {
+                let small = crate::fonts::size(ui.ctx(), 11.5);
+                ui.label(RichText::new(help).size(small).color(t.text_muted));
+            }
+        });
+        add(ui)
+    });
+    spotlight(ui, &row.response, name);
+    ui.add_space(6.0);
+    row.inner
+}
+
+/// A long part of a page, folded under its title. It opens when the search leads to it.
+pub(crate) fn folded(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let wanted = ui.ctx().data(|d| d.get_temp::<(String, f64)>(find_id()));
+    let led_here = wanted.is_some_and(|(label, _)| label == title || tr_any(&label) == title);
+    let shown = egui::CollapsingHeader::new(RichText::new(title).strong())
+        .open(led_here.then_some(true))
+        .show_unindented(ui, add);
+    spotlight(ui, &shown.header_response, title);
 }
 
 /// `Select` with its name kept for the search.
@@ -436,7 +468,6 @@ impl App {
 
     /// The toolbar in order: drag a row or use the arrows, and switch items on and off.
     pub(crate) fn toolbar_editor(&mut self, ui: &mut egui::Ui) -> bool {
-        heading(ui, tr("Toolbar"));
         let t = theme::current(ui.ctx());
         let items = self.settings.toolbar_items();
         let n = items.len();
@@ -501,12 +532,19 @@ impl App {
         if let Some((id, value)) = set {
             self.settings.set_toolbar_item(id, value);
         }
+        let mut switched = false;
+        for (plugin, action, title) in self.offered_plugin_buttons() {
+            let mut value = self.settings.plugin_button_shown(&plugin, &action);
+            if ui.checkbox(&mut value, title).changed() {
+                self.settings.set_plugin_button(&plugin, &action, value);
+                switched = true;
+            }
+        }
         ui.add_space(6.0);
-        moved.is_some() || set.is_some()
+        moved.is_some() || set.is_some() || switched
     }
 
     pub(crate) fn layouts_section(&mut self, ui: &mut egui::Ui) {
-        heading(ui, tr("Layouts"));
         let ctx = ui.ctx().clone();
         let mut apply = None;
         let mut remove = None;
@@ -594,8 +632,8 @@ impl App {
     pub(crate) fn apply_workspace(&mut self, ctx: &egui::Context, w: &Workspace) {
         self.settings.sidebar_open = w.sidebar;
         self.settings.show_preview = w.preview;
-        self.settings.sidebar_width = w.sidebar_width.clamp(160, 560);
-        self.settings.preview_width = w.preview_width.clamp(160, 560);
+        self.settings.sidebar_width = w.sidebar_width;
+        self.settings.preview_width = w.preview_width;
         if self.other.is_some() != w.split {
             self.handle(ctx, Command::ToggleSplit);
         }

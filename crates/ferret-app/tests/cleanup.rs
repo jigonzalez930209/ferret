@@ -154,8 +154,25 @@ fn cleanup_window_private() {
             |a| matches!(&a.cleanup.trash, Some(Ok(items)) if !items.is_empty()),
         );
         settle(&mut h);
+        // By date: only a whole one, and what was deleted before it.
+        h.get_by_label("Before a date").click();
+        for (date, offered) in [
+            ("2999-0", "0 items"),
+            ("2999-01-01", "1 item"),
+            ("2000-01-01", "0 items"),
+        ] {
+            h.state_mut().cleanup.trash_date = date.into();
+            settle(&mut h);
+            let button = format!("Delete {offered} for good");
+            assert!(h.query_by_label(&button).is_some(), "{date}: {button}");
+        }
         h.get_all_by_label("Restore").next().unwrap().click();
         wait(&mut h, |_| root.join("proj/target/debug/app").is_file());
+        // The list comes back without it, instead of loading for ever.
+        wait(
+            &mut h,
+            |a| matches!(&a.cleanup.trash, Some(Ok(items)) if items.is_empty()),
+        );
     }
 
     // Delete -> trash everywhere, with the size in the summary.

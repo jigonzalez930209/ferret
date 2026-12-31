@@ -76,7 +76,7 @@ fn session_fields_round_trip_and_clamp() {
         window_maximized: true,
         sidebar_open: false,
         sidebar_width: 40,
-        preview_width: 900,
+        preview_width: 9000,
         map_mode: "rings".into(),
         open_tabs: vec![
             SavedTab {

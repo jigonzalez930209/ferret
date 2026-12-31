@@ -27,8 +27,11 @@ impl App {
         let panel_rect = ui.max_rect();
         // Inside a split the column width is a share of that pane, not the window edge.
         if self.other.is_none() {
-            let drag_rect =
-                egui::Rect::from_min_max(panel_rect.min, egui::pos2(panel_rect.min.x + 6.0, panel_rect.max.y));
+            // Over the margin too: it is the edge one reaches for.
+            let drag_rect = egui::Rect::from_min_max(
+                egui::pos2(panel_rect.min.x - 8.0, panel_rect.min.y),
+                egui::pos2(panel_rect.min.x + 6.0, panel_rect.max.y),
+            );
             let drag_resp = ui.interact(
                 drag_rect,
                 ui.scope_id().with("preview-resize-handle"),
@@ -39,9 +42,9 @@ impl App {
             }
             let (by, ended) = crate::states::divider(ui, &drag_resp, tr("Width of the previewer"));
             if by != 0.0 {
-                let new_w = (f32::from(self.settings.preview_width) - by)
-                    .round()
-                    .clamp(160.0, 560.0) as u16;
+                let window = ui.ctx().content_rect().width();
+                // The panel has a margin of 8 at each side.
+                let new_w = (panel_rect.width() + 16.0 - by).clamp(160.0, window) as u16;
                 self.settings.preview_width = new_w;
             }
             if drag_resp.double_clicked() {

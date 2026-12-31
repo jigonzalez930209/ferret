@@ -389,8 +389,7 @@ fn marketplace_cards_keep_their_place() {
     h.state_mut().plugin_catalog.entries = ["new", "old", "last"].map(entry).into();
     run(&mut h, Command::OpenMarketplace);
     let places = |h: &Harness<'_, App>| {
-        ["About new.", "About old.", "About last.", "Installed 2.0.0"]
-            .map(|l| h.get_all_by_label(l).next().unwrap().rect())
+        ["About new.", "About old.", "About last.", "Installed"].map(|l| h.get_all_by_label(l).next().unwrap().rect())
     };
     settle(&mut h);
     let before = places(&h);

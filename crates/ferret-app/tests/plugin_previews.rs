@@ -399,6 +399,14 @@ fn what_plugins_may_do_is_in_a_table_and_can_be_taken_away() {
         assert!(!now.exec && now.granted.is_empty(), "{id}");
     }
     assert!(!h.state().settings.plugin_grants.contains_key("viewer"));
+    // And given back to all of them at once.
+    h.get_by_label("All that ask for something").click();
+    settle(&mut h);
+    h.get_by_label("Allow all (2)").click();
+    settle(&mut h);
+    for id in ["tool", "other"] {
+        assert_eq!(h.state().settings.plugin_grants[id], ["write", "exec"], "{id}");
+    }
 
     // The memory of one of them only.
     h.state_mut().settings.plugin_memory.insert("viewer".into(), 256);
@@ -407,6 +415,41 @@ fn what_plugins_may_do_is_in_a_table_and_can_be_taken_away() {
         (policy(&h, "viewer").memory_mb, policy(&h, "tool").memory_mb),
         (256, 4096)
     );
+}
+
+#[test]
+fn the_page_of_plugins_fits_and_its_cards_keep_the_rest_folded() {
+    let (tmp, mut h) = setup();
+    let action = "[[actions]]\nid = \"a\"\ntitle = \"Make a Copy\"\nwhen = \"file\"\n";
+    add_plugin(&mut h, tmp.path(), "tool", "Tool", action);
+    add_plugin(&mut h, tmp.path(), "other", "Other", "");
+    h.state_mut().settings_open = true;
+    h.state_mut().settings_page = ferret_app::app::SettingsPage::Plugins;
+    settle(&mut h);
+    let head = [
+        "Installed (2)",
+        "Permissions",
+        "Marketplace",
+        "New Plugin",
+        "Rescan",
+        "Open folder",
+    ];
+    let rects: Vec<_> = head.iter().map(|label| h.get_by_label(label).rect()).collect();
+    for (i, a) in rects.iter().enumerate() {
+        for (j, b) in rects.iter().enumerate().skip(i + 1) {
+            assert!(!a.shrink(1.0).intersects(*b), "{} and {}", head[i], head[j]);
+        }
+    }
+    assert!(h.query_by_label_contains("Make a Copy").is_none(), "folded");
+    // The search leaves only what is asked for, and its details unfold.
+    assert_eq!(h.query_all_by_label("Details").count(), 2);
+    h.state_mut().plugin_catalog.own_query = "tool".into();
+    settle(&mut h);
+    assert!(h.query_by_label("Other").is_none());
+    h.get_by_label("Details").click();
+    h.run_steps(20);
+    assert!(h.query_by_label_contains("Make a Copy").is_some());
+    shot(&mut h, "plugin-cards");
 }
 
 #[test]

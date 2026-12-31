@@ -69,6 +69,7 @@ mod see_through;
 pub mod server_ui;
 pub mod settings_ui;
 mod sheet;
+mod shell;
 pub mod sizes;
 pub mod solid;
 pub mod states;

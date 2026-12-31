@@ -315,6 +315,8 @@ impl App {
                         vec2(COLUMN_WIDTH, ui.available_height()),
                         Layout::top_down(Align::Min),
                         |ui| {
+                            // Before the rows are counted: how many fit goes by it.
+                            ui.spacing_mut().item_spacing.y = 0.0;
                             let bg = self.background_area(ui, "ferret-column-bg", tr("File list"));
                             let side = ui.scope_id();
                             let scroll = touch_scroll(ui, egui::ScrollArea::vertical());
@@ -323,7 +325,6 @@ impl App {
                                 .id_salt("col-0")
                                 .auto_shrink([false, false])
                                 .show_rows(ui, list_row(ui.ctx()), self.tab().visible.len(), |ui, range| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
                                     for row in range {
                                         let Some(entry) = self.tab().visible_entry(row).cloned() else {
                                             continue;
@@ -355,11 +356,11 @@ impl App {
                             vec2(COLUMN_WIDTH, ui.available_height()),
                             Layout::top_down(Align::Min),
                             |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
                                 touch_scroll(ui, egui::ScrollArea::vertical())
                                     .id_salt(("col", i + 1))
                                     .auto_shrink([false, false])
                                     .show_rows(ui, list_row(ui.ctx()), entries.len(), |ui, range| {
-                                        ui.spacing_mut().item_spacing.y = 0.0;
                                         for e in range.filter_map(|r| entries.get(r)) {
                                             self.column_row(ui, None, e, light, commands);
                                         }

@@ -519,21 +519,24 @@ impl App {
                     ui.label(RichText::new(e).color(t.danger));
                 }
                 ui.add_space(10.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if Button::new(tr("Compress"))
-                        .variant(ButtonVariant::Primary)
-                        .show(ui)
-                        .clicked()
-                    {
-                        submit = true;
-                    }
-                    if Button::new(tr("Cancel"))
-                        .variant(ButtonVariant::Ghost)
-                        .show(ui)
-                        .clicked()
-                    {
-                        cancel = true;
-                    }
+                // In a row of its own: alone, it takes all the height left and leaves a band below.
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if Button::new(tr("Compress"))
+                            .variant(ButtonVariant::Primary)
+                            .show(ui)
+                            .clicked()
+                        {
+                            submit = true;
+                        }
+                        if Button::new(tr("Cancel"))
+                            .variant(ButtonVariant::Ghost)
+                            .show(ui)
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
+                    });
                 });
             },
         );

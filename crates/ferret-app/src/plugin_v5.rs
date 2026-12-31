@@ -195,8 +195,7 @@ impl App {
         self.settings.extra_columns.retain(|c| c.id != id);
         if self.settings.extra_columns.len() == before {
             self.settings.extra_columns.push(ExtraColumn::new(id));
-        } else if self.settings.sort_key == SortKey::Column(id) {
-            self.settings.sort_key = SortKey::Name;
+        } else if self.settings.forget_order_by(SortKey::Column(id)) {
             self.resort_all();
         }
         self.extras.next = None;

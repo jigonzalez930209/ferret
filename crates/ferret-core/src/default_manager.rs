@@ -56,7 +56,7 @@ mod system {
             let _ = std::fs::write(file, before);
         }
         // The folders are open already without it: it is only said.
-        if let (Some(data), Ok(exe)) = (dirs::data_dir(), std::env::current_exe()) {
+        if let (Some(data), Ok(exe)) = (dirs::data_dir(), crate::platform::this_program()) {
             match crate::show_items::install(&data, &exe) {
                 Ok(()) => crate::show_items::tell_bus(),
                 Err(e) => log::warn!("other programs will not show their files in Ferret: {e}"),
@@ -321,6 +321,28 @@ pub fn take_file_window() -> Result<(), String> {
 #[cfg(not(target_os = "linux"))]
 pub fn take_file_window() -> Result<(), String> {
     Err(crate::i18n::tr("This system does not let its Open and Save window be changed.").into())
+}
+
+/// Writes again what Ferret registered when the program it names is not there any more: moved,
+/// removed, or written down wrong by an earlier version.
+pub fn repair() {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(program) = crate::platform::this_program() else {
+            return;
+        };
+        if let Some(data) = dirs::data_dir()
+            && crate::show_items::is_broken(&data)
+            && crate::show_items::install(&data, &program).is_ok()
+        {
+            crate::show_items::tell_bus();
+        }
+        if crate::file_portal::is_broken()
+            && let Err(e) = crate::file_portal::take()
+        {
+            log::warn!("the Open and Save window could not be repaired: {e}");
+        }
+    }
 }
 
 /// The one that there was.

@@ -49,14 +49,19 @@ fn a_file_that_arrives_does_not_take_the_menu() {
             .unwrap();
         photo.click_secondary();
         h.run_steps(5);
-        assert!(h.query_by_label("Rotate Right").is_some(), "{view:?}: no menu");
+        assert!(h.query_by_label("Edit the picture").is_some(), "{view:?}: no menu");
+        // What is of pictures opens at the side, with the pointer over it.
+        assert!(h.query_by_label("Rotate Right").is_none(), "{view:?}");
+        h.get_by_label("Edit the picture").hover();
+        h.run_steps(8);
+        assert!(h.query_by_label("Rotate Right").is_some(), "{view:?}: it does not open");
 
         // As a download that ends. Its place is before the others.
         fs::write(root.join("album.txt"), "x").unwrap();
         h.state_mut().handle(&ctx, Command::Refresh);
         wait_rows(&mut h, 3);
         assert!(
-            h.query_by_label("Rotate Right").is_some(),
+            h.query_by_label("Edit the picture").is_some(),
             "{view:?}: the menu is now that of another file"
         );
         assert_eq!(h.state().tab().selected_paths(), [root.join("photo.png")]);

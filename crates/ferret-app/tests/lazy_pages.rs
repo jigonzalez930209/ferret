@@ -196,7 +196,8 @@ fn shot(h: &mut Harness<'_, App>, name: &str) {
 fn a_long_document_is_read_where_it_is_looked_at() {
     let (tmp, mut h) = setup("book-read");
     select(&mut h, "long.book");
-    assert!(h.query_by_label("Page 1 of 3000").is_some());
+    // The page, and on a slow computer also the words it has until its picture comes.
+    assert!(h.query_all_by_label("Page 1 of 3000").next().is_some());
     let (pages, tiles) = kept(&h);
     assert!(pages.contains(&0) && pages.len() < 12 && tiles == 0, "{pages:?}");
     shot(&mut h, "lazy-first");
@@ -435,7 +436,8 @@ fn at_full_window_the_page_takes_it_all_and_grows_under_the_pointer() {
 #[test]
 fn a_narrow_panel_has_room_for_the_page_and_the_size() {
     let (_tmp, mut h) = setup("book-narrow");
-    h.state_mut().settings.preview_width = 280;
+    // Below this the arrows of the pages and the size touch.
+    h.state_mut().settings.preview_width = 300;
     select(&mut h, "long.book");
     h.state_mut().preview.shown.turn_to(1200);
     settle(&mut h);

@@ -20,7 +20,8 @@ const LINE: &str = "-";
 fn id_of(entry: &Entry) -> String {
     match entry {
         Entry::Item { command, .. } => command_id(command),
-        Entry::Separator => LINE.to_owned(),
+        // Entries are put together when the menu is painted, after it is arranged.
+        Entry::Separator | Entry::Group { .. } => LINE.to_owned(),
     }
 }
 
@@ -143,7 +144,7 @@ impl App {
                 let id = id_of(&entry);
                 match entry {
                     Entry::Item { icon, label, .. } => Row { id, icon, label },
-                    Entry::Separator => Row {
+                    Entry::Separator | Entry::Group { .. } => Row {
                         id,
                         icon: "",
                         label: String::new(),
@@ -159,7 +160,6 @@ impl App {
     }
 
     pub(crate) fn menu_editor(&mut self, ui: &mut egui::Ui) -> bool {
-        crate::preferences::heading(ui, tr("Right-click menu"));
         ui.label(
             RichText::new(tr("What is hidden is still found by typing its name in the menu."))
                 .color(theme::current(ui.ctx()).text_muted),

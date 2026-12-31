@@ -775,14 +775,7 @@ fn find_file_named(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 pub fn current_exe_path() -> std::io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    #[cfg(unix)]
-    if let Some(s) = exe.to_str()
-        && let Some(stripped) = s.strip_suffix(" (deleted)")
-    {
-        return Ok(PathBuf::from(stripped));
-    }
-    Ok(exe)
+    ferret_core::platform::this_program()
 }
 
 pub fn spawn_restart(target: Option<&Path>) -> Result<(), String> {

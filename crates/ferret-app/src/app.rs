@@ -664,7 +664,7 @@ impl App {
 
     /// The order of the folder in front.
     pub fn sort(&self) -> Sort {
-        self.settings.sort_for(self.tab().location.dir())
+        self.settings.sort_for(self.tab().location.place().as_deref())
     }
 
     pub fn reload_current(&mut self) {
@@ -696,7 +696,7 @@ impl App {
 
 /// Lists a tab's location again, in the order its folder has.
 pub(super) fn reload_tab(tab: &mut Tab, settings: &Settings, history: &History, waker: &Waker) {
-    let sort = settings.sort_for(tab.location.dir());
+    let sort = settings.sort_for(tab.location.place().as_deref());
     let listed = match tab.location {
         Location::Starred => settings.favorites.clone(),
         Location::Recent => history.recent_files(),

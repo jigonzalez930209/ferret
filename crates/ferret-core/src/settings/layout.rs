@@ -1,10 +1,12 @@
 //! Toolbar, sidebar, folder profile and favorites helpers on [`Settings`].
+use crate::group::GroupBy;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::entry::Sort;
+use crate::entry::{Sort, SortKey};
 use crate::i18n::tr;
 
+use super::FolderSort;
 use super::{MAX_COLUMN, MAX_PANEL_WIDTH, MIN_COLUMN, MIN_PANEL_WIDTH, SECTIONS, Settings, TOOLBAR, ViewMode};
 
 impl Settings {
@@ -57,6 +59,17 @@ impl Settings {
         let id = all.remove(from);
         all.insert(to, id);
         self.section_order = all.into_iter().map(str::to_owned).collect();
+    }
+
+    /// Whether the button a plugin offers for the toolbar is there. Those of Docker are not
+    /// until they are switched on: its services are in the menu of the folder.
+    pub fn plugin_button_shown(&self, plugin: &str, action: &str) -> bool {
+        let chosen = self.plugin_buttons.get(&format!("{plugin}/{action}"));
+        chosen.copied().unwrap_or(plugin != "official-docker")
+    }
+
+    pub fn set_plugin_button(&mut self, plugin: &str, action: &str, shown: bool) {
+        self.plugin_buttons.insert(format!("{plugin}/{action}"), shown);
     }
 
     fn toolbar_shows(&self, id: &str) -> bool {
@@ -133,6 +146,7 @@ impl Settings {
         let key = dir.to_string_lossy();
         self.folder_views.contains_key(&*key)
             || self.folder_sorts.contains_key(&*key)
+            || self.folder_groups.contains_key(&*key)
             || self.folder_columns.contains_key(&*key)
     }
 
@@ -141,6 +155,7 @@ impl Settings {
         self.folder_views.remove(&*key);
         self.folder_view_inherit.remove(&*key);
         self.folder_sorts.remove(&*key);
+        self.folder_groups.remove(&*key);
         self.folder_columns.remove(&*key);
     }
 
@@ -157,9 +172,74 @@ impl Settings {
                     .flatten()
             })
         };
-        let view = own.or_else(inherited).unwrap_or(self.view);
-        // The map is opened on purpose, in its own tab; folders open as lists.
-        if view == ViewMode::Map { ViewMode::List } else { view }
+        // The map is only of the folder it was chosen in.
+        own.unwrap_or_else(|| {
+            let view = inherited().unwrap_or(self.view);
+            if view == ViewMode::Map { ViewMode::List } else { view }
+        })
+    }
+
+    /// Whether `dir` was left in a view of its own.
+    pub fn has_own_view(&self, dir: &Path) -> bool {
+        self.folder_views.contains_key(&*dir.to_string_lossy())
+    }
+
+    /// Remembers the view `dir` is left in, if it is not the one it would have anyway.
+    pub fn set_view(&mut self, dir: &Path, view: ViewMode) {
+        let key = dir.to_string_lossy().into_owned();
+        self.folder_views.remove(&key);
+        if self.folder_view_inherit.contains(&key) || self.view_for(dir) != view {
+            self.folder_views.insert(key, view);
+        }
+    }
+
+    /// Remembers the order of `dir`, if it is not the general one. A folder that was told to
+    /// keep its own order and widths keeps it whatever it is.
+    pub fn set_sort(&mut self, dir: &Path, order: FolderSort) {
+        let key = dir.to_string_lossy().into_owned();
+        let general = FolderSort {
+            key: self.sort_key,
+            dir: self.sort_dir,
+        };
+        if order == general && !self.folder_columns.contains_key(&key) {
+            self.folder_sorts.remove(&key);
+        } else {
+            self.folder_sorts.insert(key, order);
+        }
+    }
+
+    /// Nothing is ordered by `gone` any more, in general or in a folder. Says if something was.
+    pub fn forget_order_by(&mut self, gone: SortKey) -> bool {
+        let mut was = self.sort_key == gone;
+        if was {
+            self.sort_key = SortKey::Name;
+        }
+        let (general, way) = (self.sort_key, self.sort_dir);
+        let columns = &self.folder_columns;
+        self.folder_sorts.retain(|folder, order| {
+            if order.key != gone {
+                return true;
+            }
+            was = true;
+            order.key = general;
+            order.dir != way || columns.contains_key(folder)
+        });
+        was
+    }
+
+    /// How the files of `dir` are grouped: its own way, or the general one.
+    pub fn group_for(&self, dir: Option<&Path>) -> GroupBy {
+        let own = dir.and_then(|d| self.folder_groups.get(&*d.to_string_lossy()));
+        own.copied().unwrap_or(self.group_by)
+    }
+
+    pub fn set_group(&mut self, dir: &Path, by: GroupBy) {
+        let key = dir.to_string_lossy().into_owned();
+        if by == self.group_by {
+            self.folder_groups.remove(&key);
+        } else {
+            self.folder_groups.insert(key, by);
+        }
     }
 
     /// Makes `dir`'s current view apply to all its subfolders without a view of their own.
@@ -295,4 +375,18 @@ fn reorder_path(list: &mut Vec<PathBuf>, path: &Path, target: &Path, after: bool
     let insert_at = if after { to + 1 } else { to }.min(list.len());
     list.insert(insert_at, item);
     insert_at != from
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+
+    #[test]
+    fn docker_is_off_the_toolbar_until_switched_on() {
+        let mut s = Settings::default();
+        assert!(!s.plugin_button_shown("official-docker", "state"));
+        assert!(s.plugin_button_shown("official-git", "history"));
+        s.set_plugin_button("official-docker", "state", true);
+        assert!(s.plugin_button_shown("official-docker", "state"));
+    }
 }

@@ -75,6 +75,10 @@ pub struct CleanupState {
     pub leftovers: Option<Leftovers>,
     pub trash: Option<Result<Vec<ferret_core::trash::Entry>, String>>,
     pub trash_days: u32,
+    /// Empty what was deleted before `trash_date`, not what is `trash_days` old.
+    pub trash_by_date: bool,
+    /// `YYYY-MM-DD`, as the dates of the list are written.
+    pub trash_date: String,
 }
 
 impl Default for CleanupState {
@@ -99,6 +103,8 @@ impl Default for CleanupState {
             leftovers: None,
             trash: None,
             trash_days: 30,
+            trash_by_date: false,
+            trash_date: String::new(),
         }
     }
 }
@@ -311,6 +317,8 @@ impl App {
         }
         let Some(job) = &self.cleanup.job else { return };
         let mut finished = false;
+        // What was just emptied or restored is listed again.
+        let mut list_trash = false;
         for msg in job.drain() {
             let c = &mut self.cleanup;
             match msg {
@@ -352,6 +360,7 @@ impl App {
                     c.leftovers = None;
                     if c.tab == CleanupTab::Trash || c.trash.is_some() {
                         c.trash = None;
+                        list_trash = c.open && c.tab == CleanupTab::Trash;
                     }
                 }
             }
@@ -359,6 +368,9 @@ impl App {
         if finished {
             self.cleanup.job = None;
             self.cleanup.stage = None;
+        }
+        if list_trash {
+            self.load_trash();
         }
     }
 
@@ -470,10 +482,11 @@ impl App {
     fn show_in_folder(&mut self, path: &Path, commands: &mut Vec<Command>) {
         if let Some(parent) = path.parent() {
             self.tab_mut().select_after_load = Some(path.to_path_buf());
-            commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
+            // Out of the map: the folder is shown as it was left.
             if self.tab().view == ViewMode::Map {
-                commands.push(Command::SetView(ViewMode::List));
+                self.tab_mut().view = ViewMode::List;
             }
+            commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
         }
     }
 
@@ -823,6 +836,21 @@ impl App {
         }
     }
 
+    /// What the button of the trash empties.
+    fn old_trash(&self, items: &[ferret_core::trash::Entry]) -> Vec<ferret_core::trash::Entry> {
+        let c = &self.cleanup;
+        if !c.trash_by_date {
+            return ferret_core::trash::older_than(items, c.trash_days, now_secs());
+        }
+        let day = c.trash_date.trim();
+        // Half a date empties nothing.
+        if day.len() != 10 || ferret_core::query::parse_date(day).is_none() {
+            return Vec::new();
+        }
+        let before = |e: &&ferret_core::trash::Entry| when(e.deleted).get(..10).is_some_and(|d| d < day);
+        items.iter().filter(before).cloned().collect()
+    }
+
     fn trash_tab(&mut self, ui: &mut egui::Ui) {
         let t = theme::current(ui.ctx());
         if !ferret_core::trash::CAN_LIST {
@@ -840,16 +868,25 @@ impl App {
             }
             Some(Ok(items)) => items.clone(),
         };
-        let old = ferret_core::trash::older_than(&items, self.cleanup.trash_days, now_secs());
         ui.horizontal_wrapped(|ui| {
             ui.label(trf!("{x} in the trash.", x = format::items(items.len() as u64)));
-            ui.label(tr("Empty items deleted over"));
-            ui.add(
-                egui::DragValue::new(&mut self.cleanup.trash_days)
-                    .range(0..=3650)
-                    .suffix(tr(" days")),
-            );
-            ui.label("ago:");
+            ui.label(tr("Empty what was deleted"));
+            ui.selectable_value(&mut self.cleanup.trash_by_date, false, tr("More than some days ago"));
+            ui.selectable_value(&mut self.cleanup.trash_by_date, true, tr("Before a date"));
+            if self.cleanup.trash_by_date {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cleanup.trash_date)
+                        .hint_text(tr("YYYY-MM-DD"))
+                        .desired_width(crate::fonts::size(ui.ctx(), 90.0)),
+                );
+            } else {
+                ui.add(
+                    egui::DragValue::new(&mut self.cleanup.trash_days)
+                        .range(0..=3650)
+                        .suffix(tr(" days")),
+                );
+            }
+            let old = self.old_trash(&items);
             if Button::new(&trf!("Delete {x} for good", x = format::items(old.len() as u64)))
                 .size(Size::Sm)
                 .variant(ButtonVariant::Destructive)

@@ -139,6 +139,20 @@ pub fn install(data: &Path, program: &Path) -> std::io::Result<()> {
     std::fs::write(file, text)
 }
 
+/// Whether its file names a program that is not there.
+pub fn is_broken(data: &Path) -> bool {
+    names_nothing(&file(data))
+}
+
+/// A service file of Ferret whose program does not exist.
+pub(crate) fn names_nothing(file: &Path) -> bool {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let exec = text.lines().find_map(|l| l.strip_prefix("Exec=\""));
+    let program = exec.and_then(|l| l.rsplit_once('"')).map(|(p, _)| p);
+    text.starts_with(OURS)
+        && program.is_some_and(|p| !Path::new(&p.replace("\\\"", "\"").replace("\\\\", "\\")).is_file())
+}
+
 pub fn remove(data: &Path) -> std::io::Result<()> {
     let file = file(data);
     match std::fs::read_to_string(&file) {
@@ -186,8 +200,16 @@ mod tests {
             text.contains("Exec=\"/usr/bin/ferret-rs\" --show-items-service\n"),
             "{text}"
         );
+        // A program that is not there is noticed, one that is there is left.
+        install(tmp.path(), Path::new("/nowhere/ferret-rs (deleted)")).unwrap();
+        assert!(is_broken(tmp.path()));
+        let real = tmp.path().join("ferret \"rs\"");
+        std::fs::write(&real, "").unwrap();
+        install(tmp.path(), &real).unwrap();
+        assert!(!is_broken(tmp.path()));
         remove(tmp.path()).unwrap();
         assert_eq!(written(), None);
+        assert!(!is_broken(tmp.path()));
         std::fs::write(file(tmp.path()), "[D-BUS Service]\nExec=other\n").unwrap();
         install(tmp.path(), Path::new("/usr/bin/ferret-rs")).unwrap();
         remove(tmp.path()).unwrap();
