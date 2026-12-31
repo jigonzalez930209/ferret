@@ -598,7 +598,7 @@ fn parse_age(value: &str) -> Option<Age> {
 }
 
 /// `YYYY-MM-DD` → seconds since the epoch at 00:00 UTC.
-fn parse_date(text: &str) -> Option<u64> {
+pub fn parse_date(text: &str) -> Option<u64> {
     let mut parts = text.split('-');
     let (y, m, d): (i64, i64, i64) = (
         parts.next()?.parse().ok()?,

@@ -10,9 +10,11 @@ All notable changes to Ferret are listed here. The format follows
 
 - **Each folder is found as it was left**: its view (the map by size too), its order and its grouping are
   remembered when they are not the usual ones. Settings has the default order and its direction.
+- The trash can also be emptied of what was deleted before a date.
 
 ### Fixed
 
+- The trash is listed again after being emptied, instead of loading for ever.
 - The columns view reaches the bottom of the window.
 - The same icon everywhere: the one the taskbar has.
 
