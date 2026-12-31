@@ -6,6 +6,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.49.2] - 2026-12-31
+
 ### Added
 
 - **Each folder is found as it was left**: its view (the map by size too), its order and its grouping are
