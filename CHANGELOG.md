@@ -8,6 +8,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Added
 
+- The folders of the photos view are cards with their first picture or video as cover.
 - Videos have subtitles: those inside the file and the `.srt`, `.vtt` or `.ass` files of its folder,
   the one with its name shown without asking. A file with several sound tracks lets one be chosen.
 

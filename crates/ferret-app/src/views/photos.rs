@@ -1,7 +1,7 @@
 //! The photos view: the pictures and videos of a folder, whole, in rows that fill the width,
 //! under the month, year or day they were taken.
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crisol::components::prelude::*;
@@ -44,6 +44,20 @@ pub struct PhotoState {
     pub(crate) places: Vec<Rect>,
     /// The group to go to.
     go_to: Option<usize>,
+    /// The picture that stands for each folder inside, when it has one.
+    covers: HashMap<PathBuf, Option<PathBuf>>,
+    cover_job: Option<Job<(PathBuf, Option<PathBuf>)>>,
+}
+
+/// The first picture or video of a folder, by name. Only so many of its files are looked at.
+fn cover_of(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .take(500)
+        .map(|e| e.path())
+        .filter(|p| ferret_core::media::has_thumbnail(p) && p.is_file())
+        .min()
 }
 
 impl PhotoState {
@@ -380,7 +394,40 @@ impl App {
         }
     }
 
-    /// The folders inside, that are not photos: a click opens them in this view.
+    /// Looks for the covers of the folders that have not been looked into.
+    fn read_covers(&mut self, folders: &[(String, PathBuf)]) {
+        if let Some(job) = &self.photos.cover_job {
+            let found = job.drain();
+            self.photos.covers.extend(found);
+            if folders.iter().all(|(_, p)| self.photos.covers.contains_key(p)) {
+                self.photos.cover_job = None;
+            }
+            return;
+        }
+        let new: Vec<PathBuf> = folders
+            .iter()
+            .map(|(_, p)| p.clone())
+            .filter(|p| !self.photos.covers.contains_key(p))
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        if self.photos.covers.len() > 5_000 {
+            self.photos.covers.clear();
+        }
+        self.photos.cover_job = Some(worker::spawn("covers", self.waker.clone(), move |out, cancel| {
+            for folder in new {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                let cover = cover_of(&folder);
+                out.send((folder, cover));
+            }
+        }));
+    }
+
+    /// The folders inside, that are not photos, each with its cover: a click opens them in this
+    /// view.
     fn photo_folders(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let folders: Vec<(String, PathBuf)> = self
             .tab()
@@ -393,6 +440,10 @@ impl App {
         if folders.is_empty() {
             return;
         }
+        // Not on a server or in an archive: looking inside would bring them.
+        if self.current_dir().is_some() {
+            self.read_covers(&folders);
+        }
         egui::ScrollArea::horizontal()
             .id_salt("ferret-photo-folders")
             .auto_shrink([false, true])
@@ -400,16 +451,49 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     for (name, path) in folders {
-                        let button = Button::new(&name)
-                            .size(Size::Sm)
-                            .variant(ButtonVariant::Secondary)
-                            .show(ui);
-                        if button.clicked() {
+                        if self.folder_tile(ui, &name, &path) {
                             commands.push(Command::Go(Location::Dir(path)));
                         }
                     }
                 });
             });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
+    }
+
+    fn folder_tile(&mut self, ui: &mut egui::Ui, name: &str, path: &Path) -> bool {
+        let t = theme::current(ui.ctx());
+        let size = vec2(132.0, 112.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        if !ui.is_rect_visible(rect) {
+            return response.clicked();
+        }
+        let corners = crisol::style::get(ui.ctx()).container();
+        let cover = Rect::from_min_size(rect.min, vec2(size.x, 88.0));
+        ui.painter().rect_filled(cover, corners, t.surface);
+        let picture = self.photos.covers.get(path).cloned().flatten();
+        if let Some(tex) = picture.and_then(|p| self.thumbs.get(&p)) {
+            // Cut to the shape of the tile.
+            let of = tex.resolution_vec2();
+            let scale = (cover.width() / of.x).max(cover.height() / of.y);
+            let part = cover.size() / (of * scale);
+            let uv = Rect::from_center_size(pos2(0.5, 0.5), part);
+            egui::Image::new(&tex).uv(uv).corner_radius(corners).paint_at(ui, cover);
+            let mark = pos2(cover.left() + 14.0, cover.bottom() - 13.0);
+            ui.painter().circle_filled(mark, 10.0, Color32::from_black_alpha(150));
+            self.icons.paint(ui, "folder", mark, 12.0, Color32::WHITE);
+        } else {
+            self.icons.paint(ui, "folder", cover.center(), 34.0, t.accent);
+        }
+        if response.hovered() {
+            let stroke = egui::Stroke::new(1.5, t.accent);
+            ui.painter()
+                .rect_stroke(cover, corners, stroke, egui::StrokeKind::Inside);
+        }
+        let font = crate::fonts::proportional(ui.ctx(), 12.0);
+        let text = crate::fonts::one_line(ui, name, font, t.text, size.x - 4.0);
+        let at = pos2(rect.center().x - text.size().x / 2.0, cover.bottom() + 4.0);
+        ui.painter().galley(at, text, t.text);
+        response.on_hover_text(name).clicked()
     }
 }
