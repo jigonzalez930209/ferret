@@ -150,6 +150,9 @@ fn sidebar_drop_slot(ui: &mut egui::Ui, icons: &mut crisol::Icons, icon: &str, l
     rect
 }
 
+/// Around the device cards of the sidebar.
+const CARD_GAP: f32 = 8.0;
+
 impl App {
     pub fn file_menu(&self) -> Menu {
         let has_selection = !self.tab().selected.is_empty();
@@ -562,9 +565,9 @@ impl App {
         }
         let (by, ended) = crate::states::divider(ui, &drag_resp, tr("Width of the sidebar"));
         if by != 0.0 {
-            let new_w = (f32::from(self.settings.sidebar_width) + by)
-                .round()
-                .clamp(160.0, 560.0) as u16;
+            // From what is seen, which the window may have made narrower than asked.
+            let window = ui.ctx().content_rect().width();
+            let new_w = (panel_rect.width() + by).clamp(window * crate::shell::SIDEBAR_PART, window) as u16;
             self.settings.sidebar_width = new_w;
         }
         if drag_resp.double_clicked() {
@@ -1298,7 +1301,8 @@ impl App {
                         );
                     commands.extend(menu.show(ui, icons));
                 });
-                ui.add_space(4.0);
+                // As far from each other as from the edges.
+                ui.add_space(CARD_GAP - ui.spacing().item_spacing.y);
             }
         }
     }
@@ -1316,7 +1320,7 @@ impl App {
         let w = ui.available_width();
         let (space, response) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
         // Clear of the edges of the sidebar.
-        let rect = space.shrink2(Vec2::new(6.0, 0.0));
+        let rect = space.shrink2(Vec2::new(CARD_GAP, 0.0));
         let radius = crisol::style::get(ui.ctx()).container();
 
         crate::mypc::paint_card_shadow(ui.painter(), rect, radius, dark);

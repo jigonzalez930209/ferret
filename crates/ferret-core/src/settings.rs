@@ -488,6 +488,9 @@ pub struct Settings {
     pub toolbar_order: Vec<String>,
     /// Toolbar buttons that are hidden unless they are listed here.
     pub toolbar_extra: BTreeSet<String>,
+    /// Buttons of plugins switched on or off (`plugin/action`); see
+    /// [`Settings::plugin_button_shown`].
+    pub plugin_buttons: BTreeMap<String, bool>,
     /// Saved arrangements of the window.
     pub workspaces: Vec<Workspace>,
     /// Tabs saved with a name.
@@ -710,8 +713,9 @@ pub const DEFAULT_PREVIEW_WIDTH: u16 = 300;
 /// Limits of a resizable list column, in points.
 pub const MIN_COLUMN: f32 = 64.0;
 pub const MAX_COLUMN: f32 = 480.0;
-pub(crate) const MIN_PANEL_WIDTH: f32 = 160.0;
-pub(crate) const MAX_PANEL_WIDTH: f32 = 560.0;
+// Only against a broken file: the window decides how wide a panel can really be.
+pub(crate) const MIN_PANEL_WIDTH: f32 = 40.0;
+pub(crate) const MAX_PANEL_WIDTH: f32 = 8000.0;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedTab {
@@ -762,6 +766,7 @@ impl Default for Settings {
             toolbar: ToolbarItems::default(),
             toolbar_order: Vec::new(),
             toolbar_extra: BTreeSet::new(),
+            plugin_buttons: BTreeMap::new(),
             workspaces: Vec::new(),
             tab_groups: Vec::new(),
             status_bar: StatusItems::default(),

@@ -111,3 +111,41 @@ fn each_folder_is_found_as_it_was_left() {
     assert_eq!(h.state().settings.view, ViewMode::List);
     assert_eq!(h.state().settings.sort_key, SortKey::Name);
 }
+
+#[test]
+fn closing_the_last_tab_opens_my_pc() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path(), tmp.path());
+    set(&mut h, Command::CloseCurrentTab);
+    let tabs = &h.state().tabs;
+    assert_eq!((tabs.len(), &tabs[0].location), (1, &Location::MyPc));
+    set(&mut h, Command::CloseCurrentTab);
+    assert_eq!(h.state().tabs.len(), 1, "My PC stays");
+}
+
+#[test]
+fn a_toolbar_button_is_dragged_to_another_place() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path(), tmp.path());
+    // Room for the view buttons.
+    h.state_mut().settings.show_preview = false;
+    settle(&mut h);
+    let place = |h: &Harness<'_, App>, id: &str| {
+        let items = h.state().settings.toolbar_items();
+        items.iter().position(|i| i.0 == id).unwrap()
+    };
+    assert!(place(&h, "view_switcher") < place(&h, "previewer"));
+    let from = h.get_by_label("Previewer (Space)").rect().center();
+    let to = h.get_by_label("List (Ctrl+1)").rect().center();
+    h.drag_at(from);
+    h.step();
+    h.hover_at(to);
+    h.step();
+    h.drop_at(to);
+    settle(&mut h);
+    assert!(place(&h, "previewer") < place(&h, "view_switcher"));
+    // A click is still a click.
+    h.get_by_label("Grid (Ctrl+2)").click();
+    settle(&mut h);
+    assert_eq!(h.state().tab().view, ViewMode::Grid);
+}

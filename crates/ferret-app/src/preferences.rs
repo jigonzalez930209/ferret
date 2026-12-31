@@ -503,8 +503,16 @@ impl App {
         if let Some((id, value)) = set {
             self.settings.set_toolbar_item(id, value);
         }
+        let mut switched = false;
+        for (plugin, action, title) in self.offered_plugin_buttons() {
+            let mut value = self.settings.plugin_button_shown(&plugin, &action);
+            if ui.checkbox(&mut value, title).changed() {
+                self.settings.set_plugin_button(&plugin, &action, value);
+                switched = true;
+            }
+        }
         ui.add_space(6.0);
-        moved.is_some() || set.is_some()
+        moved.is_some() || set.is_some() || switched
     }
 
     pub(crate) fn layouts_section(&mut self, ui: &mut egui::Ui) {
@@ -596,8 +604,8 @@ impl App {
     pub(crate) fn apply_workspace(&mut self, ctx: &egui::Context, w: &Workspace) {
         self.settings.sidebar_open = w.sidebar;
         self.settings.show_preview = w.preview;
-        self.settings.sidebar_width = w.sidebar_width.clamp(160, 560);
-        self.settings.preview_width = w.preview_width.clamp(160, 560);
+        self.settings.sidebar_width = w.sidebar_width;
+        self.settings.preview_width = w.preview_width;
         if self.other.is_some() != w.split {
             self.handle(ctx, Command::ToggleSplit);
         }

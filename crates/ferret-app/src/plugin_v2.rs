@@ -241,6 +241,20 @@ impl App {
         commands
     }
 
+    /// Every button the enabled plugins have for the toolbar, to choose among them.
+    pub(crate) fn offered_plugin_buttons(&self) -> Vec<(String, String, String)> {
+        let language = ferret_core::i18n::current().code();
+        self.enabled_plugins()
+            .flat_map(|p| {
+                p.manifest
+                    .actions
+                    .iter()
+                    .filter(|a| a.toolbar)
+                    .map(move |a| (p.manifest.id.clone(), a.id.clone(), a.title_in(language).to_owned()))
+            })
+            .collect()
+    }
+
     /// Toolbar buttons of enabled plugins: (plugin, action, icon, title).
     pub fn plugin_toolbar_buttons(&self) -> Vec<(String, String, String, String)> {
         let language = ferret_core::i18n::current().code();

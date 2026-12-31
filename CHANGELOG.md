@@ -11,12 +11,22 @@ All notable changes to Ferret are listed here. The format follows
 - **Each folder is found as it was left**: its view (the map by size too), its order and its grouping are
   remembered when they are not the usual ones. Settings has the default order and its direction.
 - The trash can also be emptied of what was deleted before a date.
+- Drag the buttons of the toolbar to move them.
+
+### Changed
+
+- Closing the last tab opens My PC instead of closing Ferret.
+- "New" is a plus with a menu, without the word.
+- The buttons of plugins are switched on one by one in Settings; that of Docker starts off.
+- The previewer can be widened until the files keep a fifth of the window, and the sidebar
+  narrowed to a twentieth.
 
 ### Fixed
 
 - The trash is listed again after being emptied, instead of loading for ever.
 - Translated: the names of the standard folders in the sidebar and of the tags of songs and videos.
 - The device cards of the sidebar keep clear of its edges.
+- The outline of a selected row follows its fill.
 - The columns view reaches the bottom of the window.
 - The same icon everywhere: the one the taskbar has.
 

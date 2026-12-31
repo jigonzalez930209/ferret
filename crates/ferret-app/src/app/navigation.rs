@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use crisol::components::prelude::*;
 use crisol::egui;
-use crisol::{WindowAction, apply_window_action};
 use crossbeam_channel::Receiver;
 use ferret_core::format;
 use ferret_core::i18n::tr;
@@ -432,16 +431,17 @@ impl App {
         self.save_settings();
     }
 
-    pub(super) fn close_tab(&mut self, ctx: &egui::Context, i: usize) {
-        if self.tabs.len() <= 1 {
-            self.sync_session_state();
-            self.save_settings();
-            apply_window_action(ctx, WindowAction::Close);
-            return;
-        }
+    pub(super) fn close_tab(&mut self, i: usize) {
         if self.tabs.get(i).is_some_and(|t| t.pinned) {
             self.toasts.info(tr("This tab is pinned. Unpin it to close it."));
             return;
+        }
+        // The window stays: after the last tab comes My PC.
+        if self.tabs.len() <= 1 {
+            if self.tab().location == Location::MyPc {
+                return;
+            }
+            self.open_tab(Location::MyPc);
         }
         if i < self.tabs.len() {
             let removed = self.tabs.remove(i);

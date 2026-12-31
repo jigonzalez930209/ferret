@@ -1,7 +1,7 @@
 //! Frame lifecycle (`eframe::App`, `WorkbenchApp`), worker polling and keyboard routing.
 use std::path::{Path, PathBuf};
 
-use crisol::app::{WorkbenchApp, show_workbench};
+use crisol::app::WorkbenchApp;
 use crisol::eframe;
 use crisol::egui;
 use ferret_core::entry::SortKey;
@@ -469,7 +469,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.dnd.begin_frame(&ctx);
         self.paint_see_through(ui);
-        for command in show_workbench(ui, self) {
+        for command in crate::shell::show(ui, self) {
             self.handle(&ctx, command);
         }
         pointing_hand_on_clickables(&ctx);

@@ -400,12 +400,14 @@ impl App {
             );
         }
         self.paint_row_state(ui, rect, &entry.path, selected, response.hovered());
+        // Outlines go on the edge of the fill, not around it.
+        let pill = rect.shrink2(vec2(3.0, 1.0));
         let ui_now = ui.input(|i| i.time);
         if let Some(alpha) = self.anim.pulse_alpha(&entry.path, ui_now, self.theme.reduced_motion()) {
             ui.painter()
-                .rect_filled(rect, radius, t.accent.gamma_multiply(0.22 * alpha));
+                .rect_filled(pill, radius, t.accent.gamma_multiply(0.22 * alpha));
             ui.painter().rect_stroke(
-                rect,
+                pill,
                 radius,
                 egui::Stroke::new(1.5, t.accent.gamma_multiply(0.85 * alpha)),
                 egui::StrokeKind::Inside,
@@ -414,7 +416,7 @@ impl App {
         }
         if self.tab().cursor == Some(row) && ui.memory(|m| m.focused().is_none()) {
             crate::states::say(ui, &response);
-            crate::states::paint_focus_ring(ui, rect, radius);
+            crate::states::paint_focus_ring(ui, pill, radius);
         }
         self.paint_label_dot(ui, &entry.path, pos2(rect.left() + 6.0, rect.center().y), 3.5);
         let shift = self.unfold_arrow(ui, row, entry, rect, commands);

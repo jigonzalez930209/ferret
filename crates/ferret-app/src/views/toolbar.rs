@@ -25,13 +25,14 @@ impl App {
         // In a narrow pane the path matters more than the view buttons (Ctrl+1…4 and the
         // View menu still change the view).
         let narrow = ui.available_width() < 600.0;
-        let shown: Vec<&str> = items
+        let shown: Vec<&'static str> = items
             .iter()
             .filter(|i| i.2 && !(narrow && i.0 == "view_switcher"))
             .map(|i| i.0)
             .collect();
         let at = shown.iter().position(|id| *id == "path").unwrap_or(0);
         let (left, right) = shown.split_at(at);
+        let named = |id: &'static str| (id, items.iter().find(|i| i.0 == id).map_or(id, |i| i.1));
         let bar = ui.available_rect_before_wrap();
         // Behind the buttons: what is not one of them opens the toolbar's own menu.
         let height = 28f32.max(ui.spacing().interact_size.y);
@@ -43,18 +44,34 @@ impl App {
         behind.context_menu(|ui| self.toolbar_menu(ui, commands));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = (4.0 * crate::chrome::density_factor(ui.ctx())).round();
-            for id in left {
+            let mut moved = None;
+            for &id in left {
+                moved = moved.or(drag_area(ui, named(id)));
+                let from = ui.cursor().left();
                 self.toolbar_item(ui, id, false, (can_back, can_fwd, can_up), commands);
+                let span = from..=ui.cursor().left();
+                note_area(ui, id, Rect::from_x_y_ranges(span, bar.top()..=bar.top() + height));
             }
             ui.add_space(4.0);
             // Right-hand controls first so the path takes the remaining width.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for id in right.iter().skip(1).rev() {
+                for &id in right.iter().skip(1).rev() {
+                    moved = moved.or(drag_area(ui, named(id)));
+                    let from = ui.cursor().right();
                     self.toolbar_item(ui, id, true, (can_back, can_fwd, can_up), commands);
+                    let span = ui.cursor().right()..=from;
+                    note_area(ui, id, Rect::from_x_y_ranges(span, bar.top()..=bar.top() + height));
                 }
                 ui.add_space(6.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.path_bar(ui, commands));
             });
+            if let Some((what, onto)) = moved {
+                let at = |id| items.iter().position(|i| i.0 == id);
+                if let (Some(from), Some(to)) = (at(what), at(onto)) {
+                    self.settings.move_toolbar_item(from, to);
+                    self.save_settings();
+                }
+            }
         });
     }
 
@@ -202,6 +219,9 @@ impl App {
             }
             "plugins" => {
                 for (plugin, action, icon, title) in self.plugin_toolbar_buttons() {
+                    if !self.settings.plugin_button_shown(&plugin, &action) {
+                        continue;
+                    }
                     button(
                         self,
                         ui,
@@ -246,31 +266,26 @@ impl App {
             }
             "new" => {
                 let enabled = in_folder || self.tab().location.server().is_some();
-                let style = crisol::style::get(ui.ctx());
                 let t = theme::current(ui.ctx());
-                let text = ui
-                    .painter()
-                    .layout_no_wrap(tr("New").to_owned(), style.font(Size::Md.text()), t.text);
-                // The name stays in the middle, between a plus and the arrow of a menu.
-                let new_button = Button::new(tr("New"))
+                // A plus and the arrow of a menu; the names are in the menu.
+                let new_button = Button::new("")
                     .variant(ButtonVariant::Secondary)
                     .enabled(enabled)
-                    .width(text.size().x + 72.0)
-                    .show(ui);
+                    .width(52.0)
+                    .show(ui)
+                    .on_hover_text(tr("New"));
+                crate::states::name(ui, &new_button, tr("New"));
                 let rect = new_button.rect;
                 let (color, muted) = if enabled {
                     (t.accent, t.text_muted)
                 } else {
                     (t.text_muted.gamma_multiply(0.5), t.text_muted.gamma_multiply(0.5))
                 };
-                let (plus, arrow) = if rtl {
-                    (rect.right() - 19.0, rect.left() + 17.0)
-                } else {
-                    (rect.left() + 19.0, rect.right() - 17.0)
-                };
                 let y = rect.center().y;
-                self.icons.paint(ui, "circle-plus", pos2(plus, y), 17.0, color);
-                self.icons.paint(ui, "chevron-down", pos2(arrow, y), 13.0, muted);
+                self.icons
+                    .paint(ui, "circle-plus", pos2(rect.center().x - 9.0, y), 17.0, color);
+                self.icons
+                    .paint(ui, "chevron-down", pos2(rect.center().x + 12.0, y), 13.0, muted);
                 egui::Popup::menu(&new_button).show(|ui| {
                     ui.set_min_width(150.0);
                     if ui.button(tr("New Folder…")).clicked() {
@@ -542,6 +557,43 @@ impl App {
             bar.on_hover_text(tr("Click to type a path"));
         }
     }
+}
+
+/// A button of the toolbar being dragged to another place.
+struct ToolDrag(&'static str);
+
+/// Where an item of the toolbar was drawn, for [`drag_area`] in the next frame.
+fn note_area(ui: &egui::Ui, id: &'static str, rect: Rect) {
+    let key = ui.scope_id().with(("ferret-tool-at", id));
+    ui.ctx().data_mut(|d| d.insert_temp(key, rect));
+}
+
+/// Lets an item be dragged onto another one, and says what was dropped on it. It goes before
+/// the item is drawn: under its buttons, so that a click is still theirs.
+fn drag_area(ui: &egui::Ui, (id, name): (&'static str, &str)) -> Option<(&'static str, &'static str)> {
+    // The filter is for typing, and dragging there selects what is typed.
+    if matches!(id, "filter" | "spacer") {
+        return None;
+    }
+    let key = ui.scope_id().with(("ferret-tool-at", id));
+    let rect: Rect = ui.ctx().data(|d| d.get_temp(key))?;
+    if rect.width() < 8.0 {
+        return None;
+    }
+    // Only dragging: a click still goes to the button under it.
+    let grab = ui.interact(rect, ui.scope_id().with(("ferret-tool", id)), Sense::DRAG);
+    let called = trf!("Move {name}", name = name);
+    grab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &called));
+    grab.dnd_set_drag_payload(ToolDrag(id));
+    if grab.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    }
+    if grab.dnd_hover_payload::<ToolDrag>().is_some_and(|p| p.0 != id) {
+        let stroke = egui::Stroke::new(2.0, theme::current(ui.ctx()).accent);
+        ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
+    }
+    let dropped = grab.dnd_release_payload::<ToolDrag>()?;
+    (dropped.0 != id).then_some((dropped.0, id))
 }
 
 /// Index of the first crumb to show so the rest fits in `width` (0: all fit). The last

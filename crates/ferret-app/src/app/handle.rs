@@ -454,8 +454,8 @@ impl App {
                 ctx.copy_text(text.clone());
                 self.toasts.info(trf!("Copied {text}", text = text));
             }
-            Command::CloseTab(i) => self.close_tab(ctx, i),
-            Command::CloseCurrentTab => self.close_tab(ctx, self.active),
+            Command::CloseTab(i) => self.close_tab(i),
+            Command::CloseCurrentTab => self.close_tab(self.active),
             Command::SelectTab(i) => {
                 if i < self.tabs.len() {
                     self.active = i;

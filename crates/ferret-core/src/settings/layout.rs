@@ -61,6 +61,17 @@ impl Settings {
         self.section_order = all.into_iter().map(str::to_owned).collect();
     }
 
+    /// Whether the button a plugin offers for the toolbar is there. Those of Docker are not
+    /// until they are switched on: its services are in the menu of the folder.
+    pub fn plugin_button_shown(&self, plugin: &str, action: &str) -> bool {
+        let chosen = self.plugin_buttons.get(&format!("{plugin}/{action}"));
+        chosen.copied().unwrap_or(plugin != "official-docker")
+    }
+
+    pub fn set_plugin_button(&mut self, plugin: &str, action: &str, shown: bool) {
+        self.plugin_buttons.insert(format!("{plugin}/{action}"), shown);
+    }
+
     fn toolbar_shows(&self, id: &str) -> bool {
         match id {
             "navigation" => self.toolbar.navigation,
@@ -364,4 +375,18 @@ fn reorder_path(list: &mut Vec<PathBuf>, path: &Path, target: &Path, after: bool
     let insert_at = if after { to + 1 } else { to }.min(list.len());
     list.insert(insert_at, item);
     insert_at != from
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+
+    #[test]
+    fn docker_is_off_the_toolbar_until_switched_on() {
+        let mut s = Settings::default();
+        assert!(!s.plugin_button_shown("official-docker", "state"));
+        assert!(s.plugin_button_shown("official-git", "history"));
+        s.set_plugin_button("official-docker", "state", true);
+        assert!(s.plugin_button_shown("official-docker", "state"));
+    }
 }

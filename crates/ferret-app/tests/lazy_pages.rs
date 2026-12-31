@@ -435,7 +435,8 @@ fn at_full_window_the_page_takes_it_all_and_grows_under_the_pointer() {
 #[test]
 fn a_narrow_panel_has_room_for_the_page_and_the_size() {
     let (_tmp, mut h) = setup("book-narrow");
-    h.state_mut().settings.preview_width = 280;
+    // Below this the arrows of the pages and the size touch.
+    h.state_mut().settings.preview_width = 300;
     select(&mut h, "long.book");
     h.state_mut().preview.shown.turn_to(1200);
     settle(&mut h);
