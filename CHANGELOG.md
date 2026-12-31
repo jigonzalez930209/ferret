@@ -10,6 +10,8 @@ All notable changes to Ferret are listed here. The format follows
 
 - Long right-click menus keep what is of one kind in a menu at the side, and scroll when they do not
   fit in the window.
+- Each choice of the copy engine says what it is and what it changes, and General is in blocks, with
+  the long editors folded under their titles.
 - Several plugins can be chosen in the marketplace and installed together, the installed ones can be
   searched, and all that the chosen ones ask for can be allowed at once.
 

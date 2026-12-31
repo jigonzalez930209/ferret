@@ -149,6 +149,36 @@ pub(crate) fn heading(ui: &mut egui::Ui, label: &str) {
     spotlight(ui, &r, label);
 }
 
+/// A setting with its name, what it does, and its control at the right.
+pub(crate) fn setting<R>(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let t = theme::current(ui.ctx());
+    let control = 240.0_f32.min(ui.available_width() * 0.45);
+    let row = ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - control - ui.spacing().item_spacing.x).max(80.0));
+            ui.label(name);
+            if !help.is_empty() {
+                let small = crate::fonts::size(ui.ctx(), 11.5);
+                ui.label(RichText::new(help).size(small).color(t.text_muted));
+            }
+        });
+        add(ui)
+    });
+    spotlight(ui, &row.response, name);
+    ui.add_space(6.0);
+    row.inner
+}
+
+/// A long part of a page, folded under its title. It opens when the search leads to it.
+pub(crate) fn folded(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let wanted = ui.ctx().data(|d| d.get_temp::<(String, f64)>(find_id()));
+    let led_here = wanted.is_some_and(|(label, _)| label == title || tr_any(&label) == title);
+    let shown = egui::CollapsingHeader::new(RichText::new(title).strong())
+        .open(led_here.then_some(true))
+        .show_unindented(ui, add);
+    spotlight(ui, &shown.header_response, title);
+}
+
 /// `Select` with its name kept for the search.
 fn select<T: PartialEq + Clone + Copy>(ui: &mut egui::Ui, label: &str, value: &mut T, options: &[(T, String)]) -> bool {
     let r = ui.scope(|ui| Select::new(label, value, options).width(260.0).show(ui));
@@ -438,7 +468,6 @@ impl App {
 
     /// The toolbar in order: drag a row or use the arrows, and switch items on and off.
     pub(crate) fn toolbar_editor(&mut self, ui: &mut egui::Ui) -> bool {
-        heading(ui, tr("Toolbar"));
         let t = theme::current(ui.ctx());
         let items = self.settings.toolbar_items();
         let n = items.len();
@@ -516,7 +545,6 @@ impl App {
     }
 
     pub(crate) fn layouts_section(&mut self, ui: &mut egui::Ui) {
-        heading(ui, tr("Layouts"));
         let ctx = ui.ctx().clone();
         let mut apply = None;
         let mut remove = None;

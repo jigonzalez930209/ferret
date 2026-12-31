@@ -141,6 +141,9 @@ fn layout_switches_and_corner_select_by_clicks() {
     let mut h = make_app(tmp.path().to_path_buf(), tmp.path().join("cfg"));
     settle(&mut h);
     open(&mut h, SettingsPage::General);
+    // The long editors wait under their titles.
+    assert!(h.query_by_label("Terminal").is_none());
+    click(&mut h, "Toolbar");
     click(&mut h, "Terminal");
     click(&mut h, "Shortcut hints");
     settle(&mut h);
@@ -413,5 +416,22 @@ fn the_settings_keep_their_size_while_searching() {
         }
         let wrong: Vec<_> = seen.iter().filter(|s| (s.2 - first).length() > 0.5).collect();
         assert!(wrong.is_empty(), "{first:?} in {screen:?}: {wrong:?}");
+    }
+}
+
+#[test]
+fn every_choice_of_the_copy_engine_has_its_name_in_sight() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = make_app(tmp.path().to_path_buf(), tmp.path().join("cfg"));
+    settle(&mut h);
+    open(&mut h, SettingsPage::Copy);
+    for name in [
+        "Checksum",
+        "When a file exists",
+        "Buffer",
+        "Close when done",
+        "Speed limit",
+    ] {
+        assert!(h.get_all_by_label(name).count() >= 2, "{name}: written and on its box");
     }
 }

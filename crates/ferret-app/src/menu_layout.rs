@@ -160,7 +160,6 @@ impl App {
     }
 
     pub(crate) fn menu_editor(&mut self, ui: &mut egui::Ui) -> bool {
-        crate::preferences::heading(ui, tr("Right-click menu"));
         ui.label(
             RichText::new(tr("What is hidden is still found by typing its name in the menu."))
                 .color(theme::current(ui.ctx()).text_muted),
