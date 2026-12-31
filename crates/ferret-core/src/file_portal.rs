@@ -376,9 +376,6 @@ impl Places {
     }
 
     fn take(&self, program: &Path) -> std::io::Result<()> {
-        if self.is_ours() {
-            return Ok(());
-        }
         let program = program.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
         write(
             &self.service(),
@@ -388,6 +385,10 @@ impl Places {
             &self.portal(),
             &format!("{OURS}\n[portal]\nDBusName={NAME}\nInterfaces={CHOOSER};\nUseIn=ferret\n"),
         )?;
+        // Already chosen: what names the program is written again, and that is all.
+        if self.is_ours() {
+            return Ok(());
+        }
         let now = self.in_use();
         let text = match &now {
             Some(file) => std::fs::read_to_string(file)?,
@@ -503,8 +504,13 @@ pub fn is_ours() -> bool {
     Places::here().is_some_and(|p| p.is_ours())
 }
 
+/// Whether it is chosen and the program that would answer is not there.
+pub fn is_broken() -> bool {
+    Places::here().is_some_and(|p| p.is_ours() && crate::show_items::names_nothing(&p.service()))
+}
+
 pub fn take() -> Result<(), String> {
-    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let program = crate::platform::this_program().map_err(|e| e.to_string())?;
     let places = Places::here().ok_or("no home")?;
     places.take(&program).map_err(|e| {
         let _ = places.give_back();
@@ -551,6 +557,12 @@ mod tests {
         );
         places.take(Path::new("/usr/bin/ferret-rs")).unwrap();
         assert_eq!(std::fs::read_to_string(&mine).unwrap(), text, "twice is once");
+        places.take(Path::new("/elsewhere/ferret-rs")).unwrap();
+        let service = std::fs::read_to_string(places.service()).unwrap();
+        assert!(
+            service.contains("/elsewhere/ferret-rs"),
+            "taken again it follows the program"
+        );
         places.give_back().unwrap();
         assert!(!mine.exists() && !places.portal().exists() && !places.service().exists());
         assert!(shared.exists());

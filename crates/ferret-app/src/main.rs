@@ -37,7 +37,7 @@ fn main() -> eframe::Result {
     }
     #[cfg(target_os = "linux")]
     if let Some(serve) = std::env::args_os().nth(1).and_then(|a| service(&a)) {
-        let done = std::env::current_exe()
+        let done = ferret_core::platform::this_program()
             .map_err(|e| e.to_string())
             .and_then(|exe| serve(&exe));
         if let Err(e) = &done {
@@ -64,6 +64,8 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         ferret_app::diagnostics::install_crash_log(dir);
+        // Asks the bus and the desktop: not before the window.
+        std::thread::spawn(ferret_core::default_manager::repair);
     }
     // Another program wants a file: what it asks comes in one line.
     let request = match std::env::args_os().nth(1) {

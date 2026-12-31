@@ -509,7 +509,7 @@ impl App {
         if self.suppress_window_spawn {
             return;
         }
-        let result = std::env::current_exe()
+        let result = crate::updater::current_exe_path()
             .and_then(|exe| std::process::Command::new(exe).arg(&path).spawn())
             .map(|_| ());
         if let Err(e) = result {

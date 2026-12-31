@@ -6,6 +6,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Open and Save Files with Ferret, and showing a file from other programs, work again after Ferret
+  is updated: they were left naming a program that is not there, and are repaired on start.
+
 ### Added
 
 - Long right-click menus keep what is of one kind in a menu at the side, and scroll when they do not
