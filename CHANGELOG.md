@@ -6,13 +6,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- The Compress window no longer has an empty band under its buttons.
-- The search of the right-click menu is a box that can be clicked into, ready to write in, also with
-  an input method as on Wayland.
-- Open and Save Files with Ferret, and showing a file from other programs, work again after Ferret
-  is updated: they were left naming a program that is not there, and are repaired on start.
+## [0.49.2] - 2026-12-31
 
 ### Added
 
@@ -22,20 +16,6 @@ All notable changes to Ferret are listed here. The format follows
   the long editors folded under their titles.
 - Several plugins can be chosen in the marketplace and installed together, the installed ones can be
   searched, and all that the chosen ones ask for can be allowed at once.
-
-### Changed
-
-- The plugin cards show a switch and what each plugin is for; the rest is under Details. The memory
-  column of the permissions says what it is.
-
-### Fixed
-
-- The buttons of the plugins page no longer cover each other.
-
-## [0.49.2] - 2026-12-31
-
-### Added
-
 - **Each folder is found as it was left**: its view (the map by size too), its order and its grouping are
   remembered when they are not the usual ones. Settings has the default order and its direction.
 - The trash can also be emptied of what was deleted before a date.
@@ -43,6 +23,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Changed
 
+- The plugin cards show a switch and what each plugin is for; the rest is under Details. The memory
+  column of the permissions says what it is.
 - Closing the last tab opens My PC instead of closing Ferret.
 - "New" is a plus with a menu, without the word.
 - The buttons of plugins are switched on one by one in Settings; that of Docker starts off.
@@ -51,6 +33,12 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- The Compress window no longer has an empty band under its buttons.
+- The search of the right-click menu is a box that can be clicked into, ready to write in, also with
+  an input method as on Wayland.
+- Open and Save Files with Ferret, and showing a file from other programs, work again after Ferret
+  is updated: they were left naming a program that is not there, and are repaired on start.
+- The buttons of the plugins page no longer cover each other.
 - The trash is listed again after being emptied, instead of loading for ever.
 - Translated: the names of the standard folders in the sidebar and of the tags of songs and videos.
 - The device cards of the sidebar keep clear of its edges.
