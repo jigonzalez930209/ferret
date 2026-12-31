@@ -72,6 +72,11 @@ fn choose(h: &mut Harness<'_, App>, files: &[&str], entry: &str) {
     row(h, files[0]).click_secondary();
     h.run_steps(10);
     shot(h, &format!("menu-{}", files[0]));
+    // A long menu keeps what a plugin offers at its side: the search of the menu finds it.
+    if h.query_by_label(entry).is_none() {
+        h.event(egui::Event::Text(entry.to_owned()));
+        h.run_steps(5);
+    }
     h.get_by_label(entry).click();
     h.run_steps(5);
     // The first time, a plugin that writes asks for it.

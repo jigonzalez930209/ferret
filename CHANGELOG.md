@@ -15,6 +15,8 @@ All notable changes to Ferret are listed here. The format follows
 - A simple interface for who opens Ferret for the first time: the previewer closed, and in the
   toolbar only the list and grid views (and the one in use). View ▸ Simple Interface shows the rest;
   whoever already had Ferret sees it as before.
+- Inside a repository, with nothing selected, the previewer shows it with what can be done: commit,
+  pull, push and its history, under a heading for each day (with the Git plugin 0.16.0).
 - The folders of the photos view are cards with their first picture or video as cover.
 - Videos have subtitles: those inside the file and the `.srt`, `.vtt` or `.ass` files of its folder,
   the one with its name shown without asking. A file with several sound tracks lets one be chosen.
