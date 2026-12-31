@@ -6,8 +6,14 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A song, a video or a picture opened from the recent files or from the preview of a folder opens in
+  Ferret, not in the application of the system.
+
 ### Changed
 
+- The recent files of My PC are cards with their name and folder.
 - The path of the folder is framed and led by a folder, and the filter has its magnifier.
 - Floating windows such as Automation Rules or Compress close with Esc and with a click outside. The
   copy window stays.

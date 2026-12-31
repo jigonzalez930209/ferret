@@ -272,3 +272,15 @@ fn screens() {
     h.state_mut().handle(&ctx, Command::Details);
     shot(&mut h, "details");
 }
+
+#[test]
+fn a_picture_of_another_folder_opens_in_ferret() {
+    let (_tmp, root, mut h) = setup(false);
+    let ctx = h.ctx.clone();
+    let inside = root.join("private/inside.png");
+    fs::copy(root.join("photo.png"), &inside).unwrap();
+    // As the preview of a folder or the recent files of My PC ask for it.
+    h.state_mut().handle(&ctx, Command::Open(inside.clone()));
+    wait(&mut h, |app| app.image_lightbox_active());
+    assert_eq!(h.state().preview.path.as_deref(), Some(inside.as_path()));
+}

@@ -268,22 +268,22 @@ impl App {
                 ui.add_space(gap);
             }
         }
-        let recent: Vec<PathBuf> = self.history.recent_files().into_iter().take(6).collect();
+        let recent: Vec<PathBuf> = self.history.recent_files().into_iter().take(8).collect();
         if !recent.is_empty() {
             section(ui, tr("RECENT FILES"));
-            ui.horizontal_wrapped(|ui| {
-                ui.add_space(4.0);
-                for path in recent {
-                    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-                    let button = Button::new(name.as_ref())
-                        .size(Size::Sm)
-                        .variant(ButtonVariant::Secondary);
-                    if button.show(ui).on_hover_text(path.to_string_lossy()).clicked() {
-                        commands.push(Command::Open(path));
+            let (gap, avail) = (8.0, (ui.available_width() - 8.0).max(200.0));
+            let cols = ((avail + gap) / (230.0 + gap)).floor().max(1.0);
+            let size = vec2(((avail - gap * (cols - 1.0)) / cols).floor(), 48.0);
+            for chunk in recent.chunks(cols as usize) {
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for path in chunk {
+                        self.mypc_file_card(ui, path, size, dark, commands);
                     }
-                }
-            });
-            ui.add_space(8.0);
+                });
+                ui.add_space(gap);
+            }
         }
         if !self.settings.tab_groups.is_empty() {
             section(ui, tr("SAVED TABS"));
@@ -302,17 +302,35 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn mypc_quick_card(
+    /// A recent file: its name over the folder it is in.
+    fn mypc_file_card(&mut self, ui: &mut egui::Ui, path: &Path, size: Vec2, dark: bool, commands: &mut Vec<Command>) {
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let folder = path.parent().unwrap_or(path).to_string_lossy();
+        let icon = if ferret_core::media::is_audio(path) {
+            "music"
+        } else if ferret_core::media::is_video(path) {
+            "film"
+        } else if ferret_core::preview::is_image(path) {
+            "image"
+        } else {
+            "file"
+        };
+        let response = self.mypc_card(ui, &name, &folder, icon, size, dark);
+        if response.on_hover_text(path.to_string_lossy()).clicked() {
+            commands.push(Command::Open(path.to_path_buf()));
+        }
+    }
+
+    /// The card itself: a mark, a name and a line under it.
+    fn mypc_card(
         &mut self,
         ui: &mut egui::Ui,
         label: &str,
-        path: &Path,
+        sub: &str,
         icon: &str,
         size: Vec2,
         dark: bool,
-        commands: &mut Vec<Command>,
-    ) {
+    ) -> egui::Response {
         let t = theme::current(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -335,10 +353,9 @@ impl App {
         let text_left = badge.right() + 10.0;
         let text_w = (rect.right() - text_left - 8.0).max(20.0);
         let name_galley = crate::fonts::one_line(ui, label, crate::fonts::proportional(ui.ctx(), 13.0), t.text, text_w);
-        let sub_text = path.to_string_lossy();
         let sub_galley = crate::fonts::one_line(
             ui,
-            &sub_text,
+            sub,
             crate::fonts::proportional(ui.ctx(), 10.5),
             t.text_muted,
             text_w,
@@ -351,6 +368,23 @@ impl App {
             sub_galley,
             t.text_muted,
         );
+        response
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mypc_quick_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        path: &Path,
+        icon: &str,
+        size: Vec2,
+        dark: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let response = self.mypc_card(ui, label, &path.to_string_lossy(), icon, size, dark);
+        let radius = crisol::style::get(ui.ctx()).container();
+        let rect = response.rect;
 
         self.dnd.register_rect(
             ui,

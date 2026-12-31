@@ -455,6 +455,7 @@ impl eframe::App for App {
         self.sync_chooser();
         self.dnd.poll_remote();
         self.keyboard(ctx);
+        self.open_listed();
         self.preview_follow_selection();
         let file = match self.tab().selected_paths().as_slice() {
             [one] => Some(one.clone()),
