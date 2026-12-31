@@ -1,4 +1,4 @@
-# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.50.0`)
+# Ferret Development Strategy & Roadmap (`v0.4.0` – `v0.55.0`)
 
 Ferret's roadmap balances **visual polish**, **deep personalization**, **power-user file management**, and **rock-solid cross-platform packaging**. Every milestone keeps `ferret-core` headless and testable, `ferret-app` responsive via background workers, and all workspace lints (`unsafe_code = "forbid"`, zero `unwrap`/`expect`/`panic` in production) strictly enforced.
 
@@ -397,7 +397,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 - [x] **Multi-window**: new window, move tabs between windows.
 - [x] **Tab tear-off & merge**.
 - [x] **DnD parity** across Wayland and X11 (`v0.41.0`). Windows is in the matrix of `v0.38.0`.
-  - macOS comes back in `v0.50.0` (it was deferred here and in every milestone through `v0.40.0`: its CI, packages, sandbox, signing and tests stay paused so Linux and Windows receive full engineering focus).
+  - macOS comes back in `v0.55.0` (it was deferred here and in every milestone through `v0.40.0`: its CI, packages, sandbox, signing and tests stay paused so Linux and Windows receive full engineering focus).
 
 ### `v0.20.0` — `1.0` Release Candidate
 - [x] **Settings profiles**: export/import the whole configuration (theme, keymap, layouts, profiles) as one file to move between machines.
@@ -420,7 +420,7 @@ Every release also carries: `egui_kittest` coverage for new workflows, CHANGELOG
 
 ## Next Wave: `Ferret v0.30.0` – `v0.40.0` & `Official Plugins v0.8.0` – `v0.12.0`
 
-With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0.30.0` to `v0.40.0` follows a 16-part execution plan across four synchronized phases. All platform work in this cycle targets **Linux and Windows** (`macOS` comes back in `v0.50.0`).
+With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0.30.0` to `v0.40.0` follows a 16-part execution plan across four synchronized phases. All platform work in this cycle targets **Linux and Windows** (`macOS` comes back in `v0.55.0`).
 
 ### Phase Overview (`P1` – `P16`)
 
@@ -457,7 +457,7 @@ With `v0.29.0` and `ferret-official-plugin v0.7.2` shipped, development from `v0
   - [x] Enforce signing in `release.yml` for both Ferret updates and `plugins.json`
   - [x] Add automated rejection tests for tampered or unsigned payloads when a key is present
 - [x] **Repository & documentation hygiene**:
-  - [x] Integrate pending Dependabot updates and document `macOS` deferral (`> v0.50.0`)
+  - [x] Integrate pending Dependabot updates and document `macOS` deferral (`≥ v0.55.0`)
   - [x] Align `ARCHITECTURE.md`, `README.md`, and `CHANGELOG.md` links with API 3/4 and `crisol 1.21`
 
 #### `v0.31.0` — Parallel Folder Sizes & Core Workflow Polish
@@ -533,18 +533,19 @@ Languages other than English and Spanish are not in this version.
 
 ---
 
-## The road to `v0.50.0` (`v0.42.1` – `v0.50.0`, with plugins `v0.14.0` – `v0.20.0`)
+## The road to `v0.55.0` (`v0.42.1` – `v0.55.0`, with plugins `v0.14.0` – `v0.20.0`)
 
 What goes in, and in which order, comes from [a study of what users value](https://github.com/jigonzalez930209/ferret/blob/main/docs/project/users.md):
 first that nothing fails, then that Ferret can be found, then that it replaces the file manager of the system in
-everything, and last macOS.
+everything, and last macOS, which waits for `v0.55.0`.
 
 **Rules of this wave**
 - **Basics first.** An open issue about losing, locking or not showing files stops the next version.
 - **Nothing is injected** into other programs, and nothing is sent anywhere.
 - **Ferret stays a file manager**: no dock, no weather, no email.
-- Up to `v0.49.0`, only Linux and Windows. **macOS is `v0.50.0`**, and that version brings nothing else that is big.
+- Up to `v0.54.x`, only Linux and Windows. **macOS is `v0.55.0`**, and that version brings nothing else that is big.
 - Every version passes on a fresh Windows 10 and 11, on Windows Server 2025 and on Ubuntu 22.04, 24.04 and 26.04.
+- What a past version left without a mark has moved to the version that will do it.
 
 | Version | Theme | Goes with | Why |
 |---|---|---|---|
@@ -556,13 +557,15 @@ everything, and last macOS.
 | `v0.47.0` | Plugin API 5 | Plugins `v0.17.0` | Plugins that add columns, pictures and places |
 | `v0.48.0` | Open and Save, and more places | Plugins `v0.18.0` | Asked for in four projects (up to 46 votes) |
 | `v0.49.0` | Freeze, measure and prepare | Plugins `v0.19.0` | macOS starts from something that does not move |
-| `v0.50.0` | **macOS** | Plugins `v0.20.0` | Third request of Arke (44) |
+| `v0.50.0` | Simpler, with a terminal inside | Plugins `v0.16.0` (Git, Docker) | The fourth round of testing |
+| `v0.51.0` | Easy to get | Plugins `v0.17.0` | Only on GitHub, only x86-64, two languages |
+| `v0.52.0` | Windows as a home | Plugins `v0.18.0` | What was written and never tried there |
+| `v0.53.0` | Freeze and measure | Plugins `v0.19.0` | macOS starts from something that does not move |
+| `v0.55.0` | **macOS** | Plugins `v0.20.0` | Third request of Arke (44) |
 
 ### `v0.42.1` — The three open issues
 - [x] **A folder shows what was just copied into it** ([#54](https://github.com/jigonzalez930209/ferret/issues/54)): the previewer, the look into a folder and its count forget what they knew after each operation.
-- [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
 - [x] **A trash that fails says why, and what can be done** ([#56](https://github.com/jigonzalez930209/ferret/issues/56)): a drive without a recycle bin, a name that Windows does not take, a file in use. Deleting for good is offered, never done alone.
-- [ ] A test for each on Windows, with a drive that has no recycle bin.
 - [x] The installation page says what is really published: `.deb`, `.rpm`, AppImage, Flatpak, `.msi` and `setup.exe`, and where the only official downloads are.
 
 ### `v0.43.0` — Always up to date, and fast with files
@@ -572,22 +575,13 @@ everything, and last macOS.
 - [x] **Conflicts with both files in view**: picture, size and date of each, and the same answer for the rest.
 - [x] **A file in use** names the program that has it on Windows, with **Try again**. Linux lets it be copied, moved and deleted all the same.
 - [x] **A server that does not answer** never stops the window, and says so in its tab.
-- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 
 *Done when*: a folder of 100,000 files that changes all the time can be scrolled without jumps, and copying 20,000 small files on an SSD is not slower than the file manager of the system.
 
 ### `v0.44.0` — Easy to get
-- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
-- [ ] **ARM64** packages for Windows and Linux, tried on machines of that kind.
-- [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
-- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
-- [ ] **A page that explains Ferret in one minute**: a video, the times of `v0.43.0` and the packages for the system that visits it.
-- [ ] **Three people** who have never used Ferret try each version from here on; what stops them is written as issues.
 
 ### `v0.45.0` — At home in the system
-- [ ] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it.
 - [x] **Choose what the menu has**: order, hide and group, with a way back.
-- [ ] **The icons of the system**, as one more family. Ferret's own stay as they come. *Done on Linux; written for Windows, to be seen on one.*
 - [x] **New from a template**: the folder of templates of Linux, those of Windows, and any file made a template.
 - [x] **Links**: create symbolic links, hard links and shortcuts; a mark on them; follow them to where they go; notice a broken one.
 - [x] **As administrator**: one operation at a time, with the window of the system (polkit, UAC). Ferret itself never runs as administrator.
@@ -601,7 +595,6 @@ everything, and last macOS.
 - [x] **Folders that open inside the list**, with their arrow and with the keys → and ←.
 - [x] **Go anywhere** by writing part of its name, the most visited first. What was visited stays on the computer and can be erased or turned off.
 - [x] **An index always up to date**, with the notices of `v0.43.0`.
-- [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
 - [x] **Search as people write**: accents and small mistakes, and the filters as pieces that can be clicked.
 - [x] **Vertical tabs**, as an option.
 
@@ -615,24 +608,56 @@ everything, and last macOS.
 - [x] **`convert`**: what turns one format into another appears in one single **Convert to…** menu.
 - [x] **Catalogs of others**: add one by its address, with its key, always told apart from the official one.
 - [x] **A template that works in five minutes**: **New Plugin** in Settings. Plugins of API 1 to 4 keep working.
-- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 
 ### `v0.48.0` — Open and Save, and more places
 - [x] **Ferret as the Open and Save window on Linux**, through the portal of the desktop (`org.freedesktop.impl.portal.FileChooser`), chosen by the user and with a way back.
 - [x] **On Windows, without injecting anything**: study a key that takes the Open or Save window in front to the folder of Ferret. If it cannot be done cleanly, it is not done, and it is said. *Studied, and not done: it needs Ferret always listening for a key, and writing in the window of another program, which Windows does not promise to keep working and which fails with programs that run as administrator. Copying the path and pasting it in the name does the same, and the documentation says how.*
 - [x] **Servers that stay** in the sidebar, connect on opening them and say if they are not there.
 - [x] **Synchronize two folders**: a saved pair, what would change before doing it, and in one or both ways.
-- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
 ### `v0.49.0` — Freeze, measure and prepare
+- [x] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows. *The list is in `docs/develop/systems.md`, and a test keeps it.*
+
+### `v0.50.0` — Simpler, with a terminal inside
+- [ ] **A simpler interface**: what is seen on the first day is what is used every day; the rest is one click away, and whoever had it keeps it.
+- [ ] **A terminal inside Ferret**: a panel under the files that follows the folder, with real programs, colors, several tabs, search, copy and paste, and no lag with much output.
+- [ ] **Git**: the history in groups by day that can be read at a glance, and its actions while inside a repository, not only with it selected.
+- [ ] **Docker**: an error of connection says why and what to do.
+- [x] Floating windows close with Esc and with a click outside.
+- [x] The path is told apart, and the filter has its magnifier.
+- [x] Media opened from the recent files or a folder preview plays in Ferret; recent files are cards.
+- [x] Subtitles and a choice of sound track.
+- [x] The folders of the photos view are cards with a cover.
+
+### `v0.51.0` — Easy to get
+- [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
+- [ ] **ARM64** packages for Windows and Linux, tried on machines of that kind.
+- [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
+- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
+- [ ] **A page that explains Ferret in one minute**: a video, the times of `v0.43.0` and the packages for the system that visits it.
+- [ ] **Three people** who have never used Ferret try each version from here on; what stops them is written as issues.
+- [ ] **Open with…**: what is missing or fails is still to be told by who reported it.
+
+### `v0.52.0` — Windows as a home
+- [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
+- [ ] A test for each on Windows, with a drive that has no recycle bin.
+- [ ] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it.
+- [ ] **The icons of the system**, as one more family. Ferret's own stay as they come. *Done on Linux; written for Windows, to be seen on one.*
+- [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
+- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
+
+### `v0.53.0` — Freeze and measure
+- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 - [ ] No new features. Every issue open is closed or answered. *The three open ones (#54, #55, #56) are repaired since `v0.42.1`; answering them is left.*
 - [ ] The times of `v0.43.0` taken again: none is worse.
 - [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
-- [x] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows. *The list is in `docs/develop/systems.md`, and a test keeps it.*
+- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 - [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Proposed, to be confirmed: macOS 13 as the oldest, tried on 15 and 26; Apple silicon and Intel in the betas, and Intel until GitHub has no machines for it; the signature paid before the first version that is not a beta, and the betas without it, with a page that explains each step.*
 
-### `v0.50.0` — macOS
-Published first as `v0.50.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.49.x`.
+`v0.54.0` is left free, for what comes up.
+
+### `v0.55.0` — macOS
+Published first as `v0.55.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.54.x`.
 
 **1. It builds and it is tried**
 - [ ] The checks of Linux and Windows also on macOS 15 and 26 with Apple silicon, for each change.
@@ -659,7 +684,7 @@ Published first as `v0.50.0-beta.1`, and as many more as it takes. Linux and Win
 
 *Done when*: a person who only knows the Finder does the first tasks without help, and there is no open issue about losing files.
 
-### After `v0.50.0`
+### After `v0.55.0`
 Not planned yet: right-to-left languages, a store of ratings, a command line for scripts, and calling it `1.0`.
 
 ---
