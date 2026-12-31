@@ -423,13 +423,17 @@ impl App {
             egui::Stroke::new(1.0, t.border),
             egui::StrokeKind::Inside,
         );
-        self.icons
-            .paint(ui, "folder", pos2(rect.left() + 15.0, rect.center().y), 14.0, t.accent);
+        // Where it is narrow, the name of the folder needs the room more.
+        let lead = if rect.width() > 220.0 { 28.0 } else { 8.0 };
+        if lead > 8.0 {
+            let at = pos2(rect.left() + 15.0, rect.center().y);
+            self.icons.paint(ui, "folder", at, 14.0, t.accent);
+        }
         let mut navigated = false;
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(Rect::from_min_max(
-                    pos2(rect.left() + 28.0, rect.top()),
+                    pos2(rect.left() + lead, rect.top()),
                     pos2(rect.right() - 8.0, rect.bottom()),
                 ))
                 .layout(Layout::left_to_right(Align::Center)),
