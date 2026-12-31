@@ -60,6 +60,9 @@ impl App {
         let small = crate::fonts::size(ui.ctx(), 11.5);
         let muted = |text: &str| RichText::new(text).size(small).color(t.text_muted);
         ui.label(muted(what_the_sandbox_does(self.settings.plugin_sandbox)));
+        ui.label(muted(tr(
+            "Memory limit: the most memory each plugin may use while it runs.",
+        )));
         ui.add_space(6.0);
         let mut plugins = self.plugins.clone();
         // First those with something to look at.
@@ -90,6 +93,15 @@ impl App {
                     chosen.extend(asks.iter().map(|id| (*id).to_owned()));
                 }
             }
+            let label = trf!("Allow all ({n})", n = chosen.len());
+            let allow = Button::new(&label).size(Size::Sm);
+            let allow = ui.add_enabled_ui(!chosen.is_empty(), |ui| allow.show(ui)).inner;
+            if allow.on_hover_text(tr("Everything each of them asks for")).clicked() {
+                for p in plugins.iter().filter(|p| chosen.contains(&p.manifest.id)) {
+                    self.set_plugin_grants(&p.manifest.id, &p.manifest.consent_needed());
+                }
+                chosen.clear();
+            }
             let label = trf!("Take all away ({n})", n = chosen.len());
             let revoke = Button::new(&label).size(Size::Sm).variant(ButtonVariant::Destructive);
             let revoke = ui.add_enabled_ui(!chosen.is_empty(), |ui| revoke.show(ui)).inner;
@@ -113,7 +125,7 @@ impl App {
                     for (_, title) in columns() {
                         ui.label(muted(title));
                     }
-                    ui.label(muted(tr("Memory")));
+                    ui.label(muted(tr("Memory limit")));
                     ui.end_row();
                     for p in &plugins {
                         self.ui_permissions_of(ui, p, &mut chosen);

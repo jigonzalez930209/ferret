@@ -6,6 +6,20 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Several plugins can be chosen in the marketplace and installed together, the installed ones can be
+  searched, and all that the chosen ones ask for can be allowed at once.
+
+### Changed
+
+- The plugin cards show a switch and what each plugin is for; the rest is under Details. The memory
+  column of the permissions says what it is.
+
+### Fixed
+
+- The buttons of the plugins page no longer cover each other.
+
 ## [0.49.2] - 2026-12-31
 
 ### Added

@@ -4,6 +4,7 @@ use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::i18n::tr;
 use ferret_core::trf;
+use ferret_plugins::When;
 
 use crate::app::App;
 use crate::button::Button;
@@ -17,69 +18,23 @@ impl App {
         let t = theme::current(ui.ctx());
         ui.horizontal(|ui| {
             Label::new(tr("Plugins")).strong().show(ui);
-            let installed_label = trf!("Installed ({n})", n = self.plugins.len());
-            if Button::new(&installed_label)
-                .size(Size::Sm)
-                .variant(if self.plugin_catalog.tab == PluginTab::Installed {
-                    ButtonVariant::Primary
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .show(ui)
-                .clicked()
-            {
-                self.plugin_catalog.tab = PluginTab::Installed;
-            }
-            if Button::new(tr("Permissions"))
-                .size(Size::Sm)
-                .variant(if self.plugin_catalog.tab == PluginTab::Permissions {
-                    ButtonVariant::Primary
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .show(ui)
-                .clicked()
-            {
-                self.plugin_catalog.tab = PluginTab::Permissions;
-            }
-            if Button::new(tr("Marketplace"))
-                .size(Size::Sm)
-                .variant(if self.plugin_catalog.tab == PluginTab::Marketplace {
-                    ButtonVariant::Primary
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .show(ui)
-                .clicked()
-            {
-                self.plugin_catalog.tab = PluginTab::Marketplace;
-                if !self.plugin_catalog.fetched_once && !self.plugin_catalog.loading && !self.suppress_window_spawn {
-                    self.refresh_plugin_catalog();
-                }
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(dir) = user_plugins_dir()
-                    && Button::new(tr("Open folder"))
-                        .size(Size::Sm)
-                        .variant(ButtonVariant::Ghost)
-                        .show(ui)
+                    && IconButton::new("folder-open", tr("Open folder"))
+                        .show(ui, &mut self.icons)
                         .clicked()
                 {
                     let _ = std::fs::create_dir_all(&dir);
                     let _ = open::that_detached(&dir);
                 }
-                if Button::new(tr("Rescan"))
-                    .size(Size::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
+                if IconButton::new("refresh-cw", tr("Rescan"))
+                    .show(ui, &mut self.icons)
                     .clicked()
                 {
                     self.rediscover_plugins();
                 }
-                if Button::new(tr("New Plugin"))
-                    .size(Size::Sm)
-                    .variant(ButtonVariant::Ghost)
-                    .show(ui)
+                if IconButton::new("plus", tr("New Plugin"))
+                    .show(ui, &mut self.icons)
                     .on_hover_text(tr("Makes a small one that works, for you to change"))
                     .clicked()
                 {
@@ -87,18 +42,34 @@ impl App {
                 }
             });
         });
+        ui.horizontal_wrapped(|ui| {
+            let installed_label = trf!("Installed ({n})", n = self.plugins.len());
+            for (tab, label) in [
+                (PluginTab::Installed, installed_label.as_str()),
+                (PluginTab::Permissions, tr("Permissions")),
+                (PluginTab::Marketplace, tr("Marketplace")),
+            ] {
+                let variant = if self.plugin_catalog.tab == tab {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Ghost
+                };
+                if Button::new(label).size(Size::Sm).variant(variant).show(ui).clicked() {
+                    self.plugin_catalog.tab = tab;
+                    if tab == PluginTab::Marketplace
+                        && !self.plugin_catalog.fetched_once
+                        && !self.plugin_catalog.loading
+                        && !self.suppress_window_spawn
+                    {
+                        self.refresh_plugin_catalog();
+                    }
+                }
+            }
+        });
         ui.add_space(6.0);
 
         match self.plugin_catalog.tab {
             PluginTab::Installed => {
-                ui.label(
-                    RichText::new(tr(
-                        "Plugins are external programs described by plugin.toml. They run only when enabled, \
-                         one request at a time, with a timeout.",
-                    ))
-                    .size(crate::fonts::size(ui.ctx(), 11.5))
-                    .color(t.text_muted),
-                );
                 let available = ferret_plugins::sandbox::available();
                 let mut sandbox = self.settings.plugin_sandbox;
                 let label = if available && !ferret_plugins::sandbox::cuts_network() {
@@ -110,6 +81,10 @@ impl App {
                 };
                 if ui
                     .add_enabled(available, egui::Checkbox::new(&mut sandbox, label))
+                    .on_hover_text(tr(
+                        "Plugins are external programs described by plugin.toml. They run only when enabled, \
+                         one request at a time, with a timeout.",
+                    ))
                     .changed()
                 {
                     self.settings.plugin_sandbox = sandbox;
@@ -125,12 +100,27 @@ impl App {
                         .color(t.text_muted),
                     );
                 }
-                self.ui_viewer_settings(ui);
-                let plugins = self.plugins.clone();
+                if !self.plugins.is_empty() {
+                    ui.add(
+                        crate::fonts::field(&mut self.plugin_catalog.own_query)
+                            .desired_width(f32::INFINITY)
+                            .hint_text(tr("Search your plugins")),
+                    );
+                    ui.add_space(6.0);
+                }
+                let q = self.plugin_catalog.own_query.trim().to_lowercase();
+                let found = |p: &ferret_plugins::Plugin| {
+                    let m = &p.manifest;
+                    let said = [&m.name, &m.id, &m.description];
+                    let kinds = m.previewers.iter().flat_map(|v| &v.extensions);
+                    q.is_empty() || said.into_iter().chain(kinds).any(|s| s.to_lowercase().contains(&q))
+                };
+                let plugins: Vec<_> = self.plugins.iter().filter(|p| found(p)).cloned().collect();
                 let mut changed = false;
                 let mut uninstall_target: Option<(String, String)> = None;
                 let mut grant_change: Option<(String, Vec<ferret_plugins::Permission>)> = None;
                 let mut help_of: Option<String> = None;
+                let small = crate::fonts::size(ui.ctx(), 12.0);
                 for p in &plugins {
                     let m = &p.manifest;
                     let removable = is_user_installed(p);
@@ -138,37 +128,27 @@ impl App {
                     let card_id = ui.scope_id().with(("installed-plugin-card", &m.id));
                     let prev_rect = ui.data(|d| d.get_temp::<egui::Rect>(card_id));
                     let card_hovered = prev_rect.is_some_and(|r| ui.rect_contains_pointer(r));
-                    let stroke = if on {
-                        egui::Stroke::new(1.5, t.accent)
-                    } else {
-                        egui::Stroke::new(1.0, t.border)
-                    };
                     egui::Frame::new()
                         .fill(t.surface)
-                        .stroke(stroke)
+                        .stroke(egui::Stroke::new(1.0, t.border))
                         .corner_radius(crisol::style::get(ui.ctx()).container())
-                        .inner_margin(10)
+                        .inner_margin(12)
                         .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                let right_reserve = 64.0 + if removable { 30.0 } else { 0.0 };
-                                let title = format!("{}  {}", m.name, m.version);
-                                paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
+                                let right_reserve = 130.0 + if removable { 30.0 } else { 0.0 };
+                                let color = if on { t.text } else { t.text_muted };
+                                paint_truncated_title(ui, &m.name, ui.available_width() - right_reserve - 50.0, color);
+                                ui.label(RichText::new(&m.version).size(small).color(t.text_muted));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let (eye_icon, eye_tip) = if on {
-                                        ("eye", tr("Disable plugin"))
-                                    } else {
-                                        ("eye-off", tr("Enable plugin"))
-                                    };
-                                    if IconButton::new(eye_icon, eye_tip)
-                                        .active(on)
-                                        .show(ui, &mut self.icons)
-                                        .clicked()
-                                    {
-                                        if on {
+                                    let mut now = on;
+                                    let state = if on { tr("On") } else { tr("Off") };
+                                    if Switch::new(&mut now).label(state).show(ui) {
+                                        if now {
+                                            self.settings.enabled_plugins.push(m.id.clone());
+                                        } else {
                                             self.settings.enabled_plugins.retain(|id| id != &m.id);
                                             ferret_plugins::sessions::close(&m.id);
-                                        } else {
-                                            self.settings.enabled_plugins.push(m.id.clone());
                                         }
                                         changed = true;
                                     }
@@ -192,15 +172,12 @@ impl App {
                                 self.ui_plugin_origin(ui, Some(source));
                             }
                             if !m.description.is_empty() {
-                                ui.label(
-                                    RichText::new(&m.description)
-                                        .size(crate::fonts::size(ui.ctx(), 12.0))
-                                        .color(t.text_muted),
-                                );
+                                ui.label(RichText::new(&m.description).size(small).color(t.text_muted));
                             }
                             let asked = m.consent_needed();
                             if !asked.is_empty() {
                                 let decided = self.settings.plugin_grants.get(&m.id).cloned();
+                                ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(
                                         RichText::new(if decided.is_some() {
@@ -208,27 +185,21 @@ impl App {
                                         } else {
                                             tr("Will ask to:")
                                         })
-                                        .size(crate::fonts::size(ui.ctx(), 11.5))
+                                        .size(small)
                                         .color(t.text_muted),
                                     );
+                                    let has = |p: &ferret_plugins::Permission| {
+                                        let name = crate::plugin_v2::permission_name(*p);
+                                        decided.as_ref().is_some_and(|d| d.iter().any(|g| g == name))
+                                    };
                                     for perm in &asked {
-                                        let name = crate::plugin_v2::permission_name(*perm);
-                                        let mut on = decided.as_ref().is_some_and(|d| d.iter().any(|g| g == name));
+                                        let mut on = has(perm);
                                         if ui.checkbox(&mut on, crate::plugin_v2::permission_text(*perm)).changed() {
-                                            let mut now: Vec<ferret_plugins::Permission> = asked
+                                            let now = asked
                                                 .iter()
                                                 .copied()
-                                                .filter(|p| {
-                                                    decided.as_ref().is_some_and(|d| {
-                                                        d.iter().any(|g| g == crate::plugin_v2::permission_name(*p))
-                                                    })
-                                                })
+                                                .filter(|p| if p == perm { on } else { has(p) })
                                                 .collect();
-                                            if on {
-                                                now.push(*perm);
-                                            } else {
-                                                now.retain(|p| p != perm);
-                                            }
                                             grant_change = Some((m.id.clone(), now));
                                         }
                                     }
@@ -237,48 +208,13 @@ impl App {
                             if on {
                                 self.ui_plugin_listeners(ui, p);
                             }
-                            let mut points = Vec::new();
-                            for a in &m.actions {
-                                let mut s = trf!("menu: {title}", title = a.title);
-                                if a.toolbar {
-                                    s.push_str(tr(" (toolbar)"));
-                                }
-                                if a.batch {
-                                    s.push_str(tr(" (batch)"));
-                                }
-                                points.push(s);
-                            }
-                            for w in &m.widgets {
-                                points.push(trf!("widget: {title}", title = w.title));
-                            }
-                            for l in &m.listeners {
-                                let title = l.title_in(&p.language);
-                                points.push(trf!("in the background: {title}", title = title));
-                            }
-                            for pv in &m.previewers {
-                                let mut kinds = summarize_extensions(&pv.extensions);
-                                if pv.directories {
-                                    let sep = if kinds.is_empty() { "" } else { ", " };
-                                    kinds = format!("folders{sep}{kinds}");
-                                }
-                                points.push(trf!("previews: {kinds}", kinds = kinds));
-                            }
-                            if !points.is_empty() {
-                                ui.label(
-                                    RichText::new(points.join(" · "))
-                                        .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                        .color(t.text_muted),
-                                );
-                            }
-                            ui.label(
-                                RichText::new(p.dir.display().to_string())
-                                    .font(crate::fonts::monospace(ui.ctx(), 10.5))
-                                    .color(t.text_muted),
-                            );
-                            let rect = ui.min_rect().expand(10.0);
+                            egui::CollapsingHeader::new(RichText::new(tr("Details")).size(small))
+                                .id_salt(("plugin-details", &m.id))
+                                .show(ui, |ui| plugin_details(ui, p, small));
+                            let rect = ui.min_rect().expand(12.0);
                             ui.data_mut(|d| d.insert_temp(card_id, rect));
                         });
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                 }
                 for e in &self.plugin_errors {
                     ui.label(
@@ -287,6 +223,7 @@ impl App {
                             .size(crate::fonts::size(ui.ctx(), 11.5)),
                     );
                 }
+                self.ui_viewer_settings(ui);
                 if let Some((id, granted)) = grant_change {
                     self.set_plugin_grants(&id, &granted);
                 }
@@ -397,6 +334,24 @@ impl App {
                 {
                     self.update_all_plugins();
                 }
+                let chosen: Vec<_> = self
+                    .plugin_catalog
+                    .entries
+                    .iter()
+                    .filter(|e| self.plugin_catalog.chosen.contains(&e.id))
+                    .filter(|e| !self.plugins.iter().any(|p| p.manifest.id == e.id))
+                    .cloned()
+                    .collect();
+                if !chosen.is_empty()
+                    && self.plugin_catalog.installing.is_none()
+                    && Button::new(&trf!("Install selected ({n})", n = chosen.len()))
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
+                {
+                    self.plugin_catalog.chosen.clear();
+                    self.install_plugins(chosen);
+                }
                 let entries = self.plugin_catalog.filtered_entries(&self.plugins);
                 let installing_id = self.plugin_catalog.installing.clone();
                 if entries.is_empty() && !self.plugin_catalog.loading {
@@ -422,30 +377,46 @@ impl App {
                     let card_hovered = prev_rect.is_some_and(|r| ui.rect_contains_pointer(r));
                     Card::new().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let badge_w = if installed_version.is_some() { 112.0 } else { 0.0 };
-                            // The buttons have their place also when they are not seen: the card
-                            // does not grow and nothing moves under the pointer.
-                            let icons_w = if removable { 60.0 } else { 30.0 };
-                            let right_reserve = badge_w + icons_w + 8.0;
-                            let title = format!("{}  {}", entry.name, entry.version);
-                            paint_truncated_title(ui, &title, ui.available_width() - right_reserve, t.text);
+                            if installed_version.is_none() {
+                                let mut on = self.plugin_catalog.chosen.contains(&entry.id);
+                                let tick = ui
+                                    .checkbox(&mut on, "")
+                                    .on_hover_text(tr("Choose several to install them together"));
+                                crate::states::name(ui, &tick, &trf!("Choose {name}", name = entry.name));
+                                if tick.changed() {
+                                    if on {
+                                        self.plugin_catalog.chosen.insert(entry.id.clone());
+                                    } else {
+                                        self.plugin_catalog.chosen.remove(&entry.id);
+                                    }
+                                }
+                            }
+                            let right_reserve = 190.0 + if removable { 30.0 } else { 0.0 };
+                            paint_truncated_title(ui, &entry.name, ui.available_width() - right_reserve - 50.0, t.text);
+                            ui.label(
+                                RichText::new(&entry.version)
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
+                            );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let up_to_date = installed_version.as_deref() == Some(entry.version.as_str());
-                                let (icon, tip) = if up_to_date {
-                                    ("refresh-cw", tr("Reinstall plugin"))
-                                } else if installed_version.is_some() {
-                                    ("download", tr("Update plugin"))
-                                } else {
-                                    ("download", tr("Install plugin"))
-                                };
-                                // What there is to install is always offered.
-                                let seen = !is_installing && (card_hovered || !up_to_date);
-                                let main =
-                                    with_place(ui, seen, |ui| IconButton::new(icon, tip).show(ui, &mut self.icons));
+                                let mut install = false;
                                 if is_installing {
-                                    ui.put(main.response.rect.shrink(5.0), egui::Spinner::new());
+                                    ui.spinner();
+                                } else if up_to_date {
+                                    let again = with_place(ui, card_hovered, |ui| {
+                                        IconButton::new("refresh-cw", tr("Reinstall plugin")).show(ui, &mut self.icons)
+                                    });
+                                    install = again.inner.clicked();
+                                } else {
+                                    let label = if installed_version.is_some() {
+                                        tr("Update")
+                                    } else {
+                                        tr("Install")
+                                    };
+                                    install = Button::new(label).size(Size::Sm).show(ui).clicked();
                                 }
-                                if main.inner.clicked() && installing_id.is_none() {
+                                if install && installing_id.is_none() {
                                     self.install_official_plugin(entry.clone());
                                 }
                                 if removable {
@@ -458,7 +429,7 @@ impl App {
                                 }
                                 if let Some(ver) = &installed_version {
                                     let badge = if ver == &entry.version {
-                                        trf!("Installed {ver}", ver = ver)
+                                        tr("Installed").to_owned()
                                     } else {
                                         trf!("Update {ver} -> {version}", ver = ver, version = entry.version)
                                     };
@@ -466,7 +437,10 @@ impl App {
                                 }
                             });
                         });
-                        self.ui_plugin_origin(ui, entry.source.as_deref());
+                        // Only what is not ours says so: a label on every card says nothing.
+                        if let Some(source) = &entry.source {
+                            self.ui_plugin_origin(ui, Some(source));
+                        }
                         if !entry.description.is_empty() {
                             ui.label(
                                 RichText::new(&entry.description)
@@ -476,12 +450,9 @@ impl App {
                         }
                         if !entry.extensions.is_empty() {
                             ui.label(
-                                RichText::new(trf!(
-                                    "previews: {summarize_extensions}",
-                                    summarize_extensions = summarize_extensions(&entry.extensions)
-                                ))
-                                .font(crate::fonts::monospace(ui.ctx(), 11.0))
-                                .color(t.text_muted),
+                                RichText::new(trf!("Previews: {list}", list = summarize_extensions(&entry.extensions)))
+                                    .size(crate::fonts::size(ui.ctx(), 12.0))
+                                    .color(t.text_muted),
                             );
                         }
                         let rect = ui.min_rect().expand(10.0);
@@ -496,4 +467,44 @@ impl App {
             }
         }
     }
+}
+
+/// What a plugin adds, and where it is: what is looked at once in a while.
+fn plugin_details(ui: &mut egui::Ui, p: &ferret_plugins::Plugin, small: f32) {
+    let t = theme::current(ui.ctx());
+    let (m, language) = (&p.manifest, &p.language);
+    let mut kinds: Vec<String> = Vec::new();
+    for v in &m.previewers {
+        if v.directories {
+            kinds.push(tr("Folders").to_owned());
+        }
+        if !v.extensions.is_empty() {
+            kinds.push(summarize_extensions(&v.extensions));
+        }
+    }
+    // The buttons of what a plugin shows are no entries of the menu.
+    let offered = m.actions.iter().filter(|a| a.when != When::Result);
+    let menu: Vec<&str> = offered.clone().map(|a| a.title_in(language)).collect();
+    let toolbar: Vec<&str> = offered.filter(|a| a.toolbar).map(|a| a.title_in(language)).collect();
+    let widgets: Vec<&str> = m.widgets.iter().map(|w| w.title.as_str()).collect();
+    let background: Vec<&str> = m.listeners.iter().map(|l| l.title_in(language)).collect();
+    let line = |ui: &mut egui::Ui, text: String| {
+        ui.label(RichText::new(text).size(small).color(t.text_muted));
+    };
+    if !kinds.is_empty() {
+        line(ui, trf!("Previews: {list}", list = kinds.join(", ")));
+    }
+    if !menu.is_empty() {
+        line(ui, trf!("In the menu: {list}", list = menu.join(", ")));
+    }
+    if !toolbar.is_empty() {
+        line(ui, trf!("In the toolbar: {list}", list = toolbar.join(", ")));
+    }
+    if !widgets.is_empty() {
+        line(ui, trf!("Widgets: {list}", list = widgets.join(", ")));
+    }
+    if !background.is_empty() {
+        line(ui, trf!("In the background: {list}", list = background.join(", ")));
+    }
+    line(ui, p.dir.display().to_string());
 }
