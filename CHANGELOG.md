@@ -6,6 +6,11 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Videos have subtitles: those inside the file and the `.srt`, `.vtt` or `.ass` files of its folder,
+  the one with its name shown without asking. A file with several sound tracks lets one be chosen.
+
 ### Fixed
 
 - A song, a video or a picture opened from the recent files or from the preview of a folder opens in

@@ -2466,3 +2466,7 @@ how-many-times-a-file-5d6caeb1 = Cuántas veces se reintenta un archivo que ha f
 how-a-folder-that-was-f5db9709 = Cómo se muestra una carpeta que nunca se ha cambiado.
 by-what-its-files-are-e2203916 = Por qué se ordenan sus archivos.
 files-and-views-e0209cd7 = Archivos y vistas
+audio-track-82d2f8ba = Pista de audio
+subtitles-44d6b09e = Subtítulos
+track-n-a764745c = Pista { $n }
+these-subtitles-cannot-be-read-73494843 = Estos subtítulos no se pueden leer

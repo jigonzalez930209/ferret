@@ -577,6 +577,9 @@ impl App {
                     ui.painter()
                         .with_clip_rect(rect)
                         .image(tex.id(), shown, crisol::FULL_UV, Color32::WHITE);
+                    if let Some(said) = self.playback.said().filter(|_| in_video) {
+                        crate::player_ui::subtitle_over(ui, shown.intersect(rect), said);
+                    }
                     let over = crate::ruler::Over {
                         scale: lb.texts.overlay.as_ref().and_then(|o| o.scale.as_ref()),
                         pixels: lb.pixels.unwrap_or([f64::from(size.x), f64::from(size.y)]),
