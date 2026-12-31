@@ -302,11 +302,16 @@ impl App {
             .item_menu_def(entry)
             .arranged(&self.settings.menu_layout, &self.settings.menu_pins)
             .pinned_first(&self.settings.menu_pins);
+        let plugins = &self.plugins;
+        let name_of = |id: &str| {
+            let plugin = plugins.iter().find(|p| p.manifest.id == id);
+            plugin.map_or_else(|| id.to_owned(), |p| p.manifest.name.clone())
+        };
         let (icons, search) = (&mut self.icons, &mut self.menu_search);
         // Its rows close it, but the one that shows the rest.
         egui::Popup::context_menu(response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| commands.extend(menu.show_search(ui, icons, search)));
+            .show(|ui| commands.extend(menu.show_search(ui, icons, search, &name_of)));
     }
 
     pub(crate) fn has_own_order(&self) -> bool {
@@ -436,8 +441,13 @@ impl App {
             _ => return,
         };
         let menu = menu.pinned_first(&self.settings.menu_pins);
+        let plugins = &self.plugins;
+        let name_of = |id: &str| {
+            let plugin = plugins.iter().find(|p| p.manifest.id == id);
+            plugin.map_or_else(|| id.to_owned(), |p| p.manifest.name.clone())
+        };
         let (icons, search) = (&mut self.icons, &mut self.menu_search);
-        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search)));
+        response.context_menu(|ui| commands.extend(menu.show_search(ui, icons, search, &name_of)));
     }
 }
 

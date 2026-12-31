@@ -8,6 +8,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Added
 
+- Long right-click menus keep what is of one kind in a menu at the side, and scroll when they do not
+  fit in the window.
 - Several plugins can be chosen in the marketplace and installed together, the installed ones can be
   searched, and all that the chosen ones ask for can be allowed at once.
 
