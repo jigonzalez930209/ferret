@@ -8,6 +8,7 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Changed
 
+- The path of the folder is framed and led by a folder, and the filter has its magnifier.
 - Floating windows such as Automation Rules or Compress close with Esc and with a click outside. The
   copy window stays.
 
