@@ -146,6 +146,7 @@ pub enum Command {
     CopyTo,
     MoveTo,
     ToggleDrawer,
+    ToggleTerminal,
     /// Gathers the selection in the drawer.
     AddToDrawer,
     ClearDrawer,
@@ -479,9 +480,17 @@ pub fn bindings() -> Vec<Binding> {
             "terminal",
             tr("Open in terminal"),
             G,
-            none,
+            Modifiers::SHIFT,
             Key::F4,
             Command::OpenInTerminal(None),
+        ),
+        b(
+            "terminal_panel",
+            tr("Show or hide the terminal"),
+            G,
+            none,
+            Key::F4,
+            Command::ToggleTerminal,
         ),
         b(
             "drawer",

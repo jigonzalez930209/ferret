@@ -562,6 +562,11 @@ pub struct Settings {
     pub swipe_back: bool,
     /// Program of the terminal that opens; empty for the first one found.
     pub terminal: String,
+    /// Height of the terminal inside Ferret.
+    pub terminal_height: u16,
+    /// Its shell is taken to the folder in front.
+    pub terminal_follow: bool,
+    pub terminal_font: u8,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
     pub cleanup_tools: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
@@ -807,6 +812,9 @@ impl Default for Settings {
             open_media_here: true,
             swipe_back: true,
             terminal: String::new(),
+            terminal_height: 240,
+            terminal_follow: true,
+            terminal_font: 13,
             cleanup_tools: false,
             browse_archives: true,
             gallery: false,

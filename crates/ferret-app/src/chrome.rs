@@ -168,7 +168,12 @@ impl App {
             .enabled(!self.closed_tabs.is_empty())
             .item("folder-plus", tr("New Folder…"), "Ctrl+Shift+N", Command::NewFolder)
             .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile)
-            .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
+            .item(
+                "terminal",
+                tr("Open in Terminal"),
+                "Shift+F4",
+                Command::OpenInTerminal(None),
+            )
             .enabled(self.current_dir().is_some())
             .item("server", tr("Connect to Server…"), "", Command::ConnectServer(None))
             .item("wand-sparkles", tr("Automation Rules…"), "", Command::AutomationRules)
@@ -300,6 +305,13 @@ impl App {
                 Command::TogglePreview,
             )
             .toggle("panel-left", tr("Sidebar"), "F9", self.sidebar, Command::ToggleSidebar)
+            .toggle(
+                "terminal",
+                tr("Terminal"),
+                "F4",
+                self.terminal.open,
+                Command::ToggleTerminal,
+            )
             .toggle(
                 "columns-2",
                 tr("Split Folders"),

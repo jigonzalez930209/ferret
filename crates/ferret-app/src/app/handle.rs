@@ -663,6 +663,7 @@ impl App {
                 self.settings.drawer_open = !self.settings.drawer_open;
                 self.save_settings();
             }
+            Command::ToggleTerminal => self.toggle_terminal(),
             Command::AddToDrawer => {
                 let paths = self.tab().selected_paths();
                 self.gather(&paths);

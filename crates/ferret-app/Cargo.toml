@@ -41,6 +41,7 @@ ring = "0.17"
 serde.workspace = true
 # What screen readers read. The tests have it anyway: without this, only they do.
 eframe = { version = "0.38", default-features = false, features = ["accesskit"] }
+alacritty_terminal = { version = "0.26", default-features = false }
 
 # Direct3D fallback for Windows machines without OpenGL 2 (see `src/renderer.rs`).
 [target.'cfg(all(windows, not(target_vendor = "win7")))'.dependencies]

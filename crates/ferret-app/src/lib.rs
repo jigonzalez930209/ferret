@@ -77,6 +77,7 @@ mod swipe;
 mod system_icons;
 pub mod tab;
 pub mod tabbar;
+pub mod terminal;
 pub mod theme_editor;
 pub mod themes;
 pub mod thumbs;

@@ -383,6 +383,7 @@ pub struct App {
     pub palette_selected: usize,
     pub dnd: crate::dnd::DndState,
     pub drawer: crate::drawer_ui::DrawerState,
+    pub terminal: crate::terminal::TerminalPanel,
     pub photos: crate::views::PhotoState,
     pub(crate) peek: crate::peek::Peek,
     pub(crate) phones: crate::phones_ui::Phones,
@@ -633,6 +634,7 @@ impl App {
             peek: Default::default(),
             phones: Default::default(),
             menu_search: Default::default(),
+            terminal: Default::default(),
         };
         crate::fonts::install(ctx);
         ctx.add_plugin(crate::states::Spoken);

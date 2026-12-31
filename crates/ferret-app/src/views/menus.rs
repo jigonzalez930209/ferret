@@ -349,7 +349,12 @@ impl App {
             .item("file-plus", tr("New File…"), "Ctrl+Alt+N", Command::NewFile);
         m = self
             .template_items(m)
-            .item("terminal", tr("Open in Terminal"), "F4", Command::OpenInTerminal(None))
+            .item(
+                "terminal",
+                tr("Open in Terminal"),
+                "Shift+F4",
+                Command::OpenInTerminal(None),
+            )
             .separator()
             .item(
                 "clipboard-paste",

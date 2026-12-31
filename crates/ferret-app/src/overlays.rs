@@ -332,6 +332,7 @@ impl App {
             (tr("Move the Drawer Here"), "", Command::DrawerMoveHere),
             (tr("Empty the Drawer"), "", Command::ClearDrawer),
             (tr("Toggle Sidebar"), "F9", Command::ToggleSidebar),
+            (tr("Show or hide the terminal"), "F4", Command::ToggleTerminal),
             (tr("Split into Two Folders"), "F3", Command::ToggleSplit),
             (tr("Use the Other Folder"), "F8", Command::FocusOtherPane),
             (tr("Add Another Folder"), "Shift+F3", Command::AddPane),
