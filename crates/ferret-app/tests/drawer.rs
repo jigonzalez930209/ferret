@@ -248,6 +248,30 @@ fn typing_in_a_file_menu_finds_an_action() {
 }
 
 #[test]
+fn the_search_of_a_menu_is_a_box_that_an_input_method_writes_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    menu_of(&mut h, "one.txt");
+    let field = "Type to find an action";
+    assert!(h.get_by_label(field).is_focused(), "it is ready to write in");
+    h.get_by_label(field).click();
+    settle(&mut h);
+    assert!(h.get_by_label(field).is_focused(), "and clicking in it keeps the menu");
+    // As Wayland with an input method does it: no key by key.
+    h.event(egui::Event::Ime(egui::ImeEvent::Commit("drawer".into())));
+    settle(&mut h);
+    assert!(h.query_by_label("Compress…").is_none());
+    assert!(h.query_by_label("Add to the Drawer").is_some());
+    h.key_press(egui::Key::Backspace);
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().settings.drawer, [work.join("one.txt")]);
+}
+
+#[test]
 fn a_pinned_action_goes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path().join("work");

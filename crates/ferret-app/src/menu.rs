@@ -347,7 +347,12 @@ impl Menu {
         command
     }
 
-    fn paint(self, ui: &mut egui::Ui, icons: &mut Icons, search: Option<(&mut MenuSearch, f32)>) -> Option<Command> {
+    fn paint(
+        self,
+        ui: &mut egui::Ui,
+        icons: &mut Icons,
+        mut search: Option<(&mut MenuSearch, f32)>,
+    ) -> Option<Command> {
         crisol::compact_menu(ui);
         ui.spacing_mut().item_spacing.y = 0.0;
         let ctx = ui.ctx().clone();
@@ -362,7 +367,7 @@ impl Menu {
         let height = Self::row_height(&ctx);
         let mut clicked = None;
         let chosen = search.as_ref().and_then(|(s, _)| s.chosen);
-        if let Some((search, _)) = &search {
+        if let Some((search, _)) = &mut search {
             let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             icons.paint(
                 ui,
@@ -371,19 +376,30 @@ impl Menu {
                 ICON,
                 t.text_muted,
             );
-            let (text, color) = if search.text.is_empty() {
-                (tr("Type to find an action"), t.text_muted)
-            } else {
-                (search.text.as_str(), t.text)
-            };
-            ui.painter().text(
-                pos2(rect.left() + PAD_LEFT, rect.center().y),
-                Align2::LEFT_CENTER,
-                text,
-                style.font(LABEL_SIZE),
-                color,
+            let hint = tr("Type to find an action");
+            let at = egui::Rect::from_min_max(
+                pos2(rect.left() + PAD_LEFT, rect.top()),
+                pos2(rect.right() - 30.0, rect.bottom()),
             );
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+            // A real box: it is clicked into, and the input methods of the desktop write in it.
+            let field = ui.place(
+                at,
+                egui::TextEdit::singleline(&mut search.text)
+                    .id(search_field())
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::ZERO)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .font(style.font(LABEL_SIZE))
+                    .hint_text(hint),
+            );
+            if field.changed() {
+                search.chosen = None;
+                ui.ctx().request_repaint();
+            }
+            if !std::mem::replace(&mut search.focused, true) || ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
+            }
+            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, hint));
             if self.own {
                 let at = egui::Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, height));
                 let arrange = ui.interact(at, response.id.with("arrange"), Sense::click());
@@ -651,20 +667,29 @@ pub struct MenuSearch {
     more: bool,
     /// The last picture that had the menu.
     seen: u64,
+    /// The box has had the keyboard since the menu was opened.
+    focused: bool,
+}
+
+/// The box where the name of an action is written.
+fn search_field() -> egui::Id {
+    egui::Id::unique("ferret-menu-search")
 }
 
 impl MenuSearch {
     /// Takes the keys for the open menu. False when there is none.
     pub(crate) fn take_keys(&mut self, ctx: &egui::Context) -> bool {
         let open = self.seen > 0 && ctx.cumulative_frame_nr() <= self.seen + 1;
-        if !open || ctx.egui_wants_keyboard_input() || !egui::Popup::is_any_open(ctx) {
+        // In its box, what is written and erased is the box's: only the keys of the list are taken.
+        let field = ctx.memory(|m| m.has_focus(search_field()));
+        if !open || (!field && ctx.egui_wants_keyboard_input()) || !egui::Popup::is_any_open(ctx) {
             return false;
         }
         use egui::{Event, Key};
         ctx.input_mut(|i| {
             i.events.retain(|event| {
                 match event {
-                    Event::Text(text) => {
+                    Event::Text(text) if !field => {
                         // A space first is not a word.
                         if !(self.text.is_empty() && text.trim().is_empty()) {
                             self.text.push_str(text);
@@ -680,12 +705,12 @@ impl MenuSearch {
                         Key::ArrowDown => self.step += 1,
                         Key::ArrowUp => self.step -= 1,
                         Key::Enter if self.chosen.is_some() => self.go = true,
-                        Key::Backspace => {
+                        Key::Backspace if !field => {
                             self.text.pop();
                             self.chosen = None;
                         }
                         // To close it, or to go through it.
-                        Key::Escape | Key::Tab | Key::Enter | Key::Space => return true,
+                        Key::Escape | Key::Tab | Key::Enter | Key::Space | Key::Backspace => return true,
                         _ => {}
                     },
                     _ => return true,

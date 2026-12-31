@@ -8,6 +8,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ### Fixed
 
+- The search of the right-click menu is a box that can be clicked into, ready to write in, also with
+  an input method as on Wayland.
 - Open and Save Files with Ferret, and showing a file from other programs, work again after Ferret
   is updated: they were left naming a program that is not there, and are repaired on start.
 
