@@ -324,6 +324,33 @@ pub fn probe(path: &Path) -> Result<MediaInfo, String> {
     parse_probe(&out.stdout)
 }
 
+/// The name of a tag as it is shown; those nobody knows stay as the file has them.
+fn tag_name(key: &str) -> String {
+    let known = match key.to_lowercase().as_str() {
+        "title" => tr("Title"),
+        "artist" => tr("Artist"),
+        "album" => tr("Album"),
+        "album_artist" => tr("Album artist"),
+        "track" => tr("Track"),
+        "disc" => tr("Disc"),
+        "genre" => tr("Genre"),
+        "composer" => tr("Composer"),
+        "comment" => tr("Comment"),
+        "copyright" => tr("Copyright"),
+        "date" => tr("Date"),
+        // The year, as old MP3 tags call it.
+        "tyer" => tr("Year"),
+        _ => {
+            let mut name = key.replace('_', " ");
+            if let Some(first) = name.get(..1) {
+                name = first.to_uppercase() + name.get(1..).unwrap_or("");
+            }
+            return name;
+        }
+    };
+    known.into()
+}
+
 pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
     use serde_json::Value;
     let v: Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
@@ -359,11 +386,7 @@ pub fn parse_probe(json: &[u8]) -> Result<MediaInfo, String> {
                 .filter(|k| !of_the_file.contains(&k.to_lowercase().as_str()))
             {
                 if let Some(val) = tags.get(k) {
-                    let mut key = k.replace('_', " ");
-                    if let Some(first) = key.get(..1) {
-                        key = first.to_uppercase() + key.get(1..).unwrap_or("");
-                    }
-                    info.rows.push((tr("Tags").into(), key, s(val)));
+                    info.rows.push((tr("Tags").into(), tag_name(k), s(val)));
                 }
             }
         }

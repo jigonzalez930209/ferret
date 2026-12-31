@@ -15,6 +15,8 @@ All notable changes to Ferret are listed here. The format follows
 ### Fixed
 
 - The trash is listed again after being emptied, instead of loading for ever.
+- Translated: the names of the standard folders in the sidebar and of the tags of songs and videos.
+- The device cards of the sidebar keep clear of its edges.
 - The columns view reaches the bottom of the window.
 - The same icon everywhere: the one the taskbar has.
 

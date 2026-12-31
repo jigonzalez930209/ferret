@@ -1314,7 +1314,9 @@ impl App {
         let dark = self.is_dark();
         let selected = current == Some(v.mount.as_path());
         let w = ui.available_width();
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+        let (space, response) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::click());
+        // Clear of the edges of the sidebar.
+        let rect = space.shrink2(Vec2::new(6.0, 0.0));
         let radius = crisol::style::get(ui.ctx()).container();
 
         crate::mypc::paint_card_shadow(ui.painter(), rect, radius, dark);

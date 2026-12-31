@@ -12,6 +12,16 @@ pub struct Place {
     pub icon: &'static str,
 }
 
+/// The name of a user folder: the one it has on disk, but `translated` when that is only the
+/// English name the system gave it, as Windows does with its own.
+fn user_folder_label(path: &Path, translated: &str) -> String {
+    let standard = ["Documents", "Downloads", "Music", "Pictures", "Videos", "Desktop"];
+    match path.file_name().map(|n| n.to_string_lossy()) {
+        Some(name) if !standard.contains(&&*name) => name.into_owned(),
+        _ => translated.into(),
+    }
+}
+
 /// XDG user directories that exist.
 pub fn user_places() -> Vec<Place> {
     let candidates: [(Option<PathBuf>, &str, &'static str); 6] = [
@@ -28,10 +38,7 @@ pub fn user_places() -> Vec<Place> {
         .filter_map(|(path, label, icon)| {
             let path = path?;
             (path.is_dir() && Some(&path) != home.as_ref()).then(|| Place {
-                label: path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| label.into()),
+                label: user_folder_label(&path, label),
                 path,
                 icon,
             })
@@ -532,5 +539,17 @@ mod kind_tests {
             DriveKind::Network
         );
         assert_eq!(DriveKind::classify("C:", "NTFS", false, None), DriveKind::Unknown);
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_standard_english_names_are_translated() {
+        let label = |p: &str| user_folder_label(Path::new(p), "Documentos");
+        assert_eq!(label("/home/a/Documents"), "Documentos");
+        assert_eq!(label("/home/a/Papers"), "Papers");
     }
 }
