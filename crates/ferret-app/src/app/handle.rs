@@ -833,6 +833,10 @@ impl App {
                     self.save_settings();
                 }
             }
+            Command::ToggleSimple => {
+                self.settings.simple_interface = !self.settings.simple_interface;
+                self.save_settings();
+            }
             Command::ToggleHidden => {
                 self.settings.show_hidden = !self.settings.show_hidden;
                 self.save_settings();

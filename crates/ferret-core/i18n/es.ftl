@@ -2480,3 +2480,5 @@ show-or-hide-the-terminal-738fa8a8 = Mostrar u ocultar la terminal
 show-the-folder-of-the-77e79863 = Mostrar la carpeta de la terminal
 takes-the-shell-to-the-6a90b9c9 = Lleva el shell a la carpeta de delante mientras espera una orden
 write-the-selected-files-b6acf4fb = Escribir los archivos seleccionados
+simple-interface-5cc81428 = Interfaz sencilla
+start-simple-only-what-is-5461cf2f = Empezar sencillo: a la vista solo lo que se usa a diario

@@ -291,6 +291,13 @@ impl App {
             .group_items(menu)
             .separator()
             .toggle(
+                "layout-dashboard",
+                tr("Simple Interface"),
+                "",
+                self.settings.simple_interface,
+                Command::ToggleSimple,
+            )
+            .toggle(
                 "eye",
                 tr("Hidden Files"),
                 "Ctrl+H",

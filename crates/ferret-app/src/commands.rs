@@ -147,6 +147,7 @@ pub enum Command {
     MoveTo,
     ToggleDrawer,
     ToggleTerminal,
+    ToggleSimple,
     /// Gathers the selection in the drawer.
     AddToDrawer,
     ClearDrawer,

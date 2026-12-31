@@ -245,7 +245,10 @@ impl App {
                 if rtl {
                     all.reverse();
                 }
-                for (mode, icon, tip) in all {
+                // Simple: the two that everybody knows, and the one in use.
+                let simple = self.settings.simple_interface;
+                let shown = |m: ViewMode| !simple || matches!(m, ViewMode::List | ViewMode::Grid) || m == view;
+                for (mode, icon, tip) in all.into_iter().filter(|v| shown(v.0)) {
                     button(self, ui, icon, tip, !my_pc, view == mode, Command::SetView(mode));
                 }
             }

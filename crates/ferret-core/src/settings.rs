@@ -554,6 +554,8 @@ pub struct Settings {
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
     pub show_hidden: bool,
+    /// Only what is used every day is in sight; the rest is in the menus.
+    pub simple_interface: bool,
     /// What the user hid in Ferret. The files are not touched.
     pub hidden_items: BTreeSet<PathBuf>,
     /// A double click on sound, video or a picture opens it in Ferret.
@@ -808,6 +810,7 @@ impl Default for Settings {
             extra_columns: Vec::new(),
             ui_scale: 100,
             show_hidden: false,
+            simple_interface: false,
             hidden_items: BTreeSet::new(),
             open_media_here: true,
             swipe_back: true,
