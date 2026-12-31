@@ -645,6 +645,8 @@ pub struct Settings {
     pub view: ViewMode,
     /// Per-folder view overrides (absolute path → mode).
     pub folder_views: BTreeMap<String, ViewMode>,
+    /// Folders grouped otherwise than the rest.
+    pub folder_groups: BTreeMap<String, crate::group::GroupBy>,
     /// Folders whose view also applies to every folder below them that has no view of
     /// its own ("Apply to all subfolders").
     pub folder_view_inherit: BTreeSet<String>,
@@ -845,6 +847,7 @@ impl Default for Settings {
             home_extras: true,
             view: ViewMode::List,
             folder_views: BTreeMap::new(),
+            folder_groups: BTreeMap::new(),
             folder_view_inherit: BTreeSet::new(),
             favorites: Vec::new(),
             pinned_places: Vec::new(),

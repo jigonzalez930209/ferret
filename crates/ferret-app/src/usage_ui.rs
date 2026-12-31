@@ -149,8 +149,11 @@ impl App {
         let Some(parent) = path.parent() else { return };
         self.usage.open = false;
         self.tab_mut().select_after_load = Some(path.to_path_buf());
+        // Out of the map: the folder is shown as it was left.
+        if self.tab().view == ViewMode::Map {
+            self.tab_mut().view = ViewMode::List;
+        }
         commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
-        commands.push(Command::SetView(ViewMode::List));
     }
 
     fn trash_from_report(&mut self, path: PathBuf) {

@@ -6,6 +6,16 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Each folder is found as it was left**: its view (the map by size too), its order and its grouping are
+  remembered when they are not the usual ones. Settings has the default order and its direction.
+
+### Fixed
+
+- The columns view reaches the bottom of the window.
+- The same icon everywhere: the one the taskbar has.
+
 ## [0.49.1] - 2026-12-30
 
 ### Added

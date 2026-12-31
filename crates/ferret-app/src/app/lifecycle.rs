@@ -593,7 +593,7 @@ fn poll_listings(
     measured: &[PathBuf],
 ) {
     for tab in tabs {
-        let sort = settings.sort_for(tab.location.dir());
+        let sort = settings.sort_for(tab.location.place().as_deref());
         let loaded = tab.poll(sort);
         if loaded || sizes_changed {
             fill_totals(tab, sizes);

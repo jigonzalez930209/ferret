@@ -2,6 +2,7 @@
 use crisol::components::prelude::*;
 use crisol::egui::{self, RichText};
 use crisol::theme;
+use ferret_core::entry::{SortDir, SortKey};
 use ferret_core::i18n::tr;
 use ferret_core::props::HashAlgo;
 use ferret_core::settings::{ConflictPolicy, Turns, ViewMode};
@@ -353,10 +354,34 @@ impl App {
         });
         spotlight(ui, &view.response, tr("Default view"));
         changed |= view.inner;
+        let keys = [
+            (SortKey::Name, tr("Name").to_owned()),
+            (SortKey::Size, tr("Size").to_owned()),
+            (SortKey::Modified, tr("Modified").to_owned()),
+            (SortKey::Kind, tr("Kind").to_owned()),
+        ];
+        let order = ui.scope(|ui| {
+            Select::new(tr("Default order"), &mut self.settings.sort_key, &keys)
+                .width(200.0)
+                .show(ui)
+        });
+        spotlight(ui, &order.response, tr("Default order"));
+        changed |= order.inner;
+        let ways = [
+            (SortDir::Asc, tr("Ascending").to_owned()),
+            (SortDir::Desc, tr("Descending").to_owned()),
+        ];
+        let way = ui.scope(|ui| {
+            Select::new(tr("Order direction"), &mut self.settings.sort_dir, &ways)
+                .width(200.0)
+                .show(ui)
+        });
+        spotlight(ui, &way.response, tr("Order direction"));
+        changed |= way.inner;
         ui.horizontal_wrapped(|ui| {
             ui.label(trf!(
                 "{n} folders remember their own view.",
-                n = self.settings.folder_views.len()
+                n = self.remembered_folders()
             ));
             if Button::new(tr("Forget"))
                 .size(Size::Sm)
@@ -365,6 +390,10 @@ impl App {
                 .clicked()
             {
                 self.settings.folder_views.clear();
+                self.settings.folder_view_inherit.clear();
+                self.settings.folder_sorts.clear();
+                self.settings.folder_columns.clear();
+                self.settings.folder_groups.clear();
                 changed = true;
             }
         });
@@ -578,5 +607,14 @@ impl App {
         };
         ui.label(RichText::new(msg).color(color).size(crate::fonts::size(ui.ctx(), 11.5)));
         changed
+    }
+
+    /// The places with a view, an order or a grouping of their own.
+    fn remembered_folders(&self) -> usize {
+        let s = &self.settings;
+        let mut places: std::collections::BTreeSet<&String> = s.folder_views.keys().collect();
+        places.extend(s.folder_sorts.keys());
+        places.extend(s.folder_groups.keys());
+        places.len()
     }
 }

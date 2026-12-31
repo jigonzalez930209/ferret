@@ -256,12 +256,12 @@ impl App {
 
     /// The remembered view mode of the folder now shown.
     pub(crate) fn restore_view(&mut self) {
-        if self.tab().view == ViewMode::Map {
+        let Some(place) = self.tab().location.place() else {
             return;
-        }
-        if let Some(dir) = self.current_dir() {
-            let view = self.settings.view_for(&dir);
-            self.tab_mut().view = view;
+        };
+        // A map stays a map through folders that have nothing of their own to say.
+        if self.tab().view != ViewMode::Map || self.settings.has_own_view(&place) {
+            self.tab_mut().view = self.settings.view_for(&place);
         }
     }
 
@@ -270,12 +270,18 @@ impl App {
         if location != Location::MyPc {
             self.selected_device = None;
         }
-        // A map tab stays a map while you move through folders.
-        if let Location::Dir(dir) = &location
-            && self.tab().view != ViewMode::Map
-        {
-            let view = self.settings.view_for(dir);
-            self.tab_mut().view = view;
+        if let Some(to) = location.place() {
+            // A map stays a map going into or out of its folders.
+            let along = self.tab().view == ViewMode::Map
+                && !self.settings.has_own_view(&to)
+                && self
+                    .tab()
+                    .location
+                    .dir()
+                    .is_some_and(|from| to.starts_with(from) || from.starts_with(&to));
+            if !along {
+                self.tab_mut().view = self.settings.view_for(&to);
+            }
         }
         self.follow_in_other(&location);
         if let Location::Dir(dir) = &location {
@@ -409,15 +415,15 @@ impl App {
             .chain(&mut self.more)
             .flat_map(|s| s.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(other) {
-            tab.resort(settings.sort_for(tab.location.dir()));
+            tab.resort(settings.sort_for(tab.location.place().as_deref()));
         }
     }
 
     pub(crate) fn open_tab(&mut self, location: Location) {
         let location = location.resolved(&self.tab().location);
         let view = location
-            .dir()
-            .map(|d| self.settings.view_for(d))
+            .place()
+            .map(|d| self.settings.view_for(&d))
             .unwrap_or(self.settings.view);
         self.tabs.push(Tab::new(location, view));
         self.active = self.tabs.len() - 1;

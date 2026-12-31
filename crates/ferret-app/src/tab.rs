@@ -36,6 +36,18 @@ impl Location {
         }
     }
 
+    /// What the view, the order and the grouping of this place are remembered by.
+    pub fn place(&self) -> Option<PathBuf> {
+        match self {
+            Self::Dir(p) => Some(p.clone()),
+            Self::Recent => Some("ferret:recent".into()),
+            Self::Starred => Some("ferret:starred".into()),
+            Self::Server(address, folder) => Some(Path::new(address).join(folder.trim_start_matches('/'))),
+            Self::Archive(file, inner) => Some(file.join(inner)),
+            Self::MyPc => None,
+        }
+    }
+
     pub fn label(&self) -> String {
         match self {
             Self::Dir(p) => {

@@ -729,14 +729,10 @@ impl App {
                 self.tab_mut().sized = false;
                 if mode == ViewMode::Map {
                     self.anim.trigger_map_enter(ctx.input(|i| i.time));
-                    return;
                 }
-                if let Some(dir) = self.current_dir() {
-                    self.settings
-                        .folder_views
-                        .insert(dir.to_string_lossy().into_owned(), mode);
+                if let Some(place) = self.tab().location.place() {
+                    self.settings.set_view(&place, mode);
                 }
-                self.settings.view = mode;
                 self.save_settings();
             }
             Command::ApplyViewToSubfolders => {
@@ -759,16 +755,8 @@ impl App {
                 } else {
                     SortDir::Asc
                 };
-                // A folder with its own order keeps the change to itself.
-                let own = self
-                    .current_dir()
-                    .and_then(|d| self.settings.folder_sorts.get_mut(&*d.to_string_lossy()));
-                match own {
-                    Some(own) => *own = settings::FolderSort { key, dir },
-                    None => {
-                        self.settings.sort_key = key;
-                        self.settings.sort_dir = dir;
-                    }
+                if let Some(place) = self.tab().location.place() {
+                    self.settings.set_sort(&place, settings::FolderSort { key, dir });
                 }
                 self.resort_all();
                 self.save_settings();
@@ -839,8 +827,10 @@ impl App {
                 self.save_settings();
             }
             Command::GroupBy(by) => {
-                self.settings.group_by = by;
-                self.save_settings();
+                if let Some(place) = self.tab().location.place() {
+                    self.settings.set_group(&place, by);
+                    self.save_settings();
+                }
             }
             Command::ToggleHidden => {
                 self.settings.show_hidden = !self.settings.show_hidden;

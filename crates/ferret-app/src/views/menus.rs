@@ -325,7 +325,13 @@ impl App {
                 GroupBy::Letter => "a-large-small",
                 GroupBy::Size => "scale",
             };
-            menu = menu.toggle(icon, by.label(), "", self.settings.group_by == by, Command::GroupBy(by));
+            menu = menu.toggle(
+                icon,
+                by.label(),
+                "",
+                self.settings.group_for(self.tab().location.place().as_deref()) == by,
+                Command::GroupBy(by),
+            );
         }
         menu
     }

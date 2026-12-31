@@ -25,7 +25,7 @@ pub fn offered(label: &str) -> bool {
 
 /// What the settings search knows: page, name as shown, and whether it is only in the
 /// complete settings.
-pub const INDEX: [(SettingsPage, &str, bool); 74] = {
+pub const INDEX: [(SettingsPage, &str, bool); 76] = {
     use SettingsPage::{Appearance as A, Behavior as B, Copy as C, General as G, Shortcuts as S};
     [
         (A, later("Follow the system light / dark mode"), false),
@@ -98,6 +98,8 @@ pub const INDEX: [(SettingsPage, &str, bool); 74] = {
         (G, later("Row dividers in List view"), true),
         (G, later("Show the previewer"), false),
         (G, later("Default view"), false),
+        (G, later("Default order"), false),
+        (G, later("Order direction"), false),
         (G, later("Updates"), false),
         (G, later("Enable update checks"), false),
         (G, later("Export and import"), false),

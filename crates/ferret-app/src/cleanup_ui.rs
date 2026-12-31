@@ -470,10 +470,11 @@ impl App {
     fn show_in_folder(&mut self, path: &Path, commands: &mut Vec<Command>) {
         if let Some(parent) = path.parent() {
             self.tab_mut().select_after_load = Some(path.to_path_buf());
-            commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
+            // Out of the map: the folder is shown as it was left.
             if self.tab().view == ViewMode::Map {
-                commands.push(Command::SetView(ViewMode::List));
+                self.tab_mut().view = ViewMode::List;
             }
+            commands.push(Command::Go(Location::Dir(parent.to_path_buf())));
         }
     }
 

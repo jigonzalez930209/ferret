@@ -208,13 +208,13 @@ impl App {
         if *self.labels_arc != self.settings.file_labels {
             self.labels_arc = Arc::new(self.settings.file_labels.clone());
         }
-        let by = self.settings.group_by;
         let others = self
             .other
             .iter_mut()
             .chain(&mut self.more)
             .flat_map(|s| s.tabs.iter_mut());
         for tab in self.tabs.iter_mut().chain(others) {
+            let by = self.settings.group_for(tab.location.place().as_deref());
             if tab.group_by != by {
                 tab.group_by = by;
                 tab.refilter();
