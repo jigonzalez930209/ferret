@@ -15,7 +15,7 @@ pub const CAN: bool = cfg!(windows);
 /// A program that takes longer to say its entries is left out.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// What Ferret already has, by the names of Windows.
-const OURS: [&str; 13] = [
+const OURS: [&str; 15] = [
     "open",
     "explore",
     "opennewwindow",
@@ -29,6 +29,9 @@ const OURS: [&str; 13] = [
     "properties",
     "link",
     "copyaspath",
+    // The favorites of the Explorer, that would be taken for those of Ferret.
+    "pintohome",
+    "pintohomefile",
 ];
 
 /// The process that answers, from when it is asked until it is let go.
@@ -219,6 +222,7 @@ mod tests {
         let left = others(vec![
             entry(1, "&Open", "open"),
             line(),
+            entry(8, "Add to &Favorites", "pintohomefile"),
             folded,
             line(),
             entry(4, "P&roperties", "Properties"),
