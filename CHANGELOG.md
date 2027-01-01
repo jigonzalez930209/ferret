@@ -13,6 +13,11 @@ All notable changes to Ferret are listed here. The format follows
   of its own, so that a program that hangs or breaks does not take Ferret with it. It can be turned
   off in Settings ▸ General.
 
+### Fixed
+
+- On X11, files dragged from another program and let go at once could be lost: Ferret told that
+  program that it had them and did nothing. It now waits for their names.
+
 ## [0.51.0] - 2027-01-01
 
 ### Added
