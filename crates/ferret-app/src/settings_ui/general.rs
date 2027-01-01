@@ -215,6 +215,15 @@ impl App {
         let mut changed = false;
         folded(ui, tr("Toolbar"), |ui| changed |= self.toolbar_editor(ui));
         folded(ui, tr("Right-click menu"), |ui| changed |= self.menu_editor(ui));
+        if ferret_core::shell_menu::CAN {
+            changed |= switch_grid(
+                ui,
+                &mut [(
+                    &mut self.settings.other_programs_menu,
+                    tr("Other programs in the right-click menu (7-Zip, editors, cloud drives)"),
+                )],
+            );
+        }
         heading(ui, tr("Status bar"));
         let sb = &mut self.settings.status_bar;
         changed |= switch_grid(

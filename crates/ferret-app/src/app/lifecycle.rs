@@ -196,6 +196,7 @@ impl App {
             details.poll();
         }
         self.thumbs.poll(ctx);
+        self.forget_other_programs(ctx);
         self.poll_plugins();
         self.poll_grid_exports();
         self.poll_listeners(ctx);

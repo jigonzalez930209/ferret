@@ -571,6 +571,8 @@ pub struct Settings {
     pub terminal_font: u8,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
     pub cleanup_tools: bool,
+    /// On Windows, the right-click menu also has what other programs add to it.
+    pub other_programs_menu: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
     pub browse_archives: bool,
     /// Large thumbnails in Grid view (a photo gallery).
@@ -819,6 +821,7 @@ impl Default for Settings {
             terminal_follow: true,
             terminal_font: 13,
             cleanup_tools: false,
+            other_programs_menu: true,
             browse_archives: true,
             gallery: false,
             thumb_cache_mb: 512,

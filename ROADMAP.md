@@ -642,8 +642,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 
 ### `v0.52.0` — Windows as a home
 - [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
-- [ ] A test for each on Windows, with a drive that has no recycle bin.
-- [ ] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it.
+- [x] A test for each on Windows, with a drive that has no recycle bin.
+- [ ] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it. *Written: Other Programs in the right-click menu of the files (not yet in the one of the folder's background); `scripts/platform/windows-menu.ps1` tries it in CI. To be ticked when that passes and it is seen with 7-Zip.*
 - [ ] **The icons of the system**, as one more family. Ferret's own stay as they come. *Done on Linux; written for Windows, to be seen on one.*
 - [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
 - [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*

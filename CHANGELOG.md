@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, the right-click menu of the files has **Other Programs**: what 7-Zip, editors or
+  cloud drives add to the menu of Windows, also found by typing its name. It is asked in a process
+  of its own, so that a program that hangs or breaks does not take Ferret with it. It can be turned
+  off in Settings ▸ General.
+
 ## [0.51.0] - 2027-01-01
 
 ### Added

@@ -42,6 +42,7 @@ const DOORS: &[&str] = &[
     "ferret-core/src/phones.rs",
     "ferret-core/src/remote.rs",
     "ferret-core/src/secrets.rs",
+    "ferret-core/src/shell_menu.rs",
     "ferret-core/src/terminals.rs",
     "ferret-app/src/terminal/session.rs",
     "ferret-app/src/fonts/system.rs",

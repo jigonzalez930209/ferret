@@ -7,6 +7,7 @@ default-order-b093c332 = Orden predeterminado
 descending-d611415b = Descendente
 double-click-to-open-its-ec5e1096 = { "\u000A" }Doble clic para abrir su mapa
 double-click-to-open-the-97e6a468 = { "\u000A" }Doble clic para abrir el mapa de esta carpeta
+looking-for-other-programs-2552ba58 = Buscando otros programas…
 n-hard-links-046e92df = { "  " }(+{ $n ->
         [one] { $n } enlace duro
        *[other] { $n } enlaces duros
@@ -15,6 +16,8 @@ nothing-changes-until-you-accept-4e1d815b = No cambia nada hasta que aceptes, y 
 nothing-was-changed-f20ce92b = No se ha cambiado nada
 optional-3f7db380 = { " " }(opcional)
 order-direction-a82db7fa = Dirección del orden
+other-programs-7a9a63f6 = Otros programas
+other-programs-in-the-right-86865320 = Otros programas en el menú del botón derecho (7-Zip, editores, nubes)
 since-it-was-updated-name-61226c3f = Desde que se actualizó, { $name } pide además poder:
 it-was-kept-as-path-a59274ce = { " " }Se conservó como { $path }.
 and-n-more-37b54759 = { " " }y { $n } más

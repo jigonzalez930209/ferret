@@ -2173,7 +2173,10 @@ dependencies = [
 name = "ferret-confine"
 version = "0.51.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tempfile",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 
