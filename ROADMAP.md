@@ -619,7 +619,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] **What depends on the system, behind one door**: trash, drives, icons, default manager, dragging, sandbox and updates. Without changing what they do on Linux and Windows. *The list is in `docs/develop/systems.md`, and a test keeps it.*
 
 ### `v0.50.0` — Simpler, with a terminal inside
-- [ ] **A simpler interface**: what is seen on the first day is what is used every day; the rest is one click away, and whoever had it keeps it.
+- [x] **A simpler interface**: what is seen on the first day is what is used every day; the rest is one click away, and whoever had it keeps it.
 - [x] **A terminal inside Ferret**: a panel under the files that follows the folder, with real programs, colors, several tabs, search, copy and paste, and no lag with much output.
 - [x] **Git**: the history in groups by day that can be read at a glance, and its actions while inside a repository, not only with it selected.
 - [x] **Docker**: an error of connection says why and what to do.

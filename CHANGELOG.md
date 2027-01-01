@@ -6,6 +6,8 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2027-01-01
+
 ### Added
 
 - A terminal inside Ferret, under the files (`F4`): your shell with its colors and full screen
