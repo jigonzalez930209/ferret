@@ -650,8 +650,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 
 ### `v0.53.0` — Freeze and measure
 - [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
-- [ ] No new features. Every issue open is closed or answered. *The three open ones (#54, #55, #56) are repaired since `v0.42.1`; answering them is left.*
-- [ ] The times of `v0.43.0` taken again: none is worse.
+- [x] No new features. Every issue open is closed or answered. *#54, #55 and #56, repaired in `v0.42.1`, are answered and closed.*
+- [x] The times of `v0.43.0` taken again: none is worse. *Both versions side by side on one computer (`docs/project/times.md`).*
 - [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
 - [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 - [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Proposed, to be confirmed: macOS 13 as the oldest, tried on 15 and 26; Apple silicon and Intel in the betas, and Intel until GitHub has no machines for it; the signature paid before the first version that is not a beta, and the betas without it, with a page that explains each step.*
