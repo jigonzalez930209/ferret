@@ -11,6 +11,15 @@ on:
       tag:
         description: "Tag to (re)build, e.g. v0.1.1"
         required: true
+  # A rehearsal: a change to how Ferret is packaged builds, installs and checks every
+  # package, and publishes nothing.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package.sh
+      - scripts/platform/linux-*.sh
+      - packaging/**
+      - packager.toml
 
 permissions:
   contents: write
@@ -22,6 +31,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  # What is checked out: the tag, or in a rehearsal the pull request.
+  REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
 jobs:
   preflight:
@@ -33,11 +44,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - name: Validate tag, version and changelog
         id: meta
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            TAG="v$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")"
+          fi
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid tag format: $TAG"
             exit 1
@@ -64,33 +78,38 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   linux:
-    name: Linux (.tar.gz, .deb, .rpm, .AppImage)
+    name: Linux ${{ matrix.arch }} (.tar.gz, .deb, .rpm, .AppImage)
     needs: preflight
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x86_64 }
+          - { os: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: v0-rust-ubuntu-22.04
+          prefix-key: v0-rust-${{ matrix.os }}
       - name: Install Linux build and packaging tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev rpm appstream
           sudo curl -L --fail --silent --show-error \
             -o /usr/local/bin/appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage
           sudo chmod +x /usr/local/bin/appimagetool
       - name: Package
         run: scripts/package.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: |
             dist/*.tar.gz
             dist/*.deb
@@ -98,16 +117,21 @@ jobs:
             dist/*.AppImage
 
   flatpak:
-    name: Linux (.flatpak)
+    name: Linux ${{ matrix.arch }} (.flatpak)
     needs: preflight
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x86_64 }
+          - { os: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - name: Install Flatpak
         run: |
           sudo apt-get update
@@ -124,25 +148,30 @@ jobs:
             --repo=target/flatpak-repo target/flatpak-build \
             packaging/flatpak/io.github.jigonzalez930209.ferret.json
           mkdir -p dist
-          flatpak build-bundle --arch=x86_64 \
-            target/flatpak-repo "dist/ferret-rs-${VERSION}-linux-x86_64.flatpak" \
+          flatpak build-bundle --arch=${{ matrix.arch }} \
+            target/flatpak-repo "dist/ferret-rs-${VERSION}-linux-${{ matrix.arch }}.flatpak" \
             io.github.jigonzalez930209.ferret
       - uses: actions/upload-artifact@v7
         with:
-          name: flatpak
+          name: flatpak-${{ matrix.arch }}
           path: dist/*.flatpak
 
   windows:
-    name: Windows (.exe, .zip, .msi, setup.exe)
+    name: Windows ${{ matrix.arch }} (.exe, .zip, .msi, setup.exe)
     needs: preflight
-    runs-on: windows-2025
+    strategy:
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86_64 }
+          - { os: windows-11-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1"
@@ -158,32 +187,32 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/ferret-rs.exe "dist/ferret-rs-$env:VERSION-windows-x86_64.exe"
+          Copy-Item target/release/ferret-rs.exe "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.exe"
           $zipStage = "target/zip-stage"
           if (Test-Path $zipStage) { Remove-Item -Recurse -Force $zipStage }
           New-Item -ItemType Directory -Force $zipStage | Out-Null
           Copy-Item target/release/ferret-rs.exe, README.md, LICENSE-MIT, LICENSE-APACHE $zipStage
           Copy-Item -Recurse plugins, themes $zipStage
           Compress-Archive -Path "$zipStage\*" `
-            -DestinationPath "dist/ferret-rs-$env:VERSION-windows-x86_64.zip" -Force
+            -DestinationPath "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.zip" -Force
 
           $msi = Get-ChildItem target/packages/*.msi | Select-Object -First 1
           if (-not $msi) { throw "No .msi produced by cargo-packager" }
-          Copy-Item $msi.FullName "dist/ferret-rs-$env:VERSION-windows-x86_64.msi"
+          Copy-Item $msi.FullName "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.msi"
 
           $setup = Get-ChildItem target/packages/*-setup.exe | Select-Object -First 1
           if (-not $setup) { throw "No -setup.exe produced by cargo-packager" }
-          Copy-Item $setup.FullName "dist/ferret-rs-$env:VERSION-windows-x86_64-setup.exe"
+          Copy-Item $setup.FullName "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}-setup.exe"
 
           $debugStage = "target/frame-debug"
           if (Test-Path $debugStage) { Remove-Item -Recurse -Force $debugStage }
           New-Item -ItemType Directory -Force $debugStage | Out-Null
           Copy-Item target/release/ferret-rs.exe, scripts/windows/* $debugStage
           Compress-Archive -Path "$debugStage\*" `
-            -DestinationPath "dist/ferret-frame-debug-$env:VERSION.zip" -Force
+            -DestinationPath "dist/ferret-frame-debug-$env:VERSION-${{ matrix.arch }}.zip" -Force
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: |
             dist/*.exe
             dist/*.zip
@@ -199,7 +228,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1"
@@ -217,17 +246,23 @@ jobs:
             dist/*.zip
 
   verify-linux-post-install:
-    name: Post-install E2E (Linux)
+    name: Post-install E2E (Linux ${{ matrix.arch }})
     needs: [preflight, linux]
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x86_64 }
+          - { os: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: actions/download-artifact@v8
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/dist
       - name: Install runtime verification tools
         run: |
@@ -242,25 +277,31 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: post-install-linux
+          name: post-install-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/post-install-linux
 
   verify-linux-packages:
-    name: Smoke test (.rpm, .AppImage, .flatpak)
+    name: Smoke test ${{ matrix.arch }} (.rpm, .AppImage, .flatpak)
     needs: [preflight, linux, flatpak]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: actions/download-artifact@v8
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/dist
       - uses: actions/download-artifact@v8
         with:
-          name: flatpak
+          name: flatpak-${{ matrix.arch }}
           path: ${{ runner.temp }}/dist
       - name: Install Flatpak and the libraries every desktop has
         run: |
@@ -270,9 +311,15 @@ jobs:
         run: ./scripts/platform/linux-packages.sh "${{ runner.temp }}/dist" "${{ needs.preflight.outputs.version }}"
 
   verify-windows-post-install:
-    name: Post-install E2E (Windows)
+    name: Post-install E2E (Windows ${{ matrix.arch }})
     needs: [preflight, windows]
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86_64 }
+          - { os: windows-11-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       statuses: write
@@ -283,10 +330,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: ${{ runner.temp }}/dist
       - name: Ensure FFmpeg is available for no-console-window E2E check
         run: |
@@ -294,6 +341,7 @@ jobs:
             choco install ffmpeg -y --no-progress
           }
       - name: Software OpenGL (Mesa llvmpipe)
+        if: matrix.arch == 'x86_64'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -309,7 +357,7 @@ jobs:
           $trace = "$env:RUNNER_TEMP\trace.txt"
           Set-Content $trace 'before the check'
           "FERRET_TRACE=$trace" | Add-Content $env:GITHUB_ENV
-          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD\scripts\platform\heartbeat.ps1", '-Trace', $trace, '-Name', 'release-installers'
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD\scripts\platform\heartbeat.ps1", '-Trace', $trace, '-Name', 'release-installers-${{ matrix.arch }}'
       - name: Run Windows post-install E2E checks
         env:
           GALLIUM_DRIVER: llvmpipe
@@ -318,15 +366,16 @@ jobs:
           -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
           -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
           -Out "$env:RUNNER_TEMP\post-install-windows"
-          -GlDir "$env:RUNNER_TEMP\mesa\x64"
+          ${{ matrix.arch == 'x86_64' && '-GlDir "$env:RUNNER_TEMP\mesa\x64"' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: post-install-windows
+          name: post-install-windows-${{ matrix.arch }}
           path: ${{ runner.temp }}/post-install-windows
 
   publish:
     name: Publish GitHub Release
+    if: github.event_name != 'pull_request'
     needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -335,18 +384,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.REF }}
       - uses: actions/download-artifact@v8
         with:
-          name: linux
+          pattern: linux-*
+          merge-multiple: true
           path: release-assets
       - uses: actions/download-artifact@v8
         with:
-          name: flatpak
+          pattern: flatpak-*
+          merge-multiple: true
           path: release-assets
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          pattern: windows-*
+          merge-multiple: true
           path: release-assets
       - name: Generate SHA256SUMS and latest.json
         run: |

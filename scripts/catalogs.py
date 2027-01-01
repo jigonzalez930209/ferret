@@ -42,6 +42,10 @@ def main():
     msi, msi_sum = asset(f"ferret-rs-{version}-windows-x86_64.msi")
     portable, portable_sum = asset(f"ferret-rs-{version}-windows-x86_64.zip")
     tar, tar_sum = asset(f"ferret-rs-{version}-linux-x86_64.tar.gz")
+    arm_setup, arm_setup_sum = asset(f"ferret-rs-{version}-windows-aarch64-setup.exe")
+    arm_msi, arm_msi_sum = asset(f"ferret-rs-{version}-windows-aarch64.msi")
+    arm_portable, arm_portable_sum = asset(f"ferret-rs-{version}-windows-aarch64.zip")
+    arm_tar, arm_tar_sum = asset(f"ferret-rs-{version}-linux-aarch64.tar.gz")
 
     head = f"PackageIdentifier: {ID}\nPackageVersion: {version}\n"
     end = "ManifestVersion: 1.6.0\n"
@@ -59,6 +63,10 @@ def main():
         f"  InstallerUrl: {setup}\n  InstallerSha256: {setup_sum.upper()}\n"
         f"- Architecture: x64\n  InstallerType: wix\n  Scope: machine\n"
         f"  InstallerUrl: {msi}\n  InstallerSha256: {msi_sum.upper()}\n"
+        f"- Architecture: arm64\n  InstallerType: nullsoft\n  Scope: user\n"
+        f"  InstallerUrl: {arm_setup}\n  InstallerSha256: {arm_setup_sum.upper()}\n"
+        f"- Architecture: arm64\n  InstallerType: wix\n  Scope: machine\n"
+        f"  InstallerUrl: {arm_msi}\n  InstallerSha256: {arm_msi_sum.upper()}\n"
         f"ManifestType: installer\n{end}"
     )
 
@@ -67,7 +75,10 @@ def main():
         "description": ABOUT,
         "homepage": REPO,
         "license": "MIT|Apache-2.0",
-        "architecture": {"64bit": {"url": portable, "hash": portable_sum}},
+        "architecture": {
+            "64bit": {"url": portable, "hash": portable_sum},
+            "arm64": {"url": arm_portable, "hash": arm_portable_sum},
+        },
         "bin": "ferret-rs.exe",
         "shortcuts": [["ferret-rs.exe", "Ferret"]],
         "checkver": "github",
@@ -75,7 +86,10 @@ def main():
             "architecture": {
                 "64bit": {
                     "url": f"{REPO}/releases/download/v$version/ferret-rs-$version-windows-x86_64.zip"
-                }
+                },
+                "arm64": {
+                    "url": f"{REPO}/releases/download/v$version/ferret-rs-$version-windows-aarch64.zip"
+                },
             },
             "hash": {"url": "$baseurl/SHA256SUMS"},
         },
@@ -90,7 +104,7 @@ def main():
 pkgver={version}
 pkgrel=1
 pkgdesc="{ABOUT}"
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url="{REPO}"
 license=('MIT' 'Apache-2.0')
 depends=('libgcc' 'glibc' 'libxkbcommon' 'wayland' 'libx11' 'libglvnd' 'hicolor-icon-theme')
@@ -100,11 +114,13 @@ optdepends=('ffmpeg: thumbnails and information of videos'
 provides=('ferret-rs')
 conflicts=('ferret-rs')
 options=('!strip' '!debug')
-source=("{tar.replace(version, "$pkgver")}")
-sha256sums=('{tar_sum}')
+source_x86_64=("{tar.replace(version, "$pkgver")}")
+sha256sums_x86_64=('{tar_sum}')
+source_aarch64=("{arm_tar.replace(version, "$pkgver")}")
+sha256sums_aarch64=('{arm_tar_sum}')
 
 package() {{
-  cd "ferret-rs-$pkgver-linux-x86_64"
+  cd "ferret-rs-$pkgver-linux-$CARCH"
   install -Dm755 bin/ferret-rs "$pkgdir/usr/bin/ferret-rs"
   cp -r --no-preserve=ownership share "$pkgdir/usr/"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-*

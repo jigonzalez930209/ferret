@@ -10,6 +10,9 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 ## Linux
 
+For computers with an ARM processor, take the files that say `aarch64` or `arm64` in place of
+`x86_64` or `amd64`.
+
 | Your system | Download | Install |
 |---|---|---|
 | Ubuntu, Debian, Mint | `ferret-rs_<version>_amd64.deb` | `sudo apt install ./ferret-rs_*_amd64.deb` |
@@ -39,6 +42,8 @@ It runs on Wayland and X11.
 ## Windows
 
 For Windows 10 and 11, of 64 bits.
+
+On Windows on ARM, take the files that say `aarch64`.
 
 | Download | For |
 |---|---|

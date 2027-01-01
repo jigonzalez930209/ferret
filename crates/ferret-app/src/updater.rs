@@ -526,6 +526,12 @@ pub fn select_asset_for_target<'a>(manifest: &'a UpdateManifest, os: &str, arch:
             "_arm64.deb",
             ".aarch64.rpm",
         ],
+        ("windows", "aarch64") => &[
+            "windows-aarch64.zip",
+            "windows-aarch64.msi",
+            "windows-aarch64-setup.exe",
+            "windows-aarch64.exe",
+        ],
         ("windows", _) => &[
             "windows-x86_64.zip",
             "windows-x86_64.msi",
@@ -830,6 +836,8 @@ mod tests {
                 "assets": [
                     {"name": "ferret-rs-0.2.0-linux-x86_64.tar.gz", "url": "https://x/linux.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
                     {"name": "ferret-rs-0.2.0-windows-x86_64.zip", "url": "https://x/win.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    {"name": "ferret-rs-0.2.0-linux-aarch64.tar.gz", "url": "https://x/linux-arm.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    {"name": "ferret-rs-0.2.0-windows-aarch64.zip", "url": "https://x/win-arm.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
                     {"name": "ferret-rs-0.2.0-macos-aarch64.zip", "url": "https://x/mac-arm.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
                     {"name": "ferret-rs-0.2.0-macos-x86_64.zip", "url": "https://x/mac-x64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}
                 ]
@@ -844,6 +852,13 @@ mod tests {
             select_asset_for_target(&manifest, "windows", "x86_64").unwrap().name,
             "ferret-rs-0.2.0-windows-x86_64.zip"
         );
+        // ARM never gets the program of x86-64.
+        for (os, name) in [
+            ("linux", "ferret-rs-0.2.0-linux-aarch64.tar.gz"),
+            ("windows", "ferret-rs-0.2.0-windows-aarch64.zip"),
+        ] {
+            assert_eq!(select_asset_for_target(&manifest, os, "aarch64").unwrap().name, name);
+        }
         assert_eq!(
             select_asset_for_target(&manifest, "macos", "aarch64").unwrap().name,
             "ferret-rs-0.2.0-macos-aarch64.zip"

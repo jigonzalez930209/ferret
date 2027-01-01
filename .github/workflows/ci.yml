@@ -95,6 +95,8 @@ jobs:
         include:
           - { os: ubuntu-latest, name: linux }
           - { os: windows-2025, name: windows }
+          - { os: ubuntu-24.04-arm, name: linux-arm }
+          - { os: windows-11-arm, name: windows-arm }
           # macOS comes back in v0.50.0 (see ROADMAP.md).
           # - { os: macos-latest, name: macos }
     runs-on: ${{ matrix.os }}
