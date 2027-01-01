@@ -3,8 +3,12 @@
 All notable changes to Ferret are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
+From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferret's help shows.
 
 ## [Unreleased]
+
+Tags: Windows · Right-click menu · Other programs · 7-Zip · Editors · Cloud drives · Submenus ·
+Menu search · Separate process · Settings · Linux · X11 · Drag and drop
 
 ### Added
 

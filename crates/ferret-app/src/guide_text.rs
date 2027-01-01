@@ -16,6 +16,20 @@ pub(crate) enum Block {
     },
     Table(Vec<Vec<String>>),
     Code(String),
+    /// `Tags: One · Two` under a version of the changelog.
+    Tags(Vec<String>),
+}
+
+/// The words of a version that tell at a glance what it brings.
+fn tags(text: &str) -> Option<Vec<String>> {
+    let list = text.strip_prefix("Tags:")?;
+    Some(
+        list.split('·')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 #[derive(Debug, PartialEq)]
@@ -54,6 +68,12 @@ pub(crate) fn blocks(source: &str) -> Vec<Block> {
         let html = text.starts_with("<div") || text.starts_with("</div") || text.starts_with("<img");
         if text.is_empty() || html || text.starts_with(":::") || text.starts_with("![") {
             going = false;
+            continue;
+        }
+        if let Some(words) = tags(text) {
+            // The list may go on in the next lines.
+            out.push(Block::Tags(words));
+            going = true;
             continue;
         }
         if text.starts_with('|') {
@@ -96,6 +116,9 @@ pub(crate) fn blocks(source: &str) -> Vec<Block> {
             });
         } else {
             match out.last_mut() {
+                Some(Block::Tags(words)) if going => {
+                    words.extend(tags(&format!("Tags:{text}")).unwrap_or_default());
+                }
                 Some(Block::Text(all) | Block::Item { text: all, .. }) if going => {
                     all.push(' ');
                     all.push_str(text);
@@ -252,6 +275,7 @@ pub(crate) fn show(ui: &mut Ui, page: &[Block], color: Color32) -> Option<String
                     ui.add_space(4.0);
                 }
             }
+            Block::Tags(words) => chips(ui, words, color),
             Block::Table(rows) => {
                 clicked = table(ui, n, rows, color).or(clicked);
                 ui.add_space(6.0);
@@ -323,6 +347,23 @@ fn heading(ui: &mut Ui, level: usize, text: &str, color: Color32) {
     }
 }
 
+fn chips(ui: &mut Ui, words: &[String], color: Color32) {
+    let t = theme::current(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for word in words {
+            // Each one takes its own room, so that the row goes on below: a frame would not.
+            let font = crate::fonts::proportional(ui.ctx(), 11.5);
+            let text = ui.painter().layout_no_wrap(word.clone(), font, t.text);
+            let (rect, response) = ui.allocate_exact_size(text.size() + vec2(18.0, 6.0), Sense::hover());
+            ui.painter().rect_filled(rect, rect.height() / 2.0, tint(color, 0.14));
+            ui.painter().galley(rect.min + vec2(9.0, 3.0), text, t.text);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, word));
+        }
+    });
+    ui.add_space(4.0);
+}
+
 fn table(ui: &mut Ui, id: usize, rows: &[Vec<String>], color: Color32) -> Option<String> {
     let t = theme::current(ui.ctx());
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0).max(1);
@@ -384,6 +425,40 @@ fn table(ui: &mut Ui, id: usize, rows: &[Vec<String>], color: Color32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tags_of_a_version_are_told_apart() {
+        let page = blocks("## [1.0.0] - 2026-01-01\n\nTags: One · Two words ·\nThree\n\nText\n");
+        let words = ["One", "Two words", "Three"].map(str::to_owned).to_vec();
+        assert_eq!(page.get(1), Some(&Block::Tags(words)));
+        assert_eq!(page.get(2), Some(&Block::Text("Text".to_owned())));
+    }
+
+    /// Every version after 0.51.0 says in at least ten tags what it brings.
+    #[test]
+    fn every_new_version_has_its_tags() {
+        let page = blocks(include_str!("../../../CHANGELOG.md"));
+        let (mut version, mut count, mut checked) = (None::<String>, 0, Vec::new());
+        for block in &page {
+            match block {
+                Block::Heading(2, title) => {
+                    checked.extend(version.take().map(|v| (v, count)));
+                    version = title.split_once("  ·  ").map(|(v, _)| v.to_owned());
+                    count = 0;
+                }
+                Block::Tags(words) => count += words.len(),
+                _ => {}
+            }
+        }
+        checked.extend(version.map(|v| (v, count)));
+        let newer = |v: &str| {
+            let mut parts = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+            [parts.next(), parts.next(), parts.next()] > [Some(0), Some(51), Some(0)]
+        };
+        for (version, count) in checked.iter().filter(|(v, _)| newer(v)) {
+            assert!(*count >= 10, "{version} has {count} tags in CHANGELOG.md, and needs 10");
+        }
+    }
 
     #[test]
     fn cut_lines_are_joined_and_pictures_left_out() {
