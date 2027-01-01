@@ -98,10 +98,15 @@ fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
         workflow.contains("macos:\n") && workflow.contains("if: false"),
         "macos job must be paused with if: false"
     );
-    assert!(
-        !workflow.contains("merge-multiple: true"),
-        "publish must not blindly merge post-install artifacts into release-assets"
-    );
+    // One package per architecture is merged, always by what it is: never all there is,
+    // which would publish what the checks left behind.
+    let publish = &workflow[workflow.find("\n  publish:").unwrap()..];
+    let merged = publish.matches("merge-multiple: true").count();
+    assert_eq!(merged, 3);
+    for kind in ["linux", "flatpak", "windows"] {
+        let download = format!("pattern: {kind}-*\n          merge-multiple: true");
+        assert!(publish.contains(&download), "publish takes the {kind} packages");
+    }
 }
 
 #[test]

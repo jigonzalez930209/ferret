@@ -43,7 +43,6 @@ def main():
     portable, portable_sum = asset(f"ferret-rs-{version}-windows-x86_64.zip")
     tar, tar_sum = asset(f"ferret-rs-{version}-linux-x86_64.tar.gz")
     arm_setup, arm_setup_sum = asset(f"ferret-rs-{version}-windows-aarch64-setup.exe")
-    arm_msi, arm_msi_sum = asset(f"ferret-rs-{version}-windows-aarch64.msi")
     arm_portable, arm_portable_sum = asset(f"ferret-rs-{version}-windows-aarch64.zip")
     arm_tar, arm_tar_sum = asset(f"ferret-rs-{version}-linux-aarch64.tar.gz")
 
@@ -65,8 +64,6 @@ def main():
         f"  InstallerUrl: {msi}\n  InstallerSha256: {msi_sum.upper()}\n"
         f"- Architecture: arm64\n  InstallerType: nullsoft\n  Scope: user\n"
         f"  InstallerUrl: {arm_setup}\n  InstallerSha256: {arm_setup_sum.upper()}\n"
-        f"- Architecture: arm64\n  InstallerType: wix\n  Scope: machine\n"
-        f"  InstallerUrl: {arm_msi}\n  InstallerSha256: {arm_msi_sum.upper()}\n"
         f"ManifestType: installer\n{end}"
     )
 

@@ -528,7 +528,6 @@ pub fn select_asset_for_target<'a>(manifest: &'a UpdateManifest, os: &str, arch:
         ],
         ("windows", "aarch64") => &[
             "windows-aarch64.zip",
-            "windows-aarch64.msi",
             "windows-aarch64-setup.exe",
             "windows-aarch64.exe",
         ],

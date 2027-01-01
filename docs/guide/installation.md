@@ -43,7 +43,7 @@ It runs on Wayland and X11.
 
 For Windows 10 and 11, of 64 bits.
 
-On Windows on ARM, take the files that say `aarch64`.
+On Windows on ARM, take the files that say `aarch64`. There is no `.msi` for it.
 
 | Download | For |
 |---|---|

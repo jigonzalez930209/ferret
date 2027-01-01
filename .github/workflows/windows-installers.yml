@@ -69,9 +69,9 @@ jobs:
         run: |
           choco install wixtoolset -y --no-progress
           cargo install cargo-packager --version 0.11.8 --locked
-          cargo packager --release --formats nsis,wix
+          cargo packager --release --formats ${{ matrix.os == 'windows-2025' && 'nsis,wix' || 'nsis' }}
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\dist" | Out-Null
-          Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\"
+          if ('${{ matrix.os }}' -eq 'windows-2025') { Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\" }
           Copy-Item target/packages/*-setup.exe "$env:RUNNER_TEMP\dist\"
           $stage = "$env:RUNNER_TEMP\stage"
           New-Item -ItemType Directory -Force $stage | Out-Null
@@ -125,7 +125,7 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: >
           ./scripts/platform/windows-installers.ps1
-          -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
+          ${{ matrix.os == 'windows-2025' && '-Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName' || '' }}
           -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
           -Zip (Get-ChildItem "$env:RUNNER_TEMP\dist\*.zip").FullName
           -Out "$env:RUNNER_TEMP\installers"

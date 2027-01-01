@@ -81,6 +81,7 @@ jobs:
     name: Linux ${{ matrix.arch }} (.tar.gz, .deb, .rpm, .AppImage)
     needs: preflight
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-22.04, arch: x86_64 }
@@ -120,6 +121,7 @@ jobs:
     name: Linux ${{ matrix.arch }} (.flatpak)
     needs: preflight
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-22.04, arch: x86_64 }
@@ -160,6 +162,7 @@ jobs:
     name: Windows ${{ matrix.arch }} (.exe, .zip, .msi, setup.exe)
     needs: preflight
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-2025, arch: x86_64 }
@@ -182,7 +185,7 @@ jobs:
           choco install wixtoolset -y --no-progress
           cargo install cargo-packager --version 0.11.8 --locked
       - name: Build installers with cargo-packager (NSIS & WiX MSI)
-        run: cargo packager --release --formats nsis,wix
+        run: cargo packager --release --formats ${{ matrix.arch == 'x86_64' && 'nsis,wix' || 'nsis' }}
       - name: Collect Windows artifacts
         shell: pwsh
         run: |
@@ -196,9 +199,11 @@ jobs:
           Compress-Archive -Path "$zipStage\*" `
             -DestinationPath "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.zip" -Force
 
-          $msi = Get-ChildItem target/packages/*.msi | Select-Object -First 1
-          if (-not $msi) { throw "No .msi produced by cargo-packager" }
-          Copy-Item $msi.FullName "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.msi"
+          if ('${{ matrix.arch }}' -eq 'x86_64') {
+            $msi = Get-ChildItem target/packages/*.msi | Select-Object -First 1
+            if (-not $msi) { throw "No .msi produced by cargo-packager" }
+            Copy-Item $msi.FullName "dist/ferret-rs-$env:VERSION-windows-${{ matrix.arch }}.msi"
+          }
 
           $setup = Get-ChildItem target/packages/*-setup.exe | Select-Object -First 1
           if (-not $setup) { throw "No -setup.exe produced by cargo-packager" }
@@ -363,7 +368,7 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: >
           ./scripts/platform/windows-installers.ps1
-          -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
+          ${{ matrix.arch == 'x86_64' && '-Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName' || '' }}
           -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
           -Out "$env:RUNNER_TEMP\post-install-windows"
           ${{ matrix.arch == 'x86_64' && '-GlDir "$env:RUNNER_TEMP\mesa\x64"' || '' }}
