@@ -134,12 +134,13 @@ fn copy_once(h: &mut Harness<'_, App>, tmp: &Path, name: &str) {
     let dest = tmp.join(format!("{name}-dest"));
     fs::create_dir(&dest).unwrap();
     h.state_mut().start_copy(ferret_copy::Op::Copy, vec![src], dest.clone());
-    for _ in 0..200 {
-        h.step();
-        if h.state().copies.iter().all(|c| c.finished()) {
-            break;
-        }
+    h.step();
+    // A busy machine takes its time: what is waited for is the end, not a number of frames.
+    let started = std::time::Instant::now();
+    while !h.state().copies.iter().all(|c| c.finished()) {
+        assert!(started.elapsed() < Duration::from_secs(30), "the copy did not end");
         std::thread::sleep(Duration::from_millis(10));
+        h.step();
     }
     assert!(dest.join(format!("{name}.txt")).exists());
 }

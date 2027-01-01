@@ -630,8 +630,10 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] The folders of the photos view are cards with a cover.
 
 ### `v0.51.0` — Easy to get
+*Published with the packages for ARM and the site that offers the one of each system. What is not ticked needs accounts or people, and comes when they are there.*
+
 - [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
-- [ ] **ARM64** packages for Windows and Linux, tried on machines of that kind.
+- [x] **ARM64** packages for Windows and Linux, tried on machines of that kind.
 - [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
 - [ ] **A page that explains Ferret in one minute**: a video, the times of `v0.43.0` and the packages for the system that visits it.

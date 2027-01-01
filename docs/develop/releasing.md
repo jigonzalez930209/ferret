@@ -14,9 +14,8 @@ The **Release** workflow then:
 
 - creates the GitHub release with the changelog section as notes (a pre-release for
   versions like `1.0.0-rc.1`);
-- builds and uploads `ferret-rs-x.y.z-linux-x86_64.tar.gz`,
-  `ferret-rs-x.y.z-windows-x86_64.zip`, `ferret-rs-x.y.z-macos-aarch64.zip` and
-  `ferret-rs-x.y.z-macos-x86_64.zip`, each with a `.sha256`.
+- builds, installs and uploads the packages of Linux and Windows, for x86-64 and ARM64, with
+  their sums in `SHA256SUMS`. macOS is paused until `v0.55.0`.
 
 It can also be run by hand from the Actions tab to rebuild an existing tag.
 

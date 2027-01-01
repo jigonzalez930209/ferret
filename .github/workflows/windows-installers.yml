@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -69,9 +69,9 @@ jobs:
         run: |
           choco install wixtoolset -y --no-progress
           cargo install cargo-packager --version 0.11.8 --locked
-          cargo packager --release --formats nsis,wix
+          cargo packager --release --formats ${{ matrix.os == 'windows-2025' && 'nsis,wix' || 'nsis' }}
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\dist" | Out-Null
-          Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\"
+          if ('${{ matrix.os }}' -eq 'windows-2025') { Copy-Item target/packages/*.msi "$env:RUNNER_TEMP\dist\" }
           Copy-Item target/packages/*-setup.exe "$env:RUNNER_TEMP\dist\"
           $stage = "$env:RUNNER_TEMP\stage"
           New-Item -ItemType Directory -Force $stage | Out-Null
@@ -86,6 +86,7 @@ jobs:
           }
       # The runner has no GPU and only OpenGL 1.1; Mesa's software OpenGL stands in.
       - name: Software OpenGL (Mesa llvmpipe)
+        if: matrix.os == 'windows-2025'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,6 +96,7 @@ jobs:
           if ($hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw "Mesa checksum mismatch: $hash" }
           7z x -y "-o$env:RUNNER_TEMP\mesa" "$env:RUNNER_TEMP\$asset" | Out-Null
       - name: Keep all of it for Windows 10 and 11
+        if: matrix.os == 'windows-2025'
         run: |
           $kit = "$env:RUNNER_TEMP\kit"
           New-Item -ItemType Directory -Force $kit | Out-Null
@@ -103,6 +105,7 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\dist\*.zip" "$kit\ferret.zip"
           Copy-Item -Recurse "$env:RUNNER_TEMP\mesa\x64" "$kit\mesa"
       - uses: actions/upload-artifact@v7
+        if: matrix.os == 'windows-2025'
         with:
           name: windows-kit
           path: ${{ runner.temp }}/kit
@@ -122,10 +125,11 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: >
           ./scripts/platform/windows-installers.ps1
-          -Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName
+          ${{ matrix.os == 'windows-2025' && '-Msi (Get-ChildItem "$env:RUNNER_TEMP\dist\*.msi").FullName' || '' }}
           -Setup (Get-ChildItem "$env:RUNNER_TEMP\dist\*-setup.exe").FullName
           -Zip (Get-ChildItem "$env:RUNNER_TEMP\dist\*.zip").FullName
-          -Out "$env:RUNNER_TEMP\installers" -GlDir "$env:RUNNER_TEMP\mesa\x64"
+          -Out "$env:RUNNER_TEMP\installers"
+          ${{ matrix.os == 'windows-2025' && '-GlDir "$env:RUNNER_TEMP\mesa\x64"' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

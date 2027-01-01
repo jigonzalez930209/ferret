@@ -4,7 +4,7 @@ const repo = 'https://github.com/jigonzalez930209/ferret'
 
 export default defineConfig({
   title: 'Ferret',
-  description: 'A fast, native file explorer for Linux, Windows and macOS, written in Rust.',
+  description: 'A fast, native file explorer for Linux and Windows, written in Rust.',
   // Served from https://jigonzalez930209.github.io/ferret/
   base: '/ferret/',
   cleanUrls: true,
@@ -16,7 +16,7 @@ export default defineConfig({
       label: 'Español',
       lang: 'es',
       link: '/es/guide/first-steps',
-      description: 'Un explorador de archivos rápido y nativo para Linux, Windows y macOS.',
+      description: 'Un explorador de archivos rápido y nativo para Linux y Windows.',
       themeConfig: {
         nav: [
           { text: 'Guía', link: '/es/guide/first-steps' },

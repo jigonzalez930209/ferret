@@ -40,6 +40,8 @@ features:
     details: A plugin is a folder with a manifest and a program that answers one JSON line. Add menu actions and previewers.
 ---
 
+<Download />
+
 <div style="margin-top: 48px">
 
 ![Ferret with the list view and the previewer](/screenshots/list-preview.png)

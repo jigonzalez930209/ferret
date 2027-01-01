@@ -6,6 +6,13 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.51.0] - 2027-01-01
+
+### Added
+
+- Packages for computers with an ARM processor, on Windows and Linux.
+- The web page offers the package of the system that visits it.
+
 ## [0.50.0] - 2027-01-01
 
 ### Added
