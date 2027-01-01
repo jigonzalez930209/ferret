@@ -24,11 +24,20 @@ try {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $start.RedirectStandardError = $true
+    # Without the mark of UTF-8 at the start, that Windows PowerShell would add: Ferret
+    # writes none.
+    [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
     $menu = [System.Diagnostics.Process]::Start($start)
+    $errors = $menu.StandardError.ReadToEndAsync()
     $menu.StandardInput.WriteLine((@{ paths = @($file) } | ConvertTo-Json -Compress))
     $menu.StandardInput.Flush()
     $read = $menu.StandardOutput.ReadLineAsync()
     if (-not $read.Wait(30000)) { $menu.Kill(); throw 'no answer in 30 s' }
+    if (-not $read.Result) {
+        $menu.WaitForExit(5000) | Out-Null
+        throw "it left without answering, code $($menu.ExitCode): $($errors.Result)"
+    }
     Write-Host $read.Result
     $answer = $read.Result | ConvertFrom-Json
     $mine = $answer.items | Where-Object { $_.label -eq 'Tried by &Ferret' }

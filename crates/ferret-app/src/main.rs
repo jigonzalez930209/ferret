@@ -33,7 +33,12 @@ fn main() -> eframe::Result {
         .nth(1)
         .is_some_and(|a| a == ferret_core::shell_menu::ARGUMENT)
     {
-        std::process::exit(i32::from(ferret_core::shell_menu::serve().is_err()));
+        let done = ferret_core::shell_menu::serve();
+        if let Err(e) = &done {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{e}");
+        }
+        std::process::exit(i32::from(done.is_err()));
     }
     // For scripts, and for the uninstallers: without them folders would open with nothing.
     if let Some(done) = std::env::args_os().nth(1).and_then(|a| folders(&a)) {
