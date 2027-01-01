@@ -139,3 +139,21 @@ fn a_folder_without_pictures_says_so_and_leads_to_the_others() {
     settle(&mut h);
     assert_eq!(h.state().tab().location.label(), "trip");
 }
+
+#[test]
+fn a_folder_is_a_card_with_a_cover_and_opens_in_the_same_view() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut h = open(tmp.path());
+    picture(&tmp.path().join("work/trip/beach.png"), (200, 100), 10);
+    run(&mut h, Command::SetView(ViewMode::Photos));
+    let card = h.get_by_label("trip").rect();
+    assert!(card.width() > 100.0 && card.height() > 90.0, "{card:?}");
+    if let Ok(out) = std::env::var("FERRET_SHOTS") {
+        settle(&mut h);
+        settle(&mut h);
+        let _ = h.render().map(|i| i.save(format!("{out}/folders.png")));
+    }
+    h.get_by_label("trip").click();
+    settle(&mut h);
+    assert_eq!(names(h.state()), ["beach.png"]);
+}

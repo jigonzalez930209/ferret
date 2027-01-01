@@ -285,6 +285,14 @@ impl App {
             ui.add_space(4.0);
         }
         ui.add_space(4.0);
+        let mut simple = self.settings.simple_interface;
+        if ui
+            .checkbox(&mut simple, tr("Start simple: only what is used every day in sight"))
+            .changed()
+        {
+            self.settings.simple_interface = simple;
+            self.save_settings();
+        }
         let mut single = self.settings.single_click;
         if ui
             .checkbox(&mut single, tr("Open files and folders with one click"))

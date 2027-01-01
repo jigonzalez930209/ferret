@@ -19,6 +19,7 @@ const FULL_SIZE: u32 = 2560;
 
 #[derive(Default)]
 pub struct Lightbox {
+    open_when_listed: Option<PathBuf>,
     path: Option<PathBuf>,
     job: Option<Job<Image>>,
     texture: Option<TextureHandle>,
@@ -153,8 +154,14 @@ impl App {
         }
         let tab = self.tab();
         let listed = tab.shown().iter().any(|e| e.path == path);
+        // Out of another folder, as from the recent files: there it is opened, once it is listed.
         if !listed && tab.selected_paths() != [path] {
-            return false;
+            if tab.location.dir().is_some_and(|d| path.parent() == Some(d)) || !path.is_file() {
+                return false;
+            }
+            self.go_to_item(path.to_path_buf());
+            self.lightbox.open_when_listed = Some(path.to_path_buf());
+            return true;
         }
         self.select_only(path);
         self.preview.lightbox_open = true;
@@ -174,6 +181,22 @@ impl App {
     /// Whether opening the file shows it in Ferret instead of in its application.
     pub fn opens_here(&self, path: &Path) -> bool {
         self.settings.open_media_here && (ferret_core::preview::is_image(path) || playable(path))
+    }
+
+    /// Opens what was asked for in another folder once that folder has it.
+    pub(crate) fn open_listed(&mut self) {
+        let Some(path) = self.lightbox.open_when_listed.clone() else {
+            return;
+        };
+        let tab = self.tab();
+        let there = tab.location.dir().is_some_and(|d| path.parent() == Some(d));
+        if there && tab.shown().iter().any(|e| e.path == path) {
+            self.lightbox.open_when_listed = None;
+            self.open_here(&path);
+        } else if !there || tab.select_after_load.is_none() {
+            // Gone somewhere else, or the folder does not show it.
+            self.lightbox.open_when_listed = None;
+        }
     }
 
     /// Back to the files; what was playing is paused.
@@ -554,6 +577,9 @@ impl App {
                     ui.painter()
                         .with_clip_rect(rect)
                         .image(tex.id(), shown, crisol::FULL_UV, Color32::WHITE);
+                    if let Some(said) = self.playback.said().filter(|_| in_video) {
+                        crate::player_ui::subtitle_over(ui, shown.intersect(rect), said);
+                    }
                     let over = crate::ruler::Over {
                         scale: lb.texts.overlay.as_ref().and_then(|o| o.scale.as_ref()),
                         pixels: lb.pixels.unwrap_or([f64::from(size.x), f64::from(size.y)]),

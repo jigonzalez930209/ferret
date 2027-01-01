@@ -119,6 +119,8 @@ pub struct PreviewState {
     pub graph: crate::plugin_graph::GraphState,
     /// The folder it is of.
     graph_of: Option<PathBuf>,
+    /// The folder in front and the top of its repository.
+    root_of: Option<(PathBuf, Option<PathBuf>)>,
     /// Reload with `opts` kept (Load more, source toggle).
     keep_opts: bool,
     /// What was chosen in the controls of the plugin.
@@ -516,6 +518,23 @@ impl App {
         }
     }
 
+    /// With nothing selected inside a repository, it is what there is to see: what a plugin
+    /// says of it and offers to do is at hand without leaving it.
+    fn repository_in_front(&mut self) -> Option<PathBuf> {
+        let crate::tab::Location::Dir(dir) = &self.tab().location else {
+            return None;
+        };
+        if !self.marks.in_repository() || !self.plugins.iter().any(|p| p.previews_directories()) {
+            return None;
+        }
+        let dir = dir.clone();
+        if self.preview.root_of.as_ref().is_none_or(|(of, _)| *of != dir) {
+            let root = ferret_plugins::repository_of(&dir).map(Path::to_path_buf);
+            self.preview.root_of = Some((dir, root));
+        }
+        self.preview.root_of.as_ref()?.1.clone()
+    }
+
     /// Starts a preview job for the pane currently in front.
     fn follow_preview(&mut self, enabled: bool) {
         if !enabled {
@@ -523,6 +542,7 @@ impl App {
         }
         let target = match self.tab().selected_paths().as_slice() {
             [one] => Some(one.clone()),
+            [] => self.repository_in_front(),
             _ => None,
         };
         // Inside an archive, files are previewed from a temporary copy (folders are not).
@@ -597,11 +617,17 @@ impl App {
         if let Some(path) = target {
             // The list knows it already: a server that does not answer must not stop the window.
             let known = self.tab().shown().iter().find(|e| e.path == path);
-            let (is_dir, modified) = known.map_or((false, None), |e| (e.is_dir(), e.modified));
+            // The top of the repository in front is a folder that no list holds, and what it
+            // says changes without it changing: never from the ones kept.
+            let top = self.preview.root_of.as_ref().and_then(|(_, root)| root.as_ref()) == Some(&path);
+            // A top that the list holds is kept like any folder.
+            let unlisted = top && known.is_none();
+            let (is_dir, modified) = known.map_or((top, None), |e| (e.is_dir(), e.modified));
             self.preview.viewers = self.viewers_of(crate::viewers::kind_of(&path, is_dir));
             let opts = self.preview.opts;
             let chosen = self.preview.chosen.clone();
             if chosen == Chosen::default()
+                && !unlisted
                 && opts == preview::LoadOptions::default()
                 && from_server.is_none()
                 && let Some(cached) = self.preview.take_cached(&path, dark, modified)

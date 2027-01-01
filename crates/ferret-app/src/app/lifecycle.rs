@@ -203,6 +203,7 @@ impl App {
         self.poll_extras(ctx);
         self.poll_plugin_catalog();
         self.poll_updates(ctx);
+        self.poll_terminal(ctx);
         if self.theme_changes.try_recv().is_ok() {
             let dir = self.themes_dir();
             let (themes, errors) = themes::load_all(dir.as_deref());
@@ -266,6 +267,13 @@ impl App {
             self.prompt.is_some() || self.confirm_delete.is_some() || self.settings_open || self.details.is_some();
         let modal = modal || self.plugin_form.is_some();
         if modal {
+            return;
+        }
+        // In a shell every key is the shell's, but the one that leaves it.
+        if crate::terminal::has_keys(ctx) {
+            if ctx.input_mut(|i| !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, egui::Key::F4)) {
+                self.toggle_terminal();
+            }
             return;
         }
         if self.menu_search.take_keys(ctx) {
@@ -455,6 +463,7 @@ impl eframe::App for App {
         self.sync_chooser();
         self.dnd.poll_remote();
         self.keyboard(ctx);
+        self.open_listed();
         self.preview_follow_selection();
         let file = match self.tab().selected_paths().as_slice() {
             [one] => Some(one.clone()),

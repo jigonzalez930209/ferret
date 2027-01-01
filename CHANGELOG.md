@@ -6,6 +6,35 @@ All notable changes to Ferret are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2027-01-01
+
+### Added
+
+- A terminal inside Ferret, under the files (`F4`): your shell with its colors and full screen
+  programs, several tabs, search in what went by, copy and paste, links with `Ctrl`+click and the
+  names of the selected files at the cursor. On Linux it follows the folder in front while it waits
+  for a command. `Shift+F4` opens the terminal of the system, as `F4` did.
+- A simple interface for who opens Ferret for the first time: the previewer closed, and in the
+  toolbar only the list and grid views (and the one in use). View ▸ Simple Interface shows the rest;
+  whoever already had Ferret sees it as before.
+- Inside a repository, with nothing selected, the previewer shows it with what can be done: commit,
+  pull, push and its history, under a heading for each day (with the Git plugin 0.16.0).
+- The folders of the photos view are cards with their first picture or video as cover.
+- Videos have subtitles: those inside the file and the `.srt`, `.vtt` or `.ass` files of its folder,
+  the one with its name shown without asking. A file with several sound tracks lets one be chosen.
+
+### Fixed
+
+- A song, a video or a picture opened from the recent files or from the preview of a folder opens in
+  Ferret, not in the application of the system.
+
+### Changed
+
+- The recent files of My PC are cards with their name and folder.
+- The path of the folder is framed and led by a folder, and the filter has its magnifier.
+- Floating windows such as Automation Rules or Compress close with Esc and with a click outside. The
+  copy window stays.
+
 ## [0.49.2] - 2026-12-31
 
 ### Added

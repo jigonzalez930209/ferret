@@ -554,6 +554,8 @@ pub struct Settings {
     /// [`UI_SCALES`]).
     pub ui_scale: u16,
     pub show_hidden: bool,
+    /// Only what is used every day is in sight; the rest is in the menus.
+    pub simple_interface: bool,
     /// What the user hid in Ferret. The files are not touched.
     pub hidden_items: BTreeSet<PathBuf>,
     /// A double click on sound, video or a picture opens it in Ferret.
@@ -562,6 +564,11 @@ pub struct Settings {
     pub swipe_back: bool,
     /// Program of the terminal that opens; empty for the first one found.
     pub terminal: String,
+    /// Height of the terminal inside Ferret.
+    pub terminal_height: u16,
+    /// Its shell is taken to the folder in front.
+    pub terminal_follow: bool,
+    pub terminal_font: u8,
     /// Offer Clean Up: duplicates, caches, empty folders. The trash is always there.
     pub cleanup_tools: bool,
     /// Open archives (.zip, .tar.gz, .7z…) like folders instead of with the default app.
@@ -803,10 +810,14 @@ impl Default for Settings {
             extra_columns: Vec::new(),
             ui_scale: 100,
             show_hidden: false,
+            simple_interface: false,
             hidden_items: BTreeSet::new(),
             open_media_here: true,
             swipe_back: true,
             terminal: String::new(),
+            terminal_height: 240,
+            terminal_follow: true,
+            terminal_font: 13,
             cleanup_tools: false,
             browse_archives: true,
             gallery: false,

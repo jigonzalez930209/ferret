@@ -214,7 +214,7 @@ fn git_from_the_folder_to_the_commit() {
     assert_eq!(rows(h.state()).len(), 8);
     shot(&mut h, "git-graph");
     h.get_all_by_label("fix: login with spaces [fix/login, origin/fix/login]")
-        .next()
+        .last()
         .unwrap()
         .click();
     wait(&mut h, "the details", |a| {
@@ -222,7 +222,7 @@ fn git_from_the_folder_to_the_commit() {
     });
     shot(&mut h, "git-graph-detail");
     h.get_all_by_label("fix: login with spaces [fix/login, origin/fix/login]")
-        .next()
+        .last()
         .unwrap()
         .click_secondary();
     h.run_steps(5);
@@ -287,4 +287,18 @@ fn git_from_the_folder_to_the_commit() {
     h.state_mut().handle(&ctx, Command::Go(outside));
     h.run_steps(30);
     assert!(h.query_by_label("Git: Branches and History").is_none());
+    // Deep inside, with nothing selected, the repository and what can be done with it are at
+    // hand, its history under its days.
+    let ctx = h.ctx.clone();
+    h.state_mut().plugin_windows.clear();
+    let inside = ferret_app::tab::Location::Dir(dir.join("src"));
+    h.state_mut().handle(&ctx, Command::Go(inside));
+    wait(&mut h, "the repository from inside", |a| {
+        a.preview.path.as_deref() == Some(dir.as_path()) && a.preview.loaded.is_some()
+    });
+    wait_for(&mut h, "Pull");
+    h.get_by_label("Push");
+    let days = h.get_all_by_label_contains(" January").count();
+    assert!(days > 0, "no heading of a day");
+    shot(&mut h, "git-inside");
 }

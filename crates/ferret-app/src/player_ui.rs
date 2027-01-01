@@ -7,6 +7,8 @@ use crisol::egui::{self, RichText};
 use crisol::theme;
 use ferret_core::media;
 use ferret_core::player::{self, Player};
+use ferret_core::subtitles::{self, Cue, Tracks};
+use ferret_core::worker::{self, Job, Waker};
 
 use crate::app::App;
 use crate::button::Button;
@@ -18,6 +20,12 @@ pub struct PlayerState {
     error: Option<String>,
     /// The volume to go back to when the sound is turned on again.
     before_mute: Option<u8>,
+    tracks: Tracks,
+    reading: Option<Job<Tracks>>,
+    /// The subtitle shown, and its lines once they are read.
+    subtitle: Option<usize>,
+    cues: Vec<Cue>,
+    reading_cues: Option<Job<Result<Vec<Cue>, String>>>,
 }
 
 impl PlayerState {
@@ -32,6 +40,47 @@ impl PlayerState {
 
     pub fn is_playing(&self) -> bool {
         self.player.as_ref().is_some_and(Player::is_playing)
+    }
+
+    /// What the subtitle says where the video is.
+    pub fn said(&self) -> Option<&str> {
+        let player = self.player.as_ref()?;
+        subtitles::at(&self.cues, player.position())
+    }
+
+    /// The tracks of the video, once they are read.
+    pub fn tracks(&self) -> &Tracks {
+        &self.tracks
+    }
+
+    fn read_subtitle(&mut self, which: Option<usize>, waker: &Waker) {
+        self.subtitle = which;
+        self.cues.clear();
+        self.reading_cues = None;
+        let Some(player) = &self.player else { return };
+        let Some(chosen) = which.and_then(|i| self.tracks.subtitles.get(i)) else {
+            return;
+        };
+        let (video, source) = (player.path.clone(), chosen.source.clone());
+        self.reading_cues = Some(worker::spawn("subtitles", waker.clone(), move |out, _| {
+            out.send(subtitles::cues(&video, &source));
+        }));
+    }
+
+    /// Takes what the workers have read.
+    fn take_read(&mut self, waker: &Waker) {
+        if let Some(found) = self.reading.as_ref().and_then(|j| j.drain().pop()) {
+            self.reading = None;
+            self.tracks = found;
+            self.read_subtitle(self.tracks.own, waker);
+        }
+        if let Some(read) = self.reading_cues.as_ref().and_then(|j| j.drain().pop()) {
+            self.reading_cues = None;
+            match read {
+                Ok(cues) => self.cues = cues,
+                Err(e) => self.error = Some(e),
+            }
+        }
     }
 
     /// Takes the newest picture of the video.
@@ -87,7 +136,19 @@ impl App {
         if !state.is_of(path) {
             state.picture = None;
             match Player::open(path, self.settings.volume, self.waker.clone()) {
-                Ok(p) => state.player = Some(p),
+                Ok(p) => {
+                    state.player = Some(p);
+                    state.tracks = Tracks::default();
+                    state.subtitle = None;
+                    state.cues.clear();
+                    state.reading_cues = None;
+                    let video = path.to_path_buf();
+                    state.reading = media::is_video(path).then(|| {
+                        worker::spawn("tracks", self.waker.clone(), move |out, _| {
+                            out.send(subtitles::tracks(&video));
+                        })
+                    });
+                }
                 Err(e) => {
                     state.error = Some(e);
                     return;
@@ -115,6 +176,7 @@ impl App {
 
     /// Stops when something else is selected or the previewer is closed.
     pub(crate) fn poll_player(&mut self) {
+        self.playback.take_read(&self.waker);
         let seen = self.settings.show_preview || self.preview.lightbox_open;
         let shown = self.preview.path.as_deref().filter(|_| seen);
         if self.playback.player.as_ref().is_some_and(|p| shown != Some(&*p.path)) {
@@ -141,10 +203,66 @@ impl App {
             let size = tex.resolution_vec2();
             let room = egui::vec2(ui.available_width(), (ui.available_height() * 0.5).max(120.0));
             let size = size * (room.x / size.x).min(room.y / size.y);
-            ui.vertical_centered(|ui| ui.add(egui::Image::new(tex).fit_to_exact_size(size)));
+            let shown = ui.vertical_centered(|ui| ui.add(egui::Image::new(tex).fit_to_exact_size(size)));
+            if let Some(said) = self.playback.said() {
+                subtitle_over(ui, shown.inner.rect, said);
+            }
         }
         self.player_controls(ui, path);
         ui.add_space(6.0);
+    }
+
+    /// Which sound is heard and which subtitle is shown, when there is something to choose.
+    fn track_choices(&mut self, ui: &mut egui::Ui, path: &Path) {
+        let state = &mut self.playback;
+        if !state.is_of(path) || (state.tracks.sounds.len() < 2 && state.tracks.subtitles.is_empty()) {
+            return;
+        }
+        let mut sound = None;
+        let mut subtitle = None;
+        ui.horizontal_wrapped(|ui| {
+            if state.tracks.sounds.len() > 1 {
+                let playing = state.player.as_ref().and_then(Player::sound);
+                let first = state.tracks.sounds.first().map(|s| s.index);
+                ui.menu_button(tr("Audio track"), |ui| {
+                    for track in &state.tracks.sounds {
+                        let on = playing.or(first) == Some(track.index);
+                        if ui.radio(on, &track.label).clicked() {
+                            sound = Some(track.index);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            if !state.tracks.subtitles.is_empty() {
+                ui.menu_button(tr("Subtitles"), |ui| {
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        if ui.radio(state.subtitle.is_none(), tr("None")).clicked() {
+                            subtitle = Some(None);
+                            ui.close();
+                        }
+                        for (i, track) in state.tracks.subtitles.iter().enumerate() {
+                            if ui.radio(state.subtitle == Some(i), &track.label).clicked() {
+                                subtitle = Some(Some(i));
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            }
+            if state.reading_cues.is_some() {
+                ui.spinner();
+            }
+        });
+        if let (Some(index), Some(player)) = (sound, &mut state.player)
+            && let Err(e) = player.set_sound(index)
+        {
+            state.error = Some(e);
+        }
+        if let Some(which) = subtitle {
+            state.error = None;
+            state.read_subtitle(which, &self.waker);
+        }
     }
 
     /// The position on a line of its own and, under it, play, the time and the volume.
@@ -221,6 +339,8 @@ impl App {
         if problem.is_some() {
             state.error = problem;
         }
+        self.track_choices(ui, path);
+        let state = &mut self.playback;
         if let Some(e) = &state.error {
             ui.label(RichText::new(e).color(t.danger));
         }
@@ -232,4 +352,22 @@ impl App {
             self.toggle_play(path);
         }
     }
+}
+
+/// The line of the subtitle, over the foot of the picture.
+pub(crate) fn subtitle_over(ui: &egui::Ui, picture: egui::Rect, said: &str) {
+    let size = (picture.height() * 0.055).clamp(11.0, 34.0);
+    let mut job = egui::text::LayoutJob::simple(
+        said.to_owned(),
+        crate::fonts::proportional(ui.ctx(), size),
+        egui::Color32::WHITE,
+        picture.width() * 0.92,
+    );
+    job.halign = egui::Align::Center;
+    let painter = ui.painter_at(picture);
+    let galley = painter.layout_job(job);
+    let at = egui::pos2(picture.center().x, picture.bottom() - galley.size().y - size * 0.6);
+    let behind = galley.rect.translate(at.to_vec2()).expand2(egui::vec2(8.0, 3.0));
+    painter.rect_filled(behind, 4.0, egui::Color32::from_black_alpha(170));
+    painter.galley(at, galley, egui::Color32::WHITE);
 }

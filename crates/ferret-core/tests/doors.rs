@@ -43,6 +43,7 @@ const DOORS: &[&str] = &[
     "ferret-core/src/remote.rs",
     "ferret-core/src/secrets.rs",
     "ferret-core/src/terminals.rs",
+    "ferret-app/src/terminal/session.rs",
     "ferret-app/src/fonts/system.rs",
     // The programs: how each one starts, and how the plugins are called.
     "ferret-app/src/main.rs",

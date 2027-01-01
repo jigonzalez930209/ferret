@@ -383,6 +383,7 @@ pub struct App {
     pub palette_selected: usize,
     pub dnd: crate::dnd::DndState,
     pub drawer: crate::drawer_ui::DrawerState,
+    pub terminal: crate::terminal::TerminalPanel,
     pub photos: crate::views::PhotoState,
     pub(crate) peek: crate::peek::Peek,
     pub(crate) phones: crate::phones_ui::Phones,
@@ -391,12 +392,24 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context, start: Option<PathBuf>) -> Self {
+        // Whoever has settings keeps what they see; only a first day starts simple.
+        let first = settings::config_dir().is_some_and(|d| !d.join("settings.toml").exists());
         let mut app = Self::with_config_dir(ctx, start, settings::config_dir());
+        if first {
+            app.first_day();
+        }
         app.greet();
         app.start_auto_update();
         app.system_clipboard = true;
         app.look_at_clipboard();
         app
+    }
+
+    /// How Ferret looks to who opens it for the first time: what is used every day.
+    pub fn first_day(&mut self) {
+        self.settings.simple_interface = true;
+        self.settings.show_preview = false;
+        self.save_settings();
     }
 
     /// `config_dir` holds `settings.toml` and `themes/` (tests pass a temporary folder).
@@ -633,6 +646,7 @@ impl App {
             peek: Default::default(),
             phones: Default::default(),
             menu_search: Default::default(),
+            terminal: Default::default(),
         };
         crate::fonts::install(ctx);
         ctx.add_plugin(crate::states::Spoken);

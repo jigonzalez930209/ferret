@@ -272,3 +272,80 @@ fn screens() {
     h.state_mut().handle(&ctx, Command::Details);
     shot(&mut h, "details");
 }
+
+#[test]
+fn a_picture_of_another_folder_opens_in_ferret() {
+    let (_tmp, root, mut h) = setup(false);
+    let ctx = h.ctx.clone();
+    let inside = root.join("private/inside.png");
+    fs::copy(root.join("photo.png"), &inside).unwrap();
+    // As the preview of a folder or the recent files of My PC ask for it.
+    h.state_mut().handle(&ctx, Command::Open(inside.clone()));
+    wait(&mut h, |app| app.image_lightbox_active());
+    assert_eq!(h.state().preview.path.as_deref(), Some(inside.as_path()));
+}
+
+#[test]
+fn a_video_shows_the_subtitle_beside_it_and_offers_its_sound_tracks() {
+    let (_tmp, root, mut h) = setup(false);
+    let film = root.join("film.mkv");
+    let made = ffmpeg(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=320x240:d=20:r=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=d=20",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=d=20",
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-map",
+            "2",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-metadata:s:a:0",
+            "language=spa",
+            "-metadata:s:a:1",
+            "language=eng",
+        ],
+        &film,
+    );
+    if !made || ferret_core::player::can_play(&film).is_err() {
+        return;
+    }
+    fs::write(
+        root.join("film.es.srt"),
+        "1\n00:00:00,000 --> 00:00:19,000\nHola mundo\n",
+    )
+    .unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().handle(&ctx, Command::Refresh);
+    settle(&mut h);
+    select(&mut h, "film.mkv");
+    for _ in 0..200 {
+        if h.query_by_label("Play").is_some() {
+            break;
+        }
+        settle(&mut h);
+    }
+    h.get_by_label("Play").click();
+    wait(&mut h, |app| app.playback.said() == Some("Hola mundo"));
+    let tracks = h.state().playback.tracks();
+    let sounds: Vec<&str> = tracks.sounds.iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(sounds, ["spa", "eng"]);
+    settle(&mut h);
+    assert!(h.query_by_label("Audio track").is_some() && h.query_by_label("Subtitles").is_some());
+    if let Ok(out) = std::env::var("FERRET_SHOTS") {
+        let _ = h.render().map(|i| i.save(format!("{out}/subtitles.png")));
+    }
+}

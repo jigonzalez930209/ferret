@@ -77,6 +77,8 @@ pub struct Player {
     pub duration: Option<f64>,
     /// 0 to 100.
     volume: u8,
+    /// The stream of sound chosen; the usual one without it.
+    sound: Option<u32>,
     size: Option<(u32, u32)>,
     /// Second where the current run started.
     from: f64,
@@ -93,6 +95,7 @@ impl Player {
             path: path.to_path_buf(),
             duration: media::duration(path),
             volume,
+            sound: None,
             size: size.map(|(w, h)| fit(w, h)),
             from: 0.0,
             running: None,
@@ -125,7 +128,11 @@ impl Player {
         let at = format!("{:.3}", self.from);
         let mut cmd = Command::new("ffplay");
         cmd.args(["-v", "quiet", "-nodisp", "-autoexit", "-vn", "-ss", &at])
-            .args(["-volume", &self.volume.min(100).to_string(), "-i"])
+            .args(["-volume", &self.volume.min(100).to_string()]);
+        if let Some(index) = self.sound {
+            cmd.args(["-ast", &index.to_string()]);
+        }
+        cmd.arg("-i")
             .arg(&self.path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -202,6 +209,17 @@ impl Player {
         let playing = self.running.take().is_some();
         self.from = to.clamp(0.0, self.duration.unwrap_or(f64::MAX));
         if playing { self.play() } else { Ok(()) }
+    }
+
+    /// The stream of sound that was chosen.
+    pub fn sound(&self) -> Option<u32> {
+        self.sound
+    }
+
+    pub fn set_sound(&mut self, index: u32) -> Result<(), String> {
+        let at = self.position();
+        self.sound = Some(index);
+        self.seek(at)
     }
 
     pub fn set_volume(&mut self, volume: u8) -> Result<(), String> {

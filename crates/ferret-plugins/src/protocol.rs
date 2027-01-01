@@ -266,6 +266,10 @@ pub struct GraphRow {
     pub pending: bool,
     pub badges: Vec<GraphBadge>,
     pub columns: Vec<String>,
+    /// The heading it goes under, as a day; one is drawn where it changes.
+    pub group: String,
+    /// What says when, under a heading: it takes the place of the last column.
+    pub time: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

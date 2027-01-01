@@ -663,6 +663,7 @@ impl App {
                 self.settings.drawer_open = !self.settings.drawer_open;
                 self.save_settings();
             }
+            Command::ToggleTerminal => self.toggle_terminal(),
             Command::AddToDrawer => {
                 let paths = self.tab().selected_paths();
                 self.gather(&paths);
@@ -831,6 +832,10 @@ impl App {
                     self.settings.set_group(&place, by);
                     self.save_settings();
                 }
+            }
+            Command::ToggleSimple => {
+                self.settings.simple_interface = !self.settings.simple_interface;
+                self.save_settings();
             }
             Command::ToggleHidden => {
                 self.settings.show_hidden = !self.settings.show_hidden;

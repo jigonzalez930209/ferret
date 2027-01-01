@@ -308,6 +308,43 @@ fn the_compress_window_ends_under_its_buttons() {
 }
 
 #[test]
+fn a_floating_window_closes_with_esc_and_with_a_click_outside() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    write(work.join("one.txt"), "one");
+    let mut h = open(tmp.path(), &work);
+    let compress = |h: &mut Harness<'_, App>| {
+        menu_of(h, "one.txt");
+        h.get_by_label("Compress…").click();
+        settle(h);
+        assert!(h.state().archives.compress.is_some());
+    };
+    let press = |h: &mut Harness<'_, App>, pos: egui::Pos2| {
+        h.hover_at(pos);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+            h.step();
+        }
+        settle(h);
+    };
+    compress(&mut h);
+    let inside = h.get_by_label("Compression").rect().center();
+    press(&mut h, inside);
+    assert!(h.state().archives.compress.is_some(), "a click inside keeps it");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    assert!(h.state().archives.compress.is_none());
+    compress(&mut h);
+    press(&mut h, egui::pos2(20.0, 500.0));
+    assert!(h.state().archives.compress.is_none(), "a click outside closes it");
+}
+
+#[test]
 fn a_pinned_action_goes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path().join("work");

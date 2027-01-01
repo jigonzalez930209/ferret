@@ -245,7 +245,10 @@ impl App {
                 if rtl {
                     all.reverse();
                 }
-                for (mode, icon, tip) in all {
+                // Simple: the two that everybody knows, and the one in use.
+                let simple = self.settings.simple_interface;
+                let shown = |m: ViewMode| !simple || matches!(m, ViewMode::List | ViewMode::Grid) || m == view;
+                for (mode, icon, tip) in all.into_iter().filter(|v| shown(v.0)) {
                     button(self, ui, icon, tip, !my_pc, view == mode, Command::SetView(mode));
                 }
             }
@@ -323,6 +326,13 @@ impl App {
             crate::fonts::field(&mut tab.filter)
                 .id(id)
                 .interactive(enabled || listed)
+                // Room for the magnifier.
+                .margin(egui::Margin {
+                    left: 28,
+                    right: 8,
+                    top: 0,
+                    bottom: 0,
+                })
                 .hint_text(if enabled {
                     tr("Filter · Enter searches")
                 } else if listed {
@@ -351,6 +361,9 @@ impl App {
             tab.search = None;
             tab.refilter();
         }
+        let at = pos2(response.rect.left() + 15.0, response.rect.center().y);
+        let color = theme::current(ui.ctx()).text_muted;
+        self.icons.paint(ui, "search", at, 14.0, color);
     }
 
     /// Where the contents of a file kept by a cloud service are.
@@ -404,12 +417,28 @@ impl App {
         let location = self.tab().location.clone();
         let editable = location.dir().is_some();
         let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), crumb_height(ui.ctx())), Sense::CLICK);
-        ui.painter()
-            .rect_filled(rect, crisol::style::get(ui.ctx()).control(), t.sunken);
+        // Framed like a field and led by a folder: it is told apart from the buttons around it.
+        let corners = crisol::style::get(ui.ctx()).control();
+        ui.painter().rect_filled(rect, corners, t.sunken);
+        ui.painter().rect_stroke(
+            rect,
+            corners,
+            egui::Stroke::new(1.0, t.border),
+            egui::StrokeKind::Inside,
+        );
+        // Where it is narrow, the name of the folder needs the room more.
+        let lead = if rect.width() > 220.0 { 28.0 } else { 8.0 };
+        if lead > 8.0 {
+            let at = pos2(rect.left() + 15.0, rect.center().y);
+            self.icons.paint(ui, "folder", at, 14.0, t.accent);
+        }
         let mut navigated = false;
         ui.scope_builder(
             egui::UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(8.0, 0.0)))
+                .max_rect(Rect::from_min_max(
+                    pos2(rect.left() + lead, rect.top()),
+                    pos2(rect.right() - 8.0, rect.bottom()),
+                ))
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;

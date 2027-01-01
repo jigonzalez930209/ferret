@@ -227,7 +227,12 @@ impl GraphUi<'_> {
                     ui.painter().galley(pos2(x, rect.top() + 3.0), galley, t.text_muted);
                 }
             }
+            let mut group = "";
             for row in rows {
+                if !row.group.is_empty() && row.group != group {
+                    group = &row.group;
+                    heading(ui, row, width, t);
+                }
                 self.row(ui, row, width, total, shown, t);
             }
         });
@@ -247,9 +252,19 @@ impl GraphUi<'_> {
             self.paint_lanes(ui, row, rect, t);
             let text_left = rect.left() + LEFT + f32::from(lanes_of(row) + 1) * LANE;
             let mut right = rect.right();
+            // Without room for columns, when is still said.
+            if shown == 0 && !row.time.is_empty() {
+                let font = crate::fonts::proportional(ui.ctx(), 11.0);
+                let galley = crate::fonts::one_line(ui, &row.time, font, t.text_muted, 80.0);
+                right -= galley.size().x + 6.0;
+                let at = pos2(right + 2.0, rect.center().y - galley.size().y / 2.0);
+                ui.painter().galley(at, galley, t.text_muted);
+            }
             for (i, x) in column_positions(rect, total, shown) {
                 right = right.min(x);
-                let Some(cell) = row.columns.get(i) else { continue };
+                let timed = !row.group.is_empty() && !row.time.is_empty() && i + 1 == total;
+                let cell = if timed { Some(&row.time) } else { row.columns.get(i) };
+                let Some(cell) = cell else { continue };
                 let font = crate::fonts::proportional(ui.ctx(), 12.0);
                 let galley = crate::fonts::one_line(ui, cell, font, t.text_muted, COLUMN_WIDTHS[i] - 8.0);
                 let y = rect.center().y - galley.size().y / 2.0;
@@ -482,6 +497,31 @@ impl GraphUi<'_> {
             }
         }
     }
+}
+
+/// The day the rows below it are of, with the lanes going through.
+fn heading(ui: &mut Ui, below: &GraphRow, width: f32, t: &Theme) {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &below.group));
+    let dark = ui.visuals().dark_mode;
+    let mut lanes: Vec<(u16, u16)> = below.top.iter().map(|[from, _, color]| (*from, *color)).collect();
+    lanes.sort_unstable();
+    lanes.dedup_by_key(|l| l.0);
+    for (lane, color) in lanes {
+        if lane <= MAX_LANES {
+            let stroke = Stroke::new(2.0, lane_color(color, dark));
+            ui.painter().vline(lane_x(rect, lane), rect.y_range(), stroke);
+        }
+    }
+    let left = rect.left() + LEFT + f32::from(lanes_of(below) + 1) * LANE;
+    let font = crate::fonts::proportional(ui.ctx(), 11.5);
+    let galley = crate::fonts::one_line(ui, &below.group, font, t.text_muted, (rect.right() - left).max(40.0));
+    let y = rect.bottom() - galley.size().y - 3.0;
+    let end = left + 2.0 + galley.size().x;
+    ui.painter().galley(pos2(left + 2.0, y), galley, t.text_muted);
+    let line = y + 8.0;
+    ui.painter()
+        .hline(end + 8.0..=rect.right(), line, Stroke::new(1.0, t.border));
 }
 
 fn is_for(action: &GraphAction, badge: &GraphBadge) -> bool {

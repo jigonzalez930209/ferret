@@ -373,9 +373,10 @@ fn open_in_terminal_shortcut_and_command() {
     let sub = work.join("sub");
     let mut h = harness(tmp.path(), work.clone());
 
-    h.key_press(Key::F4);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F4);
     settle(&mut h);
     assert_eq!(h.state().last_terminal_launch.as_ref(), Some(&work));
+    assert!(!h.state().terminal.open);
 
     let ctx = h.ctx.clone();
     h.state_mut()
