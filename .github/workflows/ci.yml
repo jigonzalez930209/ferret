@@ -97,9 +97,11 @@ jobs:
           - { os: windows-2025, name: windows }
           - { os: ubuntu-24.04-arm, name: linux-arm }
           - { os: windows-11-arm, name: windows-arm }
-          # macOS comes back in v0.50.0 (see ROADMAP.md).
-          # - { os: macos-latest, name: macos }
+          # Preliminary, Apple silicon only: they tell what fails and do not stop the rest.
+          - { os: macos-15, name: macos-15, preliminary: true }
+          - { os: macos-26, name: macos-26, preliminary: true }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.preliminary == true }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

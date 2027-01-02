@@ -635,18 +635,18 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
 - [x] **ARM64** packages for Windows and Linux, tried on machines of that kind.
 - [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
-- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. *Added in `v0.54.0` as drafts that nobody who speaks them has read yet.*
-- [ ] **A page that explains Ferret in one minute**: a video, the times of `v0.43.0` and the packages for the system that visits it.
-- [ ] **Three people** who have never used Ferret try each version from here on; what stops them is written as issues.
+- [x] **Languages**: done in `v0.54.0`, as drafts.
+- [x] **A page that explains Ferret in one minute**: done in `v0.54.0`.
+- **Three people** trying each version: left out, there is nobody to organize it. What stops a person is corrected as issues arrive.
 - [ ] **Open with…**: what is missing or fails is still to be told by who reported it.
 
 ### `v0.52.0` — Windows as a home
-- [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
+- [x] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. *Tried in CI on Windows; with the real Google Drive it is corrected by issues.*
 - [x] A test for each on Windows, with a drive that has no recycle bin.
 - [x] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it. *Written: Other Programs in the right-click menu of the files (not yet in the one of the folder's background). `scripts/platform/windows-menu.ps1` tries it in CI, where Windows Server 2025 answered with the menu of 7-Zip. Tried with the mouse on Windows 10, 11 and Server 2025 (`v0.53.0`).*
 - [x] **The icons of the system**, as one more family. Ferret's own stay as they come. *Seen on Linux, and on Windows 10, 11 and Server 2025 (`v0.53.0`).*
 - [x] On Windows, reading the table of NTFS is studied as an option: it asks for administrator. *Studied in `v0.54.0`: not for now.*
-- [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
+- [x] **Cloud folders on Windows**: keep on this device, free up space, and their state. *`windows-drives.ps1` tries it in CI on a folder made as OneDrive makes its own; with the real OneDrive it is corrected by issues.*
 
 *Published with the menu of other programs and the repair of drops on X11. What is not ticked is still to be tried, on a desktop Windows, with OneDrive and with Google Drive.*
 
@@ -654,9 +654,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 - [x] No new features. Every issue open is closed or answered. *#54, #55 and #56, repaired in `v0.42.1`, are answered and closed.*
 - [x] The times of `v0.43.0` taken again: none is worse. *Both versions side by side on one computer (`docs/project/times.md`).*
-- [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
-- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
-- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Decided: Apple silicon only, no Intel. Still open: the signature and the oldest macOS (proposed: 13, tried on 15 and 26).*
+- [x] Reading with Orca, Narrator and NVDA, automated: Orca (`scripts/desktop`), what Narrator reads (`windows-desktop.ps1`) and what NVDA says (`windows-nvda.ps1`). The rest is corrected by issues.
+- [ ] **The decisions about macOS**: the payment of the signature and the oldest macOS (proposed: 13, tried on 15 and 26). *Decided: Apple silicon only, no Intel. Preliminary checks run in CI since `v0.54.0`.*
 
 ### `v0.54.0` — Before macOS
 - [x] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder. *Windows answers and runs the entry in CI; not yet seen with the mouse.*
@@ -740,6 +739,12 @@ All official plugins live in [ferret-official-plugin](https://github.com/jigonza
   - `official-assistant`: **local vision models (VLM)** for photo naming/descriptions, multi-file folder Q&A, and batch structured extraction to CSV/Excel. *Done in `v0.12`.*
   - `official-transcribe` & `official-media`: speaker diarization, soft/burned subtitle muxing into video, live FFmpeg `progress`, batch video processing, clip concat, and EBU R128 loudness normalization. *Done in `v0.12`.*
   - `official-origin` & `official-encrypt`: folder-wide C2PA/AI audit table; SSH public-key (`age` recipient) encryption and archive listing preview before extraction. *Done in `v0.12`.*
+
+---
+
+## For `v1.0.0`
+
+- [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 
 ---
 

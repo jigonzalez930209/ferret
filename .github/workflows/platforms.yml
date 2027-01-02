@@ -70,6 +70,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell -Sta -ExecutionPolicy Bypass -File scripts\platform\windows-desktop.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\shots\desktop"
           exit $LASTEXITCODE
+      - name: What NVDA says aloud
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          choco install nvda --no-progress -y
+          powershell -ExecutionPolicy Bypass -File scripts\platform\windows-nvda.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\shots\nvda"
+          exit $LASTEXITCODE
       - name: Menu of other programs
         if: runner.os == 'Windows'
         shell: powershell

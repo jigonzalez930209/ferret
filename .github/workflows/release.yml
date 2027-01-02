@@ -226,9 +226,9 @@ jobs:
   macos:
     # Paused for now: only Windows and Linux are deployed.
     if: false
-    name: macOS (.dmg, .pkg, .zip — aarch64 & x86_64)
+    name: macOS (.dmg, .pkg, .zip — aarch64)
     needs: preflight
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -238,10 +238,9 @@ jobs:
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
-      - name: Package Apple Silicon (aarch64) and Intel (x86_64)
-        run: |
-          scripts/package-macos.sh --target aarch64-apple-darwin
-          scripts/package-macos.sh --target x86_64-apple-darwin
+      # No Intel.
+      - name: Package Apple silicon
+        run: scripts/package-macos.sh --target aarch64-apple-darwin
       - uses: actions/upload-artifact@v7
         with:
           name: macos

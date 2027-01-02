@@ -1,9 +1,10 @@
-# Makes the macOS packages, installs them and starts Ferret. Nothing is published: the
-# macOS job of the release is paused.
+# Makes the macOS packages (Apple silicon only), installs them and starts Ferret. Nothing is
+# published: the macOS job of the release is paused.
 name: macOS packages
 
-# Paused for now: it only runs when somebody starts it by hand.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
