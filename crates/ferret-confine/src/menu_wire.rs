@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 /// The argument with which Ferret starts that process.
 pub const ARGUMENT: &str = "--shell-menu";
 
-/// First, from Ferret: the files, all of one folder.
+/// First, from Ferret: the files, all of one folder, or the folder whose background it is.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Question {
     pub paths: Vec<PathBuf>,
+    /// The menu of the empty space of the one folder in `paths`, not of it as a file.
+    #[serde(default)]
+    pub background: bool,
 }
 
 /// One entry of the menu that Windows makes.

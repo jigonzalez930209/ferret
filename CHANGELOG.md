@@ -7,6 +7,11 @@ From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferre
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, **Other Programs** is also in the right-click menu of the empty space of a folder:
+  what other programs add to folders, and the "New" of Windows.
+
 ## [0.53.0] - 2027-01-02
 
 Tags: Windows · Delete · Synced folders · Google Drive · OneDrive · Cloud Files · System icons ·

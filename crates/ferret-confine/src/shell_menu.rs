@@ -11,8 +11,8 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    CMF_NORMAL, CMINVOKECOMMANDINFO, GCS_VERBW, IContextMenu, IContextMenu2, ILFree, IShellFolder, SHBindToParent,
-    SHParseDisplayName,
+    CMF_NORMAL, CMINVOKECOMMANDINFO, GCS_VERBW, IContextMenu, IContextMenu2, ILFree, IShellFolder, SHBindToObject,
+    SHBindToParent, SHParseDisplayName,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreatePopupMenu, DestroyMenu, DispatchMessageW, EnumWindows, GetMenuItemCount,
@@ -53,7 +53,7 @@ pub fn serve(input: impl BufRead + Send + 'static, mut out: impl Write) -> io::R
         return Ok(());
     };
     let question: Question = serde_json::from_str(&line)?;
-    let menu = Menu::of(&question.paths);
+    let menu = Menu::of(&question);
     let answer = match &menu {
         Ok(menu) => Answer::Items(menu.items(menu.handle, 0)),
         Err(e) => Answer::Failed(e.to_string()),
@@ -111,9 +111,35 @@ impl Drop for Id {
 }
 
 impl Menu {
-    fn of(paths: &[PathBuf]) -> windows::core::Result<Self> {
+    fn of(question: &Question) -> windows::core::Result<Self> {
         // SAFETY: once, in the thread that uses the shell until the process ends.
         unsafe { OleInitialize(None)? };
+        let context = match question.paths.first() {
+            Some(folder) if question.background => Self::of_background(folder)?,
+            _ => Self::of_files(&question.paths)?,
+        };
+        // SAFETY: a new menu, destroyed when `Self` is dropped.
+        let handle = unsafe { CreatePopupMenu()? };
+        let menu = Self { context, handle };
+        // SAFETY: the menu is empty and ours.
+        unsafe {
+            menu.context
+                .QueryContextMenu(menu.handle, 0, FIRST, LAST, CMF_NORMAL)
+                .ok()?;
+        }
+        Ok(menu)
+    }
+
+    /// That of the empty space of a folder: "New" and what is added to folders.
+    fn of_background(path: &Path) -> windows::core::Result<IContextMenu> {
+        let id = Id::of(path)?;
+        // SAFETY: a whole item, that lives over both calls.
+        let folder: IShellFolder = unsafe { SHBindToObject(None, id.0, None)? };
+        // SAFETY: no window owns what it shows.
+        unsafe { folder.CreateViewObject(Default::default()) }
+    }
+
+    fn of_files(paths: &[PathBuf]) -> windows::core::Result<IContextMenu> {
         let ids: Vec<Id> = paths.iter().map(|p| Id::of(p)).collect::<Result<_, _>>()?;
         let mut folder: Option<IShellFolder> = None;
         let mut children: Vec<*const ITEMIDLIST> = Vec::with_capacity(ids.len());
@@ -126,17 +152,7 @@ impl Menu {
         }
         let folder = folder.ok_or_else(windows::core::Error::empty)?;
         // SAFETY: the children are of this folder and live until the end of this function.
-        let context: IContextMenu = unsafe { folder.GetUIObjectOf(Default::default(), &children, None)? };
-        // SAFETY: a new menu, destroyed when `Self` is dropped.
-        let handle = unsafe { CreatePopupMenu()? };
-        let menu = Self { context, handle };
-        // SAFETY: the menu is empty and ours.
-        unsafe {
-            menu.context
-                .QueryContextMenu(menu.handle, 0, FIRST, LAST, CMF_NORMAL)
-                .ok()?;
-        }
-        Ok(menu)
+        unsafe { folder.GetUIObjectOf(Default::default(), &children, None) }
     }
 
     fn items(&self, handle: HMENU, depth: u8) -> Vec<Item> {

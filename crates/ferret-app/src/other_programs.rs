@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crisol::egui;
 use ferret_core::entry::Entry as File;
 use ferret_core::i18n::tr;
-use ferret_core::shell_menu::{Item, Session};
+use ferret_core::shell_menu::{Item, Question, Session};
 
 use crate::app::App;
 use crate::commands::Command;
@@ -15,6 +15,7 @@ const ICON: &str = "app-window";
 
 pub(crate) struct Asked {
     paths: Vec<PathBuf>,
+    background: bool,
     /// None when it could not be asked.
     session: Option<Session>,
 }
@@ -22,6 +23,23 @@ pub(crate) struct Asked {
 impl App {
     /// Asks for the files of the open menu, once.
     pub(crate) fn ask_other_programs(&mut self, ctx: &egui::Context, entry: &File) {
+        let mut paths = self.tab().selected_paths();
+        if !paths.contains(&entry.path) {
+            paths = vec![entry.path.clone()];
+        }
+        // Windows makes one menu for files of one folder.
+        paths.retain(|p| p.parent() == entry.path.parent());
+        self.ask_windows(ctx, paths, false);
+    }
+
+    /// The same for the menu of the empty space of the folder in sight.
+    pub(crate) fn ask_other_programs_here(&mut self, ctx: &egui::Context) {
+        if let Some(folder) = self.tab().location.dir().map(PathBuf::from) {
+            self.ask_windows(ctx, vec![folder], true);
+        }
+    }
+
+    fn ask_windows(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>, background: bool) {
         let Some(program) = &self.other_programs_program else {
             return;
         };
@@ -29,20 +47,20 @@ impl App {
         if !self.settings.other_programs_menu || place.server().is_some() || place.archive().is_some() {
             return;
         }
-        let mut paths = self.tab().selected_paths();
-        if !paths.contains(&entry.path) {
-            paths = vec![entry.path.clone()];
-        }
-        // Windows makes one menu for files of one folder.
-        paths.retain(|p| p.parent() == entry.path.parent());
-        if self.other_programs.as_ref().is_some_and(|a| a.paths == paths) {
+        let asked = self.other_programs.as_ref();
+        if asked.is_some_and(|a| a.paths == paths && a.background == background) {
             return;
         }
         let waker = ctx.clone();
-        let session = Session::open(program, &paths, move || waker.request_repaint())
+        let question = Question { paths, background };
+        let session = Session::open(program, &question, move || waker.request_repaint())
             .inspect_err(|e| log::warn!("menu of Windows: {e}"))
             .ok();
-        self.other_programs = Some(Asked { paths, session });
+        self.other_programs = Some(Asked {
+            paths: question.paths,
+            background,
+            session,
+        });
     }
 
     /// `menu` with them at the end, in sight under one entry and found by typing.

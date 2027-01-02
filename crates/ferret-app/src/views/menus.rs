@@ -451,7 +451,16 @@ impl App {
             Location::Server(..) => self.server_background_menu(),
             _ => return,
         };
-        let menu = menu.pinned_first(&self.settings.menu_pins);
+        let mut menu = menu.pinned_first(&self.settings.menu_pins);
+        let menu_id = egui::Popup::default_response_id(response);
+        if response.secondary_clicked() {
+            // Another opening: asked again.
+            self.other_programs = None;
+        }
+        if response.secondary_clicked() || egui::Popup::is_id_open(&response.ctx, menu_id) {
+            self.ask_other_programs_here(&response.ctx);
+            menu = self.with_other_programs(menu);
+        }
         let plugins = &self.plugins;
         let name_of = |id: &str| {
             let plugin = plugins.iter().find(|p| p.manifest.id == id);
