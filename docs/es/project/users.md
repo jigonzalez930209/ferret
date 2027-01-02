@@ -21,7 +21,7 @@ de Ferret son pocas e incluyen nuestras propias pruebas: dan un orden, no un tam
 | Lo que piden | Votos | Ferret 0.42 |
 |---|---|---|
 | Versión para Linux de un gestor moderno | Arke 79, RustyFiles 62 | **Lo tiene** |
-| Versión para macOS | Arke 44 | En pausa → `v0.50.0` |
+| Versión para macOS | Arke 44 | Preliminar desde `v0.54.0`, completa en `v0.55.0` |
 | Saltar a un archivo escribiendo | GNOME 136 | Lo tiene |
 | Árbol de carpetas, y carpetas que se abren dentro de la lista | Files 93 + 14, COSMIC 26, Marta 14 | **Falta** |
 | Buscar en todo al instante | Files 66 | Tiene índice; el sistema no lo mantiene al día |

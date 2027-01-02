@@ -543,7 +543,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - **Basics first.** An open issue about losing, locking or not showing files stops the next version.
 - **Nothing is injected** into other programs, and nothing is sent anywhere.
 - **Ferret stays a file manager**: no dock, no weather, no email.
-- Up to `v0.54.x`, only Linux and Windows. **macOS is `v0.55.0`**, and that version brings nothing else that is big.
+- Up to `v0.54.x`, the work is for Linux and Windows. **macOS is `v0.55.0`**, and that version brings nothing else that is big. `v0.54.0` already ships preliminary packages for Apple silicon.
 - Every version passes on a fresh Windows 10 and 11, on Windows Server 2025 and on Ubuntu 22.04, 24.04 and 26.04.
 - What a past version left without a mark has moved to the version that will do it.
 
@@ -663,6 +663,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator. *Not now: `docs/project/ntfs-table.md`.*
 - [x] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. *In as machine-written drafts (decided on 2027-01-02, instead of waiting for who reads them); the guide inside Ferret is not translated. `docs/develop/translating.md` says how to correct them.*
 - [x] **A page that explains Ferret in one minute**: a video, the times and the packages for the system that visits it. *`docs/one-minute.md`; the video is made with `scripts/tour.sh`.*
+
+- [x] **Preliminary packages for macOS** (Apple silicon), installed and started in the release, not notarized.
 
 ### `v0.55.0` — macOS
 Published first as `v0.55.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.54.x`.

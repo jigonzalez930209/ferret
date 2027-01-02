@@ -35,8 +35,8 @@ onMounted(async () => {
   <section v-if="found.length" class="download">
     <h2>{{ text().title }} {{ version }}</h2>
     <p>
-      {{ text().for }} {{ computer.os === 'windows' ? 'Windows' : 'Linux' }}
-      {{ computer.arch === 'aarch64' ? 'ARM64' : 'x86-64' }}
+      {{ text().for }} {{ { windows: 'Windows', macos: 'macOS', linux: 'Linux' }[computer.os] }}
+      {{ computer.os === 'macos' ? 'Apple silicon' : computer.arch === 'aarch64' ? 'ARM64' : 'x86-64' }}
     </p>
     <p class="choices">
       <a v-for="(one, i) in found" :key="one.name" :href="one.url" :class="{ first: i === 0 }">{{ one.label }}</a>

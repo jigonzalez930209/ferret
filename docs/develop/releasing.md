@@ -14,8 +14,9 @@ The **Release** workflow then:
 
 - creates the GitHub release with the changelog section as notes (a pre-release for
   versions like `1.0.0-rc.1`);
-- builds, installs and uploads the packages of Linux and Windows, for x86-64 and ARM64, with
-  their sums in `SHA256SUMS`. macOS is paused until `v0.55.0`.
+- builds, installs and uploads the packages of Linux and Windows, for x86-64 and ARM64, and of
+  macOS, for Apple silicon only, with their sums in `SHA256SUMS`. Those of macOS are
+  preliminary and not notarized until `v0.55.0`.
 
 It can also be run by hand from the Actions tab: with a tag, to rebuild it; without one, as a
 rehearsal of the branch chosen, that builds, installs and checks every package and publishes

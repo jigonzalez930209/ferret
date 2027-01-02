@@ -1,6 +1,6 @@
 # Ferret in one minute
 
-A file explorer for Linux and Windows that does not make you wait.
+A file explorer for Linux, Windows and macOS (preliminary) that does not make you wait.
 
 <video src="/tour.webm" poster="/tour.png" controls muted playsinline preload="metadata" style="width:100%;border-radius:8px">
 Your browser does not play the video.

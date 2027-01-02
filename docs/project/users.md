@@ -21,7 +21,7 @@ Ferret are few and include our own checks, so they give an order and not a size.
 | What people ask for | Votes | Ferret 0.42 |
 |---|---|---|
 | Linux version of a modern file manager | Arke 79, RustyFiles 62 | **Has it** |
-| macOS version | Arke 44 | Paused → `v0.50.0` |
+| macOS version | Arke 44 | Preliminary since `v0.54.0`, complete in `v0.55.0` |
 | Jump to a file by typing | GNOME 136 | Has it |
 | Folder tree, folders that open inside the list | Files 93 + 14, COSMIC 26, Marta 14 | **Missing** |
 | Search everything at once | Files 66 | Has an index; it is not kept up to date by the system |

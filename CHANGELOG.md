@@ -7,12 +7,19 @@ From 0.46.0, each version starts with a `Tags:` line of at least ten, that Ferre
 
 ## [Unreleased]
 
+## [0.54.0] - 2027-01-02
+
+Tags: Languages · Português · Français · Deutsch · Italiano · 中文 · macOS · Apple silicon ·
+Windows · Right-click menu · Other programs · My PC · Help · Screen readers
+
 ### Changed
 
 - Help ▸ What's new shows the last ten versions, not the last three, and all of them have their tags.
 
 ### Added
 
+- **Packages for macOS**, for Apple silicon: `.dmg`, `.pkg` and `.zip`. They are preliminary and
+  not notarized: [how to open them](https://jigonzalez930209.github.io/ferret/guide/installation).
 - On Windows, **Other Programs** is also in the right-click menu of the empty space of a folder:
   what other programs add to folders, and the "New" of Windows.
 - **Five more languages**: Portuguese (Brazil), French, German, Italian and simplified Chinese,

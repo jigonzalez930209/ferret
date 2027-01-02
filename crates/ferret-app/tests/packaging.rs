@@ -83,16 +83,16 @@ fn windows_probe_and_installer_scripts_exist() {
 }
 
 #[test]
-fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
+fn release_workflow_gates_publish_on_post_install_checks() {
     let root = repo_root();
     let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
     assert!(workflow.contains("verify-linux-post-install:"));
     assert!(workflow.contains("verify-windows-post-install:"));
     assert!(
         workflow.contains(
-            "needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]"
+            "needs: [preflight, linux, flatpak, windows, macos, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]"
         ),
-        "publish must wait for post-install checks and exclude paused macos"
+        "publish must wait for the packages and their post-install checks"
     );
     assert!(
         !workflow.contains("pull_request:")
@@ -100,15 +100,15 @@ fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
         "the rehearsal is started by hand and publishes nothing"
     );
     assert!(
-        workflow.contains("macos:\n") && workflow.contains("if: false"),
-        "macos job must be paused with if: false"
+        workflow.contains("scripts/platform/macos-packages.sh") && !workflow.contains("if: false"),
+        "the packages of macOS are installed and started before they are published"
     );
     // One package per architecture is merged, always by what it is: never all there is,
     // which would publish what the checks left behind.
     let publish = &workflow[workflow.find("\n  publish:").unwrap()..];
     let merged = publish.matches("merge-multiple: true").count();
-    assert_eq!(merged, 3);
-    for kind in ["linux", "flatpak", "windows"] {
+    assert_eq!(merged, 4);
+    for kind in ["linux", "flatpak", "windows", "macos"] {
         let download = format!("pattern: {kind}-*\n          merge-multiple: true");
         assert!(publish.contains(&download), "publish takes the {kind} packages");
     }

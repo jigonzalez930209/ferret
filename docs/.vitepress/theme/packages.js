@@ -2,7 +2,9 @@
 
 export function system(userAgent, platform = '', architecture = '') {
   const all = `${userAgent} ${platform}`
-  if (/android|iphone|ipad|mac os|macintosh/i.test(all)) return null
+  if (/android|iphone|ipad/i.test(all)) return null
+  // Every Mac says "Intel" in its browser: there are only packages for Apple silicon.
+  if (/mac os|macintosh/i.test(all)) return { os: 'macos', arch: 'aarch64' }
   const os = /windows/i.test(all) ? 'windows' : /linux/i.test(all) ? 'linux' : null
   if (!os) return null
   const arm = /aarch64|arm64/i.test(all) || architecture === 'arm'
@@ -17,6 +19,9 @@ function endings({ os, arch }) {
       [`windows-${arch}.msi`, '.msi'],
       [`windows-${arch}.zip`, '.zip'],
     ]
+  }
+  if (os === 'macos') {
+    return ['dmg', 'pkg', 'zip'].map((kind) => [`macos-${arch}.${kind}`, `.${kind}`])
   }
   const arm = arch === 'aarch64'
   return [

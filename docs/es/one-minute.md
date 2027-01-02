@@ -1,6 +1,6 @@
 # Ferret en un minuto
 
-Un explorador de archivos para Linux y Windows que no te hace esperar.
+Un explorador de archivos para Linux, Windows y macOS (preliminar) que no te hace esperar.
 
 <video src="/tour.webm" poster="/tour.png" controls muted playsinline preload="metadata" style="width:100%;border-radius:8px">
 Tu navegador no reproduce el video.

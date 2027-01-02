@@ -58,8 +58,21 @@ from the releases page, choose **More info › Run anyway**.
 
 ## macOS
 
-There are no packages for macOS now. They come back in Ferret 0.50.0: see the
+For Macs with Apple silicon (M1 and later). There are no packages for Intel Macs.
+
+**These packages are preliminary**: they are installed and started automatically, but nobody
+has used them yet. The rest of the work for macOS comes in Ferret 0.55.0: see the
 [roadmap](https://github.com/jigonzalez930209/ferret/blob/main/ROADMAP.md).
+
+| Download | For |
+|---|---|
+| `ferret-rs-<version>-macos-aarch64.dmg` | Most people: open it and drag Ferret to **Applications** |
+| `ferret-rs-<version>-macos-aarch64.pkg` | An installer, also for computers managed by a company |
+| `ferret-rs-<version>-macos-aarch64.zip` | Without installing: extract it and open `Ferret.app` |
+
+Ferret is not signed nor notarized by Apple, so macOS blocks it the first time. If you
+downloaded it from the releases page, try to open it, then go to **System Settings ›
+Privacy & Security** and choose **Open Anyway**.
 
 ## From source
 
