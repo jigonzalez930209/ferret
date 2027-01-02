@@ -185,6 +185,14 @@ fn take_marks_off(path: &Path) {
     }
 }
 
+/// Whether Windows refused for something that can be gone in a moment: a mark, or a program
+/// that has it open (which it does not call a refusal of access: 32 and 33), or a folder whose
+/// files are still going (145).
+#[cfg(windows)]
+fn may_pass(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33 | 145))
+}
+
 fn delete_one(path: &Path, folder: bool) -> std::io::Result<()> {
     let delete = || {
         if folder {
@@ -195,10 +203,7 @@ fn delete_one(path: &Path, folder: bool) -> std::io::Result<()> {
     };
     let first = delete();
     #[cfg(windows)]
-    if first
-        .as_ref()
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-    {
+    if first.as_ref().is_err_and(may_pass) {
         take_marks_off(path);
         // A program that synchronizes the folder holds it for a moment.
         for wait in [0, 150, 500] {

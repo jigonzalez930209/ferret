@@ -7,6 +7,11 @@ From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferre
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, deleting for good did not wait for a program that had a file open for a moment, as
+  those that synchronize folders do: it said at once that it was in use. It now tries again.
+
 ## [0.52.0] - 2027-01-01
 
 Tags: Windows · Right-click menu · Other programs · 7-Zip · Editors · Cloud drives · Submenus ·
