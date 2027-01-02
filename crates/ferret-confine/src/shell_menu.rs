@@ -11,8 +11,8 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    CMF_NORMAL, CMINVOKECOMMANDINFO, GCS_VERBW, IContextMenu, IContextMenu2, ILFree, IShellFolder, SHBindToObject,
-    SHBindToParent, SHParseDisplayName,
+    CMF_NORMAL, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, ILFree, IShellFolder, SEE_MASK_UNICODE,
+    SHBindToObject, SHBindToParent, SHParseDisplayName,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreatePopupMenu, DestroyMenu, DispatchMessageW, EnumWindows, GetMenuItemCount,
@@ -81,6 +81,8 @@ pub fn serve(input: impl BufRead + Send + 'static, mut out: impl Write) -> io::R
 struct Menu {
     context: IContextMenu,
     handle: HMENU,
+    /// Where an entry is run: the folder of what the menu is about.
+    folder: Vec<u16>,
 }
 
 impl Drop for Menu {
@@ -90,12 +92,17 @@ impl Drop for Menu {
     }
 }
 
+/// The path as Windows reads it, ending in zero.
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
 /// An item of the shell, freed when dropped.
 struct Id(*mut ITEMIDLIST);
 
 impl Id {
     fn of(path: &Path) -> windows::core::Result<Self> {
-        let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let name = wide(path);
         let mut id = std::ptr::null_mut();
         // SAFETY: `name` ends in zero and lives over the call, which writes one pointer.
         unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None, &raw mut id, 0, None)? };
@@ -120,7 +127,19 @@ impl Menu {
         };
         // SAFETY: a new menu, destroyed when `Self` is dropped.
         let handle = unsafe { CreatePopupMenu()? };
-        let menu = Self { context, handle };
+        let folder = question.paths.first().and_then(|first| {
+            if question.background {
+                Some(first.as_path())
+            } else {
+                first.parent()
+            }
+        });
+        let folder = folder.map_or_else(Vec::new, wide);
+        let menu = Self {
+            context,
+            handle,
+            folder,
+        };
         // SAFETY: the menu is empty and ours.
         unsafe {
             menu.context
@@ -232,15 +251,22 @@ impl Menu {
         if !(FIRST..=LAST).contains(&id) {
             return Ok(());
         }
-        let order = CMINVOKECOMMANDINFO {
-            cbSize: u32::try_from(size_of::<CMINVOKECOMMANDINFO>()).unwrap_or(0),
-            // A number in place of a name, as Windows wants it.
-            lpVerb: PCSTR((id - FIRST) as usize as *const u8),
+        // A number in place of a name, as Windows wants it.
+        let verb = (id - FIRST) as usize;
+        let mut order = CMINVOKECOMMANDINFOEX {
+            cbSize: u32::try_from(size_of::<CMINVOKECOMMANDINFOEX>()).unwrap_or(0),
+            lpVerb: PCSTR(verb as *const u8),
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
-        // SAFETY: the structure is whole and lives over the call.
-        unsafe { self.context.InvokeCommand(&raw const order) }
+        // Without it, what is added to the empty space of a folder is not run.
+        if !self.folder.is_empty() {
+            order.fMask = SEE_MASK_UNICODE;
+            order.lpVerbW = PCWSTR(verb as *const u16);
+            order.lpDirectoryW = PCWSTR(self.folder.as_ptr());
+        }
+        // SAFETY: the structure says its size, and it and `folder` live over the call.
+        unsafe { self.context.InvokeCommand((&raw const order).cast()) }
     }
 }
 

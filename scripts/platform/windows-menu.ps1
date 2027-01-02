@@ -48,7 +48,7 @@ function Try-Menu($name, $key, $told, $question) {
         $menu.StandardInput.Flush()
         if (-not $menu.WaitForExit(30000)) { $menu.Kill(); throw "$name`: it did not leave after running" }
         for ($i = 0; $i -lt 100 -and -not (Test-Path $done); $i++) { Start-Sleep -Milliseconds 100 }
-        if (-not (Test-Path $done)) { throw "$name`: the entry was not run" }
+        if (-not (Test-Path $done)) { throw "$name`: the entry was not run, code $($menu.ExitCode): $($errors.Result)" }
         Write-Host "the menu of other programs works: $name"
     } finally {
         $classes.DeleteSubKeyTree($key, $false)
