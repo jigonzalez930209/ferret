@@ -102,7 +102,8 @@ jobs:
           - { os: macos-26, name: macos-26, preliminary: true }
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.preliminary == true }}
-    timeout-minutes: 60
+    # The runners of macOS are slow: the tests of the interface alone take half an hour.
+    timeout-minutes: ${{ matrix.preliminary && 90 || 60 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
