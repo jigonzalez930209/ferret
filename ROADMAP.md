@@ -658,7 +658,12 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] **The plugin kit published** in crates.io, which needs the account of the project.
 - [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Decided: Apple silicon only, no Intel. Still open: the signature and the oldest macOS (proposed: 13, tried on 15 and 26).*
 
-`v0.54.0` is left free, for what comes up.
+### `v0.54.0` — Before macOS
+- [ ] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder.
+- [ ] The drag check on GNOME that fails now and then.
+- [ ] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator.
+- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
+- [ ] **A page that explains Ferret in one minute**: a video, the times and the packages for the system that visits it.
 
 ### `v0.55.0` — macOS
 Published first as `v0.55.0-beta.1`, and as many more as it takes. Linux and Windows do not wait for it: if they need a repair, it goes in a `v0.54.x`.
