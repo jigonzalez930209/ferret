@@ -659,7 +659,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Decided: Apple silicon only, no Intel. Still open: the signature and the oldest macOS (proposed: 13, tried on 15 and 26).*
 
 ### `v0.54.0` — Before macOS
-- [ ] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder.
+- [x] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder. *Windows answers and runs the entry in CI; not yet seen with the mouse.*
 - [x] The drag check on GNOME that fails now and then. *The other program (GTK) sometimes tells Ferret only once the button is up: the check tries that gesture once more.*
 - [ ] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator.
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
