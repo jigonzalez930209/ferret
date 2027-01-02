@@ -25,6 +25,18 @@ try {
     $env:FERRET_NO_BIN = 'U:\'
     cargo test -p ferret-core --lib ops:: -- --nocapture --test-threads=1
     $code = $LASTEXITCODE
+    # A cloud that is not there, made as OneDrive makes its folder.
+    $cloud = "$work\cloud"
+    cargo run -p ferret-confine --example fake_cloud -- make $cloud
+    if ($LASTEXITCODE) { throw 'the folder of the cloud could not be made' }
+    try {
+        $env:FERRET_CLOUD = $cloud
+        $env:OneDrive = $cloud
+        cargo test -p ferret-core --lib cloud:: -- --nocapture
+        if ($LASTEXITCODE) { $code = $LASTEXITCODE }
+    } finally {
+        cargo run -p ferret-confine --example fake_cloud -- remove $cloud
+    }
 } finally {
     net use U: /delete /y
     Remove-SmbShare -Name ferretshare -Force

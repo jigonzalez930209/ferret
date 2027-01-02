@@ -38,7 +38,7 @@ def ferret(x11=False, welcomed=True):
     config.mkdir(parents=True)
     if welcomed:
         (config / "settings.toml").write_text("welcomed = true\n")
-    program = desk.Program("ferret", [sys.argv[1], str(FILES)], x11)
+    program = desk.Program("ferret", [sys.argv[1], str(FILES)], x11, RUST_LOG="warn,ferret_app::dnd=debug")
     window = place(program.pid, 0, 40, 900, 900)
     assert window["x11"] == x11, window
     until("the files", lambda: named(program.pid, "alpha.txt"))
@@ -183,8 +183,18 @@ def share(mine, other):
     def into():
         peer.ask(give=uri(outside / "dragged.txt"))
         peer.hears("ready")
-        drag(source, middle(window, "folder"))
-        until("the file in the folder", lambda: (FILES / "folder/dragged.txt").is_file())
+        drag(source, middle(window, "folder"), begun=lambda: peer.hears("begin"))
+        try:
+            until("the file in the folder", lambda: (FILES / "folder/dragged.txt").is_file())
+        except AssertionError as e:
+            # Whether the other program saw it begin and end, and what it was told.
+            heard = []
+            for event in ("end",):
+                try:
+                    heard.append(peer.hears(event))
+                except AssertionError:
+                    heard.append(f"no {event}")
+            raise AssertionError(f"{e}; the other program: {heard}") from e
 
     def copy():
         click(*middle(window, "beta.txt"))

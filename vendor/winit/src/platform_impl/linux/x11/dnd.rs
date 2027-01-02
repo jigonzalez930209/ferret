@@ -5,6 +5,7 @@ use std::str::Utf8Error;
 use std::sync::Arc;
 
 use percent_encoding::percent_decode;
+use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{self, ConnectionExt};
 
 use super::atoms::AtomName::None as DndNone;
@@ -91,6 +92,9 @@ impl Dnd {
                 action as _,
             ])?
             .ignore_error();
+        // Ferret: sent now. Left in the buffer until something else is asked, the other
+        // program does not hear that its files are wanted, and gives up.
+        self.xconn.xcb_connection().flush()?;
 
         Ok(())
     }
@@ -115,6 +119,9 @@ impl Dnd {
                 0,
             ])?
             .ignore_error();
+        // Ferret: sent now. Left in the buffer until something else is asked, the other
+        // program does not hear that its files are wanted, and gives up.
+        self.xconn.xcb_connection().flush()?;
 
         Ok(())
     }
@@ -142,7 +149,9 @@ impl Dnd {
                 atoms[XdndSelection],
                 time,
             )
-            .expect_then_ignore_error("Failed to send XdndSelection event")
+            .expect_then_ignore_error("Failed to send XdndSelection event");
+        // Ferret: the same for the question of which files they are.
+        let _ = self.xconn.xcb_connection().flush();
     }
 
     pub unsafe fn read_data(

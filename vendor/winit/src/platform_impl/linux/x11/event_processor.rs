@@ -503,6 +503,8 @@ impl EventProcessor {
             };
 
             if !accepted {
+                // Ferret: said, so that a drag that does nothing can be understood.
+                tracing::warn!("drag refused: it does not offer a list of files");
                 unsafe {
                     self.dnd
                         .send_status(window, source_window, DndState::Rejected)
@@ -562,6 +564,13 @@ impl EventProcessor {
                     self.dnd.dropped_by = Some(source_window);
                     return;
                 }
+            }
+
+            // Ferret: what was let go, for the record of one that does nothing.
+            match (&self.dnd.source_window, &self.dnd.result) {
+                (None, _) => tracing::warn!("dropped by a drag that was never seen over the window"),
+                (_, Some(Err(e))) => tracing::warn!("dropped, but its list of files is wrong: {e:?}"),
+                _ => {},
             }
 
             let (source_window, state) = if let Some(source_window) = self.dnd.source_window {

@@ -185,6 +185,14 @@ fn take_marks_off(path: &Path) {
     }
 }
 
+/// Whether Windows refused for something that can be gone in a moment: a mark, or a program
+/// that has it open (which it does not call a refusal of access: 32 and 33), or a folder whose
+/// files are still going (145).
+#[cfg(windows)]
+fn may_pass(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33 | 145))
+}
+
 fn delete_one(path: &Path, folder: bool) -> std::io::Result<()> {
     let delete = || {
         if folder {
@@ -195,10 +203,7 @@ fn delete_one(path: &Path, folder: bool) -> std::io::Result<()> {
     };
     let first = delete();
     #[cfg(windows)]
-    if first
-        .as_ref()
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
-    {
+    if first.as_ref().is_err_and(may_pass) {
         take_marks_off(path);
         // A program that synchronizes the folder holds it for a moment.
         for wait in [0, 150, 500] {
@@ -280,6 +285,33 @@ mod tests {
         assert!(!why.contains("0x"), "a number says nothing: {why}");
         delete_permanently(std::slice::from_ref(&folder)).unwrap();
         assert!(!folder.exists());
+    }
+
+    /// What Google Drive does to what it synchronizes (issue 55): read-only marks, and it
+    /// holds a file for a moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_lets_go_at_once_does_not_stop_deleting() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("synced");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("desktop.ini");
+        fs::write(&file, "x").unwrap();
+        for p in [&file, &folder] {
+            let mut marks = fs::metadata(p).unwrap().permissions();
+            marks.set_readonly(true);
+            fs::set_permissions(p, marks).unwrap();
+        }
+        // Others can read it, and not delete it.
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        let lets_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        delete_permanently(std::slice::from_ref(&folder)).unwrap();
+        assert!(!folder.exists());
+        lets_go.join().unwrap();
     }
 
     #[cfg(windows)]

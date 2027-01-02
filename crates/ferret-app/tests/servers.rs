@@ -346,7 +346,20 @@ fn saved_servers_stay_in_the_sidebar() {
     let row = |h: &Harness<'_, App>, state: &str| h.query_by_label(&format!("Music box, {state}")).is_some();
     assert!(row(&h, "Not connected: it connects when it is opened"));
 
+    // The drives of the sidebar come a moment after the window, and push the servers down: the
+    // row is pressed once it has stopped moving.
     let press = |h: &mut Harness<'_, App>| {
+        let (mut last, mut still) = (None, 0);
+        for _ in 0..600 {
+            h.step();
+            let now = h.get_by_label_contains("Music box, ").rect();
+            still = if last == Some(now) { still + 1 } else { 0 };
+            last = Some(now);
+            if still == 40 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
         h.get_by_label_contains("Music box, ").click();
         h.step();
     };

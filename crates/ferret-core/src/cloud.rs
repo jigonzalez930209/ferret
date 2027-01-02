@@ -240,6 +240,39 @@ fn windows_state(attributes: u32) -> Option<State> {
 mod tests {
     use super::*;
 
+    /// `FERRET_CLOUD` is a folder made by the example `fake_cloud` of `ferret-confine`, and
+    /// `OneDrive` says that it is the one of OneDrive.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_of_a_cloud_tells_the_state_and_takes_orders() {
+        use std::os::windows::fs::MetadataExt;
+        const UNPINNED: u32 = 0x0010_0000;
+        let Some(cloud) = std::env::var_os("FERRET_CLOUD").map(PathBuf::from) else {
+            return;
+        };
+        assert_eq!(service(&cloud.join("online.txt")), Some("OneDrive"));
+        let file = cloud.join("online.txt");
+        let now = || std::fs::metadata(&file).unwrap();
+        assert_eq!(
+            state(&file, &now()),
+            Some(State::Online),
+            "{:#x}",
+            now().file_attributes()
+        );
+        let paths = [file.clone()];
+        ask(&paths, true).unwrap();
+        assert!(now().file_attributes() & PINNED != 0, "not pinned");
+        ask(&paths, false).unwrap();
+        let marks = now().file_attributes();
+        assert!(marks & PINNED == 0 && marks & UNPINNED != 0, "{marks:#x}");
+        // Still only known: asking did not bring it.
+        assert_eq!(state(&file, &now()), Some(State::Online));
+        // One that is here, in the same folder.
+        let local = cloud.join("local.txt");
+        std::fs::write(&local, "x").unwrap();
+        assert_eq!(state(&local, &std::fs::metadata(&local).unwrap()), Some(State::Here));
+    }
+
     #[test]
     fn states_and_folders() {
         assert_eq!(windows_state(0x0040_0020), Some(State::Online));

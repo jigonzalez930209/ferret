@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ferret_copy::{ConflictPolicy, Event, FileState, Handle, HashAlgo, JobSpec, Op, Resolution, Summary, start};
-use ferret_core::worker::noop_waker;
+use ferret_core::worker::{Waker, noop_waker};
+use std::sync::atomic::Ordering;
 
 fn tree(root: &Path) -> PathBuf {
     let src = root.join("src");
@@ -209,8 +210,18 @@ fn pause_resume_and_cancel() {
     let src = tree(dir.path());
     let dest = dir.path().join("dest");
     fs::create_dir(&dest).unwrap();
-    let handle = start(JobSpec::new(Op::Copy, vec![src.clone()], dest.clone()), noop_waker());
+    // The copy waits at the first thing it tells until it has been paused: one this small could
+    // otherwise be over before.
+    let told = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate = told.clone();
+    let wait: Waker = std::sync::Arc::new(move || {
+        while !gate.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let handle = start(JobSpec::new(Op::Copy, vec![src.clone()], dest.clone()), wait);
     handle.pause();
+    told.store(true, Ordering::SeqCst);
     // Paused before any file: nothing arrives in the destination.
     // The list of what to copy, and how far it is (nowhere), may be told before the pause is
     // read.
