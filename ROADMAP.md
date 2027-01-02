@@ -651,7 +651,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 *Published with the menu of other programs and the repair of drops on X11. What is not ticked is still to be tried, on a desktop Windows, with OneDrive and with Google Drive.*
 
 ### `v0.53.0` — Freeze and measure
-- [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
+- [x] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *`scripts/times.sh`, and the windows against GNOME Files with `scripts/desktop/window-times.py`; the Explorer is measured in CI, and Dolphin where it is installed.*
 - [x] No new features. Every issue open is closed or answered. *#54, #55 and #56, repaired in `v0.42.1`, are answered and closed.*
 - [x] The times of `v0.43.0` taken again: none is worse. *Both versions side by side on one computer (`docs/project/times.md`).*
 - [x] Reading with Orca, Narrator and NVDA, automated: Orca (`scripts/desktop`), what Narrator reads (`windows-desktop.ps1`) and what NVDA says (`windows-nvda.ps1`). The rest is corrected by issues.
