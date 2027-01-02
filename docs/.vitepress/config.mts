@@ -128,6 +128,7 @@ export default defineConfig({
           { text: 'Roadmap', link: '/project/roadmap' },
           { text: 'What users value', link: '/project/users' },
           { text: 'How fast it is', link: '/project/times' },
+          { text: 'The table of NTFS', link: '/project/ntfs-table' },
           { text: 'Contributing', link: '/project/contributing' },
           { text: 'Changelog', link: '/project/changelog' },
           { text: 'Security', link: '/project/security' },

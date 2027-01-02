@@ -62,14 +62,6 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\platform\windows-drives.ps1
           exit $LASTEXITCODE
-      # Only while the table of NTFS is studied (docs/project/ntfs-table.md).
-      - name: Study of the table of NTFS
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: powershell
-        run: |
-          cargo run --release -p ferret-confine --example ntfs_table -- C
-          cargo run --release -p ferret-confine --example ntfs_table -- D
       - name: Desktop (names, dragging, clipboard)
         if: runner.os == 'Windows'
         shell: powershell

@@ -645,7 +645,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] A test for each on Windows, with a drive that has no recycle bin.
 - [x] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it. *Written: Other Programs in the right-click menu of the files (not yet in the one of the folder's background). `scripts/platform/windows-menu.ps1` tries it in CI, where Windows Server 2025 answered with the menu of 7-Zip. Tried with the mouse on Windows 10, 11 and Server 2025 (`v0.53.0`).*
 - [x] **The icons of the system**, as one more family. Ferret's own stay as they come. *Seen on Linux, and on Windows 10, 11 and Server 2025 (`v0.53.0`).*
-- [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
+- [x] On Windows, reading the table of NTFS is studied as an option: it asks for administrator. *Studied in `v0.54.0`: not for now.*
 - [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
 *Published with the menu of other programs and the repair of drops on X11. What is not ticked is still to be tried, on a desktop Windows, with OneDrive and with Google Drive.*
@@ -661,7 +661,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 ### `v0.54.0` — Before macOS
 - [x] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder. *Windows answers and runs the entry in CI; not yet seen with the mouse.*
 - [x] The drag check on GNOME that fails now and then. *The other program (GTK) sometimes tells Ferret only once the button is up: the check tries that gesture once more.*
-- [ ] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator.
+- [x] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator. *Not now: `docs/project/ntfs-table.md`.*
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
 - [ ] **A page that explains Ferret in one minute**: a video, the times and the packages for the system that visits it.
 
