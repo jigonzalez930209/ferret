@@ -79,11 +79,14 @@ def click(x, y):
     button(False)
 
 
-def drag(begin, end, which=1):
+def drag(begin, end, which=1, begun=None):
     move(*begin)
     button(True, which)
     for i in range(1, 21):
         move(*(a + (b - a) * i / 20 for a, b in zip(begin, end)))
+        # Another program may take a while to begin: let go before that, nothing is dragged.
+        if i == 2 and begun:
+            begun()
     # As a hand does: it stops before it lets go.
     for i in range(6):
         move(end[0] + i % 2, end[1])

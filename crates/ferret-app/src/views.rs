@@ -689,7 +689,7 @@ impl App {
     ) {
         let mods = ui.input(|i| i.modifiers);
         // Of a right click that opens no menu: what the row under the pointer made of it.
-        if log::log_enabled!(log::Level::Debug)
+        if log::log_enabled!(target: "ferret_app::dnd", log::Level::Debug)
             && ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary))
             && ui.rect_contains_pointer(response.rect)
         {

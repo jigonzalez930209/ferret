@@ -183,13 +183,13 @@ def share(mine, other):
     def into():
         peer.ask(give=uri(outside / "dragged.txt"))
         peer.hears("ready")
-        drag(source, middle(window, "folder"))
+        drag(source, middle(window, "folder"), begun=lambda: peer.hears("begin"))
         try:
             until("the file in the folder", lambda: (FILES / "folder/dragged.txt").is_file())
         except AssertionError as e:
             # Whether the other program saw it begin and end, and what it was told.
             heard = []
-            for event in ("begin", "end"):
+            for event in ("end",):
                 try:
                     heard.append(peer.hears(event))
                 except AssertionError:
