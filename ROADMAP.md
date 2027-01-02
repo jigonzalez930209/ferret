@@ -648,6 +648,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
 - [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
+*Published with the menu of other programs and the repair of drops on X11. What is not ticked is still to be tried, on a desktop Windows, with OneDrive and with Google Drive.*
+
 ### `v0.53.0` — Freeze and measure
 - [ ] **Published times** with the script that takes them: opening 1,000, 100,000 and 1,000,000 files; copying, deleting and to the trash 20,000; memory. Against the Explorer, GNOME Files and Dolphin. *Done for Ferret, `cp` and `gio`; the windows of the others are still to be measured.*
 - [ ] No new features. Every issue open is closed or answered. *The three open ones (#54, #55, #56) are repaired since `v0.42.1`; answering them is left.*
