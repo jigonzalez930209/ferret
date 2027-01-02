@@ -277,9 +277,9 @@ try {
         $entry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($key)
         $entry.SetValue('', 'Tried by &Ferret')
         $entry.CreateSubKey('command').SetValue('', "cmd.exe /c copy `"%1`" `"$work\tried.txt`"")
-        # The window of the copy that the last drag made is in front of the files for a while.
-        [void](Until 'the copies to go' { -not ((Named 'Transfer complete') -or (Named 'Moving 1 item') -or (Named 'Copying 1 item')) })
-        Start-Sleep -Seconds 1
+        # The window of the copy that the last drag made stays 4 seconds over the files, and its
+        # title is painted: nothing says when it has gone.
+        Start-Sleep -Seconds 10
         $at = Middle 'gamma.txt'
         [void][Desk]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 200
         [Desk]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60

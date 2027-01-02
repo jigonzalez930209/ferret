@@ -688,24 +688,6 @@ impl App {
         commands: &mut Vec<Command>,
     ) {
         let mods = ui.input(|i| i.modifiers);
-        // Of a right click that opens no menu: what the row under the pointer made of it.
-        let at = ui.input(|i| {
-            let released = i.pointer.button_released(egui::PointerButton::Secondary);
-            i.pointer.latest_pos().filter(|_| released)
-        });
-        if let Some(at) = at.filter(|at| response.rect.contains(*at)) {
-            log::debug!(
-                target: "ferret_app::dnd",
-                "right click on row {row}: hovered {}, clicked {}, uncovered {}, enabled {}, on top {:?}, row in {:?}, popup {}",
-                response.hovered(),
-                response.secondary_clicked(),
-                ui.rect_contains_pointer(response.rect),
-                response.enabled(),
-                ui.ctx().layer_id_at(at),
-                ui.layer_id(),
-                egui::Popup::is_any_open(ui.ctx()),
-            );
-        }
         if response.clicked() {
             self.tab_mut().click(row, mods.command, mods.shift || mods.alt);
         }

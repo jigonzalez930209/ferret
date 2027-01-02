@@ -7,10 +7,18 @@ From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferre
 
 ## [Unreleased]
 
+## [0.53.0] - 2027-01-02
+
+Tags: Windows · Delete · Synced folders · Google Drive · OneDrive · Cloud Files · System icons ·
+Right-click menu · Linux · X11 · Drag and drop · Log · Tests · Speed
+
 ### Fixed
 
 - On Windows, deleting for good did not wait for a program that had a file open for a moment, as
   those that synchronize folders do: it said at once that it was in use. It now tries again.
+- On X11, what Ferret answers to a program that drags files over it is sent at once, not with
+  whatever is sent next. A drag that is refused, or dropped without being seen, is now written to
+  the log.
 
 ## [0.52.0] - 2027-01-01
 
