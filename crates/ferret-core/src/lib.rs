@@ -64,6 +64,7 @@ pub mod scene;
 pub mod search;
 pub mod secrets;
 pub mod settings;
+pub mod shell_menu;
 pub mod shortcut;
 #[cfg(target_os = "linux")]
 pub mod show_items;

@@ -69,6 +69,7 @@ impl App {
                     }
                 }
             }
+            Command::ShellItem(id) => self.run_other_program(id),
             Command::OpenWithDefault => {
                 for p in self.tab().selected_paths() {
                     self.open_default(&p);

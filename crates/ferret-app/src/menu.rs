@@ -503,7 +503,8 @@ impl Menu {
                             color,
                         );
                         let mut right = rect.right() - PAD_RIGHT;
-                        if let Some(pins) = &pins {
+                        // Those of other programs change with the file: they are not pinned.
+                        if let Some(pins) = pins.as_ref().filter(|_| !matches!(command, Command::ShellItem(_))) {
                             let id = command_id(&command);
                             let pinned = pins.contains(&id);
                             let at =

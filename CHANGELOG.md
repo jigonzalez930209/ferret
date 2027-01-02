@@ -3,8 +3,27 @@
 All notable changes to Ferret are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
+From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferret's help shows.
 
 ## [Unreleased]
+
+## [0.52.0] - 2027-01-01
+
+Tags: Windows · Right-click menu · Other programs · 7-Zip · Editors · Cloud drives · Submenus ·
+Menu search · Separate process · Settings · Linux · X11 · Drag and drop · Help
+
+### Added
+
+- Help ▸ What's new starts each version with tags that say at a glance what it brings.
+- On Windows, the right-click menu of the files has **Other Programs**: what 7-Zip, editors or
+  cloud drives add to the menu of Windows, also found by typing its name. It is asked in a process
+  of its own, so that a program that hangs or breaks does not take Ferret with it. It can be turned
+  off in Settings ▸ General.
+
+### Fixed
+
+- On X11, files dragged from another program and let go at once could be lost: Ferret told that
+  program that it had them and did nothing. It now waits for their names.
 
 ## [0.51.0] - 2027-01-01
 

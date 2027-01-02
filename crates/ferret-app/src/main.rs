@@ -27,6 +27,19 @@ fn main() -> eframe::Result {
         let _ = writeln!(std::io::stdout(), "ferret-rs {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // A second Ferret holds the menu that other programs add to Windows.
+    #[cfg(windows)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == ferret_core::shell_menu::ARGUMENT)
+    {
+        let done = ferret_core::shell_menu::serve();
+        if let Err(e) = &done {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{e}");
+        }
+        std::process::exit(i32::from(done.is_err()));
+    }
     // For scripts, and for the uninstallers: without them folders would open with nothing.
     if let Some(done) = std::env::args_os().nth(1).and_then(|a| folders(&a)) {
         if let Err(e) = &done {

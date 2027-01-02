@@ -298,10 +298,16 @@ impl App {
         if !response.secondary_clicked() && !keyboard && !egui::Popup::is_id_open(&response.ctx, menu_id) {
             return;
         }
+        if response.secondary_clicked() || keyboard {
+            // Another opening: asked again.
+            self.other_programs = None;
+        }
+        self.ask_other_programs(&response.ctx, entry);
         let menu = self
             .item_menu_def(entry)
             .arranged(&self.settings.menu_layout, &self.settings.menu_pins)
             .pinned_first(&self.settings.menu_pins);
+        let menu = self.with_other_programs(menu);
         let plugins = &self.plugins;
         let name_of = |id: &str| {
             let plugin = plugins.iter().find(|p| p.manifest.id == id);

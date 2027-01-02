@@ -46,6 +46,7 @@ pub mod media_ui;
 pub mod menu;
 mod menu_layout;
 pub mod mypc;
+mod other_programs;
 pub mod overlays;
 pub mod pairs_ui;
 pub mod panes;

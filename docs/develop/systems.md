@@ -12,6 +12,7 @@ system. To bring Ferret to a new system, these seven are the first to look at:
 | **Trash**: `ferret-core/src/trash.rs` | The one of freedesktop.org, seen as a folder | The recycle bin, seen as a list | Files go to it. Listing and putting back are missing |
 | **Drives**: `ferret-core/src/devices.rs`, `drive_tools.rs`, `network_drives.rs`, `places.rs` | `sysinfo`, `lsblk`, UDisks | `sysinfo`, and what Windows says of each drive | `sysinfo` and `diskutil`. Disk images and drive details are missing |
 | **Icons**: `ferret-app/src/system_icons.rs` | The icon theme of the desktop | Those of the shell | Missing: Ferret's own are shown |
+| **Menu of other programs**: `ferret-core/src/shell_menu.rs` | There is none: the plugins have that part | The one of the shell, asked in a second Ferret, in `ferret-confine` | Missing |
 | **Default manager**: `ferret-core/src/default_manager.rs` | `xdg-mime`, *Show in folder*, Open and Save | The registry of the user | Missing |
 | **Dragging and clipboard**: `ferret-app/src/dnd.rs`, `file_clipboard.rs` | Wayland and X11 | OLE | Dragging out is written and not tried. The clipboard for files is missing |
 | **Sandbox of plugins**: `ferret-plugins/src/sandbox.rs` | `bwrap` | A restricted token and a job object, in `ferret-confine` | Missing: it says that there is none |

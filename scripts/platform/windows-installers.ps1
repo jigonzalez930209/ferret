@@ -340,11 +340,25 @@ function StartConsoleMonitor([System.Collections.Generic.HashSet[long]] $Baselin
   $ps.Runspace = $rs
   [void]$ps.AddScript({
     param($State, $Ignore)
+    $known = @{}
     while (-not $State.Stop) {
       $wins = [W]::FindConsoleWindows($Ignore)
       foreach ($w in $wins) {
-        if (-not $State.Seen.Contains($w)) {
-          [void]$State.Seen.Add($w)
+        if (-not $known.ContainsKey($w)) {
+          $known[$w] = $true
+          # Who opened it, and who started that one: asked now, while they are still there.
+          $id = 0
+          [void][W]::GetWindowThreadProcessId([IntPtr][long]$w.Split(':')[0], [ref]$id)
+          $chain = @()
+          for ($n = 0; $n -lt 6 -and $id; $n++) {
+            $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+            if (-not $p) { $chain += "$id (gone)"; break }
+            $line = [string]$p.CommandLine
+            if ($line.Length -gt 160) { $line = $line.Substring(0, 160) }
+            $chain += "$($p.Name)[$id] $line"
+            $id = $p.ParentProcessId
+          }
+          [void]$State.Seen.Add("$w <- $($chain -join ' <- ')")
         }
       }
       Start-Sleep -Milliseconds 50

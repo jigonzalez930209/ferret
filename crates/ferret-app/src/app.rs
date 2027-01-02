@@ -388,6 +388,10 @@ pub struct App {
     pub(crate) peek: crate::peek::Peek,
     pub(crate) phones: crate::phones_ui::Phones,
     pub(crate) menu_search: crate::menu::MenuSearch,
+    /// What is asked to Windows for the open menu.
+    pub(crate) other_programs: Option<crate::other_programs::Asked>,
+    /// What answers it: Ferret itself, and nothing where there is no such menu.
+    pub other_programs_program: Option<PathBuf>,
 }
 
 impl App {
@@ -646,6 +650,10 @@ impl App {
             peek: Default::default(),
             phones: Default::default(),
             menu_search: Default::default(),
+            other_programs: None,
+            other_programs_program: ferret_core::shell_menu::CAN
+                .then(|| std::env::current_exe().ok())
+                .flatten(),
             terminal: Default::default(),
         };
         crate::fonts::install(ctx);

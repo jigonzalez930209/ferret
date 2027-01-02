@@ -10,6 +10,7 @@ homepage.workspace = true
 publish.workspace = true
 
 [dependencies]
+ferret-confine.workspace = true
 crossbeam-channel.workspace = true
 regex.workspace = true
 serde.workspace = true
@@ -55,7 +56,6 @@ zbus = { version = "6", default-features = false, features = ["default-rt", "pro
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-ferret-confine.workspace = true
 
 [dev-dependencies]
 rars = { workspace = true, features = ["write"] }

@@ -1,6 +1,6 @@
 [package]
 name = "ferret-confine"
-description = "What Ferret asks Windows without a safe library: to confine plugins, and about its drives and its clipboard. The only crate of Ferret with unsafe code."
+description = "What Ferret asks Windows without a safe library: to confine plugins, about its drives and its clipboard, and for the menu of other programs. The only crate of Ferret with unsafe code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,20 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

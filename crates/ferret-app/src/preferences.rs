@@ -1022,6 +1022,7 @@ fn page_keys(page: SettingsPage) -> &'static [&'static str] {
             "toolbar_order",
             "menu_layout",
             "menu_pins",
+            "other_programs_menu",
             "toolbar_extra",
             "status_bar",
             "sidebar_sections",

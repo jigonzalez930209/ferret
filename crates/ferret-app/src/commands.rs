@@ -17,6 +17,8 @@ pub enum Command {
     Open(PathBuf),
     OpenSelection,
     OpenWithDefault,
+    /// One entry that another program added to the menu of Windows.
+    ShellItem(u32),
     Back,
     Forward,
     Up,

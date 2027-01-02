@@ -554,6 +554,16 @@ impl EventProcessor {
         }
 
         if xev.message_type == atoms[XdndDrop] as c_ulong {
+            // Ferret: let go before the list of files came: it is dropped when it comes.
+            // Answered now, the files would be lost and their program told that all went well.
+            if self.dnd.result.is_none() {
+                if let Some(source_window) = self.dnd.source_window {
+                    tracing::warn!("dropped before the list of files came: waiting for it");
+                    self.dnd.dropped_by = Some(source_window);
+                    return;
+                }
+            }
+
             let (source_window, state) = if let Some(source_window) = self.dnd.source_window {
                 if let Some(Ok(ref path_list)) = self.dnd.result {
                     for path in path_list {
@@ -620,6 +630,27 @@ impl EventProcessor {
                 }
             }
             self.dnd.result = Some(parse_result);
+        }
+
+        // Ferret: they had already let go.
+        if let Some(source_window) = self.dnd.dropped_by.take() {
+            let mut state = DndState::Rejected;
+            if let Some(Ok(ref path_list)) = self.dnd.result {
+                for path in path_list {
+                    let event = Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::DroppedFile(path.clone()),
+                    };
+                    callback(&self.target, event);
+                }
+                state = DndState::Accepted;
+            }
+            unsafe {
+                self.dnd
+                    .send_finished(window, source_window, state)
+                    .expect("Failed to send `XdndFinished` message.");
+            }
+            self.dnd.reset();
         }
     }
 
