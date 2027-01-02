@@ -17,14 +17,16 @@ The **Release** workflow then:
 - builds, installs and uploads the packages of Linux and Windows, for x86-64 and ARM64, with
   their sums in `SHA256SUMS`. macOS is paused until `v0.55.0`.
 
-It can also be run by hand from the Actions tab to rebuild an existing tag.
+It can also be run by hand from the Actions tab: with a tag, to rebuild it; without one, as a
+rehearsal of the branch chosen, that builds, installs and checks every package and publishes
+nothing. It no longer runs on pull requests, so **run the rehearsal before tagging**.
 
 ## Workflows
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux and Windows (macOS is deferred until after 0.50.0); screenshots as artifacts |
-| `release.yml` | Tags `v*` | Release and packages |
+| `ci.yml` | Pushes and pull requests to `main` | rustfmt, clippy, tests and a release build on Linux and Windows, and on macOS with Apple silicon (preliminary); the desktop, screen readers and packages that need a real system; screenshots as artifacts |
+| `release.yml` | Tags `v*`, or by hand | Release and packages, or their rehearsal |
 | `docs.yml` | Changes in `docs/` on `main` | Builds this site and publishes it to GitHub Pages |
 
 crisol comes from crates.io, so the workflows need no extra checkout.

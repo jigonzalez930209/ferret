@@ -95,6 +95,11 @@ fn release_workflow_gates_publish_on_post_install_and_pauses_macos() {
         "publish must wait for post-install checks and exclude paused macos"
     );
     assert!(
+        !workflow.contains("pull_request:")
+            && workflow.contains("if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag }}"),
+        "the rehearsal is started by hand and publishes nothing"
+    );
+    assert!(
         workflow.contains("macos:\n") && workflow.contains("if: false"),
         "macos job must be paused with if: false"
     );
