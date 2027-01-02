@@ -86,6 +86,14 @@ fn to(h: &mut Harness<'_, App>, pos: Pos2) {
 
 /// Presses on a file and begins to drag it.
 fn drag(h: &mut Harness<'_, App>, label: &str) {
+    // A slow computer may still be listing the folder.
+    for _ in 0..600 {
+        if h.query_by_label(label).is_some() {
+            break;
+        }
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
     // By its name: from the empty part of the row a box is drawn to select.
     let from = h.get_by_label(label).rect().left_center() + egui::vec2(40.0, 0.0);
     to(h, from);
