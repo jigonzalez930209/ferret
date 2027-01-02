@@ -270,6 +270,73 @@ try {
         Drag ([pscustomobject]@{ X = $x; Y = [int]($area.Height * 0.25) }) (Middle 'folder')
         [void](Until 'the file in the folder' { Test-Path "$files\folder\dragged.txt" })
     }
+
+    # The menu of other programs, with the mouse: one entry is added to the menu of Windows.
+    $key = 'Software\Classes\*\shell\FerretTry'
+    Tried 'menu of other programs' {
+        $entry = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($key)
+        $entry.SetValue('', 'Tried by &Ferret')
+        $entry.CreateSubKey('command').SetValue('', "cmd.exe /c copy `"%1`" `"$work\tried.txt`"")
+        $at = Middle 'gamma.txt'
+        [void][Desk]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 200
+        [Desk]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+        [Desk]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)
+        function Over($name) {
+            $r = Until "$name in the menu" {
+                $found = Named $name
+                if ($found -and $found.Current.BoundingRectangle.Width -gt 0) { $found.Current.BoundingRectangle }
+            } 30
+            [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+        }
+        $other = Over 'Other Programs'
+        Shot 'menu-open'
+        [void][Desk]::SetCursorPos($other.X, $other.Y); [Desk]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 800
+        $mine = Over 'Tried by Ferret'
+        Shot 'menu-of-other-programs'
+        Click $mine
+        [void](Until 'what the entry does' { Test-Path "$work\tried.txt" })
+    }
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($key, $false)
+
+    # The icons of the system: not those of Ferret.
+    Tried 'icons of the system' {
+        function Icons {
+            $picture = @{}
+            foreach ($name in 'folder', 'alpha.txt') {
+                $at = Middle $name
+                $bits = New-Object Drawing.Bitmap 30, 16
+                $paint = [Drawing.Graphics]::FromImage($bits)
+                # Left of the name, where the icon is.
+                $paint.CopyFromScreen($at.X - 50, $at.Y - 8, 0, 0, $bits.Size)
+                $picture[$name] = (0..29 | ForEach-Object { $x = $_; 0..15 | ForEach-Object { $bits.GetPixel($x, $_).ToArgb() } }) -join ','
+                $paint.Dispose(); $bits.Dispose()
+            }
+            $picture
+        }
+        Key 0x1B
+        Click (Middle 'beta.txt')
+        $ours = Icons
+        $script:program.Kill(); $script:program.WaitForExit()
+        Set-Content "$work\ferret-portable-data\settings.toml" "welcomed = true`nicon_set = `"system`""
+        $script:program = Start-Process "$work\ferret-rs.exe" $files -PassThru
+        $its = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $script:program.Id
+        $script:window = Until 'the window again' {
+            foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $its)) {
+                $window = $w
+                try { if (Named 'File') { return $w } } catch {}
+            }
+        } 60
+        [void][Desk]::MoveWindow([IntPtr]$script:window.Current.NativeWindowHandle, 0, 0, $area.Width - 304, $area.Height, $true)
+        [void][Desk]::SetForegroundWindow([IntPtr]$script:window.Current.NativeWindowHandle)
+        $window = $script:window
+        Start-Sleep -Seconds 4
+        Click (Middle 'beta.txt')
+        $theirs = Icons
+        foreach ($name in 'folder', 'alpha.txt') {
+            if ($ours[$name] -eq $theirs[$name]) { throw "the icon of $name did not change" }
+        }
+    }
 } catch {
     Write-Host "FAILED  $_"
     $bad += "$_"

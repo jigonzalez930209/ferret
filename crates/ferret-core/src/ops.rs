@@ -282,6 +282,33 @@ mod tests {
         assert!(!folder.exists());
     }
 
+    /// What Google Drive does to what it synchronizes (issue 55): read-only marks, and it
+    /// holds a file for a moment.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_lets_go_at_once_does_not_stop_deleting() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("synced");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join("desktop.ini");
+        fs::write(&file, "x").unwrap();
+        for p in [&file, &folder] {
+            let mut marks = fs::metadata(p).unwrap().permissions();
+            marks.set_readonly(true);
+            fs::set_permissions(p, marks).unwrap();
+        }
+        // Others can read it, and not delete it.
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        let lets_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        delete_permanently(std::slice::from_ref(&folder)).unwrap();
+        assert!(!folder.exists());
+        lets_go.join().unwrap();
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_file_in_use_says_who_has_it() {
