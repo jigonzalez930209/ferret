@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(page.get(2), Some(&Block::Text("Text".to_owned())));
     }
 
-    /// Every version after 0.51.0 says in at least ten tags what it brings.
+    /// Every version after 0.45.0 says in at least ten tags what it brings.
     #[test]
     fn every_new_version_has_its_tags() {
         let page = blocks(include_str!("../../../CHANGELOG.md"));
@@ -453,7 +453,7 @@ mod tests {
         checked.extend(version.map(|v| (v, count)));
         let newer = |v: &str| {
             let mut parts = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
-            [parts.next(), parts.next(), parts.next()] > [Some(0), Some(51), Some(0)]
+            [parts.next(), parts.next(), parts.next()] > [Some(0), Some(45), Some(0)]
         };
         for (version, count) in checked.iter().filter(|(v, _)| newer(v)) {
             assert!(*count >= 10, "{version} has {count} tags in CHANGELOG.md, and needs 10");

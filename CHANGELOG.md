@@ -3,9 +3,13 @@
 All notable changes to Ferret are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
-From 0.52.0, each version starts with a `Tags:` line of at least ten, that Ferret's help shows.
+From 0.46.0, each version starts with a `Tags:` line of at least ten, that Ferret's help shows.
 
 ## [Unreleased]
+
+### Changed
+
+- Help ▸ What's new shows the last ten versions, not the last three, and all of them have their tags.
 
 ### Added
 
@@ -45,12 +49,17 @@ Menu search · Separate process · Settings · Linux · X11 · Drag and drop · 
 
 ## [0.51.0] - 2027-01-01
 
+Tags: ARM64 · x86-64 · Windows · Linux · Packages · Installers · Downloads · Web page · Detects your system · Easy to get
+
 ### Added
 
 - Packages for computers with an ARM processor, on Windows and Linux.
 - The web page offers the package of the system that visits it.
 
 ## [0.50.0] - 2027-01-01
+
+Tags: Terminal · Tabs · Terminal search · Simple interface · Git · Commit history · Photos view · Video covers ·
+Subtitles · Audio tracks · Recent files · Path bar · Floating windows
 
 ### Added
 
@@ -80,6 +89,9 @@ Menu search · Separate process · Settings · Linux · X11 · Drag and drop · 
   copy window stays.
 
 ## [0.49.2] - 2026-12-31
+
+Tags: Context menus · Copy engine · Settings · Plugin marketplace · Remembered views · Trash · Toolbar ·
+Tabs · New button · Previewer width · Open and Save · Wayland · Translations
 
 ### Added
 
@@ -121,12 +133,17 @@ Menu search · Separate process · Settings · Linux · X11 · Drag and drop · 
 
 ## [0.49.1] - 2026-12-30
 
+Tags: RAR · Split archives · Multipart · .part1.rar · .r00 · Archives · Any part · Same folder · Windows · Linux
+
 ### Added
 
 - **RAR archives split in several parts** are opened too, from any of their parts: `name.part1.rar`,
   `name.part2.rar`… or `name.rar`, `name.r00`… All of them have to be in the same folder.
 
 ## [0.49.0] - 2026-12-30
+
+Tags: RAR · Archives · Password · Preview · Extraction · Preparing macOS · Windows · Recycle bin · Search ·
+Large text · Settings · Cleaning
 
 This version prepares Ferret for macOS.
 
@@ -151,6 +168,9 @@ This version prepares Ferret for macOS.
 
 ## [0.48.0] - 2026-12-30
 
+Tags: Open and Save · Linux · Synchronized folders · Preview of changes · Trash · Conflicts · Servers · Sidebar ·
+Cloud folders · Free up space · Windows
+
 ### Added
 
 - **The Open and Save window** of other programs on Linux can be Ferret, for those that ask the desktop for it. It is
@@ -161,6 +181,9 @@ This version prepares Ferret for macOS.
 - **Cloud folders on Windows**: **Always Keep on This Computer** and **Free Up Space**.
 
 ## [0.47.0] - 2026-12-30
+
+Tags: Plugin API 5 · Columns · Filters · Thumbnails · Content search · Places · Convert to · Catalogs ·
+Signature keys · New plugin · Undo
 
 ### Added
 
@@ -180,6 +203,9 @@ This version prepares Ferret for macOS.
   the chosen files can have, and can be undone.
 
 ## [0.46.0] - 2026-12-30
+
+Tags: Go anywhere · Ctrl+G · Folder tree · Sidebar · Expandable folders · Keyboard · Vertical tabs ·
+Search · Accents · Typos · Index · Speed
 
 ### Added
 
