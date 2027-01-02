@@ -78,7 +78,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File scripts\platform\windows-nvda.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\shots\nvda"
           exit $LASTEXITCODE
       - name: Opening a folder, against the Explorer
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         # A measure, not a check.
         continue-on-error: true

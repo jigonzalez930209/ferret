@@ -123,6 +123,20 @@ fn as_followed(path: PathBuf, real: &[(PathBuf, PathBuf)]) -> PathBuf {
     path
 }
 
+/// Whether what is told of a followed folder, and not of something in it, is worth reading it all.
+fn tells_of_itself(kind: EventKind) -> bool {
+    if cfg!(target_os = "macos") {
+        // It also tells of the folder when only what is in it changes, and that is told apart.
+        matches!(
+            kind,
+            EventKind::Remove(_)
+                | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Metadata(MetadataKind::Ownership))
+        )
+    } else {
+        !matches!(kind, EventKind::Modify(ModifyKind::Any))
+    }
+}
+
 struct Waiting {
     change: Change,
     first: Instant,
@@ -260,7 +274,7 @@ fn serve(own: &Sender<Msg>, inbox: &Receiver<Msg>, outbox: &Sender<Change>, wake
                             changed(folder, Some(path.clone()));
                         }
                         // The folder itself: its rights, or it is gone.
-                        if told.contains(&path) && !matches!(event.kind, EventKind::Modify(ModifyKind::Any)) {
+                        if told.contains(&path) && tells_of_itself(event.kind) {
                             changed(&path, None);
                         }
                     }

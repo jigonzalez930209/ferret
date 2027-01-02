@@ -127,7 +127,9 @@ jobs:
           ffplay -version | head -1
       - name: Core, copier, plugins, examples
         run: cargo test --workspace --exclude ferret-app --no-fail-fast
+      # Also when some of the above fail: all that fails is told at once.
       - name: App unit tests
+        if: ${{ !cancelled() }}
         run: cargo test -p ferret-app --lib
       - name: Benchmarks compile
         if: runner.os == 'Linux'
@@ -136,6 +138,7 @@ jobs:
       # renders every screen. Rendering needs a GPU adapter: software Vulkan on Linux,
       # WARP on Windows, Metal on macOS.
       - name: UI end-to-end tests
+        if: ${{ !cancelled() }}
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: cargo test -p ferret-app --tests --no-fail-fast -- --test-threads=1

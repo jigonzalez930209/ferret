@@ -52,17 +52,9 @@ function Said {
     $lines = Get-Content $log -Encoding UTF8 -ErrorAction SilentlyContinue
     ($lines | Where-Object { $_ -like 'Speaking *' }) -join "`n"
 }
-function Heard($what) {
-    $end = (Get-Date).AddSeconds(15)
-    while ((Get-Date) -lt $end) {
-        if ((Said) -like "*$what*") { Write-Host "ok      said $what"; return }
-        Start-Sleep -Milliseconds 200
-    }
-    Write-Host "FAILED  never said $what"
-    $script:bad += $what
-}
-
 $bad = @()
+# Looked for once NVDA has gone: it writes its log when it likes.
+$expected = 'alpha.txt', 'beta.txt', 'New Folder', 'Search settings'
 $program = $null
 try {
     # The installation may have left one running, with other settings.
@@ -87,21 +79,25 @@ try {
     Press 0x28; Start-Sleep -Seconds 1
     Press 0x28; Start-Sleep -Seconds 1
     Press 0x28; Start-Sleep -Seconds 1
-    Heard 'alpha.txt'
-    Heard 'beta.txt'
     Press 0x4B -Ctrl; Start-Sleep -Seconds 1
     foreach ($c in 'NEW FOL'.ToCharArray()) { Press ([byte]$c) }
-    Heard 'New Folder'
+    Start-Sleep -Seconds 3
     Press 0x1B; Start-Sleep -Seconds 1
     Press 0xBC -Ctrl
-    Heard 'Search settings'
+    Start-Sleep -Seconds 5
 } catch {
     Write-Host "FAILED  $_"
     $bad += "$_"
 } finally {
     Start-Process $nvda '-q' -Wait
     if ($program -and -not $program.HasExited) { $program.Kill(); $program.WaitForExit() }
-    Write-Host (Said)
+    Start-Sleep -Seconds 2
+    $said = Said
+    foreach ($what in $expected) {
+        if ($said -like "*$what*") { Write-Host "ok      said $what" }
+        else { Write-Host "FAILED  never said $what"; $bad += $what }
+    }
+    Write-Host $said
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 if ($bad) { exit 1 }
