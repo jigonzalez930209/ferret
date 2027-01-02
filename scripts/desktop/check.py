@@ -183,18 +183,18 @@ def share(mine, other):
     def into():
         peer.ask(give=uri(outside / "dragged.txt"))
         peer.hears("ready")
-        drag(source, middle(window, "folder"), begun=lambda: peer.hears("begin"))
+        # GTK now and then tells the window below only when the button is already up, and gives
+        # up: nothing was taken, and the hand tries once more. Anything else is a failure.
+        for again in (True, False):
+            drag(source, middle(window, "folder"), begun=lambda: peer.hears("begin"))
+            end = peer.hears("end")
+            if end["action"] or not again:
+                break
+            print("XDND let go before the window was told: once more", flush=True)
         try:
             until("the file in the folder", lambda: (FILES / "folder/dragged.txt").is_file())
         except AssertionError as e:
-            # Whether the other program saw it begin and end, and what it was told.
-            heard = []
-            for event in ("end",):
-                try:
-                    heard.append(peer.hears(event))
-                except AssertionError:
-                    heard.append(f"no {event}")
-            raise AssertionError(f"{e}; the other program: {heard}") from e
+            raise AssertionError(f"{e}; the other program was told: {end}") from e
 
     def copy():
         click(*middle(window, "beta.txt"))

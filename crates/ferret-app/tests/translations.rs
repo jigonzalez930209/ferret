@@ -1,10 +1,10 @@
-//! Every text of the interface has its Spanish, and the whole window speaks it.
+//! Every text of the interface is in every language, and the whole window speaks them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use ferret_core::i18n::key;
+use ferret_core::i18n::{Language, key};
 use regex::Regex;
 
 fn repo() -> PathBuf {
@@ -141,28 +141,32 @@ fn messages(source: &str) -> BTreeMap<String, std::collections::BTreeSet<String>
 }
 
 #[test]
-fn spanish_has_every_text_with_its_parts() {
+fn every_language_has_every_text_with_its_parts() {
     let read = |lang: &str| {
         let file = repo().join("crates/ferret-core/i18n").join(format!("{lang}.ftl"));
         fs::read_to_string(file).unwrap()
     };
-    let (english, spanish) = (messages(&read("en")), messages(&read("es")));
-    let missing: Vec<_> = english.keys().filter(|k| !spanish.contains_key(*k)).collect();
-    let extra: Vec<_> = spanish.keys().filter(|k| !english.contains_key(*k)).collect();
-    assert!(
-        missing.is_empty() && extra.is_empty(),
-        "missing {missing:?}, unused {extra:?}"
-    );
-    for (name, parts) in &english {
-        assert_eq!(parts, &spanish[name], "{name}");
+    let english = messages(&read("en"));
+    for language in Language::ALL.into_iter().skip(1) {
+        let code = language.code();
+        let other = messages(&read(code));
+        let missing: Vec<_> = english.keys().filter(|k| !other.contains_key(*k)).collect();
+        let extra: Vec<_> = other.keys().filter(|k| !english.contains_key(*k)).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "{code}: missing {missing:?}, unused {extra:?}"
+        );
+        for (name, parts) in &english {
+            assert_eq!(parts, &other[name], "{code}: {name}");
+        }
     }
     ferret_core::i18n::check().unwrap();
 }
 
-/// The window in Spanish. The language is one for the whole program, so this is the only
+/// The window in Spanish, then in the others. The language is one for the whole program, so this is the only
 /// test here that opens a window.
 #[test]
-fn the_window_speaks_spanish() {
+fn the_window_speaks_each_language() {
     use crisol::egui;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
@@ -176,6 +180,7 @@ fn the_window_speaks_spanish() {
     let config = tmp.path().join("config");
     fs::create_dir_all(&config).unwrap();
     fs::write(config.join("settings.toml"), "schema = 2\nlanguage = \"es\"\n").unwrap();
+    let shown = folder.clone();
     let mut h: Harness<'_, App> = Harness::builder()
         .with_size(egui::vec2(1280.0, 800.0))
         .build_eframe(move |cc| App::with_config_dir(&cc.egui_ctx, Some(folder), Some(config)));
@@ -188,7 +193,7 @@ fn the_window_speaks_spanish() {
     let shots = std::env::var_os("FERRET_SHOTS").map(PathBuf::from);
     let shoot = |h: &mut Harness<'_, App>, name: &str| {
         if let Some(dir) = &shots {
-            h.render().unwrap().save(dir.join(format!("es-{name}.png"))).unwrap();
+            h.render().unwrap().save(dir.join(format!("{name}.png"))).unwrap();
         }
     };
     settle(&mut h);
@@ -236,4 +241,36 @@ fn the_window_speaks_spanish() {
     settle(&mut h);
     shoot(&mut h, "palette");
     assert!(h.query_by_label_contains("Duplicar pestaña").is_some());
+    h.state_mut().palette_open = false;
+
+    // The others, in the same window: the language is read each time it is drawn.
+    for (language, file, size) in [
+        (Language::Portuguese, "Arquivo", "Tamanho"),
+        (Language::French, "Fichier", "Taille"),
+        (Language::German, "Datei", "Größe"),
+        (Language::Italian, "File", "Dimensione"),
+        (Language::Chinese, "文件", "大小"),
+    ] {
+        let code = language.code();
+        ferret_core::i18n::set(language);
+        h.state_mut().handle(&ctx, Command::Go(ferret_app::tab::Location::MyPc));
+        settle(&mut h);
+        shoot(&mut h, &format!("{code}-mypc"));
+        // A long text wraps before the preview pane, whose title starts to its right.
+        if let Some(empty) = h.query_by_label_contains("WebDAV") {
+            let right = empty.rect().right();
+            assert!(right < 980.0, "{code}: the text without servers ends at {right}");
+        }
+        h.state_mut().settings_page = ferret_app::app::SettingsPage::General;
+        h.state_mut().settings_open = true;
+        settle(&mut h);
+        shoot(&mut h, &format!("{code}-general"));
+        h.state_mut().settings_open = false;
+        h.state_mut()
+            .handle(&ctx, Command::Go(ferret_app::tab::Location::Dir(shown.clone())));
+        settle(&mut h);
+        assert!(h.query_by_label(file).is_some(), "{code}: the menu");
+        assert!(h.query_by_label(size).is_some(), "{code}: the header of the list");
+        shoot(&mut h, &format!("{code}-list"));
+    }
 }

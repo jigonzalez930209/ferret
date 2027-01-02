@@ -97,10 +97,13 @@ jobs:
           - { os: windows-2025, name: windows }
           - { os: ubuntu-24.04-arm, name: linux-arm }
           - { os: windows-11-arm, name: windows-arm }
-          # macOS comes back in v0.50.0 (see ROADMAP.md).
-          # - { os: macos-latest, name: macos }
+          # Preliminary, Apple silicon only: they tell what fails and do not stop the rest.
+          - { os: macos-15, name: macos-15, preliminary: true }
+          - { os: macos-26, name: macos-26, preliminary: true }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    continue-on-error: ${{ matrix.preliminary == true }}
+    # The runners of macOS are slow: the tests of the interface alone take half an hour.
+    timeout-minutes: ${{ (matrix.preliminary || matrix.name == 'windows') && 90 || 60 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -113,7 +116,7 @@ jobs:
           python-version: "3.13"
       - name: System packages (software Vulkan for the headless UI tests)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers fonts-noto-cjk
       # Without it, the tests of the player and of the previews of video skip themselves.
       - name: FFmpeg
         if: runner.os == 'Windows'
@@ -125,7 +128,9 @@ jobs:
           ffplay -version | head -1
       - name: Core, copier, plugins, examples
         run: cargo test --workspace --exclude ferret-app --no-fail-fast
+      # Also when some of the above fail: all that fails is told at once.
       - name: App unit tests
+        if: ${{ !cancelled() }}
         run: cargo test -p ferret-app --lib
       - name: Benchmarks compile
         if: runner.os == 'Linux'
@@ -134,6 +139,7 @@ jobs:
       # renders every screen. Rendering needs a GPU adapter: software Vulkan on Linux,
       # WARP on Windows, Metal on macOS.
       - name: UI end-to-end tests
+        if: ${{ !cancelled() }}
         env:
           FERRET_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: cargo test -p ferret-app --tests --no-fail-fast -- --test-threads=1
@@ -161,3 +167,48 @@ jobs:
             export FERRET_UPDATE_TEST_BINARY="${PWD}/target/release/ferret-rs"
           fi
           cargo test -p ferret-app --test update_e2e -- --nocapture
+      # What only one machine of each system tries, with the program just built.
+      - name: Deleting (read-only, in use, FAT, a drive without a recycle bin, a cloud)
+        if: ${{ !cancelled() && matrix.name == 'windows' }}
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\platform\windows-drives.ps1
+          exit $LASTEXITCODE
+      - name: Desktop (names, dragging, clipboard)
+        if: ${{ !cancelled() && matrix.name == 'windows' }}
+        shell: powershell
+        run: |
+          powershell -Sta -ExecutionPolicy Bypass -File scripts\platform\windows-desktop.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\screenshots\desktop"
+          exit $LASTEXITCODE
+      - name: What NVDA says aloud
+        if: ${{ !cancelled() && matrix.name == 'windows' }}
+        shell: powershell
+        run: |
+          choco install nvda --no-progress -y
+          powershell -ExecutionPolicy Bypass -File scripts\platform\windows-nvda.ps1 target\release\ferret-rs.exe "$env:RUNNER_TEMP\screenshots\nvda"
+          exit $LASTEXITCODE
+      - name: Opening a folder, against the Explorer
+        if: ${{ !cancelled() && matrix.name == 'windows' }}
+        shell: powershell
+        # A measure, not a check.
+        continue-on-error: true
+        run: powershell -ExecutionPolicy Bypass -File scripts\platform\windows-window-times.ps1 target\release\ferret-rs.exe
+      - name: Menu of other programs
+        if: ${{ !cancelled() && matrix.name == 'windows' }}
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\platform\windows-menu.ps1 target\release\ferret-rs.exe
+          exit $LASTEXITCODE
+      - name: macOS packages, installed and started
+        if: ${{ !cancelled() && matrix.name == 'macos-26' }}
+        run: |
+          scripts/package-macos.sh
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          scripts/platform/macos-packages.sh dist "$version" "$RUNNER_TEMP/screenshots/packages"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && (matrix.name == 'windows' || matrix.name == 'macos-26') }}
+        with:
+          name: desktop-${{ matrix.name }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14

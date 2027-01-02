@@ -24,7 +24,8 @@ The UI tests can render each screen to PNG:
 FERRET_SCREENSHOTS=/tmp/shots cargo test -p ferret-app --tests
 ```
 
-CI does this on Linux and Windows (macOS is paused) and uploads the images as artifacts. The
+CI does this on Linux and Windows, and on macOS with Apple silicon as a preliminary check that does
+not stop the rest, and uploads the images as artifacts. The
 pictures in this documentation come from it.
 
 ## In a real desktop
@@ -47,6 +48,7 @@ scripts/desktop/all.sh target/release/ferret-rs      # pictures and logs in targ
 It needs `gnome-shell`, `orca`, Xwayland, `python3-gi` and GTK 3. On Windows,
 `scripts/platform/windows-desktop.ps1` does the same with UI Automation, which is what Narrator and
 NVDA read. It moves the pointer and takes the clipboard: not on a computer in use.
+`scripts/platform/windows-nvda.ps1` runs NVDA itself and reads in its log what it said aloud.
 
 ### Files between Ferret and other programs
 

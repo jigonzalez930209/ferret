@@ -19,7 +19,8 @@ cuadro de búsqueda encuentra una opción en cualquier página y te lleva a ella
 
 ## Idioma
 
-Ferret habla inglés y español. Sigue el idioma del sistema; en **Ajustes › General** se elige
+Ferret habla inglés y español, y tiene borradores en portugués, francés, alemán, italiano y
+chino simplificado que [cualquiera puede corregir](../../develop/translating.md). Sigue el idioma del sistema; en **Ajustes › General** se elige
 otro.
 
 ## Llevarte tus ajustes

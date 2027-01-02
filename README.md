@@ -42,7 +42,7 @@ listing, search, previews, hashing and copies run in the background.
 
 Download the package for your system from the
 [releases page](https://github.com/jigonzalez930209/ferret/releases):
-`.tar.gz` for Linux, `.zip` for Windows and a `Ferret.app` zip for macOS. See the
+`.tar.gz` for Linux, `.zip` for Windows and `.dmg` for macOS (Apple silicon, preliminary). See the
 [installation guide](https://jigonzalez930209.github.io/ferret/guide/installation).
 
 ## Build and run

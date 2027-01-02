@@ -7,6 +7,22 @@ The interface is written in English in the code and translated with
 |---|---|
 | `en.ftl` | Every text, generated from the code. Do not edit it |
 | `es.ftl` | Spanish |
+| `pt.ftl` | Portuguese (Brazil), draft |
+| `fr.ftl` | French, draft |
+| `de.ftl` | German, draft |
+| `it.ftl` | Italian, draft |
+| `zh.ftl` | Chinese (simplified), draft |
+
+A **draft** was written by a machine and nobody who speaks the language has read it.
+
+## Correcting a text
+
+Nothing to install: if you speak one of these languages and a text is wrong or sounds
+odd, [open an issue](https://github.com/jigonzalez930209/ferret/issues/new) with what
+Ferret says and what it should say. To change it yourself, open its file in
+[`crates/ferret-core/i18n`](https://github.com/jigonzalez930209/ferret/tree/main/crates/ferret-core/i18n),
+search for the text, press the pencil and send the change. Change only what is to the
+right of `=`, and leave each `{ $part }` as it is.
 
 ## In the code
 
@@ -38,7 +54,7 @@ n-items-a7ac0303 = { $n ->
 
 ## A new language
 
-Copy `en.ftl` to its code (`fr.ftl`), translate the right side of each line, and add the
+Copy `en.ftl` to its code (`ja.ftl`), translate the right side of each line, and add the
 language to `Language` in `crates/ferret-core/src/i18n.rs`.
 
 Languages written from right to left are not offered yet: the toolkit Ferret draws with

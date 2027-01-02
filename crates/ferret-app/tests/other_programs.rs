@@ -24,7 +24,8 @@ fn harness(tmp: &Path) -> (Harness<'static, App>, PathBuf) {
     let program = tmp.join("menu.sh");
     let answer = ANSWER.replace('\n', "");
     let script = format!(
-        "#!/bin/sh\nread -r q\necho '{answer}'\nread -r order && echo \"$order\" > '{}'\n",
+        "#!/bin/sh\nread -r q\necho \"$q\" > '{}'\necho '{answer}'\nread -r order && echo \"$order\" > '{}'\n",
+        tmp.join("asked").display(),
         heard.display()
     );
     fs::write(&program, script).unwrap();
@@ -78,4 +79,16 @@ fn turned_off_nothing_is_asked() {
     settle(&mut h);
     assert!(h.query_by_label("Other Programs").is_none());
     assert!(h.query_by_label("Looking for other programs…").is_none());
+}
+
+#[test]
+fn the_empty_space_of_a_folder_has_them_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut h, _) = harness(tmp.path());
+    h.get_by_label("File list").click_secondary();
+    settle(&mut h);
+    assert!(h.query_by_label("Other Programs").is_some(), "no entry for them");
+    let asked = fs::read_to_string(tmp.path().join("asked")).unwrap();
+    assert!(asked.contains(r#""background":true"#), "{asked}");
+    assert!(asked.contains("work"), "{asked}");
 }

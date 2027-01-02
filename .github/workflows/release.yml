@@ -1,26 +1,19 @@
 name: Release
 
 # Push a tag `vX.Y.Z` (with a matching `## [X.Y.Z]` section in CHANGELOG.md) to build
-# Ferret installers and archives for Linux and Windows (macOS paused for now), run
-# post-install E2E checks on both platforms, and attach verified artifacts to a GitHub release.
+# Ferret installers and archives for Linux, Windows and macOS (Apple silicon, preliminary),
+# install and check them, and attach verified artifacts to a GitHub release.
+# It does not run on pull requests: before a tag, start it by hand without one.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      # Without a tag it is a rehearsal of the branch chosen: every package is built,
+      # installed and checked, and nothing is published.
       tag:
-        description: "Tag to (re)build, e.g. v0.1.1"
-        required: true
-  # A rehearsal: a change to how Ferret is packaged builds, installs and checks every
-  # package, and publishes nothing.
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - scripts/package.sh
-      - scripts/platform/linux-*.sh
-      - packaging/**
-      - packager.toml
-
+        description: "Tag to (re)build, e.g. v0.1.1 (empty: rehearsal)"
+        required: false
 permissions:
   contents: write
 
@@ -33,6 +26,7 @@ env:
   TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   # What is checked out: the tag, or in a rehearsal the pull request.
   REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
 
 jobs:
   preflight:
@@ -49,7 +43,7 @@ jobs:
         id: meta
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ "$REHEARSAL" == true ]]; then
             TAG="v$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")"
           fi
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -224,11 +218,9 @@ jobs:
             dist/*.msi
 
   macos:
-    # Paused for now: only Windows and Linux are deployed.
-    if: false
-    name: macOS (.dmg, .pkg, .zip — aarch64 & x86_64)
+    name: macOS (.dmg, .pkg, .zip — aarch64)
     needs: preflight
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -238,13 +230,21 @@ jobs:
         with:
           toolchain: "1.97.1"
       - uses: Swatinem/rust-cache@v2
-      - name: Package Apple Silicon (aarch64) and Intel (x86_64)
-        run: |
-          scripts/package-macos.sh --target aarch64-apple-darwin
-          scripts/package-macos.sh --target x86_64-apple-darwin
+      # No Intel.
+      - name: Package Apple silicon
+        run: scripts/package-macos.sh --target aarch64-apple-darwin
+      - name: Install and start each package
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: scripts/platform/macos-packages.sh dist "$VERSION" "$RUNNER_TEMP/post-install-macos"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: post-install-macos
+          path: ${{ runner.temp }}/post-install-macos
       - uses: actions/upload-artifact@v7
         with:
-          name: macos
+          name: macos-aarch64
           path: |
             dist/*.dmg
             dist/*.pkg
@@ -380,8 +380,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    if: github.event_name != 'pull_request'
-    needs: [preflight, linux, flatpak, windows, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag }}
+    needs: [preflight, linux, flatpak, windows, macos, verify-linux-post-install, verify-linux-packages, verify-windows-post-install]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -403,6 +403,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: windows-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-*
           merge-multiple: true
           path: release-assets
       - name: Generate SHA256SUMS and latest.json

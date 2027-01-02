@@ -2,20 +2,20 @@
 //! to a second Ferret, so that one of them that hangs or breaks takes only that one with it.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-pub use ferret_confine::menu_wire::{ARGUMENT, Item};
-use ferret_confine::menu_wire::{Answer, Order, Question};
+pub use ferret_confine::menu_wire::{ARGUMENT, Item, Question};
+use ferret_confine::menu_wire::{Answer, Order};
 
 /// Whether this system has such a menu.
 pub const CAN: bool = cfg!(windows);
 /// A program that takes longer to say its entries is left out.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// What Ferret already has, by the names of Windows.
-const OURS: [&str; 15] = [
+const OURS: [&str; 19] = [
     "open",
     "explore",
     "opennewwindow",
@@ -24,6 +24,10 @@ const OURS: [&str; 15] = [
     "cut",
     "copy",
     "paste",
+    "pastelink",
+    "undo",
+    "redo",
+    "refresh",
     "delete",
     "rename",
     "properties",
@@ -44,9 +48,9 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts `program`, that is Ferret, and asks it for the menu of `paths`. `wake` is
+    /// Starts `program`, that is Ferret, and asks it for the menu of `question`. `wake` is
     /// called when the answer is here.
-    pub fn open(program: &Path, paths: &[PathBuf], wake: impl FnOnce() + Send + 'static) -> io::Result<Self> {
+    pub fn open(program: &Path, question: &Question, wake: impl FnOnce() + Send + 'static) -> io::Result<Self> {
         let mut command = Command::new(program);
         command
             .arg(ARGUMENT)
@@ -68,10 +72,9 @@ impl Session {
             let _ = told.send(said);
             wake();
         });
-        let question = Question { paths: paths.to_vec() };
         let sent = stdin
             .as_mut()
-            .map_or_else(|| Err(io::Error::other("no input")), |to| say(to, &question));
+            .map_or_else(|| Err(io::Error::other("no input")), |to| say(to, question));
         let session = Self {
             child: Some(child),
             stdin,
@@ -191,6 +194,8 @@ fn plain(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::path::PathBuf;
 
     fn entry(id: u32, label: &str, verb: &str) -> Item {
         Item {
@@ -236,6 +241,14 @@ mod tests {
         assert_eq!(left[0].children, vec![entry(3, "Add to archive…", "")]);
     }
 
+    #[cfg(unix)]
+    fn about(path: PathBuf) -> Question {
+        Question {
+            paths: vec![path],
+            background: false,
+        }
+    }
+
     /// A program that answers like the second Ferret, and leaves what it is told in `heard`.
     #[cfg(unix)]
     fn program(dir: &Path, answer: &str) -> PathBuf {
@@ -264,7 +277,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let answer = r#"echo '{"items":[{"id":9,"label":"&Edit with Code","enabled":true}]}'"#;
         let program = program(dir.path(), answer);
-        let mut session = Session::open(&program, &[dir.path().join("a.txt")], || {}).unwrap();
+        let mut session = Session::open(&program, &about(dir.path().join("a.txt")), || {}).unwrap();
         assert_eq!(answered(&mut session), vec![entry(9, "Edit with Code", "")]);
         session.run(9).unwrap();
         let heard = dir.path().join("heard");
@@ -280,7 +293,7 @@ mod tests {
     fn one_that_breaks_gives_no_entries() {
         let dir = tempfile::tempdir().unwrap();
         let program = program(dir.path(), "exit 3");
-        let mut session = Session::open(&program, &[dir.path().to_path_buf()], || {}).unwrap();
+        let mut session = Session::open(&program, &about(dir.path().to_path_buf()), || {}).unwrap();
         assert!(answered(&mut session).is_empty());
     }
 }

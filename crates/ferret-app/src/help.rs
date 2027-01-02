@@ -64,8 +64,9 @@ const SPANISH: [&str; PAGES.len() - 1] = [
 fn page_text(page: usize) -> Option<&'static str> {
     let english = PAGES.get(page).map(|(_, body)| *body);
     match i18n::current() {
-        i18n::Language::English => english,
         i18n::Language::Spanish => page.checked_sub(1).and_then(|n| SPANISH.get(n).copied()).or(english),
+        // The other languages have no guide of their own yet.
+        _ => english,
     }
 }
 
@@ -388,14 +389,14 @@ pub fn find_pages(query: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The first versions of the changelog, not the whole history.
+/// The last ten versions of the changelog, not the whole history.
 fn recent_changes(text: &str) -> &str {
     let mut starts = text
         .match_indices("\n## [")
         .map(|(i, _)| i)
         .filter(|i| !text.get(*i..).is_some_and(|t| t.starts_with("\n## [Unreleased]")));
     let from = starts.next().unwrap_or(0);
-    let to = starts.nth(2).unwrap_or(text.len());
+    let to = starts.nth(9).unwrap_or(text.len());
     text.get(from..to).unwrap_or(text)
 }
 
@@ -577,5 +578,9 @@ mod tests {
         assert!(url.contains("title=%C3%91u%20%26%20m%C3%A1s&body="), "{url}");
         assert!(recent_changes(PAGES[WHATS_NEW].1).starts_with("\n## ["));
         assert!(recent_changes("# C\n\n## [Unreleased]\n\n## [2.0.0]\n").starts_with("\n## [2"));
+        let many: String = (0..14).rev().map(|n| format!("\n## [{n}.0.0]\n")).collect();
+        let shown = recent_changes(&many);
+        assert_eq!(shown.matches("## [").count(), 10);
+        assert!(shown.contains("[13.0.0]") && shown.contains("[4.0.0]"), "{shown}");
     }
 }
