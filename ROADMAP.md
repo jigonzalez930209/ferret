@@ -643,8 +643,8 @@ everything, and last macOS, which waits for `v0.55.0`.
 ### `v0.52.0` — Windows as a home
 - [ ] **Deleting in Google Drive** ([#55](https://github.com/jigonzalez930209/ferret/issues/55)): read-only marks are taken off, it waits for a program that holds the folder for a moment, and that program is named. To be confirmed by someone with Google Drive.
 - [x] A test for each on Windows, with a drive that has no recycle bin.
-- [x] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it. *Written: Other Programs in the right-click menu of the files (not yet in the one of the folder's background). `scripts/platform/windows-menu.ps1` tries it in CI, where Windows Server 2025 answered with the menu of 7-Zip. Still to be looked at on the screen of a desktop Windows.*
-- [ ] **The icons of the system**, as one more family. Ferret's own stay as they come. *Done on Linux; written for Windows, to be seen on one.*
+- [x] **The menu of other programs on Windows** (7-Zip, VS Code, cloud drives), in another process, so that a bad one does not take Ferret with it. *Written: Other Programs in the right-click menu of the files (not yet in the one of the folder's background). `scripts/platform/windows-menu.ps1` tries it in CI, where Windows Server 2025 answered with the menu of 7-Zip. Tried with the mouse on Windows 10, 11 and Server 2025 (`v0.53.0`).*
+- [x] **The icons of the system**, as one more family. Ferret's own stay as they come. *Seen on Linux, and on Windows 10, 11 and Server 2025 (`v0.53.0`).*
 - [ ] On Windows, reading the table of NTFS is studied as an option: it asks for administrator.
 - [ ] **Cloud folders on Windows**: keep on this device, free up space, and their state. *Written, to be tried with OneDrive on a real Windows.*
 
@@ -656,7 +656,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] The times of `v0.43.0` taken again: none is worse. *Both versions side by side on one computer (`docs/project/times.md`).*
 - [ ] Reading with Orca, Narrator and NVDA, by a person who uses one.
 - [ ] **The plugin kit published** in crates.io, which needs the account of the project.
-- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Proposed, to be confirmed: macOS 13 as the oldest, tried on 15 and 26; Apple silicon and Intel in the betas, and Intel until GitHub has no machines for it; the signature paid before the first version that is not a beta, and the betas without it, with a page that explains each step.*
+- [ ] **The decisions about macOS**, taken before starting: the payment of the signature, the oldest macOS, and Intel or not. *Decided: Apple silicon only, no Intel. Still open: the signature and the oldest macOS (proposed: 13, tried on 15 and 26).*
 
 `v0.54.0` is left free, for what comes up.
 
@@ -665,7 +665,6 @@ Published first as `v0.55.0-beta.1`, and as many more as it takes. Linux and Win
 
 **1. It builds and it is tried**
 - [ ] The checks of Linux and Windows also on macOS 15 and 26 with Apple silicon, for each change.
-- [ ] Intel, while GitHub has machines for it (until autumn 2027).
 - [ ] Drawing with Metal, sharp on Retina, and with the colors of the screen.
 
 **2. It is a Mac program**
