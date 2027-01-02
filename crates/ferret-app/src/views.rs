@@ -689,16 +689,21 @@ impl App {
     ) {
         let mods = ui.input(|i| i.modifiers);
         // Of a right click that opens no menu: what the row under the pointer made of it.
-        if log::log_enabled!(target: "ferret_app::dnd", log::Level::Debug)
-            && ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary))
-            && ui.rect_contains_pointer(response.rect)
-        {
-            let (hovered, clicked) = (response.hovered(), response.secondary_clicked());
-            let above = ui.ctx().layer_id_at(response.rect.center());
-            let popup = egui::Popup::is_any_open(ui.ctx());
+        let at = ui.input(|i| {
+            let released = i.pointer.button_released(egui::PointerButton::Secondary);
+            i.pointer.latest_pos().filter(|_| released)
+        });
+        if let Some(at) = at.filter(|at| response.rect.contains(*at)) {
             log::debug!(
                 target: "ferret_app::dnd",
-                "right click on row {row}: hovered {hovered}, clicked {clicked}, layer {above:?}, popup {popup}"
+                "right click on row {row}: hovered {}, clicked {}, uncovered {}, enabled {}, on top {:?}, row in {:?}, popup {}",
+                response.hovered(),
+                response.secondary_clicked(),
+                ui.rect_contains_pointer(response.rect),
+                response.enabled(),
+                ui.ctx().layer_id_at(at),
+                ui.layer_id(),
+                egui::Popup::is_any_open(ui.ctx()),
             );
         }
         if response.clicked() {
