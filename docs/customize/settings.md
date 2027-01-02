@@ -19,7 +19,8 @@ box finds an option on any page and takes you to it.
 
 ## Language
 
-Ferret speaks English and Spanish. It follows the language of the system; **Settings ›
+Ferret speaks English and Spanish, and has drafts in Portuguese, French, German, Italian and
+simplified Chinese that [anybody can correct](../develop/translating.md). It follows the language of the system; **Settings ›
 General** chooses another one.
 
 ## Taking your settings elsewhere

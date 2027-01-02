@@ -3,6 +3,9 @@
 //! The English text in the code is the text of the program and the key of its
 //! translations: `i18n/es.ftl` has a message for each, whose name ends in the
 //! [`key`] of the English. A text without translation is shown in English.
+//!
+//! Spanish is read by who speaks it; Portuguese, French, German, Italian and Chinese are
+//! machine-written drafts until somebody who speaks them corrects them.
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -17,16 +20,35 @@ pub enum Language {
     #[default]
     English = 0,
     Spanish = 1,
+    Portuguese = 2,
+    French = 3,
+    German = 4,
+    Italian = 5,
+    /// Simplified characters.
+    Chinese = 6,
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::English, Self::Spanish];
+    pub const ALL: [Self; 7] = [
+        Self::English,
+        Self::Spanish,
+        Self::Portuguese,
+        Self::French,
+        Self::German,
+        Self::Italian,
+        Self::Chinese,
+    ];
 
     /// Its name for whoever speaks it.
     pub fn name(self) -> &'static str {
         match self {
             Self::English => "English",
             Self::Spanish => "Español",
+            Self::Portuguese => "Português",
+            Self::French => "Français",
+            Self::German => "Deutsch",
+            Self::Italian => "Italiano",
+            Self::Chinese => "简体中文",
         }
     }
 
@@ -34,12 +56,35 @@ impl Language {
         match self {
             Self::English => "en",
             Self::Spanish => "es",
+            Self::Portuguese => "pt",
+            Self::French => "fr",
+            Self::German => "de",
+            Self::Italian => "it",
+            Self::Chinese => "zh",
         }
     }
 
-    /// `es`, `es_AR.UTF-8`, `en-US`…
+    /// Its messages; English is the text of the code and has none.
+    fn source(self) -> Option<&'static str> {
+        match self {
+            Self::English => None,
+            Self::Spanish => Some(include_str!("../i18n/es.ftl")),
+            Self::Portuguese => Some(include_str!("../i18n/pt.ftl")),
+            Self::French => Some(include_str!("../i18n/fr.ftl")),
+            Self::German => Some(include_str!("../i18n/de.ftl")),
+            Self::Italian => Some(include_str!("../i18n/it.ftl")),
+            Self::Chinese => Some(include_str!("../i18n/zh.ftl")),
+        }
+    }
+
+    /// `es`, `es_AR.UTF-8`, `en-US`… Chinese only in simplified characters.
     pub fn from_code(code: &str) -> Option<Self> {
-        let main = code.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
+        let mut parts = code.split(['-', '_', '.', '@']);
+        let main = parts.next()?.to_ascii_lowercase();
+        let traditional = parts.any(|p| ["tw", "hk", "mo", "hant"].contains(&p.to_ascii_lowercase().as_str()));
+        if main == "zh" && traditional {
+            return None;
+        }
         Self::ALL.into_iter().find(|l| l.code() == main)
     }
 
@@ -63,10 +108,8 @@ pub fn set(language: Language) {
 }
 
 pub fn current() -> Language {
-    match CURRENT.load(Ordering::Relaxed) {
-        1 => Language::Spanish,
-        _ => Language::English,
-    }
+    let at = usize::from(CURRENT.load(Ordering::Relaxed));
+    Language::ALL.get(at).copied().unwrap_or_default()
 }
 
 /// The number at the end of the name of a message: FNV-1a of the English text.
@@ -127,13 +170,11 @@ impl Catalog {
 }
 
 fn catalog() -> Option<&'static Catalog> {
-    static SPANISH: OnceLock<Catalog> = OnceLock::new();
-    match current() {
-        Language::English => None,
-        Language::Spanish => {
-            Some(SPANISH.get_or_init(|| Catalog::read(Language::Spanish, include_str!("../i18n/es.ftl"))))
-        }
-    }
+    static READ: [OnceLock<Catalog>; Language::ALL.len()] = [const { OnceLock::new() }; Language::ALL.len()];
+    let language = current();
+    let source = language.source()?;
+    let read = READ.get(language as usize)?;
+    Some(read.get_or_init(|| Catalog::read(language, source)))
 }
 
 /// `english` in the language of the interface.
@@ -196,19 +237,23 @@ macro_rules! trf {
 
 /// Whether every message of every language can be read; for the tests.
 pub fn check() -> Result<(), String> {
-    let source = include_str!("../i18n/es.ftl");
-    FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| format!("{errors:?}"))?;
-    let catalog = Catalog::read(Language::Spanish, source);
-    let wrong: Vec<&String> = catalog
-        .names
-        .values()
-        .filter(|n| catalog.bundle.get_message(n).and_then(|m| m.value()).is_none())
-        .collect();
-    if wrong.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{wrong:?}"))
+    for language in Language::ALL {
+        let Some(source) = language.source() else {
+            continue;
+        };
+        let code = language.code();
+        FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| format!("{code}: {errors:?}"))?;
+        let catalog = Catalog::read(language, source);
+        let wrong: Vec<&String> = catalog
+            .names
+            .values()
+            .filter(|n| catalog.bundle.get_message(n).and_then(|m| m.value()).is_none())
+            .collect();
+        if !wrong.is_empty() {
+            return Err(format!("{code}: {wrong:?}"));
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -219,7 +264,20 @@ mod tests {
     fn languages_of_the_system() {
         assert_eq!(Language::from_code("es_AR.UTF-8"), Some(Language::Spanish));
         assert_eq!(Language::from_code("en-GB"), Some(Language::English));
+        assert_eq!(Language::from_code("pt_BR.UTF-8"), Some(Language::Portuguese));
+        assert_eq!(Language::from_code("de-CH"), Some(Language::German));
+        assert_eq!(Language::from_code("zh-Hans-CN"), Some(Language::Chinese));
+        assert_eq!(Language::from_code("zh_TW.UTF-8"), None);
+        assert_eq!(Language::from_code("zh-Hant-HK"), None);
         assert_eq!(Language::from_code("ja"), None);
+    }
+
+    #[test]
+    fn each_language_has_its_own_number() {
+        for (at, language) in Language::ALL.into_iter().enumerate() {
+            assert_eq!(language as usize, at);
+            assert_eq!(Language::from_code(language.code()), Some(language));
+        }
     }
 
     #[test]

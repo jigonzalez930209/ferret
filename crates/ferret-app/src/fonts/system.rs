@@ -341,17 +341,20 @@ fn preferred_names(ch: char) -> &'static [&'static str] {
         return &["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", "Noto Emoji"];
     }
     match ch as u32 {
-        0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF => &[
-            "Noto Sans CJK SC",
-            "Noto Sans SC",
-            "Source Han Sans SC",
-            "Microsoft YaHei",
-            "Microsoft YaHei UI",
-            "PingFang SC",
-            "WenQuanYi Micro Hei",
-            "Noto Sans CJK JP",
-            "Droid Sans Fallback",
-        ],
+        // Han characters, and the punctuation and full-width signs written with them.
+        0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF | 0x3000..=0x303F | 0xFF00..=0xFFEF => {
+            &[
+                "Noto Sans CJK SC",
+                "Noto Sans SC",
+                "Source Han Sans SC",
+                "Microsoft YaHei",
+                "Microsoft YaHei UI",
+                "PingFang SC",
+                "WenQuanYi Micro Hei",
+                "Noto Sans CJK JP",
+                "Droid Sans Fallback",
+            ]
+        }
         0x3040..=0x30FF | 0x31F0..=0x31FF => &[
             "Noto Sans CJK JP",
             "Noto Sans JP",
@@ -448,6 +451,7 @@ mod tests {
         assert!(!proportional_names().is_empty());
         assert!(!monospace_names().is_empty());
         assert!(!preferred_names('字').is_empty());
+        assert_eq!(preferred_names('，'), preferred_names('字'));
         assert!(!preferred_names('あ').is_empty());
         assert!(!preferred_names('한').is_empty());
         assert!(!preferred_names('ع').is_empty());

@@ -635,7 +635,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [ ] **Catalogs**: winget and Scoop; Flathub and the AUR. Each release sends its new version to them. *`scripts/catalogs.py` writes the files of winget, Scoop and the AUR, and the last one has been installed on Arch. Sending them needs an account in each one; Flathub also needs its sources without network.*
 - [x] **ARM64** packages for Windows and Linux, tried on machines of that kind.
 - [ ] **Signature on Windows**: ask [SignPath Foundation](https://signpath.org/) for its free one for open source. Until then, each release is sent to Microsoft Defender before it is announced.
-- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
+- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. *Added in `v0.54.0` as drafts that nobody who speaks them has read yet.*
 - [ ] **A page that explains Ferret in one minute**: a video, the times of `v0.43.0` and the packages for the system that visits it.
 - [ ] **Three people** who have never used Ferret try each version from here on; what stops them is written as issues.
 - [ ] **Open with…**: what is missing or fails is still to be told by who reported it.
@@ -662,7 +662,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 - [x] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder. *Windows answers and runs the entry in CI; not yet seen with the mouse.*
 - [x] The drag check on GNOME that fails now and then. *The other program (GTK) sometimes tells Ferret only once the button is up: the check tries that gesture once more.*
 - [x] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator. *Not now: `docs/project/ntfs-table.md`.*
-- [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
+- [x] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. *In as machine-written drafts (decided on 2027-01-02, instead of waiting for who reads them); the guide inside Ferret is not translated. `docs/develop/translating.md` says how to correct them.*
 - [x] **A page that explains Ferret in one minute**: a video, the times and the packages for the system that visits it. *`docs/one-minute.md`; the video is made with `scripts/tour.sh`.*
 
 ### `v0.55.0` — macOS

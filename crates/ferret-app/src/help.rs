@@ -64,8 +64,9 @@ const SPANISH: [&str; PAGES.len() - 1] = [
 fn page_text(page: usize) -> Option<&'static str> {
     let english = PAGES.get(page).map(|(_, body)| *body);
     match i18n::current() {
-        i18n::Language::English => english,
         i18n::Language::Spanish => page.checked_sub(1).and_then(|n| SPANISH.get(n).copied()).or(english),
+        // The other languages have no guide of their own yet.
+        _ => english,
     }
 }
 

@@ -805,7 +805,7 @@ impl App {
                 let text = tr(
                     "No servers yet. Connect to an SFTP, Windows (SMB), WebDAV or FTP server to browse it like a folder.",
                 );
-                ui.label(RichText::new(text).color(t.text_muted));
+                ui.add(egui::Label::new(RichText::new(text).color(t.text_muted)).wrap());
             });
         }
         if let Some(name) = connecting
