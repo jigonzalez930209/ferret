@@ -660,7 +660,7 @@ everything, and last macOS, which waits for `v0.55.0`.
 
 ### `v0.54.0` — Before macOS
 - [ ] **Other Programs on the folder's background** too, on Windows: what other programs add to the menu of a folder.
-- [ ] The drag check on GNOME that fails now and then.
+- [x] The drag check on GNOME that fails now and then. *The other program (GTK) sometimes tells Ferret only once the button is up: the check tries that gesture once more.*
 - [ ] **NTFS table**, studied: what reading it gains in searching and sizes, against asking for administrator.
 - [ ] **Languages**: Portuguese, French, German, Italian and Simplified Chinese, and a page where anybody can correct them. A language comes in only when somebody who speaks it has read it.
 - [ ] **A page that explains Ferret in one minute**: a video, the times and the packages for the system that visits it.
