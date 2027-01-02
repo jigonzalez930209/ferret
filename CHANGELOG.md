@@ -17,13 +17,15 @@ From 0.46.0, each version starts with a `Tags:` line of at least ten, that Ferre
   what other programs add to folders, and the "New" of Windows.
 - **Five more languages**: Portuguese (Brazil), French, German, Italian and simplified Chinese,
   in **Settings › General**. They are drafts written by a machine that no speaker has read yet,
-  and [anybody can correct them](docs/develop/translating.md). The guide inside Ferret stays in
+  and [anybody can correct them](https://github.com/jigonzalez930209/ferret/blob/main/docs/develop/translating.md). The guide inside Ferret stays in
   English for them.
 
 ### Fixed
 
 - In **My PC**, the text shown when there are no servers wraps instead of going under the preview
   pane.
+- On macOS (preliminary), folders reached through a link are followed, and the `.pkg` installs
+  in **Applications** also when there is another copy of Ferret.
 
 ## [0.53.0] - 2027-01-02
 

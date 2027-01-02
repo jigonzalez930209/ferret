@@ -66,10 +66,18 @@ rm -rf "$dmg_stage"
 echo "dist/${name}.dmg"
 
 # 3. .pkg
+# Without this, the installer puts it over another copy that it finds, wherever that is, and
+# not in /Applications.
+root=$(mktemp -d)
+cp -R "$app" "$root/Ferret.app"
+pkgbuild --analyze --root "$root" "$root.plist"
+plutil -replace 0.BundleIsRelocatable -bool NO "$root.plist"
 pkgbuild \
-  --component "$app" \
+  --root "$root" \
+  --component-plist "$root.plist" \
   --install-location "/Applications" \
   --identifier "io.github.jigonzalez930209.ferret" \
   --version "${version%%-*}" \
   "dist/${name}.pkg"
+rm -rf "$root" "$root.plist"
 echo "dist/${name}.pkg"

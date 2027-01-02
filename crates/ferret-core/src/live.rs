@@ -331,9 +331,11 @@ fn follow(held: &Held, root: &Path, file: &Path, options: &Options, stop: &Cance
         return Ok(());
     }
     held.set_live(true);
+    // What changes is told below this one on macOS.
+    let told_from = crate::watch::real_path(root);
     let mut saved = Instant::now();
     while !stop.is_cancelled() {
-        let Some(dirty) = next(&rx, root) else {
+        let Some(dirty) = next(&rx, &told_from) else {
             if saved.elapsed() > SAVE {
                 held.save(file);
                 saved = Instant::now();

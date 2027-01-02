@@ -99,6 +99,30 @@ impl FolderWatch {
     }
 }
 
+/// The path without links, as macOS tells it; elsewhere, what changes is told as it was followed.
+pub(crate) fn real_path(path: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// `path`, or what is directly in it, with the name of the folder that was followed.
+fn as_followed(path: PathBuf, real: &[(PathBuf, PathBuf)]) -> PathBuf {
+    for (there, followed) in real {
+        if path == *there {
+            return followed.clone();
+        }
+        if path.parent() == Some(there) {
+            return path
+                .file_name()
+                .map_or_else(|| path.clone(), |name| followed.join(name));
+        }
+    }
+    path
+}
+
 struct Waiting {
     change: Change,
     first: Instant,
@@ -121,6 +145,8 @@ fn serve(own: &Sender<Msg>, inbox: &Receiver<Msg>, outbox: &Sender<Change>, wake
     .inspect_err(|e| log::warn!("the system does not tell what changes: {e}"))
     .ok();
     let mut told: BTreeSet<PathBuf> = BTreeSet::new();
+    // macOS names what changes by its real path, that is not always the one that was followed.
+    let mut real: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut asked: HashMap<PathBuf, Asked> = HashMap::new();
     let mut waiting: HashMap<PathBuf, Waiting> = HashMap::new();
     loop {
@@ -211,6 +237,11 @@ fn serve(own: &Sender<Msg>, inbox: &Receiver<Msg>, outbox: &Sender<Change>, wake
                     }
                 }
                 waiting.retain(|f, _| told.contains(f) || asked.contains_key(f));
+                real = told
+                    .iter()
+                    .map(|f| (real_path(f), f.clone()))
+                    .filter(|(r, f)| r != f)
+                    .collect();
             }
             Ok(Msg::Told(Ok(event))) => {
                 // Reading is not changing, and Ferret reads because of what is told here.
@@ -224,6 +255,7 @@ fn serve(own: &Sender<Msg>, inbox: &Receiver<Msg>, outbox: &Sender<Change>, wake
                     }
                 } else if !only_read {
                     for path in event.paths {
+                        let path = as_followed(path, &real);
                         if let Some(folder) = path.parent().filter(|f| told.contains(*f)) {
                             changed(folder, Some(path.clone()));
                         }
@@ -271,6 +303,15 @@ mod tests {
         let old = SystemTime::now() - Duration::from_secs(3600);
         fs::File::open(dir.path()).unwrap().set_modified(old).unwrap();
         dir
+    }
+
+    #[test]
+    fn what_is_told_by_its_real_path_has_the_name_that_was_followed() {
+        let real = [(PathBuf::from("/private/var/a"), PathBuf::from("/var/a"))];
+        let named = |p: &str| as_followed(PathBuf::from(p), &real);
+        assert_eq!(named("/private/var/a"), Path::new("/var/a"));
+        assert_eq!(named("/private/var/a/x.txt"), Path::new("/var/a/x.txt"));
+        assert_eq!(named("/private/var/b/x.txt"), Path::new("/private/var/b/x.txt"));
     }
 
     #[cfg(unix)]
