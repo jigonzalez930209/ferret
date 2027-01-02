@@ -10,17 +10,20 @@ fn main() -> std::process::ExitCode {
         eprintln!("the letter of an NTFS drive");
         return std::process::ExitCode::FAILURE;
     };
-    // Twice: the first time the disk is read, the second what Windows kept of it.
+    // The table before anything else, so that its first time is not helped by the walk. Then
+    // both twice: the second time it is what Windows kept of the disk.
+    let table = |pass: &str| match study::table(letter) {
+        Ok((names, took)) => println!("table, {pass}: {names} names without sizes, {took:.1?}"),
+        Err(e) => println!("table, {pass}: {e}"),
+    };
+    table("before any walk");
     for pass in ["first", "second"] {
         let (files, folders, bytes, denied, took) = study::walk(format!("{letter}:\\").as_ref());
         println!(
             "walk, {pass}: {files} files, {folders} folders, {bytes} bytes, {denied} folders not let in, {took:.1?}"
         );
-        match study::table(letter) {
-            Ok((names, took)) => println!("table, {pass}: {names} names without sizes, {took:.1?}"),
-            Err(e) => println!("table, {pass}: {e}"),
-        }
     }
+    table("after the walks");
     match study::size_of_table(letter) {
         Ok(bytes) => println!("the whole table, with sizes, is {bytes} bytes to be read and understood"),
         Err(e) => println!("size of the table: {e}"),
