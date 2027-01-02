@@ -19,6 +19,7 @@ export default defineConfig({
       description: 'Un explorador de archivos rápido y nativo para Linux y Windows.',
       themeConfig: {
         nav: [
+          { text: 'En un minuto', link: '/es/one-minute' },
           { text: 'Guía', link: '/es/guide/first-steps' },
           { text: 'Atajos', link: '/es/customize/shortcuts' },
           { text: 'Descargar', link: `${repo}/releases` },
@@ -62,6 +63,7 @@ export default defineConfig({
   themeConfig: {
     logo: '/logo.svg',
     nav: [
+      { text: 'In one minute', link: '/one-minute' },
       { text: 'Guide', link: '/guide/introduction' },
       { text: 'Shortcuts', link: '/customize/shortcuts' },
       { text: 'Plugins', link: '/plugins/' },

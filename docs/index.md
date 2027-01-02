@@ -13,6 +13,9 @@ hero:
       text: Get started
       link: /guide/introduction
     - theme: alt
+      text: In one minute
+      link: /one-minute
+    - theme: alt
       text: Download
       link: https://github.com/jigonzalez930209/ferret/releases
     - theme: alt
