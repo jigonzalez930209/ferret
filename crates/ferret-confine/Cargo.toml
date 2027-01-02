@@ -43,9 +43,14 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 tempfile.workspace = true
 
-# Only for the example that makes a cloud for the trials.
+# Only for the examples: the cloud of the trials and the study of the table of NTFS.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_CloudFilters", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Storage_CloudFilters",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
 
 # As the workspace, but for `unsafe_code`: Windows is asked for this without a safe library.
 [lints.rust]
